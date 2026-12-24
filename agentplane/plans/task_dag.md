@@ -2864,10 +2864,10 @@ implementation node only if the decision selects a protocol change.
 ## 11. History reads and follows
 
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
-reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
-filter and optional live follow. The browser follows Threads through Electric; the accepted
-[thread sync plan](thread_sync/README.md) replaces it; History's reads and their App routes have
-landed, and each remaining step is one node. Remaining consumers and decisions:
+reads raw entries from a cursor or the tail, with kind and view filters and optional live follow. The
+browser folds Threads from History's reads ([thread view synchronization](../docs/thread_view_sync.md));
+the [thread sync plan](thread_sync/README.md) holds Electric's last database objects. Remaining
+consumers and decisions:
 
 ```mermaid
 flowchart TD
@@ -2889,7 +2889,7 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    ELECTRIC_REMOVAL[Hold: remove Electric after the browser cutover's rollback window]
+    ELECTRIC_REMOVAL[In flight: drop Electric's publication]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3156,15 +3156,10 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `ELECTRIC_REMOVAL` — remove Electric
 
-**Hold: a short rollback window after the browser cutover (#27530), which moved the thread view
-onto History's Events and can be reverted with the frontend image.** In that window, measure on
-staging the reload bytes and time to a usable tail under a slow mobile profile, on History and, by
-reverting the frontend image, on Electric. Then the last rollout step: remove the
-App's `electricproxy` and `/threads/{id}/sync/` route, the Electric Deployment, replication slot and
-publication, settings and tests; rewrite `docs/thread_view_sync.md`, delete the Electric limits doc
-and the thread sync plan, and update the system overview and README diagrams. Dropping the slot is
-a staging database change, so its PR states the rollback. **Exit:** staging runs no Electric and
-holds no Electric replication slot or publication.
+**In flight.** The browser reads History's Events, the App and its tests no longer know Electric,
+#27589 removed staging's Electric objects, and an operator dropped the replication slot. Remaining,
+in the [thread sync plan](thread_sync/README.md): a History migration drops the publication and
+revokes the `electric` role's grants. **Exit:** staging holds no Electric publication.
 
 ## 13. Delivery boundaries, APIs and harness identity
 
@@ -3765,7 +3760,7 @@ inbox or block those operations. Preserve wrong-Identity and stale-Identity deni
 **Blocked on scoping flows that actually have no execution-database dependency.** Add a K3s integration tier for
 independently usable, loosely coupled Agentplane components; it is not a full-stack parity
 environment or a replacement for CNPG. Exercise only flows that can run without the removed
-dependencies. The tier may omit Notifications, History, Electric, the CNPG operator and PostgreSQL,
+dependencies. The tier may omit Notifications, History, the CNPG operator and PostgreSQL,
 without requiring those absent services' behavior in this suite or implying that every other service
 is database-free.
 
@@ -4027,7 +4022,7 @@ UI-specific view models and adapters may remain.
 status, Sandbox form reads, Thread metadata, command-notice acknowledgements and Session creation.
 Sandbox policy grant/revoke uses the Policy facade, and runner diagnostics use the Environment facade.
 Inventory the remaining app routes, including the typed Thread metadata watch's HTTP adapter and the
-Sandbox console stream. Electric synchronization, login/OAuth redirects, static assets, health
+Sandbox console stream. Login/OAuth redirects, static assets, health
 probes and OTLP telemetry use protocol-specific routes.
 
 Session-create follow-ups: type the override map while preserving omitted, null and empty semantics.
@@ -4623,8 +4618,8 @@ has no gate, or a gate met on devel; **Blocked** names the node, PR or merge it 
 the gate and the source; a removal a track's own node lists is linked, not copied, and feature or
 design nodes stay in their sections. Not cleanups: fakes kept to inject faults the real API server
 cannot produce (named at the fake); the delta settlement flag (operator, 2026-10-13 PDT);
-upstream-gated tombstones with a verifiable condition in code (`keepingOffset` in `electric/shape.ts`
-against `@electric-sql/client` 1.5.28, the jsdom pragma in `markdown.test.tsx`). Doing one still
+upstream-gated tombstones with a verifiable condition in code (the jsdom pragma in
+`markdown.test.tsx`). Doing one still
 needs the gate observed on devel and every reader found.
 
 ```mermaid
@@ -4748,7 +4743,7 @@ the `sandbox_service` database, role and `postgres-sandbox-service` Secret remai
 History Service. This is a naming cleanup, not permission to recreate or drop the database. Rename
 the database and role in place (`ALTER DATABASE`/`ALTER ROLE ... RENAME`) and have the CNPG
 `Database` and managed role adopt the new names; recreating the database under a new name would copy
-the log. Verify the History Service and Electric reconnect with no data movement. Update the
+the log. Verify the History Service reconnects with no data movement. Update the
 `history_service/internal/migrations/migrations.go` and `cluster/cdk8s/agentplane/history_service.py` docstrings.
 
 ## 17. Two binaries and the Go layout

@@ -52,12 +52,6 @@
     "tag": "18",
     "platforms": ["linux/amd64"]
   },
-  "electric_1_8_1": {
-    "image": "mirror.gcr.io/electricsql/electric-temp",
-    "digest": "sha256:910d5ebeca68c87c930ccd1b35426c7bc94d79c099ccacc8f27547b74fb4353a",
-    "tag": "1.8.1",
-    "platforms": ["linux/amd64"]
-  },
   "ryuk": {
     "image": "mirror.gcr.io/testcontainers/ryuk",
     "digest": "sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0",

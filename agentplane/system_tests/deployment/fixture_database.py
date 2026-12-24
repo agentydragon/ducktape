@@ -93,8 +93,7 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
             )
         )
     if Database.HISTORY in databases:
-        # History's baseline migration grants Electric its replication read access.
-        # It needs the role even though this fixture does not run an Electric service.
+        # History's baseline migration grants this role, so it must exist first.
         bootstrap_statements.append("CREATE ROLE electric;")
     bootstrap = ConfigMap(
         db_scope,

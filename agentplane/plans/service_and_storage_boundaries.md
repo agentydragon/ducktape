@@ -22,7 +22,7 @@ in this document. The following parts still need a data or process decision.
 
 - **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices, acknowledgements and subscriptions. The GitHub observation service owns provider checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
-- **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+- **Integration app, frontend and CLI.** Review ownership of app-only records, frontend hosting and CLI operation with the app absent. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
 - **Action authority.** The Action Service fronts both caller-authorized operations and brokered operations that use broader service or operator authority. Decide how callers select and receive approval for each. [How should an Action choose its authority?](#how-should-an-action-choose-its-authority)
 - **Deletion of linked records.** Each delete chose its own rule. Choose one rule per kind of link: ownership, live use, configuration reference and attribution. [Deletion rules](#how-should-deleting-a-record-treat-the-records-linked-to-it)
@@ -383,7 +383,6 @@ automatically, without requiring the user to resend input or restart the turn.
 
 - [ ] **Frontend.** _Inventoried._ The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
 - [ ] **Agent CLI.** _Inventoried._ The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
-- [ ] **Electric.** _Inventoried._ The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
 - [ ] **Git index (parked).** _Deferred._ This standalone service keeps a bare clone and a PostgreSQL/pgvector index per repository. If revived, what would justify coupling its rebuildable search data or worker to the control plane? [Git index](../x/indexing/README.md)
 - [ ] **Authored conversations (experimental).** _Open._ Who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
 

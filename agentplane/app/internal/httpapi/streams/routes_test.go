@@ -196,47 +196,24 @@ func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 	channeltest.ClosedWithin(t, time.Second, done, "upstream forwarder cancellation")
 }
 
-// A History summaries watch and an Electric live shape must end at drain, not at the HTTP
-// server's shutdown timeout.
-func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
-	cases := map[string]func(*streamingRoutes, http.ResponseWriter, *http.Request, chan<- struct{}){
-		"history": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
-				close(entered)
-				<-ctx.Done()
-				return ctx.Err()
-			}
-
-			routes.callerFacade(w, request, upstream)
-		},
-		"electric": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			routes.deps.Electric = http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
-				close(entered)
-				<-request.Context().Done()
-			})
-			routes.electric(w, request)
-		},
+// A History summaries watch must end at drain, not at the HTTP server's shutdown timeout.
+func TestHistoryStreamEndsAtDrain(t *testing.T) {
+	drain := make(chan struct{})
+	routes := newStreamingRoutes(drain, Dependencies{})
+	entered := make(chan struct{})
+	upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
+		close(entered)
+		<-ctx.Done()
+		return ctx.Err()
 	}
-	for name, serve := range cases {
-		t.Run(name, func(t *testing.T) {
-			drain := make(chan struct{})
-			routes := newStreamingRoutes(drain, Dependencies{})
-			method := http.MethodPost
-			if name == "electric" {
-				method = http.MethodGet
-			}
-			request := httptest.NewRequest(method, "/stream", nil)
-			entered := make(chan struct{})
-			done := make(chan struct{})
-			go func() {
-				serve(routes, httptest.NewRecorder(), request, entered)
-				close(done)
-			}()
-			channeltest.ClosedWithin(t, time.Second, entered, "stream open")
-			close(drain)
-			channeltest.ClosedWithin(t, time.Second, done, "stream termination during drain")
-		})
-	}
+	done := make(chan struct{})
+	go func() {
+		routes.callerFacade(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/stream", nil), upstream)
+		close(done)
+	}()
+	channeltest.ClosedWithin(t, time.Second, entered, "stream open")
+	close(drain)
+	channeltest.ClosedWithin(t, time.Second, done, "stream termination during drain")
 }
 
 func TestConnectFederationRefusal(t *testing.T) {

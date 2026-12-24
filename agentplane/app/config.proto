@@ -156,8 +156,6 @@ message Settings {
   ];
   // Kubeconfig to use; omit for in-cluster.
   string kubeconfig = 34;
-  // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
-  string electric_url = 35;
   // How long to wait for the proxy's initial decision snapshot. Absent means 5s.
   google.protobuf.Duration egress_admin_request_timeout = 46 [(buf.validate.field).duration.gt = {}];
   // How long the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
@@ -185,6 +183,9 @@ message Settings {
   // Retired with the app's Notifications facade.
   reserved 14, 23, 25, 41;
   reserved notifications_tls, notifications_url, notifications_request_timeout_s, notifications_request_timeout;
+  // Retired with Electric thread sync; the browser reads History's Events.
+  reserved 35;
+  reserved electric_url;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

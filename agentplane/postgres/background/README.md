@@ -22,7 +22,7 @@ deadline.
 - A pass ends when a batch returns no next cursor. If the pass skipped rows, for example locked ones,
   another pass starts after `PassDelay`. Otherwise the migration is finished.
 - The Runner waits `BatchDelay` between batches. It pauses while any replication slot retains more than
-  `MaxRetainedWAL` bytes, so a backfill can't invalidate Electric's logical slot or a replica's slot. It
+  `MaxRetainedWAL` bytes, so a backfill can't invalidate a logical or replica slot. It
   also pauses while any slot's `wal_status` is `unreserved` or `lost`, until the slot catches up or its
   consumer is rebuilt: a lost replica slot leaves the primary as the only current copy. A
   failed batch records `last_error` and is retried after `Poll`.

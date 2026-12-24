@@ -445,28 +445,6 @@ py_test(
 )
 
 py_test(
-    name = "test_electric_wal_recovery",
-    size = "medium",
-    srcs = ["test_electric_wal_recovery.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:history",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:replication_source",
-        "//agentplane/history_service/testing:electric_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/proto:event_pb2",
-        "//devinfra/testing:undeclared_outputs",
-        "//util:db_url",
-        "@pypi//asyncpg",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_thread_debug",
     size = "medium",
     srcs = ["test_thread_debug.py"],
@@ -486,80 +464,6 @@ py_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_thread_sync",
-    size = "medium",
-    srcs = ["test_thread_sync.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:connect",
-        "//agentplane/app/testing:history",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:replication_source",
-        "//agentplane/controlplane/environments/testing/sandboxcluster:sandbox_namespace",
-        "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/history_service/testing:electric_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/history_service/testing:protojson",
-        "//agentplane/proto:command_pb2",
-        "//agentplane/proto:event_pb2",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_electric_subset_window",
-    size = "medium",
-    srcs = ["test_electric_subset_window.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:history",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:replication_source",
-        "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/history_service/fold:models",
-        "//agentplane/history_service/testing:electric_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/history_service/testing:protojson",
-        "//agentplane/proto:event_pb2",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
-    ],
-)
-
-py_test(
-    name = "test_electric_chunk_compaction",
-    size = "medium",
-    srcs = ["test_electric_chunk_compaction.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:history",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:replication_source",
-        "//agentplane/app/testing:thread_test_support",
-        "//agentplane/controlplane/environments/testing/sandboxcluster:sandbox_namespace",
-        "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/history_service/fold:models",
-        "//agentplane/history_service/testing:electric_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/proto:event_pb2",
-        "//testing:asgi",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 
@@ -591,32 +495,6 @@ runtime_integration_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_electric_window_traffic",
-    size = "medium",
-    srcs = ["test_electric_window_traffic.py"],
-    requires_docker = True,
-    tags = [
-        "bench",
-        "manual",
-    ],
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:replication_source",
-        "//agentplane/history_service/fold:models",
-        "//agentplane/history_service/testing:electric_service",
-        "//agentplane/history_service/testing:history",
-        "//agentplane/history_service/testing:protojson",
-        "//agentplane/proto:event_pb2",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 

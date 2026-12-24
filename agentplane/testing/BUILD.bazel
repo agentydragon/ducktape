@@ -52,7 +52,6 @@ py_library(
     deps = [
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
-        "@pypi//tenacity",
     ],
 )
 

@@ -253,5 +253,5 @@ across them while carrying only their messages, not the working context of the S
 
 Attaching existing Sessions, replacing the participating Session, multiple agent participants, native
 harness testing, uploads, partial message streaming, deletion of messages and changes
-to History storage or Electric. Try Claude Code next once the central sampler trial shows which
+to History storage. Try Claude Code next once the central sampler trial shows which
 tools and guidance work.

@@ -645,7 +645,6 @@ async def app_process(
     environment_service: EnvironmentServiceProcess | None = None,
     browser_login: bool = False,
     replay_after: int | None = None,
-    electric_url: str | None = None,
     config: dict[str, object] | None = None,
     certificate: BrowserCertificate | None = None,
     oidc_provider_options: OIDCProviderOptions | None = None,
@@ -701,8 +700,6 @@ async def app_process(
                 )
                 settings["session_dispatcher_target"] = gateway.target
                 settings["session_dispatcher_tls"] = _message_dict(gateway.tls)
-            if electric_url is not None:
-                settings["electric_url"] = electric_url
             oidc = config_pb2.Oidc(
                 issuer=issuer,
                 public_base_url=certificate.url if certificate is not None else f"http://127.0.0.1:{port}",

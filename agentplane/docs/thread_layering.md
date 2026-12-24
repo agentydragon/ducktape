@@ -2,8 +2,8 @@
 
 Status: **cross-layer design under review.** The app opens Sessions and submits commands through
 Session Dispatcher; History owns retained Session/Thread views; Environments owns runner
-state observation and the authorized live Runner proxy. The materialized Thread projection and Electric-backed
-conversation sync described in [Thread view synchronization](thread_view_sync.md) are implemented;
+state observation and the authorized live Runner proxy. The browser's fold of History's Events,
+described in [Thread view synchronization](thread_view_sync.md), is implemented;
 remaining acceptance gates are in [conversation acceptance](../debug/conversation_acceptance.md).
 This document covers identity, durability, command handling and presentation, while the
 [Runtime session protocol](../env/runtime/docs/session_protocol.md) describes the implemented runner contract. It does not
@@ -74,7 +74,7 @@ flowchart LR
     P -->|exact replay / Raw evidence, through the app| F
     P -->|deterministic fold| V[History Service conversation read model]
     V -->|assembled, plus what an operator sets in the app| T[Thread]
-    V -->|Electric snapshot and changes, through the app| F
+    P -->|view-filtered Events, through the app, folded in the browser| F
     A -->|operational snapshot| F
 ```
 
@@ -92,9 +92,9 @@ received. Mocked-LLM tests observe a further boundary and establish what native 
 actually prove. See the [scripted harness capability index](../native/README.md#behavioral-coverage)
 and its linked protocol-specific test cases.
 
-The normal conversation view reads the materialized Thread projection through the implemented
-[conversation-view sync](thread_view_sync.md). The exact archive remains available for replay and
-Raw evidence; the projection does not change runner Events or command admission.
+The normal conversation view folds History's Events in the browser
+([conversation-view sync](thread_view_sync.md)). The exact archive remains available for replay and
+Raw evidence; the fold does not change runner Events or command admission.
 
 | Representation                       | Authority and identity                                                                                                                                             | Ordering                                                                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -273,7 +273,7 @@ E(41, command_admitted { command: M }) = EventEntry {
 
 `E(n, observation)` always carries the full envelope above. `origin.sequence` and `cursor`
 have the same value. The runner pushes journal entries to History with
-`SessionJournalIngress.Push`. The browser follows the materialized projection through Electric.
+`SessionJournalIngress.Push`. The browser follows them through the app with a view filter and folds them.
 Direct archive readers use History's cursor-based reads or native `FollowSession` gRPC stream.
 
 ### Dispatcher admission, runner result
@@ -296,7 +296,6 @@ sequenceDiagram
     participant G as Runtime Gateway
     participant R as Runner and journal
     participant HS as History Service
-    participant E as Electric
     participant H as Codex harness
     F->>A: Connect ChangeModel for T<br/>commandId:M, model:new-model
     A->>SD: Generated ChangeModel {command_id:M, session_id:T, model:new-model}
@@ -315,9 +314,8 @@ sequenceDiagram
     HS->>HS: Commit E41, fold
     SD-->>A: WatchDispatches frame with admitted Dispatch M
     A-->>F: Dispatch watch update, M runner-admitted
-    Note over HS,E: Committed projection reaches Electric via logical replication
-    E-->>A: Projected admission for M
-    A-->>F: Electric shape update for M
+    HS-->>A: FollowSession entry E41
+    A-->>F: FollowSession frame; the browser folds M's admission
     Note over F,H: Picker still shows applied old model. M is pending
     F->>A: Connect SubmitInput for T<br/>commandId:I, text:Continue the task
     A->>SD: Generated SubmitInput {command_id:I, session_id:T, text:Continue the task}
@@ -329,7 +327,7 @@ sequenceDiagram
     G-->>SD: Admission I
     SD->>SD: Mark I runner-admitted
     R->>HS: Push E(42, command_admitted{command:I})
-    Note over HS,F: History folds E42; Electric synchronizes the projected admission
+    Note over HS,F: History commits E42; the browser's stream folds the admission
     Note over R,H: Runner schedules when the native turn can start
     R->>H: method:turn/start, id:rpc-9<br/>params:{threadId:native-T, model:new-model, clientUserMessageId:I,<br/>input:[{type:text, text:Continue the task}]}
     H-->>R: id:rpc-9, result:{turn:{id:turn-8, ...}}
@@ -338,8 +336,8 @@ sequenceDiagram
     H-->>R: userMessage item U with clientUserMessageId I on turn-8
     R->>HS: Push E(m, harness_user_message_confirmed{<br/>origin_command_ids:[I], harness_message_id:U,<br/>turn_id:turn-8, text:Continue the task})
     HS->>HS: Commit Events, fold
-    E-->>A: Projected model and confirmed input
-    A-->>F: Electric shape updates
+    HS-->>A: FollowSession entries
+    A-->>F: FollowSession frames; the browser folds the model change and confirmed input
 ```
 
 The diagram omits intermediate Native/turn Events; `n` and `m` identify the
@@ -433,8 +431,8 @@ no permission to repeat a native operation. The separate batch receipt check is 
 
 An archive reader can start from zero or resume from a covered raw cursor. Full pages cover only
 through their final entry; settlement/removal ranges account for intentionally missing cursors.
-The browser instead resumes Electric shapes from their engine-owned tokens and reloads subsets
-when a shape expires. A saved cursor or token is valid only with its corresponding cached state;
+The browser resumes the same way, from the watermark of the Events it holds. A saved cursor is
+valid only with its corresponding cached state;
 persisting it alone would skip history. Notifications are wakeups, never the authority for history.
 
 ### Runner restarts with its state intact
@@ -535,15 +533,14 @@ presentation, not server delivery orchestration.
 
 ## Implemented conversation-view synchronization
 
-The [Thread view synchronization design](thread_view_sync.md) documents the implemented
-conversation records, sync-engine integration, materialization, snapshot/live handoff, long-gap
-catch-up, history/payload hydration, on-demand Raw, frontend ownership and validation.
-It is an explicitly derived read API, not a filtered version of the runner Event
-stream. The sequence diagrams above distinguish raw archive reads from Electric projection updates.
+The [Thread view synchronization design](thread_view_sync.md) documents History's view reads, the
+browser's window, fold and cache, on-demand Raw, frontend ownership and validation. The view reads a
+filtered runner Event stream: the kinds its fold reads, without the deltas a completion repeats,
+under byte budgets.
 
-The normal view loads selected assembled state and follows it through Electric. Long content is
-loaded on demand, while the browser store retains loaded rows and bodies until the Thread closes;
-bounded browser-cache retention is a deferred desire (D6), not an acceptance gate. Sender commands
+The normal view opens at the tail and follows on. Long content is loaded on demand, while an open
+window keeps the entries it loaded; bounded browser state is a deferred desire (D6), not an
+acceptance gate. Sender commands
 keep their Dispatcher receipt separate from runner admission and harness effect. Operational
 snapshots keep their own provenance. The exact runner archive remains available; optional
 archive-retention changes require a separate, explicit contract.

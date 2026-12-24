@@ -35,7 +35,6 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "@electric-sql/client": "1.5.28",
     "@lezer/highlight": "^1.2.5",
     "@mantine/core": "^9.8.3",
     "@mantine/hooks": "^9.8.3",

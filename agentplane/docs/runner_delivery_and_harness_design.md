@@ -96,9 +96,8 @@ authorization, error status, wait deadlines and cancellation across transports.
 The original October 2026 design chose gRPC-Gateway for browser calls too. The following
 alternatives were considered at that time.
 
-- **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames
-  ([transport experiments](thread_view_sync.md#transport-experiments)). The app now uses
-  Connect-Go and Connect-Web for browser RPCs.
+- **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames;
+  the cause was not established. The app now uses Connect-Go and Connect-Web for browser RPCs.
 - **gRPC-Web through Envoy:** a translation hop in production and in browser acceptance (same
   experiments).
 - **Envoy `grpc_json_transcoder`:** a service's HTTP API would live in cluster edge config; the facade
@@ -402,8 +401,7 @@ runner's journal push and acknowledgement protocol, drives the Session Dispatche
 for the runner's journal receipt to arrive at that endpoint. Correlate the delivered command by
 Session ID and command ID; verify ingress cursor acknowledgements and that Quiesce reaches
 `QUIESCED` only after the exact sealed cursor is acknowledged. This exercises queued delivery,
-runner journaling and the ingress flush contract without a History fold, archive read or Electric
-projection. It is a no-History test tier, not a CNPG-free tier: the Dispatcher still uses its
+runner journaling and the ingress flush contract without a History fold or archive read. It is a no-History test tier, not a CNPG-free tier: the Dispatcher still uses its
 PostgreSQL queue.
 
 ## CNPG-free K3s integration tier
@@ -412,7 +410,7 @@ The proposed CNPG-free K3s tier is a deliberately narrow integration environment
 usable, loosely coupled components. It is not a full Agentplane deployment or a replacement for
 CNPG. Once a reviewed execution contract removes the tested paths' actual execution-database
 dependencies, the tier should exercise only flows that can run without those dependencies. It may
-omit Notifications, History, Electric, the CNPG operator and PostgreSQL; it does not need parity from
+omit Notifications, History, the CNPG operator and PostgreSQL; it does not need parity from
 services it omits. Keep other stateful services and their data owners explicit rather than implying
 that removing one Dispatcher database removes every database dependency.
 This is separate from the no-History delivery test above: a flow that still uses the PostgreSQL-backed

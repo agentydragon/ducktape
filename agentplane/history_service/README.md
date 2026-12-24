@@ -157,8 +157,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-Browser callers follow through the App's Connect facade as a server stream; the browser's thread view
-still follows fold tables through Electric. Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream, which the thread view
+folds ([thread view synchronization](../docs/thread_view_sync.md)). Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
@@ -593,8 +593,8 @@ Session is behind, and committed history changes wake a caught-up fold. `fold_in
 replica holds a Session lease. Each cycle logs
 how many Sessions it claimed and how many Sessions and events it left behind. A page that carries an item's completion
 carries its settlement, so the fold skips the settled cursors and drops evidence it recorded for
-them before they settled. This fold is the only one: the app reads every Thread from it, and
-Electric replicates its tables to browsers.
+them before they settled. Session summaries and `ReadThreadEntities` come from this fold; the browser
+folds the thread view itself from Events.
 
 A permanent projection failure, including saved lifecycle JSON that cannot be decoded strictly,
 leaves the checkpoint and retained history unchanged. Under its lease, the fold records the generic
@@ -642,8 +642,7 @@ ascending order and a caller that reconnects after the last position it handled 
 `ReadThreadEntities` serves a window of a Session's fold rows, by entity index or by key, as typed
 `ThreadEntity` values. Common identity and cursor metadata sits on the entity; its oneof identifies
 view state, item, confirmed input, lifecycle Event, or command. Payload references keep their
-64-bit positions as `uint64`. Electric remains the row and payload synchronization source for the
-browser. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
+64-bit positions as `uint64`. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
 The entity table has indexed identity, ordering and pending columns; `state` is binary protobuf of
 that entity's oneof variant, including its payload references.
 `ReadEntityEvidence` pages the observation cursors an entity was folded from, and
