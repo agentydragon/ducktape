@@ -2587,6 +2587,14 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
+rule comes before the older ones, which each recognize one statement shape. It
+also accepts rows they refused, such as a local call that updates private
+state. That call may even pass a read of a built-in that no promise fixes. The
+result is then `up-to-stop`, not `all-outcomes`. The older rules remain for
+rows it refuses, such as a read of a promised built-in or a statement without
+a summary.
+
 [Budgets](#promised-answers) for completed prefixes now come from summaries
 first. The rules by statement form in `MachinePrefix.formRow?` and
 [Statement](../checker/Checker/Machine/Statement.lean) remain only as a fallback.
@@ -3683,6 +3691,31 @@ object facts are therefore lost. Statements after it can still use rows
 allocated later, and copy the unknown values of bindings that were
 initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.
+
+#### Ahead of host calls
+
+A row can move ahead of opaque statements when what it touches is private.
+[`Completes.ahead?`](../checker/Checker/Host/Footprint.lean) needs:
+
+- a summary that ends normally and uses no promised answer;
+- a set of regions that contains region 0, the realm, and everything the
+  opaque statements can reach. `PeerRoots` proposes it from their captures and
+  rechecks it in the reached state;
+- the row's own bindings and objects, everything it writes and every object it
+  needs outside that set. A needed binding may be inside it if the opaque
+  statements only read that binding directly.
+
+The set is closed under references. An alias, a chain of objects, a closure or
+an earlier registered callback therefore puts the object inside it, and the row
+is refused. Host callbacks run inside the same frame, so they cannot reach the
+row's data either. [`Covers.kept`](../checker/Checker/Machine/Unreached.lean)
+states this for one opaque statement: every region outside the set is
+unchanged, and the set is still closed.
+
+If the opaque statements finish, both orders reach the same state. If one throws
+or stops, the row has already run, but only outside the set, so the visible
+state is the same. The result holds above a fuel bound, which gives
+`up-to-stop`.
 
 #### Promised answers
 

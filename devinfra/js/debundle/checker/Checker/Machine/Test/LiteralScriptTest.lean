@@ -80,8 +80,9 @@ public def main : IO Unit := do
   unless unsafePlan.get == script do throw (IO.userError "expected the same TDZ script")
   if (Compose.compareScript? ready unsafeWork.left unsafeWork.right unsafePlan.get).isSome then
     throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
-  if (checkLinkedMove [] unsafePair true).isOk then
-    throw (IO.userError "schedule checker admitted the TDZ declaration")
+  -- Both orders throw the same error, but at different bounds.
+  if (checkLinkedMove [] unsafePair true).toOption.any (·.proof.strength == .allOutcomes) then
+    throw (IO.userError "schedule checker hid the six-tick TDZ discrepancy")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
   let .exchanged _ none reverseVerdict@(.machine reverse) ← IO.ofExcept (checkLinkedMove [] reversePair true)
@@ -93,6 +94,6 @@ public def main : IO Unit := do
   let unsafeReverse ← IO.ofExcept (checkProbePair unsafeQ unsafeP)
   let unsafeRevWork := MachineFamily.prepare unsafeReverse (OrderedMachine.scheduleRows unsafeReverse)
   let revTDZ := some [0, 1]
-  if (checkLinkedMove [] unsafeReverse true).isOk ||
+  if (checkLinkedMove [] unsafeReverse true).toOption.any (·.proof.strength == .allOutcomes) ||
       (Compose.compareScript? ready unsafeRevWork.left unsafeRevWork.right revTDZ).isSome then
-    throw (IO.userError "accepted the rightward six-tick TDZ discrepancy")
+    throw (IO.userError "hid the rightward six-tick TDZ discrepancy")

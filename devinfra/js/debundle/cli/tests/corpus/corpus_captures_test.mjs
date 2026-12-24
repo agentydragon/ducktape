@@ -252,7 +252,28 @@ test("a counter advances past local calls that read promised built-ins", async (
   for (const api of [await import(entry), await importOutput()]) {
     assert.deepEqual({ ...api }, { angle: Math.PI / 2, least: Math.min, first: 1, calls: 1 });
   }
-  runSpec("captures_promised_reads", { equivalence: "all-outcomes", modules, expected: 1 });
+});
+
+test("without the promise, a counter advances past local calls only up to a stop", async () => {
+  const { entry, importOutput } = runSpec("captures_promised_reads", {
+    equivalence: "up-to-stop",
+    modules: ["counter.yaml", "reads.yaml"],
+  });
+  const failure = new Error("min");
+  const min = Object.getOwnPropertyDescriptor(Math, "min");
+  Object.defineProperty(Math, "min", {
+    configurable: true,
+    get() {
+      throw failure;
+    },
+  });
+  try {
+    for (const load of [() => import(entry + "?throws"), () => importOutput()]) {
+      await assert.rejects(load, (error) => error === failure);
+    }
+  } finally {
+    Object.defineProperty(Math, "min", min);
+  }
 });
 
 for (const source of ["direct", "alias", "computed", "called", "callback"]) {
@@ -269,3 +290,58 @@ for (const source of ["direct", "alias", "computed", "called", "callback"]) {
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
   });
 }
+
+function aheadOfHost(source, options) {
+  const suffix = source === "registered" ? "_registered" : "";
+  return runSpec("captures_ahead_of_host", {
+    equivalence: "up-to-stop",
+    entry: source + ".mjs",
+    config: suffix ? "registered.yaml" : "config.yaml",
+    modules: ["state", "first", "start"].map((name) => name + suffix + ".yaml"),
+    ...options,
+  });
+}
+
+test("a call that updates private state advances past a host call", async () => {
+  const { entry, importOutput } = aheadOfHost("entry");
+  const failure = new Error("host");
+  try {
+    globalThis.host = () => {
+      throw failure;
+    };
+    for (const load of [() => import(entry + "?throws"), () => importOutput()]) {
+      await assert.rejects(load, (error) => error === failure);
+    }
+    globalThis.host = () => 5;
+    // The failed output import cached its rejected modules, so check a fresh copy.
+    const again = aheadOfHost("entry");
+    for (const { start, first } of [await import(again.entry), await again.importOutput()]) {
+      assert.deepEqual({ start, first }, { start: 5, first: { id: 1 } });
+    }
+  } finally {
+    delete globalThis.host;
+  }
+});
+
+for (const [source, reason] of [
+  ["alias", "the host receives the object it writes"],
+  ["chain", "the host reaches the object through another object"],
+  ["closure", "the host receives a closure over the object"],
+  ["registered", "an earlier host call received a closure over the object"],
+  ["reader", "the host may run a function that reads the binding it writes"],
+  ["writer", "the host may run a function that writes the binding it reads"],
+  ["result", "the host may read its result"],
+  ["throws", "it throws"],
+]) {
+  test(`a call cannot advance past a host call when ${reason}`, () => {
+    const { verdict } = aheadOfHost(source, { expected: 1 });
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  });
+}
+
+test("a built-in read cannot advance past a host call that may replace it", () => {
+  for (const flags of [[], assuming]) {
+    const { verdict } = aheadOfHost("builtin", { expected: 1, flags });
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  }
+});

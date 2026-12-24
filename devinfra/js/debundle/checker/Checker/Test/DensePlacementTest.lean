@@ -66,7 +66,8 @@ public def main : IO Unit := do
   let .exchanged _ none (.machine checkpoint) ← IO.ofExcept (checkLinkedMove moved.promises pair true)
     | throw (IO.userError "missed the installed dense block")
   discard <| IO.ofExcept (checkpoint.branch World.probe [] 128 none)
-  if (checkLinkedMove [] pair true).isOk then throw (IO.userError "accepted without native iteration")
+  if (checkLinkedMove [] pair true).toOption.any (·.proof.strength == .allOutcomes) then
+    throw (IO.userError "accepted all outcomes without native iteration")
 
   let graph ← copies "ys"
   let liftB : MoveOperation :=

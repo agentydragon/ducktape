@@ -10,6 +10,7 @@ import Checker.Machine.Factory
 import Checker.Machine.FreshEnum
 import Checker.Machine.NestedArray
 import Checker.Machine.NullReceiver
+import Checker.Machine.Unreached
 public import Checker.Machine.PathArray
 public import Checker.Host.Rotation
 public import Checker.Projected.Stop
@@ -52,25 +53,14 @@ theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : L
     let G := fun g => ¬ keep g
     Away r (fun _ => False) A ∧ Runs G r (u.id+1) ∧
       ReachFrame G r (fun _ => False) [] A (FlowSafe A) (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  let A := fun x => visibleToCall keep x = true
-  let G := fun g => ¬ keep g
-  have away : Away r (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro x allowed eq
-    exact (of_decide_eq_true allowed) (eq.symm ▸ hidden)
-  refine ⟨away,⟨fun eq => inside (eq.symm ▸ hidden),inside⟩,?_⟩
-  have frames := machineFrames (W := w) (G := G) (n+2) away
-    (by intro a h; exact decide_eq_true h.2)
-    (by intro a h; exact decide_eq_true h.2)
-    (by intro i; simp [A,visibleToCall,HeapNode.addr,nonroot])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp roots
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) supported n] at frame
-  exact frame
+  intro A G
+  have same : A = MachineUnreached.Reached G := by
+    funext x; simp [A, G, visibleToCall, MachineUnreached.Reached]
+  have covers : MachineUnreached.Covers G u :=
+    ⟨nonroot, inside, fun x mem => of_decide_eq_true (List.all_eq_true.mp roots x mem), supported⟩
+  rw [same]
+  exact ⟨MachineUnreached.away (not_not_intro hidden), covers.runs (not_not_intro hidden),
+    covers.frame (not_not_intro hidden) n w⟩
 
 /-- The delayed actions' regions and direct captures depend only on
 the linked rows. Keep them when a new action invalidates a heap frame. -/
@@ -259,6 +249,9 @@ declaration. Share both the traversal and its independent closure check. -/
 structure Proposal (s : State World.probe) (peers : List LinkedUnit) where
   visible : Std.HashSet Nat
   check : Thunk (Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)))
+
+def Proposal.frame? {s peers} (p : Proposal s peers) : Option (AllocationFrame s peers) :=
+  p.check.get.map fun ⟨closed⟩ => ⟨p.visible,closed⟩
 
 /-- Resume a traversal at the same checkpoint. Both inputs are hints.
 Only checking the result against the entire index and store can certify it. -/

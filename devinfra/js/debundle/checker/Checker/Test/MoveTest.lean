@@ -601,8 +601,10 @@ private def testSpreadPlacement : IO Unit := do
     have _same := checkpoint.before World.probe [] fuel
     let .fuel := beforeJobs World.probe [] fuel moved.layout.installed
       | throw (IO.userError "spread completed before its first allocation")
-  if (moveIn (← graphSource text) request).isOk then
-    throw (IO.userError "moved an installed spread without native iteration")
+  -- A replaced iterator may throw or call back, but it cannot reach the discarded array.
+  let unpromised ← IO.ofExcept (moveIn (← graphSource text) request)
+  unless unpromised.layout.proof.strength == .upToStop do
+    throw (IO.userError "wrong strength for an installed spread without native iteration")
   let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
   let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
   let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))

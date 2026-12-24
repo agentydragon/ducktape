@@ -124,6 +124,15 @@ private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : Sta
   let scopes := Thunk.mk fun _ => roots
   let declaration := Thunk.mk fun _ => declaration? work ps s row
   let mut onMiss := cache
+  let plan := Thunk.mk fun _ => roots.map fun index => match cache with
+    | .allocation saved => saved.proposal
+    | .growing seen todo => index.resume s seen todo
+    | _ => index.propose s
+  if let some row := completes? s row then
+    if let some envelope := plan.get then
+      if let some ⟨h,next⟩ := envelope.frame?.bind (row.ahead? ps) then
+        return fun _ => ⟨h.across,.allocation next⟩
+      if !(cache matches .reading _) then onMiss := .growing envelope.visible []
   -- A failed extension clears both the index and the frame. Keep the
   -- declaration lazy in that case and still try the single-call rules.
   if let (.decl _ _ init, some index) := (row.stmt, roots) then
@@ -134,18 +143,15 @@ private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : Sta
       if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
         return fun _ => ⟨h,.reading kept⟩
     if allocationCandidate init || declaration.get.isSome then
-      let plan := match cache with
-        | .allocation saved => saved.proposal
-        | .growing seen todo => index.resume s seen todo
-        | _ => index.propose s
-      if let some finish := prepareAllocation? ps s pending row (Thunk.mk fun _ => some plan) (some scope) then
+      let some envelope := plan.get | throw onMiss
+      if let some finish := prepareAllocation? ps s pending row (Thunk.mk fun _ => some envelope) (some scope) then
         return fun _ =>
           let ⟨h,next⟩ := finish ()
           ⟨h.across,.allocation next⟩
       if let some decl := declaration.get then
-        if let some ⟨h,next⟩ := localWindow? decl plan then
+        if let some ⟨h,next⟩ := localWindow? decl envelope then
           return fun _ => ⟨h,.allocation next⟩
-      onMiss := .growing plan.visible []
+      onMiss := .growing envelope.visible []
   let some h := commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
     | throw onMiss
   return fun _ => ⟨h,.unchecked⟩

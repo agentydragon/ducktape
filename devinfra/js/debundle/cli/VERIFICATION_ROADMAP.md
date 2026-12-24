@@ -449,6 +449,14 @@ alone could miss.
   and refuse a `Math.min` read after the program replaces it directly, through an
   alias, with a computed key, in a local function or in a callback.
   Audit `checker_machine_footprint_axioms_test`.
+- [Moving a summarized row ahead of host calls](ALGORITHM.md#ahead-of-host-calls):
+  run `corpus_captures_test`. A call that updates private state may move ahead of a
+  host call, whether that call returns or throws. Refuse it when the host reaches
+  the object directly, through another object, through a closure or through one an
+  earlier call received, when a callback reads or writes the binding, when the
+  callback reads the result, when the row throws, and when it reads a built-in the
+  callback replaces, also with `--host-promise`. Audit
+  `rotation_observation_axioms_test` and `machine_unreached_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
