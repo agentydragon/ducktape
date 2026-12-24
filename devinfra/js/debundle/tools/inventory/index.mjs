@@ -46,6 +46,7 @@ function sourceUnits(code, spans) {
       bytes,
       bindings: [],
       refs: [],
+      writes: [],
       owner: null,
     };
   });
@@ -79,11 +80,17 @@ function indexReferences(units, spans, moduleScope) {
     if (!providers.size) continue;
     for (const ordinal of providers) units[ordinal].bindings.push(variable.name);
     const readers = new Set();
+    const writers = new Set();
     for (const ref of variable.references) {
-      if (ref.isRead()) readers.add(ordinalAt(spans, ref.identifier.start));
+      // eslint-scope also reports declaration initializers as writes.
+      if (ref.init) continue;
+      const ordinal = ordinalAt(spans, ref.identifier.start);
+      if (ref.isRead()) readers.add(ordinal);
+      if (ref.isWrite()) writers.add(ordinal);
     }
     const edge = { name: variable.name, providers: [...providers] };
     for (const ordinal of readers) units[ordinal].refs.push(edge);
+    for (const ordinal of writers) units[ordinal].writes.push(edge);
   }
 }
 

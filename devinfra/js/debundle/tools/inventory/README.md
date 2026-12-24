@@ -47,6 +47,21 @@ jq --argjson i 2 '.units as $u | $u[$i] |
    refs: [.refs[] | {name, candidates: [.providers[] | $u[.] | {ordinal, owner, bindings}]}]}' inventory.json
 ```
 
+## Keep writers with their bindings
+
+For `let state; function set(value) { state = value; }`, unit 1 writes
+`state` without reading it. Moving just the setter would turn its target
+into a read-only import. Plan to move units 0 and 1 together. List writer
+and provider pairs to inspect before proposing a split.
+
+```sh
+jq '.units as $u | $u[] as $writer | $writer.writes[] |
+  .name as $name | .providers[] | $u[.] as $provider |
+  select($writer.ordinal != $provider.ordinal) |
+  {name: $name, writer: $writer.ordinal, writerOwner: $writer.owner,
+   provider: $provider.ordinal, providerOwner: $provider.owner}' inventory.json
+```
+
 ## Interpretation
 
 - `units[i]` is source ordinal `i`. The statement index and any variable
@@ -63,11 +78,12 @@ jq --argjson i 2 '.units as $u | $u[$i] |
   coverage. A placement preview is still a preview. The tool rejects
   provisional, rejected and partial verdicts and checks ordinal bounds and
   duplicates. These checks cannot detect every stale source/verdict pair.
-- `refs` records direct lexical reads of module bindings, including imports
-  and deferred bodies. Repeated declarations of the same binding give
-  multiple candidate ordinals. Write-only uses, unresolved globals and
-  property names supply no edges. Acorn and eslint-scope can differ from
-  Debundle's native parser and checker.
+- `refs` records lexical reads of module bindings. `writes` records assignments
+  to those bindings, excluding declaration initialization. An update like
+  `x++` appears in both lists. A property mutation like `x.key = 1` only
+  reads `x`. Both lists cover imports and deferred bodies, omit unresolved
+  globals and give all candidate ordinals for repeated declarations.
+  Acorn and eslint-scope can differ from Debundle's native parser and checker.
 - `providers` ranks unclaimed declarations by the total bytes of distinct
   other unclaimed executable units that read them, then by source ordinal.
   A reader using several bindings from one declaration counts once. This

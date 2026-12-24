@@ -80,12 +80,30 @@ test("rank distinct unclaimed reader bytes, excluding shadowing, property names,
 test("retain all declaration candidates and distinguish assignments from reads", () => {
   const result = inventory("var x=1, y=0; var x; y=x; x++;", source);
   assert.deepEqual(result.units[3].refs, [{ name: "x", providers: [0, 2] }]);
+  assert.deepEqual(result.units[3].writes, [{ name: "y", providers: [1] }]);
   assert.deepEqual(result.units[4].refs, result.units[3].refs);
+  assert.deepEqual(result.units[4].writes, result.units[4].refs);
   assert.deepEqual(
     result.providers.map((p) => p.ordinal),
     [0, 2, 1]
   );
   assert.equal(result.movedBytes, 0);
+});
+
+test("identify deferred binding assignments without counting write-only uses as readers", () => {
+  const code = `
+    let state = 0, box = {};
+    function set(value) { state = value; ({ state } = box); }
+    function other(state) { state = 1; box.state = 2; }
+  `;
+  const { units, providers } = inventory(code, source);
+  assert.deepEqual(
+    units.map((u) => u.writes),
+    [[], [], [{ name: "state", providers: [0] }], []]
+  );
+  assert.deepEqual(units[2].refs, [{ name: "box", providers: [1] }]);
+  assert.deepEqual(providers[0], { ordinal: 1, readerBytes: units[2].bytes + units[3].bytes, readers: [2, 3] });
+  assert.deepEqual(providers[1], { ordinal: 0, readerBytes: 0, readers: [] });
 });
 
 test("refuse provisional or mismatched ownership instead of silently marking units unclaimed", () => {
