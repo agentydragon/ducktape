@@ -525,3 +525,30 @@ for (const [config, reason] of [
     assert.match(verdict.reason, reason);
   });
 }
+
+test("a startup prefix reads the catchall's private cell before and after initialization", async () => {
+  const { entry, importOutput } = runSpec("bindings_prefix_rest");
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual(Object.keys(api), ["early", "read"]);
+    assert.equal(api.early, undefined);
+    assert.equal(api.read(), 5);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.equal(startup.read, (await importOutput()).read);
+  assert.equal((await importOutput("main/rest.mjs")).late, 5);
+});
+
+test("reversing the requests would initialize the captured var before the early read", () => {
+  const { verdict } = runSpec("bindings_prefix_rest", { config: "reversed.yaml", expected: 1 });
+  assert.equal(verdict.refusal.blocker, "schedule-proof");
+});
+
+test("leaving the private cell in the entry would add a public export", () => {
+  const { verdict } = runSpec("bindings_prefix_rest", { config: "inline.yaml", expected: 1 });
+  assert.equal(verdict.refusal.blocker, "export-mismatch");
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(
+    verdict.refusal.missingDependencies.map(({ binding }) => binding),
+    ["late"]
+  );
+});

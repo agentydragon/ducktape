@@ -1,0 +1,2 @@
+through_match: "const early = read();"
+imports: [{ module: rest }]

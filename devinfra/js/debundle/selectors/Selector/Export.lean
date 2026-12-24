@@ -492,6 +492,31 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
   return location ++ binding.getD "" ++ exported.getD ""
 
+/-- Expand explicit prefixes after all point claims, before assigning residual
+slots or determining which owners need files. Imports are whole statements,
+even when their neighbors split into several source units. -/
+def claimPrefix (source : Source.Index) (info : EntityInfo) (endpoint : Nat)
+    (units : Array PlacementUnit) : Except String (Array PlacementUnit) := do
+  let where_ := s!"{info.logicalModule}: through_match"
+  let mut units := units
+  for ordinal in [:endpoint + 1] do
+    let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
+    let statement ← statementIndex source ⟨ordinal⟩
+    let some node := source.byStatement[statement]?.bind (·[0]?) |
+      throw s!"{where_}: source unit {ordinal} has no statement"
+    if let .import_ _ := node.item then
+      if ordinal == endpoint then
+        throw s!"{where_}: static import at unit {ordinal} cannot end a startup prefix"
+      if row.owner.isSome then
+        throw s!"{where_}: static import at unit {ordinal} must stay in the source module"
+      continue
+    match row.owner with
+    | none => units := units.set! ordinal { row with owner := some info.placementModule }
+    | some owner =>
+      unless owner == info.placementModule do
+        throw s!"{where_}: startup prefix conflicts at unit {ordinal}, already claimed by {owner}"
+  return units
+
 def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (table : Resolution.DecisionTable)
     (infos : Array EntityInfo)
@@ -501,10 +526,13 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
   unless entities.size == infos.size do
     throw "selector placement entity and metadata counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
+  let mut prefixes : Array (EntityInfo × Nat) := #[]
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
+    if info.selectorKind == .throughMatch && info.targets.size != 1 then
+      throw s!"{info.logicalModule}: through_match requires one endpoint"
     if let some conflict := collisions[entityIndex]? then
       let peer := infos[conflict.peer]!.describeTarget 0
       throw s!"{info.describeTarget 0} shares a resolved source unit with {peer}; cannot export canonical placement"
@@ -512,6 +540,8 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
       match decision with
       | .resolved place _ =>
         let target := info.targets[position]!
+        if info.selectorKind == .throughMatch then
+          prefixes := prefixes.push (info, place.unit.toNat)
         let mut unit ← match units[Selector.Source.SourceUnitOrdinal.toNat place.unit]? with
           | some unit => pure unit
           | none => throw s!"selector place references missing source-unit ordinal {Selector.Source.SourceUnitOrdinal.toNat place.unit}"
@@ -531,6 +561,8 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"{info.describeTarget position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
         throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
+  for (info, endpoint) in prefixes do
+    units ← claimPrefix source info endpoint units
   -- Assign only unclaimed executable slots. A target may already own explicit
   -- claims, including readable names, and still receives just one move.
   if let some (owner, slots) := catchall then

@@ -157,6 +157,15 @@ public def main : IO Unit := do
   check (throughChunk.ownership.units.map (·.owner) == throughPlacement.ownership.units.map (·.owner))
     "resolveChunk did not preserve through_match prefix ownership"
 
+  let withRest (input : ChunkProgram) : ChunkProgram := { input with
+    mode := .catchallFile "rest"
+    modules := input.modules.push { path := "rest", spec := { imports := some #[] } }
+    importOrder := input.importOrder.push "rest"
+  }
+  let split ← IO.ofExcept (resolveChunk (withRest throughInput))
+  check (split.ownership.units.map (·.owner) == #[some "startup", some "startup", some "rest", some "rest"])
+    "the catchall took a split declarator from the prefix"
+
   let importedCall : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource
       "const ready = true; import { log } from './vendor.js'; log(ready);")).program
@@ -165,6 +174,11 @@ public def main : IO Unit := do
   let called ← IO.ofExcept (resolveChunk importedCall)
   check (called.ownership.units.map (·.owner) == #[some "startup", none, some "startup"])
     "through_match must preserve the import between a declaration and its use"
+
+  let exhausted ← IO.ofExcept (resolveChunk (withRest importedCall))
+  check (exhausted.ownership.units.map (·.owner) == #[some "startup", none, some "startup"] &&
+      exhausted.ownership.owners == ["startup"] && exhausted.imports == [("startup", [])])
+    "a prefix spanning all executable units retained an empty catchall or moved the import"
 
   let importEnd : ChunkProgram := { throughInput with
     program := (← IO.ofExcept (NativeJs.resolveSource "const early = 0; import './effect.mjs';")).program
@@ -213,3 +227,6 @@ public def main : IO Unit := do
     importOrder := #["startup", "other"]
   }
   check (!(resolveOutput conflict).isOk) "accepted a through_match prefix conflicting with another owner"
+  let .error why := resolveOutput { conflict with mode := .catchallFile "other" }
+    | throw (IO.userError "a prefix overwrote an explicit claim made by the catchall owner")
+  check (why.contains "startup prefix conflicts at unit 0, already claimed by other") why

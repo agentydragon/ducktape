@@ -584,6 +584,12 @@ for the remaining intrinsic capture proofs.
 `corpus_bindings_test` checks helper closure and startup prefixes across
 static imports. Check the emitted edges and initialization order, then omit
 the provider, drop a side-effect request or run the prefix too early.
+[The prefix and catchall fixture](fixtures/cli/bindings_prefix_rest/config.yaml)
+checks an early read of a later `var` and a second read after reassignment.
+Reversing the requests must fail the schedule check. Leaving the private
+cell in the entry must fail the public export check.
+`checker_selector_resolution_e2e_test` checks split declarators, an empty
+catchall across an import and a conflicting explicit catchall claim.
 `checker_selector_readback_test` rejects a moved import or a missing prefix
 declaration. Audit `Checked.prefixRow` with `selector_resolution_axioms_test`.
 Keep `selector_resolution_test` and `selector_readback_axioms_test` for the

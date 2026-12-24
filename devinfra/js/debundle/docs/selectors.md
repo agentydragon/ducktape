@@ -74,6 +74,18 @@ Keep the original side-effect requests in `chunk_imports`. If a moved
 statement reads an imported binding, include its provider in the startup
 module's `imports` too. See the [startup fixture](../cli/fixtures/cli/bindings_prefix_import/config.yaml).
 
+With `catchall_file`, the prefix is claimed first. The catchall receives
+only the remaining unclaimed executable units. An explicit selector on the
+catchall module still conflicts if it claims a unit in another owner's prefix.
+
+A closure in the prefix can capture a later private binding. Leaving the
+binding in the entry would require adding a public export. In the
+[catchall example](../cli/fixtures/cli/bindings_prefix_rest/config.yaml),
+`startup` imports the binding from `rest`, and `rest` imports `startup`
+for its effects. The entry requests `rest` first so the cycle evaluates
+`startup` before `rest` initializes the binding. Check the actual request
+order against the source program.
+
 Missing or ambiguous matches, and prefixes that overlap units claimed by a
 different module, fail closed. The selector does not depend on generated
 binding names.
