@@ -36,17 +36,17 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
       graph.val.layout.installed graph.val.startupDisplay) :
       StartupEntry context false graph.val.checked.program context.normalStartup
   | staged (graph : ReportedGraph context) (selected : context.deployment.startup? = none)
-      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
       (read : ∃ files input initial ops tree,
-        CertifiedPublication input initial graph.val ops tree (output.val.decode keys emptyMap files)) :
+        CertifiedPublication input initial graph.val ops tree (output.val.decode keys emptyMap staticResolve files)) :
       StartupEntry context true output.val.program context.normalStartup
   | replay (graph : ReportedGraph context) {d : WindowDeployment} (selected : context.deployment.startup? = some d)
       (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
         graph.val.templates graph.val.startupDisplay)
-      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (both : ∃ files, let actual := output.val.decode keys emptyMap files
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
+      (both : ∃ files, let actual := output.val.decode keys emptyMap staticResolve files
         (∃ input initial ops tree, CertifiedPublication input initial graph.val ops tree actual) ∧ startup.Verified actual) :
-      StartupEntry context true output.val.program (startup.report (output.val.decode keys emptyMap) (by
+      StartupEntry context true output.val.program (startup.report (output.val.decode keys emptyMap staticResolve) (by
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
@@ -64,8 +64,8 @@ structure EquivalentPublication (input : GraphInput) (initial final : GraphState
 
 inductive PreviewEntry (context : CheckContext) : Bool → CoreJS.Program → Strength → Prop where
   | staged (graph : ReportedGraph context) (mode : context.goal.skipStartup = true)
-      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
-      (files : ∃ files, let actual := output.val.decode keys emptyMap files
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
+      (files : ∃ files, let actual := output.val.decode keys emptyMap staticResolve files
         graph.val.PublishedPreview actual ∧ ((context.goal == .equivalence) = true →
           ∃ input initial ops tree, EquivalentPublication input initial graph.val ops tree actual)) :
       PreviewEntry context true output.val.program graph.val.layout.strength
@@ -110,6 +110,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let output := graphOutput input state parts
   let absentKeys := input.absentKeys
   let emptyMap := input.emptyMap
+  let staticResolve := input.staticResolve
   let layout := output.val
   let machine := report.preview.get
   let ⟨required⟩ ← show IO (PLift ((sink.goal == .equivalence) = true →
@@ -126,21 +127,21 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     sink.goal.skipStartup = true → machine.isSome = true → state.PublishedPreview actual
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.goal.skipStartup actual → post actual) :
-      IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
+      IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap staticResolve files
         (sink.goal.skipStartup = false → ∃ tree, CertifiedPublication input initial state accepted tree actual) ∧ post actual) ×
         Option { level : Strength // PreviewEntry sink.toCheckContext true layout.program level }) := do
-    let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap sink.frameMap
+    let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap staticResolve sink.frameMap
       (StageEvidence state sink.goal.skipStartup selection post previewPost)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
-          simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap,
+          simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap, staticResolve,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨agreed, verified, verify verified, fun mode hit =>
           (mode ▸ verified).publishPreview (machine.get hit).agreement⟩
     let preview := if mode : sink.goal.skipStartup then
       if hit : machine.isSome then
         some (show { level : Strength // PreviewEntry sink.toCheckContext true layout.program level } from
-          ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap (by
+          ⟨state.layout.strength, .staged checked mode output absentKeys emptyMap staticResolve (by
             obtain ⟨tree, _, evidence⟩ := both
             have saved := evidence.retained mode hit
             refine ⟨layout.restoredFiles tree, saved, ?_⟩
@@ -170,16 +171,16 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     let startup ← state.boundedDeploymentStartup d sink.budgetMs source (machine.bind PreviewProof.family?)
     let (⟨published⟩, preview) ← stage startup.Verified fun read => startup.readback read.decoded
     return ⟨layout.program, preview, fun strict =>
-      ⟨startup.report (layout.decode absentKeys emptyMap) (by
+      ⟨startup.report (layout.decode absentKeys emptyMap staticResolve) (by
         obtain ⟨files, _, verified⟩ := published
         exact ⟨files, verified⟩),
-        .replay checked selectedDeployment startup output absentKeys emptyMap (by
+        .replay checked selectedDeployment startup output absentKeys emptyMap staticResolve (by
           obtain ⟨files, read, verified⟩ := published
           exact ⟨files, ⟨input, initial, accepted, read strict⟩, verified⟩)⟩⟩
   | none =>
     let (⟨published⟩, preview) ← stage (fun _ => True) fun _ => trivial
     return ⟨layout.program, preview, fun strict =>
-      ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
+      ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap staticResolve (by
         obtain ⟨files, read, _⟩ := published
         exact ⟨files, input, initial, accepted, read strict⟩)⟩⟩
 

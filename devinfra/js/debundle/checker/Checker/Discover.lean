@@ -17,9 +17,9 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
     (standIns : Bool) (sources absentKeys : List String)
-    (emptyMap := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
+    (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
     IO GraphInput := do
-  let mut result : GraphInput := { absentKeys, emptyMap, profile }
+  let mut result : GraphInput := { absentKeys, emptyMap, staticResolve, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -32,7 +32,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
     let reading ← if names.isEmpty then pure none
-      else some <$> startReadModules root names collectConstructorOffsets
+      else some <$> startReadModules root names collectConstructorOffsets staticResolve
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root summarized
     let cancel := do

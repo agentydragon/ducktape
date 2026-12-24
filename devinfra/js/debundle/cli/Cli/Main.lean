@@ -88,7 +88,7 @@ private def runOne (flagged : Flags) (args : List String)
         flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
-  let { keepGoing, host, emptyMap, .. } := flagged
+  let { keepGoing, host, emptyMap, staticResolve, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
@@ -112,6 +112,7 @@ private def runOne (flagged : Flags) (args : List String)
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
+    let fields := if staticResolve then fields ++ [("staticImportMetaResolve", .bool true)] else fields
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -157,6 +158,8 @@ private def runOne (flagged : Flags) (args : List String)
     emit (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence)))
     return if refusedAny then 2 else 0
   try
+    if staticResolve && flagged.goal != .equivalence then
+      throw (IO.userError "--static-import-meta-resolve requires --equivalence-only")
     if let .nodeVm _ := deployment then
       unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
         throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
@@ -199,7 +202,7 @@ private def runOne (flagged : Flags) (args : List String)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises emptyMap entry (outDir.getD work) work tree chunkModules standIns
+        runAuthored promises emptyMap staticResolve entry (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -244,8 +247,8 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
-          record
+        runSource promises emptyMap staticResolve sourcePath out work requests standIns keepGoing flagged.maxImportDepth
+          refusal guarantees record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []
@@ -305,6 +308,8 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
 /-- Keep the loaded graph alive for one JSONL session. The ready event commits
 to the entry and all of its transitive dependencies. -/
 private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
+  if flagged.staticResolve then
+    throw (IO.userError "--static-import-meta-resolve is unavailable with --repl")
   unless replSettingsAllowed flagged do
     throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
   let path : System.FilePath := entry

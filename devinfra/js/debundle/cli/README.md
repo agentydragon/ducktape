@@ -1421,12 +1421,33 @@ module, including inside a function or class printed from its source. The
 reparsed output must lower to the same requests, and its syntax must match
 the original's with each specifier read as the path it requests.
 
-A unit that passes `import.meta.url` to `new URL` stays in its source module,
+By default a unit that passes `import.meta.url` to `new URL` stays in its source module,
 including when the call is inside a function. JavaScript evaluates the base
 argument even for an absolute URL. A replacement constructor can observe the
 module filename, and module code can assign to `import.meta.url` before the read.
 See [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) and
 [Meta Properties](https://tc39.es/ecma262/#sec-meta-properties).
+
+With `--equivalence-only --static-import-meta-resolve`, a direct
+`import.meta.url` read can move. For example, moving a function from
+`entry.mjs` to `lib/setup.mjs` changes the read to
+`import.meta.resolve("../entry.mjs")`. This preserves the base argument even
+if a replacement URL constructor inspects it. The checker requires every
+metadata use in the source module to be a direct, nonoptional, read-only
+`.url` access. It checks the relative path and reparses the emitted call as
+the original module's URL observation, with the same machine budget.
+
+The flag asserts a deployment contract, recorded as
+`staticImportMetaResolve: true` in the verdict. Use it only when:
+
+- Original and emitted trees have the same canonical base URL. Each original
+  path keeps its exact effective URL. There are no redirects, query strings,
+  fragments, import maps or custom loaders.
+- Native `import.meta.resolve` synchronously returns the canonical URL for
+  each generated relative request without throwing or producing side effects.
+
+The checker verifies paths within the tree. It cannot check the server's
+mapping of paths to URLs or the runtime's resolver implementation.
 
 `--browser-empty-import-map` lets a unit move with an option-free literal bare
 request such as `import("@fixture/diagram")`. Use it for a native browser whose

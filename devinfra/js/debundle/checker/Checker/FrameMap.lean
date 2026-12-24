@@ -48,7 +48,7 @@ private def digest (source : String) : Json :=
 Both constructor inventories are read from physical text. The restored ordered
 syntax must agree before lexical occurrences can be paired. -/
 def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List String)
-    (program : CoreJS.Program) (readback : Readback) (restored : ESTree.Files) : IO Json := do
+    (program : CoreJS.Program) (readback : Readback) (restored : ESTree.Files) (staticResolve := false) : IO Json := do
   let mut byPath : Std.HashMap String (Array Nat) := {}
   for (name, global) in original.paths.zipIdx do
     byPath := byPath.insert name ((byPath.getD name #[]).push global)
@@ -93,7 +93,7 @@ def build (parts : List OutputPart) (original : OriginalUnits) (pinned : List St
         let some origin := original.paths[id]? |
           throw (IO.userError s!"{name}: missing original constructor unit path {id}")
         unless emittedSites.size == toSites.size &&
-            CoreJS.LinkedInput.sameSiteSyntax orig.item emit.item origin name do
+            CoreJS.LinkedInput.sameSiteSyntax orig.item emit.item origin name staticResolve do
           throw (IO.userError s!"{name}: cannot pair constructor occurrences in original unit {id}")
         let fromName := declarationName reread
         let toName := declarationName orig

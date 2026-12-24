@@ -48,7 +48,7 @@ private def audit (input : GraphInput) (initial : GraphState) (proposed : Progra
   unless tree.writtenImports.get? writer == some ["initial"] do throw "missing imported write"
   if (ConstructedOutput.checkNoWrittenImports tree.writtenImports).isOk then throw "write gate accepted"
   let decoded := ConstructedOutput.decodeConstructedOutput tree.files proposed input.profile
-    (some (GraphRealization.originals input)) (GraphRealization.pinned input) [] input.absentKeys input.emptyMap
+    (some (GraphRealization.originals input)) (GraphRealization.pinned input) [] input.absentKeys input.emptyMap input.staticResolve
   let actual ← decoded
   if (ConstructedOutput.checkDecodedOutput decoded proposed).isOk then throw "raw readback matched"
   let assignment ← PlacementIntent.replay initial.before input.widths [move]

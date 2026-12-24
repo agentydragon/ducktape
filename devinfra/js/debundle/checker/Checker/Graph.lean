@@ -204,8 +204,9 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
         literalOrigin := input.literalOrigin
         standIn := input.standIns.contains file.name
         absent, emptyMap := input.emptyMap
+        staticResolve := input.staticResolve
         selectionRows := if input.repeatSelections then
-          some (SelectionRows.prepare file.nodes ⟨file.name, input.emptyMap⟩ absent) else none }
+          some (SelectionRows.prepare file.nodes ⟨file.name, input.emptyMap, input.staticResolve⟩ absent) else none }
     parts := parts.push part
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
@@ -607,8 +608,8 @@ theorem GraphInput.push_sources {input next : GraphInput} {file}
       next.files = input.files.push (file, original, sites) := by
   simp only [GraphInput.push, bind, Except.bind, pure, Except.pure] at pushed
   repeat' first | contradiction | split at pushed
-  cases pushed
-  exact ⟨rfl, _, _, rfl⟩
+  all_goals cases pushed
+  all_goals exact ⟨rfl, _, _, rfl⟩
 
 /-- The selective and whole-module paths both record the requested name. -/
 theorem GraphInput.pushStandIn_sources {input next : GraphInput} {name summary deps}

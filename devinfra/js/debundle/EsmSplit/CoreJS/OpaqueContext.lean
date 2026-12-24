@@ -109,8 +109,9 @@ private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned :
     (site : SuperSite) (n : Node) : Option ContextFailure := Id.run do
   if let .expr e := n then
     if (ModuleInput.absentImportMetaKey? q.absent e).isSome then return none
-  if let (some _, .expr e) := (q.location, n) then
-    if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e then
+  if let (some location, .expr e) := (q.location, n) then
+    if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e ||
+        (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) then
       return none
   match n with
   | .expr .this_ =>

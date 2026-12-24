@@ -1100,6 +1100,12 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       throw "unsupported optional call"
     let lower := linkedExprScoped cx scope (.fixed "")
     let args := arguments.toList
+    if let some location := cx.location then
+      if location.staticResolve then
+        if let some target := ModuleInput.resolvedMetaTarget location.path e then
+          -- Under the static resolver contract, this literal resolves back to the
+          -- original module URL. Model it as the same opaque host read as import.meta.url.
+          return .host s!"import.meta.url {target}"
     if profile == .browserPage then
       if let .member { object := .identifier owner, property := .identifier method, .. } := callee then
         if owner.binding == some .global && (ESTreeName.identifier owner).toOption == some "Array" &&

@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--host-promise", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
+    parser.add_argument("--static-import-meta-resolve", action="store_true")
     goal = parser.add_mutually_exclusive_group()
     goal.add_argument("--placement-only", action="store_true")
     goal.add_argument("--equivalence-only", action="store_true")
@@ -42,6 +43,8 @@ def main() -> None:
     command = [str(args.debundle), f"--renames={args.renames}"]
     if args.frame_map:
         command.append("--frame-map")
+    if args.static_import_meta_resolve:
+        command.append("--static-import-meta-resolve")
     if args.equivalence_only:
         command.append("--equivalence-only")
     elif args.placement_only:

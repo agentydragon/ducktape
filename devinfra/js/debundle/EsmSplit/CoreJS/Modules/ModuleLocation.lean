@@ -71,6 +71,25 @@ partial def importMetaSealed (keys : List String) (n : ESTree.Node) : Bool :=
   | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
   | _ => rest
 
+/-- Every metadata access in `n` is a direct, nonoptional, read-only
+`import.meta.url` read. In particular, the metadata object cannot escape and
+code cannot change the URL before a deferred read. -/
+partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
+  let rest := n.children.all importMetaUrlSealed
+  match n with
+  | .expr (.member m) =>
+    if importMeta m.object then
+      !m.optional && match m.property with
+        | .identifier p => p.name == "url"
+        | _ => false
+    else rest
+  | .expr (.assign _ left _) => !targetsImportMeta left && rest
+  | .expr (.update _ _ (.member m)) | .expr (.unary .delete (.member m)) => !importMeta m.object && rest
+  | .expr e => !importMeta e && rest
+  | .pattern p => !targetsImportMeta p && rest
+  | .stmt (.forIn (.pattern p) ..) | .stmt (.forOf _ (.pattern p) ..) => !targetsImportMeta p && rest
+  | _ => rest
+
 /-- The keys among `keys` that no module code can add to the metadata object of the module made of `nodes`
 (`importMetaSealed`). -/
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
@@ -97,7 +116,9 @@ partial def unresolved (absent : List String) (location : ModuleInput.Location) 
   match n with
   | .expr e =>
     if (ModuleInput.literalImportTarget location.path e).isSome ||
-        (ModuleInput.literalImportSpecifier e).any location.rejects || ModuleInput.isImportMetaUrl e ||
+        (ModuleInput.literalImportSpecifier e).any location.rejects ||
+        ModuleInput.isImportMetaUrl e ||
+        (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) ||
         (stopAtUnresolvedLiterals && (ModuleInput.literalImportSpecifier e).isSome) ||
         (ModuleInput.absentImportMetaKey? absent e).isSome then false
     else e matches .importCall .. || importMeta e || n.children.any (fun c => unresolved absent location c stopAtUnresolvedLiterals)
@@ -114,7 +135,9 @@ partial def readsImportMeta (absent : List String) (n : ESTree.Node) : Bool :=
 when the emitter can rebase each request to the same path, or the browser's empty import map guarantees its
 rejection from any referrer. -/
 def relocatable (absent : List String) (location : ModuleInput.Location) (n : ESTree.Node) : Bool :=
-  dependent absent n && !readsImportMeta absent n && !unresolved absent location n
+  dependent absent n &&
+    (!readsImportMeta absent n || (location.staticResolve && importMetaUrlSealed n)) &&
+    !unresolved absent location n
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :

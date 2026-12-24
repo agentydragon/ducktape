@@ -46,13 +46,13 @@ def pinned (input : GraphInput) : List String := input.files.toList.map fun (fil
 def physical (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodePhysical (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap
+    input.absentKeys input.emptyMap input.staticResolve
 
 @[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap
+    input.absentKeys input.emptyMap input.staticResolve
 
 /-- A body rank counts only executable statements. The slot indexes the
 physical declaration units, including import and export metadata. -/
@@ -72,8 +72,8 @@ def Located (initial final : GraphState) (owner : String) (physical logical : Ar
     initial.locateUnitSource (.ofNat id) = .ok original ∧
     original.module = site.source ∧ original.ordinal = site.ordinal ∧
     physical[site.slot]? = some shown ∧ logical[site.slot]? = some restored ∧
-    LinkedInput.sameSiteSyntax (displayed final original) shown.item site.source owner = true ∧
-    LinkedInput.sameSiteSyntax original.node.item restored.item site.source owner = true
+    LinkedInput.sameSiteSyntax (displayed final original) shown.item site.source owner (initial.parts.any (·.staticResolve)) = true ∧
+    LinkedInput.sameSiteSyntax original.node.item restored.item site.source owner (initial.parts.any (·.staticResolve)) = true
 
 def locate (initial final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
     (slots : Array Nat) (id rank : Nat) :
@@ -92,9 +92,9 @@ def locate (initial final : GraphState) (owner : String) (physical logical : Arr
       match unwrapped : physical[slot]?, recovered : logical[slot]? with
       | some shown, some restored =>
         let .isTrue printed := (inferInstance : Decidable
-            (LinkedInput.sameSiteSyntax (displayed final original) shown.item original.module owner = true)) |
+            (LinkedInput.sameSiteSyntax (displayed final original) shown.item original.module owner (initial.parts.any (·.staticResolve)) = true)) |
           throw s!"{owner}: slot {slot} differs from the requested display of {original.module} unit {original.ordinal.toNat}"
-        if same : LinkedInput.sameSiteSyntax original.node.item restored.item original.module owner = true then
+        if same : LinkedInput.sameSiteSyntax original.node.item restored.item original.module owner (initial.parts.any (·.staticResolve)) = true then
           return ⟨⟨original.module, original.ordinal, slot⟩, start, kept, position,
             original, shown, restored, origin, rfl, rfl, unwrapped, recovered, printed, same⟩
         else throw s!"{owner}: slot {slot} differs from {original.module} unit {original.ordinal.toNat}"
@@ -152,7 +152,7 @@ structure Checked (input : GraphInput) (initial final : GraphState) (tree : Read
 Changing a wrapper before comparison must not silently change this theorem. -/
 theorem Checked.rawDecoded {input initial final tree} (h : Checked input initial final tree) :
     ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
-      input.profile (some (originals input)) (pinned input) [] input.absentKeys input.emptyMap =
+      input.profile (some (originals input)) (pinned input) [] input.absentKeys input.emptyMap input.staticResolve =
       .ok final.checked.program := h.decoded
 
 /-- Physical writer evidence is indexed by the same readback for the full

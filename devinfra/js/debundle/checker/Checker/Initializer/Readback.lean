@@ -117,7 +117,7 @@ private def lower (state : GraphState) (part : GraphPart) (name : String) (nodes
     (ids : List Nat) (original : LinkedInput.OriginalUnits) : Except String CoreJS.Module :=
   LinkedInput.parseLinkedModuleWithOrdinals name nodes ids .openWorldReferences (some original)
     (pinned := name == part.file.name) (absentKeys := HostPromise.importMetaAbsentKeys state.promises)
-    (emptyMap := part.emptyMap)
+    (emptyMap := part.emptyMap) (staticResolve := part.staticResolve)
 
 /-- Validate the retained source identities and glue, then check the two actual
 linked schedules. The resulting context retains the accepted readback for the

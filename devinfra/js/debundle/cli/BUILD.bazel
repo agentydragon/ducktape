@@ -1512,6 +1512,13 @@ _CLI_FIXTURE_DATA = _PARSE_DATA + [
 ]
 
 js_test(
+    name = "static_import_meta_resolve_test",
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/static_import_meta_resolve/**"]),
+    entry_point = "tests/corpus/corpus_static_import_meta_resolve_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "cyclic_entry_rows_test",
     data = _CLI_FIXTURE_DATA + ["//devinfra/js/debundle/checker:cyclic_entry_rows_runner"] + glob(["fixtures/cli/realizability_init/**"]),
     entry_point = "tests/publication/cyclic_entry_rows_test.mjs",
