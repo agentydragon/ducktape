@@ -45,8 +45,7 @@ const (
 	testMetadata = "mcp_client_metadata: {url: \"https://actions.test/oauth/client-metadata.json\", client_name: Test}\n"
 )
 
-var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
-	svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI)
+var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI)
 
 // violatedRules is the rule IDs config.proto's protovalidate rules report for schemaBase plus document.
 func violatedRules(t *testing.T, document string) []string {
@@ -111,8 +110,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name, document, rule string
 	}{
-		{"orchestration without session_dispatcher", orchestrationGroup +
-			svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_dispatcher"},
+		{"orchestration without session_dispatcher", orchestrationGroup, "settings.session_dispatcher"},
 		{
 			"orchestration in another namespace", strings.Replace(orchestration, "namespace: test-agentplane", "namespace: other-test", 1),
 			"settings.orchestration_namespace",

@@ -354,13 +354,12 @@ class Actions(Construct):
             else None
         )
         dispatcher_peer = None
-        history_peer = None
         delegated_dispatcher_peer = None
         delegated_history_peer = None
         groups = dict(props.action_groups)
         if props.orchestration_v1 is not None:
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
-            dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
+            dispatcher_peer = _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
         if service_groups:
             groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_actions(env))))
         dispatcher_delegation = session_dispatcher_delegation_enabled(env) or (
@@ -410,7 +409,6 @@ class Actions(Construct):
                         github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS
                     ),
                     session_dispatcher=dispatcher_peer,
-                    history_service=history_peer,
                     thread_service=(
                         _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
                         if props.threads is not None

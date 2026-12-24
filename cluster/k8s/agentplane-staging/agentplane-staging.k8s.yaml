@@ -13708,15 +13708,6 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
       request_timeout: 15s
-    history_service:
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 15s
     session_delegation_dispatcher:
       target: sessions.agentplane-staging.svc.cluster.local:8080
       tls:

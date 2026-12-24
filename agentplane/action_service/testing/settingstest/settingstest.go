@@ -59,7 +59,6 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 		if executor := group.GetExecutor(); executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
 			settings.PolicyNamespace = new(executor.GetNamespace())
 			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
-			settings.HistoryService = peer("test-history:8080", "history-ingress")
 		}
 	}
 	return settings, protosettings.Validate(settings)
