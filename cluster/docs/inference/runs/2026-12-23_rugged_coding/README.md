@@ -1464,3 +1464,42 @@ does not cover this specific llama.cpp build or KV cache.
 | -------------------------------------------- | -------------: | ------------------------------------------------------------------ |
 | `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`        | 15,686,273,440 | `ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91` |
 | `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` |  1,883,980,192 | `f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2` |
+
+### 01:50–01:52 · Qwen4 with reasoning
+
+Use the resident 139,264-position configuration and switch to
+`--reasoning auto`. Preserve the reasoning field as recommended by
+[Qwen](https://huggingface.co/Qwen/Qwen4-35B-A3B#thinking-control).
+Startup took 14.57 s. In the direct tool check the first 192 tokens
+of input yielded reasoning at 2.70 s and tool output at 4.93 s. The
+result request reused 237 of 261 tokens, with reasoning at 0.95 s
+and visible output at 2.69 s. The structured call and result parsed.
+
+This run overlapped the Muse download. The server processed 16,395
+prompt tokens but the pressure guard stopped it before a complete
+decode. Full PSI reached 25.67%, with 4.86 GiB available. Keep the
+earlier 16k throughput measurements labeled thinking off.
+
+### 01:53–01:54 · Flint router check
+
+[PR #27688](https://github.com/agentydragon/ducktape/pull/27688) adds
+`RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline`.
+Keep it experimental. The allocation includes a 32,768-token output
+budget. The effective compaction threshold may be lower. The
+server defaults follow [Recursive's sampling guidance](https://huggingface.co/RecursiveSI/flint-v1.1#recommended-generation-settings).
+The temperature-zero timing requests override the server defaults.
+All twelve Nix profile checks passed. Built the preset, provisioner
+test and both launchers. Checked router-only visibility, model IDs,
+reasoning replay field, budgets and previous default.
+
+Start the exact Nix b13676 command on an isolated port with the new
+blob path pointed at the verified file. The previous nine preset
+sections remained byte-identical. All ten models started unloaded.
+Loading by alias produced reasoning at 20.64 s, the first tool call
+at 21.61 s and the expected response to the synthetic result. Only
+Flint was loaded. The fresh 4,066-token prompt took 16.44 s to first
+output at 20.55 tokens/s. The next request reused 4,161 of 4,280
+tokens and took 1.89 s at 10.41 tokens/s. Peak GPU active was
+16.09 GiB and full PSI reached 17.41%. This slower sample overlapped
+the background download. Verified all models unloaded after the
+check. The system service was left alone.
