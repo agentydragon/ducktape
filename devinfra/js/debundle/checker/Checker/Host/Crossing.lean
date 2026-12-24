@@ -60,14 +60,15 @@ private def crossingLaws (ps : List HostPromise) (peers : List LinkedUnit)
       exact rest w hw d n (by omega)⟩⟩
 
 private def acrossCall? (ps : List HostPromise) (call : LinkedUnit) (s : State World.probe)
-    (row : LinkedUnit) (tryAllocation := true) : Option (Across ps s [call] row) := do
+    (row : LinkedUnit) (intrinsics : Thunk (Intrinsics ps) := Thunk.mk fun _ => .none)
+    (tryAllocation := true) : Option (Across ps s [call] row) := do
   if let some h := advance? ps s call row tryAllocation then
     return ⟨h.ticks,h.next,fun w _ => h.run w,by
       intro w hw d n enough
       have one := h.rows w hw d n enough
       rw [cons _ row, M.bind_apply, h.run w d n enough] at one
       exact one⟩
-  let h ← dependentWrite? ps s none call row
+  let h ← dependentWrite? ps s call intrinsics row
   return ⟨h.ticks,{s.assign h.dest h.value with region := 0},
     fun w hw d n enough => h.step w hw d n enough,
     fun w hw d n enough => writeRows h w hw d n enough []⟩
@@ -433,13 +434,9 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
       Thunk.mk fun _ => declaration? work ps s row) :
     Option (Across ps s pending row) := do
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
-    | [call] => do
-      if let some move := acrossCall? ps call s row tryAllocation then return move
-      let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
-      let h ← methodWrite? kept s call row
-      return ⟨h.ticks, {s.assign h.dest h.value with region := 0},
-        fun w hw d n enough => h.step w (admit w hw) d n enough,
-        fun w hw d n enough => writeRows h w (admit w hw) d n enough []⟩
+    | [call] => acrossCall? ps call s row (Thunk.mk fun _ =>
+        let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps
+        ⟨HostPromise.intrinsics kept,fun w hw => HostPromise.intrinsics_worlds (admit w hw)⟩) tryAllocation
     | _ => none
   if let some a := single pending then return a
   -- Both declaration frames start at the same checkpoint, even when the

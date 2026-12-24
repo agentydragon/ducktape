@@ -1607,6 +1607,7 @@ lean_proof_test(
     name = "property_read_footprint_axioms_test",
     modules = ["EsmSplit.CoreJS.Footprint.PropertyReadFootprint"],
     required_theorems = [
+        "CoreJS.hasProp_own",
         "CoreJS.localWithObjects_inRegion_commute",
         "CoreJS.SeesObjects.observeAbsent",
         "CoreJS.SeesObjects.readOwnData",

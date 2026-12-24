@@ -1210,7 +1210,6 @@ lean_library(
         ":checker_machine_prefix",
         ":checker_machine_regexp",
         ":checker_machine_string_append_placement",
-        ":checker_record_rotation",
     ],
 )
 
@@ -3396,6 +3395,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_machine_stable_intrinsic",
         "//devinfra/js/debundle:corejs_own_data_read",
         "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle:corejs_property_read_footprint",
         "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
@@ -3429,6 +3429,7 @@ lean_proof_test(
         "Debundle.Checker.MachineProjection.Reads.declarationBudget",
         "Debundle.Checker.MachineProjection.Reads.member",
         "Debundle.Checker.MachineProjection.Reads.named",
+        "Debundle.Checker.MachineProjection.Reads.presence",
         "Debundle.Checker.MachineProjection.destination?",
         "Debundle.Checker.MachineProjection.directBinary?",
         "Debundle.Checker.MachineProjection.intrinsic?",
@@ -4462,7 +4463,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Host/Rotation.lean"],
     module_system = True,
-    deps = [":checker_record_rotation"],
+    deps = [
+        ":checker_machine_base_class",
+        ":checker_record_rotation",
+    ],
 )
 
 lean_proof_test(
@@ -4482,10 +4486,8 @@ lean_library(
     srcs = ["Checker/RecordRotation.lean"],
     module_system = True,
     deps = [
-        ":checker_joint_placement_machine",
         ":checker_machine_private_reset",
-        ":checker_reached_record",
-        "//devinfra/js/debundle:corejs_property_read_footprint",
+        ":checker_machine_projection",
     ],
 )
 
@@ -4493,13 +4495,8 @@ lean_proof_test(
     name = "record_rotation_axioms_test",
     modules = ["Checker.RecordRotation"],
     required_theorems = [
-        "Debundle.Checker.RecordRotation.readBudget?",
-        "Debundle.Checker.RecordRotation.membership",
-        "Debundle.Checker.RecordRotation.hasOwn",
-        "Debundle.Checker.RecordRotation.readKeptField",
-        "Debundle.Checker.RecordRotation.readAfterStatement",
+        "Debundle.Checker.RecordRotation.keeps_kept",
         "Debundle.Checker.RecordRotation.writeAcross",
-        "Debundle.Checker.RecordRotation.readScale",
         "Debundle.Checker.RecordRotation.dependentWrite?",
     ],
     deps = [":checker_record_rotation"],

@@ -39,7 +39,7 @@ private theorem moveRead {s t : State World.probe} {env e v cs k}
   induction h with
   | literal lit => exact .literal lit
   | named bound live => exact .named bound ((same _ (by simp [operands, bound])).trans live)
-  | member => simp [supported] at shape
+  | member | missing | presence => simp [supported] at shape
   | direct mem _ => simp at mem
   | unary _ ok ih => exact .unary (ih shape same) ok
   | @binary a b x y op v l r i j left right ok ihl ihr =>
