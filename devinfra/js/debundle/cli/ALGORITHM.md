@@ -2976,14 +2976,27 @@ changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
 at 256 the checker reaches the change and refuses it. An incompatible
 prefix fails even at 8 steps.
 
-For `field(Bounds, key, value)`, a machine frame that protects the binding
-of `Bounds` cannot grant the call access to the whole lexical scope.
-[Save the first operand](../checker/Checker/Machine/ArgumentFrame.lean) after
-reading the callee. At eight steps or more the residual machine keeps
-the precise remaining budget, both saved values, and only the free names
-of the remaining arguments. A failing callee lookup still raises its own
-error. Access to the class object permits property updates; access to
-the outer cell through a closure or a later operand fails this frame.
+`const copy = source` can cross `keep(next(), source)`. The declaration
+already requires `source` to be initialized in the reached state, so the
+call does not have to read it to prove that. The difficulty is the
+call's scope. A machine frame treats every reachable cell as writable, so
+a frame that protects `source` cannot admit a scope that mentions it.
+[Shared reads](../checker/Checker/Machine/LexicalRead.lean) split the
+evaluation at each direct
+[GetValue](https://tc39.es/ecma262/#sec-getvalue) of a protected cell. All
+other work, including iterators, callbacks and throws, runs in a frame
+that fixes the cell, so the read returns the value from the start. The
+position of the read does not matter. A closure or assignment target
+that mentions the cell must fit the frame and is refused. So is a cell
+reachable through the heap or a queued job. Object literals and `typeof`
+that mention a protected binding are not analyzed yet.
+
+`acrossSharedReads?` in [Crossing](../checker/Checker/Host/Crossing.lean)
+applies this to any declaration whose own step finishes in the reached state.
+The bindings its initializer reads are the protected cells. The kind only
+matters to that step, through its write law. The
+[controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
+orders for each refusal and check that they differ.
 
 For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
 class declaration from the common prologue. Evaluate it at the front

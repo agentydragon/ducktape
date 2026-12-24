@@ -493,3 +493,25 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.equal(api.calls, 2);
   assert.equal(api.target, 1);
 });
+
+for (const entry of ["entry.mjs", "spread.mjs"]) {
+  test(`a copy can cross a call that reads its source after another effect in ${entry}`, async () => {
+    const split = runSpec("bindings_shared_read", { entry });
+    const { source } = await split.importOutput("main/pair.mjs");
+    const api = await split.importOutput();
+    assert.equal(api.copy, source);
+    assert.deepEqual(api.kept, [1, source]);
+    assert.equal(api.calls, 1);
+  });
+}
+
+test("a copy cannot cross a call whose earlier argument replaces its source", async () => {
+  const { entry, verdict } = runSpec("bindings_shared_read", {
+    entry: "writer.mjs",
+    config: "writer.yaml",
+    expected: 1,
+  });
+  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_moved_region_access");
+  const api = await import(entry);
+  assert.equal(api.copy.value, 2);
+});

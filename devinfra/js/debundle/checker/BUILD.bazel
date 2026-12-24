@@ -18,8 +18,6 @@ test_runner(
     deps = [
         ":checker_discover",
         ":checker_graph",
-        ":checker_machine_argument_frame",
-        ":checker_machine_read_argument",
         ":checker_rotation_observation",
         "//devinfra/js/debundle:corejs_machine",
         "//devinfra/js/debundle:corejs_undefined_call",
@@ -2599,42 +2597,6 @@ lean_proof_test(
     deps = [":checker_machine_arguments"],
 )
 
-lean_library(
-    name = "checker_machine_read_argument",
-    testonly = False,
-    srcs = ["Checker/Machine/ReadArgument.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_initializer",
-        ":checker_machine_scope_check",
-        ":checker_machine_sites",
-        "//devinfra/js/debundle:corejs_machine_argument_read",
-        "//devinfra/js/debundle:corejs_state_match",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_read_argument_axioms_test",
-    modules = ["Checker.Machine.ReadArgument"],
-    required_theorems = [
-        "Debundle.Checker.MachineReadArgument.Checked.captured",
-        "Debundle.Checker.MachineReadArgument.Checked.captured_frame",
-        "Debundle.Checker.MachineReadArgument.Checked.frame",
-        "Debundle.Checker.MachineReadArgument.Checked.raised",
-        "Debundle.Checker.MachineReadArgument.Checked.run",
-        "Debundle.Checker.MachineReadArgument.Checked.statement",
-        "Debundle.Checker.MachineReadArgument.Checked.statement_frame",
-        "Debundle.Checker.MachineReadArgument.alias_commute",
-        "Debundle.Checker.MachineReadArgument.alias_local",
-        "Debundle.Checker.MachineReadArgument.alias_replay",
-        "Debundle.Checker.MachineReadArgument.arguments",
-        "Debundle.Checker.MachineReadArgument.commute",
-        "Debundle.Checker.MachineReadArgument.enter",
-        "Debundle.Checker.MachineReadArgument.enterFuel",
-    ],
-    deps = [":checker_machine_read_argument"],
-)
-
 executable_test(
     name = "writer_order_test",
     src = "Checker/Test/WriterOrderTest.lean",
@@ -2643,13 +2605,6 @@ executable_test(
         "//devinfra/js/debundle:corejs_machine",
         "//devinfra/js/debundle:corejs_state_match",
     ],
-)
-
-executable_test(
-    name = "machine_read_argument_test",
-    src = "Checker/Machine/Test/ReadArgumentTest.lean",
-    module_system = True,
-    deps = [":checker_machine_read_argument"],
 )
 
 lean_library(
@@ -4395,7 +4350,6 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_host_rotation",
-        ":checker_machine_argument_frame",
         ":checker_machine_exchange",
         ":checker_machine_schedule",
         ":checker_projected_stop",
@@ -4438,6 +4392,36 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_lexical_read",
+    testonly = False,
+    srcs = ["Checker/Machine/LexicalRead.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_scope_check",
+        "//devinfra/js/debundle:corejs_machine_call_isolation",
+        "//devinfra/js/debundle:corejs_machine_entry_frame",
+        "//devinfra/js/debundle:corejs_machine_resume_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_lexical_read_axioms_test",
+    modules = ["Checker.Machine.LexicalRead"],
+    required_theorems = [
+        "Debundle.Checker.MachineLexicalRead.checkStmt",
+        "Debundle.Checker.MachineLexicalRead.statement",
+    ],
+    deps = [":checker_machine_lexical_read"],
+)
+
+executable_test(
+    name = "shared_read_test",
+    src = "Checker/Host/Test/SharedReadTest.lean",
+    module_system = True,
+    deps = [":checker_host_crossing"],
+)
+
+lean_library(
     name = "checker_host_crossing",
     testonly = False,
     srcs = ["Checker/Host/Crossing.lean"],
@@ -4449,6 +4433,7 @@ lean_library(
         ":checker_machine_collection",
         ":checker_machine_division",
         ":checker_machine_freeze",
+        ":checker_machine_lexical_read",
         ":checker_machine_symbol",
         "//devinfra/js/debundle:corejs_host_write_filter",
     ],
@@ -4479,7 +4464,7 @@ lean_proof_test(
     name = "rotation_observation_axioms_test",
     modules = ["Checker.RotationObservation"],
     required_theorems = [
-        "Debundle.Checker.HostRotation.firstArgument",
+        "Debundle.Checker.HostRotation.acrossSharedReads?",
         "Debundle.Checker.HostRotation.PeerRoots.extend?",
         "Debundle.Checker.HostRotation.PeerRoots.resume",
         "Debundle.Checker.HostRotation.PeerRoots.check?",
@@ -10730,28 +10715,6 @@ lean_proof_test(
         "Debundle.Checker.MachineFuelBoundary.startup",
     ],
     deps = [":checker_machine_fuel_boundary"],
-)
-
-lean_library(
-    name = "checker_machine_argument_frame",
-    testonly = False,
-    srcs = ["Checker/Machine/ArgumentFrame.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_read_argument",
-        "//devinfra/js/debundle:corejs_machine_call_isolation",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_argument_frame_axioms_test",
-    modules = ["Checker.Machine.ArgumentFrame"],
-    required_theorems = [
-        "Debundle.Checker.MachineReadArgument.Checked.rest_frame",
-        "Debundle.Checker.MachineReadArgument.effect_frame",
-        "Debundle.Checker.MachineReadArgument.statement_effect",
-    ],
-    deps = [":checker_machine_argument_frame"],
 )
 
 lean_library(
