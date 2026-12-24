@@ -205,6 +205,7 @@ async def gateway_stack(
                 actions_delegation=actions_delegation(
                     "/agentplane.history_service.HistoryService",
                     "GetSessionSummary",
+                    "ListSessionTurns",
                     "ReadSessionEvents",
                     "FollowSession",
                     "ReadThreadEntities",
