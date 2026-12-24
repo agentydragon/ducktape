@@ -124,8 +124,12 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 		return nil, nil, err
 	}
 	turnOpen := false
-	for _, started := range []*eventlogpb.EventEntry{modelTurn, turn} {
-		if started == nil || (started == modelTurn && modelTurn == turn) {
+	starts := []*eventlogpb.EventEntry{turn}
+	if modelTurn != turn {
+		starts = append(starts, modelTurn)
+	}
+	for _, started := range starts {
+		if started == nil {
 			continue
 		}
 		add(started)
@@ -140,7 +144,9 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 			return nil, nil, err
 		}
 		add(end)
-		turnOpen = started == turn && end == nil
+		if started == turn {
+			turnOpen = end == nil
+		}
 	}
 	continued = map[string]uint64{}
 	if turn != nil {

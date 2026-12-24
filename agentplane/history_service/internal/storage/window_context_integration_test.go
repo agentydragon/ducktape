@@ -83,6 +83,11 @@ func TestWindowContextCarriesTheStateAViewNeedsAtItsStart(t *testing.T) {
 	appendEntries(t, store, sessionID, observed(20, &eventpb.Event{Observation: &eventpb.Event_HarnessLost{HarnessLost: &eventpb.HarnessLost{}}}))
 	lost := readContext(t, store, sessionID, nil, &historypb.ViewFilter{WindowContext: true}, 20)
 	assertDeltaPage(t, "after the harness is lost", lost.Entries, lost.Cuts, []uint64{2, 3, 4, 5, 6, 9, 12, 13, 14, 15, 18, 20})
+
+	// The latest turn names its model.
+	appendEntries(t, store, sessionID, modelTurnStarted(21, "model-turn", "test-model-c"))
+	modelTurn := readContext(t, store, sessionID, nil, &historypb.ViewFilter{WindowContext: true}, 21)
+	assertDeltaPage(t, "in a turn naming its model", modelTurn.Entries, modelTurn.Cuts, []uint64{2, 3, 15, 18, 20, 21})
 }
 
 func TestPageReadsRejectWindowContext(t *testing.T) {
