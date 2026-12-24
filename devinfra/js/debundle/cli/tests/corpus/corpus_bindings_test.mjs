@@ -535,7 +535,7 @@ test("a static import after the startup prefix still evaluates before its moved 
 for (const [config, reason] of [
   ["missing.yaml", /startup\.mjs: imports: missing provider\.mjs/],
   ["no-effect.yaml", /missing effect\.mjs .*side-effect import/],
-  ["reordered.yaml", /move changes executable source order/],
+  ["reordered.yaml", /different machine thresholds or states after completed statements/],
 ]) {
   test(`a startup prefix still checks imported reads and side effects with ${config}`, () => {
     const { verdict } = runSpec("bindings_prefix_import", { chunks: startupChunks, config, expected: 1 });
