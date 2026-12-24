@@ -341,8 +341,9 @@ OpenCode field (`prompt`). The outgoing requests lacked those instructions.
 The first 4B message history matched the earlier trial byte for byte
 after JSON normalization. Treat both as repeats. The 4B again claimed
 to have added a file without using the tools. The 9B passed after 23
-requests in 357 s. Check that the [agent system field](https://opencode.ai/config.json)
-actually changes the outgoing messages on the next attempt.
+requests in 357 s. The [agent system field](https://opencode.ai/config.json)
+would be the relevant setting. The follow-up system instruction trials
+were dropped. The 4B model is out of contention for coding.
 
 With `--reasoning on --reasoning-budget 384` the original Qwen3.5 9B
 passed the JavaScript check in 30.79 s and the two-turn change in
@@ -432,3 +433,78 @@ contains a sparse n-gram lookup table with 20.5B entries in IQ4_NL
 (11.52 GB). Test CPU mapping with `-ot per_layer_token_embd=CPU` and
 measure actual reads. This is separate from caching the routed experts
 and from using an n-gram draft for speculative decoding.
+
+## 17:10–17:33 · Ornith in OpenCode
+
+Same 139,264 positions, Vulkan b13676, Q4_0 K/V, batch 512. The 9B
+Ornith GGUF passed the JavaScript check and the two-turn change with
+thinking off. The JavaScript program first failed twice on an undefined
+`Range`, then computed the right sum. Reusing the earlier assistant
+turns worked without a custom template. Request 8, the first on resume,
+reused 4,778 of 4,907 tokens and had 0.77 s TTFT.
+
+| Mode                                   | JavaScript                     | Edit and resume | Requests | Original checks | CLI checks |
+| -------------------------------------- | ------------------------------ | --------------: | -------: | --------------: | ---------: |
+| Thinking off                           | Correct after retries, 29.00 s |        130.28 s |       10 |             4/4 |        4/4 |
+| 384-token reasoning budget per request | Wrong sum, 21.05 s             |      1,155.62 s |       24 |             4/4 |        0/4 |
+
+The second row used the same reasoning replay and sampler as the
+bounded Qwen trial. It omitted the common multiples in the JavaScript
+probe. During the resumed change it confused `transform_jsonl` with
+`jsonl_transform` and spent several turns investigating the import.
+A broad search inside the isolated environment returned about 51 KB.
+Request 17 processed 21,826 new tokens and took 99.33 s to start
+reasoning and 132.44 s to the first visible output. The resulting CLI
+exited 1 on all inputs. Publishing a success based on the OpenCode
+process exit would have been wrong.
+
+The search also exposed paths to earlier fixture results in read-only
+Nix store copies of the repository. Treat this attempt separately.
+Subsequent agent runs mount only the relevant Nix runtime closures.
+A sandbox check found no existing copies of the target Python module.
+The three proposed system-instruction retries were canceled before
+launch. Continue with the stronger models and check the effect of
+limiting large tool outputs.
+
+## 17:33–17:35 · Bounded OpenCode tool output
+
+Use the non-thinking Ornith setup above. Write 1,200 lines to a synthetic
+build log, placing the only error and its incident ID on line 974.
+Require `cat build.log` as the first shell call, allow a follow-up
+search if truncated and require the exact ID. Both agents returned the
+correct ID. In both runs the initial prompt had 2,419 tokens and the
+second request reused 2,446 tokens.
+
+| OpenCode tool output                                 | First tool bytes | First new tokens | Follow-up                    | Total new tokens after tools |
+| ---------------------------------------------------- | ---------------: | ---------------: | ---------------------------- | ---------------------------: |
+| `{"tool_output":{"max_bytes":8192,"max_lines":200}}` |            8,366 |            1,750 | Targeted grep, 30 new tokens |                        1,780 |
+| Default                                              |           51,306 |           10,344 | None                         |                       10,344 |
+
+The tool output includes truncation markers. The smaller limit saved
+8,564 tokens (83%) at the cost of one additional tool call. Whole-session
+times were 42.08 s and 41.53 s. Concurrent builds and memory pressure
+affected the first run, which spent 19.35 s on initial prefill versus
+9.00 s for the same input later. Treat this as a context saving.
+The runtime queue now waits for competing memory pressure to subside
+before starting new throughput or depth tests.
+
+### Compaction budget
+
+[OpenCode 2.5.0's ceiling calculation](https://github.com/anomalyco/opencode/blob/v2.5.0/packages/core/src/session/compaction.ts#L1225-L1233)
+reserves the greater of 16,000 tokens and 15% rounded down for windows
+of at least 32,000 tokens with no buffer override. Assuming the advertised
+context is also the input window, these are the automatic ceilings before
+accounting for the initial system instructions and tool schemas.
+
+|  Window | Default ceiling |
+| ------: | --------------: |
+|  32,768 |          16,768 |
+|  65,536 |          49,536 |
+|  98,304 |          82,304 |
+| 131,072 |         111,412 |
+| 139,264 |         118,375 |
+| 163,840 |         139,264 |
+
+An advertised 128k profile can compact before a conversation reaches
+128k. Try 163,840 positions for the dense finalist and verify the
+server processes actual long inputs. Check the client separately.

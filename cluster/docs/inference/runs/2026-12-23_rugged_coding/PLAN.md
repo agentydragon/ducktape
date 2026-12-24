@@ -38,13 +38,13 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 17:16 PST                                                                                                                                 |
+| Original window | Work                                               | Progress at 17:40 PST                                                                                                                                 |
 | --------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                    |
 | Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Check the packaged build before deployment.                                     |
 | Hours 3–5       | Screen coding models                               | Started early. Ornith passed a two-turn task. MiniCPM5 and Qwen4 are downloading. Flint and MiMo are in the download queue.                           |
 | Hours 5–8       | Tune finalists                                     | In progress. Prefix reuse, KV, batch and power screens are in the log. Sparse placement and alternate weight quants remain open.                      |
-| Hours 8–11      | Qualify long history and actual OpenCode behavior  | Small resumed edits done. First long run queued for Ornith. The larger coding and compaction checks below remain open.                                |
+| Hours 8–11      | Qualify long history and actual OpenCode behavior  | Small resumed edits done. Bounded tool output checked. First long run queued for Ornith. The larger coding and compaction checks below remain open.   |
 | Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration. |
 
 ## Model coverage
@@ -57,8 +57,9 @@ first wave should answer a different question with each model.
   and a usable fallback. Check whether a template change fixes live
   resume without breaking tool parsing.
 - **Qwen3 4B Instruct 2507** tests the fastest installed option at 96k.
-  It twice failed to change files. Check one verified system instruction
-  override before ruling it out for the coding role.
+  **Eliminated for coding.** Twice it reported a change without touching
+  the files. Do not spend further runs on model-specific instructions
+  to compensate for basic failures to act.
 - **Ornith 1.5 9B Q4_K_M** tests whether further training improves agent
   behavior at the same memory cost. Prioritize a long-context run, then
   increase KV or weight precision if quality warrants it.
@@ -116,10 +117,10 @@ agent's permissions. Do not copy private sessions into the PR.
 - **Open** — diagnose a failing test in a larger tree, locate the relevant
   code and make coordinated edits. Continue after substantial history
   and verify earlier requirements still hold.
-- **Open** — compare normal launcher overhead with a slim local profile.
+- **Partly done** — the bounded tool-output probe saved 83% of the added tokens. Compare normal launcher overhead with a slim local profile.
   Measure tool schemas, skills, MCP definitions, startup history, title
   and auxiliary model calls, compaction thresholds and retained history.
-  Verify outgoing system instructions and reasoning fields. Avoid
+  Verify the actual tool list and reasoning fields. Avoid
   switching the single loaded model during ordinary work.
 - **Open** — test step and repetition limits, verify the daily edit and
   resume path, and retain an explicit selector for the previous model.
