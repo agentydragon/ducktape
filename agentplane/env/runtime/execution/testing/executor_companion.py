@@ -112,9 +112,12 @@ def executor_companion(
     else:
         listen, health_port = _reserve_ports()
         health_listen = f"127.0.0.1:{health_port}"
+    # The task cap counts the threads of both Go services and of a running Go command, and each exited command
+    # the native backend keeps unreaped for its process retention (30 s by default). A test can run dozens of
+    # commands inside that window.
     container = (
         LoggedContainer(debian_image, test_name="runner-executor-companion")
-        .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=64, user=f"{os.getuid()}:{os.getgid()}")
+        .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=512, user=f"{os.getuid()}:{os.getgid()}")
         .with_volume_mapping(str(tmp_path), str(tmp_path), mode="rw")
         .with_volume_mapping(str(execution_binary), "/execution-service", mode="ro")
         .with_volume_mapping(str(codex_binary.parent.parent), "/opt/codex", mode="ro")

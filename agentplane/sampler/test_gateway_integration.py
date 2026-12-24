@@ -422,8 +422,9 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             output = await run_cli(
                 "--json", *submission(group, name, arguments, title="Delegate through CLI", wait=True)
             )
-            (raw,) = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
-            receipt = Parse(raw, action_service_pb2.ActionRequest())
+            receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
+            assert len(receipts) == 1, output
+            receipt = Parse(receipts[0], action_service_pb2.ActionRequest())
             assert (receipt.action.group, receipt.action.name) == (group, name)
             assert receipt.caller_identity == sandbox.execution_identity
             assert receipt.state == state, receipt
