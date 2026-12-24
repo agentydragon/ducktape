@@ -119,7 +119,7 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	sentFrame := false
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
-		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.request.GetView().GetSkipSupersededDeltas())
+		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.request.GetView())
 		if err != nil {
 			err = failure(readCtx, err)
 		}
@@ -134,7 +134,7 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 			sentFrame = true
 		}
 		if len(page.Entries) > 0 {
-			response := &historypb.FollowSessionResponse{ThroughCursor: page.ThroughCursor, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: page.Entries}}}
+			response := &historypb.FollowSessionResponse{ThroughCursor: page.ThroughCursor, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: page.Entries, Cuts: page.Cuts}}}
 			if err := c.write(ctx, response); err != nil {
 				return err
 			}

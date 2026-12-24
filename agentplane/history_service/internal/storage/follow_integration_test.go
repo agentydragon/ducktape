@@ -16,7 +16,7 @@ import (
 
 func followPage(t *testing.T, store *Store, sessionID uuid.UUID, after uint64, kinds ...historypb.EventKind) FollowPage {
 	t.Helper()
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, after, kinds, true, false)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, after, kinds, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,9 @@ func TestFollowEntryBoundsAndFilteredCursor(t *testing.T) {
 	if len(empty.Entries) != 0 || empty.ThroughCursor != 260 {
 		t.Fatalf("filtered empty page: %+v", empty)
 	}
-	_, err := store.ReadFollowEntries(t.Context(), sessionID, math.MaxUint64, nil, true, false)
+	_, err := store.ReadFollowEntries(t.Context(), sessionID, math.MaxUint64, nil, true, nil)
 	assertError(t, err, ErrOutOfRange)
-	_, err = store.ReadFollowEntries(t.Context(), uuid.New(), 0, nil, true, false)
+	_, err = store.ReadFollowEntries(t.Context(), uuid.New(), 0, nil, true, nil)
 	assertError(t, err, ErrNotFound)
 }
 
@@ -187,15 +187,15 @@ func TestFollowMetadataReplaysLateCorrectionsWithBoundedPagination(t *testing.T)
 	if len(page.Settlements) != 2 || !proto.Equal(page.Settlements[0], settlements[0]) || !proto.Equal(page.Settlements[1], settlements[1]) {
 		t.Fatalf("follow settlements %v, want %v", page.Settlements, settlements)
 	}
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, 6, nil, true, false)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, 6, nil, true, nil)
 	if err != nil || len(page.Settlements) != 1 || !proto.Equal(page.Settlements[0], settlements[1]) {
 		t.Fatalf("settlements after completion 6: %v, error %v", page.Settlements, err)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, 10, nil, true, false)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, 10, nil, true, nil)
 	if err != nil || len(page.Settlements) != 0 {
 		t.Fatalf("settlements at or before the resume cursor: %v, error %v", page.Settlements, err)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, 0, nil, false, false)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, 0, nil, false, nil)
 	if err != nil || len(page.Settlements) != 0 {
 		t.Fatalf("excluded settlements: %v, error %v", page.Settlements, err)
 	}
@@ -214,14 +214,14 @@ func TestFollowPageBoundsSettlementsWhenKindsFilterOutCompletions(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, false)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Entries) != 0 || len(page.Settlements) != FollowSettlementsLimit || page.ThroughCursor != FollowSettlementsLimit {
 		t.Fatalf("bounded page: entries %d, settlements %d, through %d", len(page.Entries), len(page.Settlements), page.ThroughCursor)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, page.ThroughCursor, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, false)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, page.ThroughCursor, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, nil)
 	if err != nil || len(page.Entries) != 0 || len(page.Settlements) != 1 || page.ThroughCursor != FollowSettlementsLimit+1 {
 		t.Fatalf("remaining page: entries %d, settlements %d, through %d, error %v", len(page.Entries), len(page.Settlements), page.ThroughCursor, err)
 	}

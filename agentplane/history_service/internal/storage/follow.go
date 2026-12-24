@@ -27,7 +27,9 @@ var ErrOutOfRange = errors.New("cursor beyond committed history")
 // filtered out and entries accounted for by settlement/removal metadata. LastCursor is the committed
 // tail in the same snapshot, so equality with ThroughCursor means this page caught up.
 type FollowPage struct {
-	Entries       []*eventlogpb.EventEntry
+	Entries []*eventlogpb.EventEntry
+	// The bodies of Entries the view's budgets cut.
+	Cuts          []*historypb.BodyCut
 	Settlements   []*historypb.SettledDeltas
 	ThroughCursor uint64
 	LastCursor    uint64
@@ -45,6 +47,9 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 		if !validEventKind(kind) {
 			return 0, invalid("event kind")
 		}
+	}
+	if err := validView(request.GetView()); err != nil {
+		return 0, err
 	}
 	switch request.GetStart().(type) {
 	case *historypb.FollowSessionRequest_AfterCursor, *historypb.FollowSessionRequest_Tail:
@@ -75,9 +80,9 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 // reserves room for the response envelope and each repeated entry's wire header; an oversized
 // entry is returned alone. No database transaction is held while the caller sends the page.
 //
-// skipSuperseded drops deltas whose completion follows them at or before the snapshot's committed tail; through
-// cursors still cover them.
-func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements, skipSuperseded bool) (FollowPage, error) {
+// The view's skip_superseded_deltas drops deltas whose completion follows them at or before the snapshot's
+// committed tail; through cursors still cover them. Its budgets cut the page's bodies.
+func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements bool, view *historypb.ViewFilter) (FollowPage, error) {
 	var page FollowPage
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
@@ -111,7 +116,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
 			return err
 		}
-		if skipSuperseded {
+		if view.GetSkipSupersededDeltas() {
 			if page.Entries, err = newSupersession(tx, sessionID, page.LastCursor).drop(ctx, page.Entries); err != nil {
 				return err
 			}
@@ -155,7 +160,8 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 				page.Entries = entries
 			}
 		}
-		return nil
+		page.Cuts, err = cutBodies(ctx, tx, sessionID, view, page.Entries)
+		return err
 	})
 	return page, err
 }
