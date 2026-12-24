@@ -4174,7 +4174,6 @@ lean_library(
         ":checker_machine_freeze",
         ":checker_machine_symbol",
         "//devinfra/js/debundle:corejs_host_write_filter",
-        "//devinfra/js/debundle:corejs_machine_call_isolation",
     ],
     deps = [
         ":checker_host_footprint",
@@ -4219,7 +4218,6 @@ lean_proof_test(
         "Debundle.Checker.HostRotation.localWindow?",
         "Debundle.Checker.HostRotation.planWindow?",
         "Debundle.Checker.HostRotation.spread?",
-        "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",
         "Debundle.Checker.HostRotation.reordered?",
         "Debundle.Checker.HostRotation.series?",
@@ -7887,6 +7885,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_host_allocation",
+        ":checker_host_crossing",
         ":checker_host_footprint",
         ":checker_host_rotation",
         ":checker_machine_batch",

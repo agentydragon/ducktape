@@ -114,16 +114,13 @@ private def insert? {ps : List HostPromise} {s : State World.probe} {row : Linke
 /-- A supplier independent of the prefix can itself be discharged first,
 so the rows after it are compared in the state it leaves. -/
 private def supplied? {ps : List HostPromise} {ready : State World.probe} {owner : LinkedUnit}
-    (init : MachineCollection.Declaration ps ready owner) (pre : List LinkedUnit) {xs ys : List LinkedUnit}
+    {pre : List LinkedUnit} (init : Across ps ready pre owner) {xs ys : List LinkedUnit}
     (rest : Rotation ps init.next (pre ++ xs) (pre ++ ys)) :
-    Option (Rotation ps ready (pre ++ owner :: xs) (pre ++ owner :: ys)) := do
-  let .isTrue base := (inferInstance : Decidable (accessOk ready [] (outsideRegion (owner.id+1)) ∧
-    ready.region = 0 ∧ pre.all (MachinePrivateReset.safe (owner.id+1)))) | none
+    Rotation ps ready (pre ++ owner :: xs) (pre ++ owner :: ys) :=
   let ⟨cost,⟨run⟩⟩ := rest
-  return ⟨max init.ticks cost,⟨by
+  ⟨max init.ticks cost,⟨by
     intro w hw d n enough
-    have moved := window (first := owner) (n := n) pre (init.localStep w hw _) (init.step w hw d (n+2) (by omega))
-      (accessOk_outsideRegion base.1) (by constructor <;> simp [linkState]) base.2.1 base.2.2
+    have moved := init.move w hw d n (by omega)
     have step := run w hw d n (by omega)
     rw [MachineExchange.append _ pre, MachineExchange.append _ pre] at step
     rw [List.append_cons pre owner xs, List.append_cons pre owner ys,
@@ -134,8 +131,8 @@ private def supplied? {ps : List HostPromise} {ready : State World.probe} {owner
 /-- Check a single class and its alias without assuming any host facts. -/
 def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call save : LinkedUnit) :
     Option (Rotation [] ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
-  let init ← class? [] ready owner
-  supplied? init pre (← insert? (fun peers => (summarized? [] init.next peers save).map (·.across)) pre [call])
+  let init := (← summarized? [] ready pre owner).across
+  return supplied? init (← insert? (fun peers => (summarized? [] init.next peers save).map (·.across)) pre [call])
 
 /-- Only the last supplier before the peers can supply the bindings a row reads. -/
 private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
@@ -144,8 +141,8 @@ private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready 
   match split : pre.reverse with
   | [] => none
   | owner :: rev => do
-    let init ← declaration? work ps ready owner
-    let h ← supplied? init rev.reverse
+    let init ← commute? work ps ready rev.reverse owner
+    let h := supplied? init
       (← insert? (fun peers => (summarized? ps init.next peers row).map (·.across)) rev.reverse peers)
     return by
       have same := congrArg List.reverse split

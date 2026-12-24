@@ -127,22 +127,6 @@ theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Pr
   exact replayWindow (H := fun _ => True) pre loc init trivial (fun _ _ => rfl)
     (fun _ _ _ _ _ _ _ _ => trivial) away realm access roots root ok
 
-theorem window {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
-    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
-    (init : step (n+2) first s = .ok .normal t)
-    (access : Access [] (Outside (first.id+1)) s)
-    (roots : CheckpointRoots (Outside (first.id+1)) s)
-    (root : s.region = 0) (ok : pre.all (MachinePrivateReset.safe (first.id+1))) :
-    SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
-  refine framedWindow (G := fun _ => True) pre loc init ?_
-    (MachinePrivateReset.outsideRealm (Nat.succ_ne_zero _)) access roots root ?_
-  · exact ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩
-  intro u mem
-  have safe := List.all_eq_true.mp ok u mem
-  refine ⟨?_,MachinePrivateReset.statementFrame (Nat.succ_ne_zero _) safe n⟩
-  simp only [MachinePrivateReset.safe,Bool.and_eq_true,bne_iff_ne] at safe
-  exact ⟨safe.1.1,trivial⟩
-
 /-- One private declaration can cross a lookup that might stop. Only
 the returning branch continues with a common post-state. -/
 theorem Crossing.rows {s call first} (h : Crossing s call first) (w : World) (d : Display)
