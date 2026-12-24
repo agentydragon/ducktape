@@ -34,6 +34,8 @@ class ThreadSession extends Listeners {
   // Until History has the Session, its summary watch says when to look again.
   #stopWatch: (() => void) | null = null;
   #reading = false;
+  // Whether a summary changed while a read was out, which the read may predate.
+  #stale = false;
   #suspended = false;
   #closed = false;
 
@@ -73,16 +75,24 @@ class ThreadSession extends Listeners {
   }
 
   async #open(): Promise<void> {
-    if (this.#reading) return;
+    if (this.#reading) {
+      this.#stale = true;
+      return;
+    }
     this.#reading = true;
+    this.#stale = false;
     const signal = this.#opening.signal;
     try {
       const { listing, cacheAccount } = await this.#reads.listSessionTurns(this.#threadId, signal);
+      if (signal.aborted || this.#closed) return;
+      // A Session without Events is no thread yet, whatever its runner reports.
+      if (listing.throughCursor === 0n) return this.#awaitSession();
       const cache = await ThreadCache.open(cacheAccount, this.#threadId);
       const saved = (await cache?.read()) ?? null;
       if (signal.aborted || this.#closed) return;
       this.#stopWatch?.();
       this.#stopWatch = null;
+      window.clearTimeout(this.#retry);
       this.#attempts = 0;
       this.#set({
         window: new HistoryWindow(this.#threadId, this.#reads, cache, opening(listing, saved)),
@@ -96,6 +106,7 @@ class ThreadSession extends Listeners {
       this.#retry = window.setTimeout(() => void this.#open(), backoff(this.#attempts++));
     } finally {
       this.#reading = false;
+      if (this.#stale && this.#stopWatch !== null && !this.#suspended && !this.#closed) void this.#open();
     }
   }
 
