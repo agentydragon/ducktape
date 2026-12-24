@@ -251,9 +251,16 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		}
 		var state []*eventlogpb.EventEntry
 		if view.windowContext() {
-			var continued map[string]uint64
-			if state, continued, err = windowState(ctx, tx, sessionID, start); err != nil {
+			var turn *eventlogpb.EventEntry
+			if state, turn, err = windowState(ctx, tx, sessionID, start); err != nil {
 				return err
+			}
+			// The window continues each item started since the latest TurnStarted and still open at start.
+			continued := map[string]uint64{}
+			if turn != nil {
+				if continued, err = continuedItems(ctx, tx, sessionID, turn.GetCursor(), start); err != nil {
+					return err
+				}
 			}
 			for itemID, first := range continued {
 				if _, held := items[itemID]; !held {
