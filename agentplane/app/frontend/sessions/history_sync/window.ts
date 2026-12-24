@@ -94,7 +94,10 @@ export function opening(listing: ListSessionTurnsResponse, saved: SavedEvents | 
   let rows = 0n;
   let oldest = 0;
   for (; oldest < turns.length - 1; oldest++) {
-    rows += turns[oldest].counts.reduce((total, count) => (ROW_KINDS.has(count.kind) ? total + count.count : total), 0n);
+    rows += turns[oldest].counts.reduce(
+      (total, count) => (ROW_KINDS.has(count.kind) ? total + count.count : total),
+      0n
+    );
     if (rows >= OPEN_ROWS) break;
   }
   const older = turns.at(oldest + 1);

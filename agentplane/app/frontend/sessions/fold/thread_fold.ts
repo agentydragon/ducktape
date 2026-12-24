@@ -570,7 +570,12 @@ class FoldState {
   #complete(itemId: string, field: ItemField, text: string): ItemState {
     const item = this.#item(itemId);
     const held = this.bodies.get(bodyKey(field, item.cursor, item.id));
-    return this.#itemWrite(itemId, field, held?.text === text ? "" : text, held?.text === text ? Write.CONFIRM : Write.REPLACE);
+    return this.#itemWrite(
+      itemId,
+      field,
+      held?.text === text ? "" : text,
+      held?.text === text ? Write.CONFIRM : Write.REPLACE
+    );
   }
 
   // Appends to the owner's body within its generation, or replaces it with a new generation. An

@@ -58,8 +58,8 @@ class FakeHistory implements HistoryReads {
   readonly bodyReads: MessageInitShape<typeof ReadEventBodiesRequestSchema>[] = [];
   readonly streams: Stream[] = [];
   page: (request: ReadRequest) => MessageInitShape<typeof ReadSessionEventsResponseSchema> = () => ({});
-  bodies: (request: MessageInitShape<typeof ReadEventBodiesRequestSchema>) => Promise<ReadEventBodiesResponse> =
-    () => Promise.resolve(create(ReadEventBodiesResponseSchema));
+  bodies: (request: MessageInitShape<typeof ReadEventBodiesRequestSchema>) => Promise<ReadEventBodiesResponse> = () =>
+    Promise.resolve(create(ReadEventBodiesResponseSchema));
 
   listSessionTurns(): Promise<never> {
     throw new Error("a window does not list turns");
@@ -132,7 +132,12 @@ const SAVED: SavedEvents = { entries: [], cuts: [], start: "1", through: "100", 
 
 describe("opening", () => {
   it.each<{ name: string; turns: ReturnType<typeof turn>[]; saved: SavedEvents | null; expected: Opening }>([
-    { name: "a Session without turns opens whole", turns: [], saved: null, expected: { case: "follow", afterCursor: 0n } },
+    {
+      name: "a Session without turns opens whole",
+      turns: [],
+      saved: null,
+      expected: { case: "follow", afterCursor: 0n },
+    },
     {
       name: "a window opens where the turn before the ones filling a screen ended",
       turns: [turn(300, [[EventKind.ITEM_STARTED, 50]]), turn(200, [[EventKind.ITEM_STARTED, 50]]), turn(100, [], 180)],
@@ -159,7 +164,12 @@ describe("opening", () => {
     },
     {
       name: "a newest turn too long to show whole opens at its end",
-      turns: [turn(10, [[EventKind.ITEM_STARTED, 600], [EventKind.ITEM_COMPLETED, 600]])],
+      turns: [
+        turn(10, [
+          [EventKind.ITEM_STARTED, 600],
+          [EventKind.ITEM_COMPLETED, 600],
+        ]),
+      ],
       saved: null,
       expected: { case: "tail", through: 2000n },
     },
