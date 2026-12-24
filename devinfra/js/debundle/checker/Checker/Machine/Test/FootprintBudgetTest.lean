@@ -55,6 +55,9 @@ public def main : IO Unit := do
     .funDecl (.mk (.fixed "f") .normal false [] [] none), const "g" (arrow [.ret (.var "c")])]
   accept "records and arrays" [box, const "seen" (field "box"), const "list" (.arr [.var "seen", .num 2]),
     .expr (.assign (.member (.var "box") (.str "k")) (.num 3)), const "word" (.regexp ⟨"k", ""⟩)]
+  -- These need more steps than other statements get.
+  accept "long literals" [const "ones" (.arr (List.replicate 20000 (.num 1))),
+    const "pairs" (.arr (List.replicate 9000 (.arr [.unary .neg (.num 1), .num 2])))]
   accept "local calls" [counter, const "bump" (arrow [assign 1, .ret (.num 7)]), const "a" (.call (.var "bump") [])]
   accept "caught throw" [.tryCatch (.block [.throw (.num 1)]) (some "e") (.block [.expr (.var "e")])]
   accept "promised read" [const "min" least, const "a" (.num 1)] (uses := true)

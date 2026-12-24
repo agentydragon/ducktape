@@ -77,14 +77,37 @@ private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
       let mid := (low+high)/2
       if exhausts mid then boundary exhausts n mid high else boundary exhausts n low mid
 
-/-- Admits literals with thousands of elements. A statement that finishes
-earlier takes no longer for it. -/
+/-- Enough steps for most statements. One that finishes earlier takes no
+longer for it. -/
 private def limit := 65536
 
-/-- The number of steps to the end. -/
-private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option Nat := do
-  let (ran, left) ← (statement? answers limit u.env u.stmt (active s u)).run (work + limit)
-  if ran.outcome matches .fuel then none else return work + limit - left
+/-- The most steps for a long literal. The evaluation nests once per step:
+four million overflowed the stack. -/
+private def longest := 1048576
+
+/-- How many parts a literal has, at any depth. Only needs to grow with the
+data; other expressions count as one. -/
+private partial def size : Expr → Nat
+  | .arr es | .prim _ es => es.foldl (· + size ·) 1
+  | .obj ps => ps.foldl (fun n p => n + match p with | .init k v => size k + size v | _ => 1) 1
+  | .unary _ e | .spreadArg e => size e + 1
+  | .binary _ a b => size a + size b + 1
+  | _ => 1
+
+/-- The number of steps to the end. A literal too long for `limit` gets a
+bound for its size: an array element takes four steps and a field six. Other
+statements that reach `limit` probably never end. -/
+private def steps? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option Nat :=
+  within limit <|> do
+    let parts := match u.stmt with
+      | .decl _ _ e | .expr (.assign _ e) | .expr e => size e
+      | _ => 0
+    guard (limit < 8 * parts)
+    within (min longest (8 * parts))
+where
+  within (most : Nat) : Option Nat := do
+    let (ran, left) ← (statement? answers most u.env u.stmt (active s u)).run (work + most)
+    if ran.outcome matches .fuel then none else return work + most - left
 
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with

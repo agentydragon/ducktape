@@ -2585,6 +2585,10 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Summaries](#statement-footprints) now cover literals with more than 16,000
+elements, up to a cap of 1,048,576 steps. The step limit used to be the same
+for every statement.
+
 An interval whose static scan fails is now settled by one comparison of the
 [composed summaries](#statement-footprints) of its two orders. Before, each of its
 inversions was a separate proof, and each proof summarized the earlier rows of
@@ -3691,8 +3695,11 @@ A row that needs a lost value is summarized again with a symbol in its
 place. One more attempt is enough: a row that ran on the old value without
 inspecting it takes the same steps on a symbol.
 
-A literal can have thousands of elements, so fuel up to 65,536 is tried. An
-array of 16,000 elements fits. A longer literal has no summary.
+A summary follows a statement for up to 65,536 steps. A literal that needs
+more gets a second try, with a bound that grows with its size up to 1,048,576
+steps. An array element takes four steps, so about 260,000 fit. Endless code
+gets no second try. The cap keeps the evaluation, which nests once per step,
+from overflowing the stack.
 
 #### Facts about the prefix
 
