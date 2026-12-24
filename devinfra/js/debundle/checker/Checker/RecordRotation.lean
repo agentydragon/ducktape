@@ -51,7 +51,7 @@ def keeps (s : State World.probe) (u : LinkedUnit) (r : Nat) : Bool :=
 theorem keeps_kept {w : World} {d : Display} {s : State World.probe} {t : State w} {u : LinkedUnit} {r : Nat}
     {flow : Flow} (ok : keeps s u r) (n : Nat)
     (ran : CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) (linkState w d s) = .ok flow t) :
-    IsolatedInitializer.Kept r (linkState w d s) t := by
+    MachineUnreached.Kept r (linkState w d s) t := by
   simp only [keeps, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne] at ok
   obtain ⟨nz, ⟨safe, closed⟩ | ⟨⟨⟨other, roots⟩, supported⟩, closed⟩⟩ := ok
   · exact MachinePrivateReset.keptRow nz (accessOk_outsideRegion (s := linkState w d s) closed) safe n ran

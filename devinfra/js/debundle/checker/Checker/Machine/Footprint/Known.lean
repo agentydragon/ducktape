@@ -1,8 +1,9 @@
 module
 
-public import Checker.IsolatedInitializer
 public import Checker.Machine.Exchange
+public import Checker.Machine.Footprint.Escape
 public import Checker.Machine.Footprint.Trace
+public import Checker.Machine.Unreached
 public import Checker.PromiseDomain
 public import Std.Data.HashMap
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
@@ -28,7 +29,7 @@ the first statement without a summary, however the write is spelled. -/
 
 namespace Debundle.Checker.Footprint
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.Machine IsolatedInitializer
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineUnreached
 
 variable {ps : List HostPromise} {ready : State World.probe} {pre : List LinkedUnit}
 
@@ -115,6 +116,15 @@ private def Point.promised (ps : List HostPromise) : Point → Bool
   | .answer ref value => promised? ps ref == some value
   | _ => true
 
+/-- After every run of the prefix, `regions` enclose the state, so the host
+and unknown statements have reached nothing else. The named symbols stand for
+values that refer only into these regions. -/
+structure Escaped (ps : List HostPromise) (used : Bool) (ready : State World.probe) (pre : List LinkedUnit) where
+  regions : Regions
+  symbols : Std.HashSet String
+  holds : ∀ w, Domain ps used w → ∀ d fuel (t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () t →
+    Encloses regions t ∧ ∀ rest, ∀ name ∈ symbols, ∀ node ∈ (history ready (pre ++ rest) w d fuel name).nodes, regions.Inside node
+
 structure Known (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) where
   state : State World.probe
   facts : Facts
@@ -128,6 +138,8 @@ structure Known (ps : List HostPromise) (ready : State World.probe) (pre : List 
   until the first statement without a summary. -/
   linked : Option (PLift (∀ w, Domain ps used w → ∀ d fuel (t : State w),
     Machine.runUnits fuel pre (linkState w d ready) = .ok () t → t = linkState w d state))
+  /-- Absent if something escaped whose own references are not known. -/
+  escaped : Option (Escaped ps used ready pre)
 
 @[expose] def Known.holds (k : Known ps ready pre) : Point → Bool := k.facts.holds
 
@@ -154,7 +166,11 @@ def Known.start (ps : List HostPromise) (ready : State World.probe) : Known ps r
   ⟨ready, ⟨fun p => (p.view ready).closed, {}⟩, false, fun w _ d fuel t ran _ p plain => by
     cases ran
     rw [Facts.holds_base] at plain
-    rw [view_link, View.fill_closed plain], some ⟨fun _ _ _ _ _ ran => by cases ran; rfl⟩⟩
+    rw [view_link, View.fill_closed plain], some ⟨fun _ _ _ _ _ ran => by cases ran; rfl⟩,
+    if own : ready.world.handed = #[] then some ⟨{}, {}, fun w _ d fuel t ran => by
+      cases ran
+      exact ⟨⟨by simp [linkState, own], by simp, fun _ _ mem => by simp [Regions.Inside] at mem⟩, by simp⟩⟩
+    else none⟩
 
 /-- The state is known exactly, or at least at these points. An answer counts
 only where the state is known exactly, so the host is still in its first state.
@@ -163,6 +179,12 @@ the checker from relying on a promise that the program may have broken.
 `FootprintTest` protects it. -/
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
   if k.linked.isSome then needs.all (·.promised ps) else needs.all fun p => !p.asks && k.holds p
+
+theorem Known.covers_nil (k : Known ps ready pre) : k.covers [] = true := by simp [covers]
+
+theorem Known.covers_append (k : Known ps ready pre) (as bs : List Point) :
+    k.covers (as ++ bs) = (k.covers as && k.covers bs) := by
+  unfold covers; split <;> exact List.all_append
 
 /-- The answers to assume at this point, under the same limit as `covers`. -/
 def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promised? ps else fun _ => none
@@ -181,6 +203,33 @@ private theorem Known.answered_linked (k : Known ps ready pre) {needs : List Poi
   exact promised?_stable (by simpa [Point.promised] using found)
     (hw (by simp only [uses, Bool.or_eq_true, List.any_eq_true]; exact .inr ⟨_, mem, rfl⟩)) _
 
+/-- A point that the prefix establishes. -/
+private def Known.settled (k : Known ps ready pre) (p : Point) : Bool := k.linked.isSome || k.holds p
+
+/-- The values of the symbols in one run. Until the first unknown statement
+there are none. -/
+private theorem Known.view (k : Known ps ready pre) {w : World} (hw : Domain ps k.used w)
+    {d : Display} {fuel : Nat} {t : State w} (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) :
+    ∃ σ, (∀ p, k.settled p = true → p.view t = (p.view k.state).fill σ) ∧
+      ∀ name, ∀ node ∈ (σ name).nodes, node ∈ (history ready (pre ++ []) w d fuel name).nodes := by
+  cases link : k.linked with
+  | some h => exact ⟨Val.host, fun p _ => by rw [h.down w hw d fuel t ran, view_link, View.fill_same],
+      fun _ _ mem => by simp [Val.nodes] at mem⟩
+  | none => exact ⟨_, fun p known => k.agrees w hw d fuel t ran [] p (by simpa [settled, link, holds] using known), fun _ _ => id⟩
+
+/-- Let more regions escape. -/
+private def Known.escape? (k : Known ps ready pre) (roots : List Nat) : Option (Escaped ps k.used ready pre) := do
+  let e ← k.escaped
+  let added := reach k.state e.regions roots []
+  if ok : joins k.state k.settled e.symbols e.regions added [] = true then
+    return ⟨e.regions.insertMany added, e.symbols, fun w hw d fuel t ran => by
+      obtain ⟨σ, view, values⟩ := k.view hw ran
+      have ⟨old, names⟩ := e.holds w hw d fuel t ran
+      exact ⟨Encloses.join ok view (fun name mem node there => names [] name mem node (values name node there))
+          old.handed fun src dst inside _ edge => old.closed src dst inside edge,
+        fun rest name mem node there => Std.HashSet.mem_insertMany_list.mpr (.inl (names rest name mem node there))⟩⟩
+  else none
+
 private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true)
     (link : k.linked = none) : needs.all k.holds = true ∧ ∀ {w : World} (t : State w), Answered needs t := by
   simp only [covers, link, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, List.all_eq_true, Bool.and_eq_true] at held
@@ -188,7 +237,7 @@ private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} 
     have := (held _ mem).1
     simp [Point.asks] at this⟩
 
-private theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
+theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
     (hw : Domain ps (k.uses needs) w) {d : Display} {fuel : Nat} {t : State w}
     (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) :
     ∃ σ, Agree σ needs k.state t ∧ Answered needs t := by
@@ -215,8 +264,9 @@ private theorem view_region {w : World} (t : State w) (r : Nat) (p : Point) : p.
 
 /-- A summarized statement: a point it writes is known once the edit's own
 inputs are. -/
-private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary k.state u)
-    (held : k.covers x.needs = true) (completes : x.throws = false) : Known ps ready (pre ++ [u]) :=
+private def Known.follow (k : Known ps ready pre) {u : LinkedUnit} (x : Summary k.state u)
+    (held : k.covers x.needs = true) (completes : x.throws = false) :
+    { n : Known ps ready (pre ++ [u]) // n.used = k.uses x.needs } :=
   let next := { runAll x.edits k.state with region := 0 }
   match link : k.linked with
   | some ⟨same⟩ =>
@@ -229,18 +279,22 @@ private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary
         rw [same w (k.before hw) d fuel mid first]; exact k.answered_linked held (by simp [link]) hw d
       rw [x.after completes agree host last, fillAll_same, same w (k.before hw) d fuel mid first, runAll_link]
       rfl
-    { state := next
+    ⟨{
+      state := next
       facts := ⟨fun p => (p.view next).closed, {}⟩
       used := k.uses x.needs
       linked := some ⟨reached⟩
+      escaped := none
       agrees := fun w hw d fuel t ran _ p plain => by
         rw [Facts.holds_base] at plain
-        rw [reached w hw d fuel t ran, view_link, View.fill_closed plain] }
+        rw [reached w hw d fuel t ran, view_link, View.fill_closed plain] }, rfl⟩
   | none =>
-    { state := next
+    ⟨{
+      state := next
       facts := k.facts.decide (merge [] (writesAll x.edits)) fun p => (beforeAll x.edits p).all k.holds
       used := k.uses x.needs
       linked := none
+      escaped := none
       agrees := fun w hw d fuel t ran rest p known => by
         obtain ⟨mid, first, last⟩ := split_last ran
         have ⟨held, host⟩ := k.covers_open held link
@@ -257,7 +311,34 @@ private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary
           have away : p ∉ writesAll x.edits := fun mem => away (mem_merge.mpr (.inr mem))
           have kept : p.view next = p.view k.state := (view_region _ _ _).trans (frameAll x.fits away)
           rw [frameAll fits (by rwa [writesAll_fill]), kept]
-          exact agree (ps := [p]) (by simpa [holds] using known) p (by simp) }
+          exact agree (ps := [p]) (by simpa [holds] using known) p (by simp) }, rfl⟩
+
+/-- References that the statement stored in escaped regions let more regions escape. -/
+private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary k.state u)
+    (held : k.covers x.needs = true) (completes : x.throws = false) : Known ps ready (pre ++ [u]) :=
+  let ⟨after, uses⟩ := k.follow x held completes
+  { after with escaped := do
+      let e ← k.escaped
+      let written := merge [] (writesAll x.edits)
+      let added := reach after.state e.regions [] written
+      if ok : joins after.state after.settled e.symbols e.regions added written = true then
+        return ⟨e.regions.insertMany added, e.symbols, fun w hw d fuel t ran => by
+          obtain ⟨σ, view, values⟩ := after.view hw ran
+          rw [uses] at hw
+          obtain ⟨mid, first, last⟩ := split_last ran
+          have ⟨old, names⟩ := e.holds w (k.before hw) d fuel mid first
+          obtain ⟨τ, agree, host⟩ := k.agree held hw first
+          have fits := (x.runs w _ mid agree).1
+          have done := x.after completes agree host last
+          refine ⟨Encloses.join ok view
+            (fun name mem node there => names ([u] ++ []) name mem node (by rw [← List.append_assoc]; exact values name node there))
+            (by rw [done]; simpa only [runAll_world] using old.handed) fun src dst inside away edge => ?_,
+            fun rest name mem node there => Std.HashSet.mem_insertMany_list.mpr
+              (.inl (names ([u] ++ rest) name mem node (by rwa [← List.append_assoc])))⟩
+          refine old.closed src dst inside (edge_of_view ?_ edge)
+          rw [done, view_region]
+          exact frameAll fits (by rw [writesAll_fill]; exact fun mem => away (mem_merge.mpr (.inr mem)))⟩
+      else none }
 
 /-- Give the binding at `a` a symbol for the value it holds here. Its linked
 slot shows that it is initialized. -/
@@ -282,12 +363,25 @@ private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps r
           · have held : k.facts.holds p = true := by simpa [Facts.holds_decide, at_a] using known
             have kept := Edit.frame (e := .assign a (.host (symbolName pre.length a))) (t := k.state) trivial
               (p := p) (by simpa [Edit.writes] using at_a)
-            exact (k.agrees w hw d fuel t ran rest p held).trans (congrArg _ kept.symm) }
+            exact (k.agrees w hw d fuel t ran rest p held).trans (congrArg _ kept.symm)
+        escaped := k.escaped.map fun e =>
+          if inside : a.region ∈ e.regions then
+            ⟨e.regions, e.symbols.insert (symbolName pre.length a), fun w hw d fuel t ran => by
+              have ⟨old, names⟩ := e.holds w hw d fuel t ran
+              refine ⟨old, fun rest name mem node there => ?_⟩
+              rcases Std.HashSet.mem_insert.mp mem with same | mem
+              · cases beq_iff_eq.mp same
+                obtain ⟨v, live⟩ := Machine.runUnits_preservesWritable ran
+                  (writable_of_writableAt (s := linkState w d ready) ok.1)
+                simp only [history, ok.2, List.take_left', ran, live, Option.bind_some, Option.getD_some] at there
+                exact old.closed (.cell a) node inside (.cell live (by simpa [Binding.nodes] using there))
+              · exact names rest name mem node there⟩
+          else e }
     else none
   | _ => none
 
 /-- Cover the listed points, with symbols where only a binding's value is lost. -/
-private def Known.cover? (k : Known ps ready pre) : List Point → Option (Known ps ready pre)
+def Known.cover? (k : Known ps ready pre) : List Point → Option (Known ps ready pre)
   | [] => some k
   | p :: ps =>
     if k.covers [p] then k.cover? ps
@@ -332,30 +426,38 @@ theorem keepsRows {w : World} {s t : State w} {r fuel : Nat} {u : LinkedUnit} (a
   · change (s.put (u.id+1) H C).objAt a = _
     simp [State.objAt_put, h, away]
 
-/-- The rows an opaque statement provably leaves alone: those its call
-cannot reach from the exactly known state, or all others when its own
-syntax confines it. -/
+/-- An unknown statement can reach the regions that already escaped, its own
+region, and what it captures. Its callbacks reach no more. -/
+private def Known.escapes? (k : Known ps ready pre) (u : LinkedUnit) :
+    Option { e : Escaped ps k.used ready pre // Covers (· ∈ e.regions) u } := do
+  let captures := (u.env.capture u.stmt.free).nodes
+  let e ← k.escape? (0 :: (u.id+1) :: captures.map (·.addr.region))
+  if ok : (e.regions.contains 0 ∧ e.regions.contains (u.id+1)) ∧
+      captures.all (fun node => e.regions.contains node.addr.region) = true ∧ MachineScope.supported u.stmt = true then
+    return ⟨e, ok.1.1, ok.1.2, fun node mem => List.all_eq_true.mp ok.2.1 node mem, ok.2.2⟩
+  else none
+
+/-- Whether the statement provably leaves a region alone: the region did not
+escape, or the syntax of the statement confines it to its own region. -/
 private def Known.keeps? (k : Known ps ready pre) (u : LinkedUnit)
-    (confined : Option (PLift (∀ w fuel, Local (u.id+1) (fun c => c.region ≠ k.state.cells.size+1)
-      (Machine.execStmt fuel u.env u.stmt : M w Flow)))) (r : Nat) :
+    (escaped : Option { e : Escaped ps k.used ready pre // Covers (· ∈ e.regions) u })
+    (confined : Thunk (Option (PLift (∀ w fuel, Local (u.id+1) (fun c => c.region ≠ k.state.cells.size+1)
+      (Machine.execStmt fuel u.env u.stmt : M w Flow))))) (r : Nat) :
     Option (PLift (∀ w, Domain ps k.used w → ∀ d fuel (mid t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () mid →
       Machine.runUnits fuel [u] mid = .ok () t → Kept r mid t)) :=
-  let byCall := do
-    let ⟨link⟩ ← k.linked
-    let ⟨kept⟩ ← IsolatedInitializer.check? k.state ⟨r, 0⟩ u
-    return ⟨by
-      intro w hw d fuel mid t first last
-      cases link w hw d fuel mid first
-      have h := kept w d fuel t last
-      exact ⟨h.cells, h.objects⟩⟩
-  match confined with
-  | some ⟨row⟩ =>
-    if away : r ≠ u.id+1 then some ⟨fun w _ _ fuel _ _ _ last => keepsRows away (row w fuel) last⟩ else byCall
-  | none => byCall
+  let byForm := do
+    let ⟨row⟩ ← confined.get
+    if away : r ≠ u.id+1 then return ⟨fun w _ _ fuel _ _ _ last => keepsRows away (row w fuel) last⟩ else none
+  match escaped with
+  | some ⟨e, covers⟩ =>
+    if hidden : r ∈ e.regions then byForm
+    else some ⟨fun w hw d fuel mid _ first last => (covers.kept (e.holds w hw d fuel mid first).1 last hidden).1⟩
+  | none => byForm
 
 /-- Without a summary the probe state does not advance. -/
-private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
+private def Known.havoc (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
   let confined := Thunk.mk fun _ => MachineRegion.localFor? k.state.cells.size u
+  let escaped := k.escapes? u
   { state := k.state
     used := k.used
     linked := none
@@ -364,7 +466,7 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
         | .slot a => (k.state.cellAt a).isSome
         | .bindingCount r | .objectCount r => r != u.id+1
         | .answer .. => false
-        | .binding a | .object a => (k.keeps? u confined.get a.region).isSome }
+        | .binding a | .object a => (k.keeps? u escaped confined a.region).isSome }
     agrees := by
       intro w hw d fuel t ran rest p known
       obtain ⟨mid, first, last⟩ := split_last ran
@@ -391,7 +493,13 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
       | answer => simp at known
       | object a =>
         obtain ⟨⟨kept⟩, _⟩ := Option.isSome_iff_exists.mp known.2
-        exact congrArg View.object ((kept w hw d fuel mid t first last).objects a rfl) }
+        exact congrArg View.object ((kept w hw d fuel mid t first last).objects a rfl)
+    escaped := escaped.map fun ⟨e, covers⟩ => ⟨e.regions, e.symbols, fun w hw d fuel t ran => by
+      obtain ⟨mid, first, last⟩ := split_last ran
+      have ⟨old, names⟩ := e.holds w hw d fuel mid first
+      obtain ⟨r, hidden⟩ := e.regions.exists_outside
+      exact ⟨(covers.kept old last hidden).2, fun rest name mem node there =>
+        names ([u] ++ rest) name mem node (by rwa [← List.append_assoc])⟩⟩ }
 
 /-- Advance over a statement with a summary. A symbol replaces a stale value,
 which the statement can then no longer inspect, so its needs stay the same
@@ -405,7 +513,7 @@ private def Known.advance? (k : Known ps ready pre) (u : LinkedUnit) : Option (K
     if ok : k.covers x.needs = true ∧ x.throws = false then return k.advance x ok.1 ok.2 else none
 
 def Known.step (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
-  (k.advance? u).getD (k.keep u)
+  (k.advance? u).getD (k.havoc u)
 
 def Known.extend {pre : List LinkedUnit} (k : Known ps ready pre) : (us : List LinkedUnit) → Known ps ready (pre ++ us)
   | [] => (List.append_nil pre).symm ▸ k

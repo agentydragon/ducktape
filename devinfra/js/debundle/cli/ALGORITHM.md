@@ -1845,7 +1845,7 @@ Three cases use the same traversal after a possibly suspending call:
   orders compose to the same result. To move
   `answer = make()` before `marker = "ready"`, the callee binding, function
   object and captured reads must survive the prefix, including its
-  [initial call](../checker/Checker/IsolatedInitializer.lean). If `make`
+  [initial call](../checker/Checker/Machine/Footprint/Known.lean). If `make`
   becomes a number, the two orders throw with different states of `marker`. The
   [placement check](../checker/Checker/ConstantCallPlacement.lean) also
   follows a saved callee. Both checks use the reached machine state
@@ -2585,19 +2585,11 @@ preserves the earlier state through construction.
 
 ## Design updates
 
-[`TwoRuns.Walk`](../checker/Checker/Host/TwoRuns.lean) is a proposed main
-theorem for one schedule check. No caller uses it yet. It walks the source and
-candidate orders side by side. Each side follows its own statements through
-their summaries, while those statements touch only regions that no unknown
-statement can reach. The sides meet at every statement without a summary. There
-the two states must agree on every region the statement can reach.
-`Meeting.unknown` shows that the statement then ends the same way in both runs
-and leaves each side's hidden regions alone. `reveal` makes a region visible
-once both sides hold the same content there. `Walk.runs` concludes
-`up-to-stop` for the two lists. A walk is a relation, so an executable checker
-still has to construct one. A walk cannot yet pass a known statement that writes
-a visible region on one side only, use a host promise, or conclude
-`all-outcomes`.
+A [spike](../x/relational/README.md) checks an order without rules for
+statement forms. It runs both orders side by side and synchronizes them at each
+statement that neither can follow. No caller uses it yet. For it,
+[Known](#facts-about-the-prefix) now tracks which regions escaped, instead of
+recognizing one form of initial call.
 
 A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
@@ -3700,13 +3692,15 @@ leaves the probe state where it was: its probe replies say nothing about
 other worlds. Only these facts survive it:
 
 - every existing binding's mutability, and the size of every row but its own;
-- bindings and objects in rows its call cannot reach, checked by
-  [IsolatedInitializer](../checker/Checker/IsolatedInitializer.lean) while the
-  state is still exactly known;
+- bindings and objects in regions that have not
+  [escaped](../checker/Checker/Machine/Footprint/Escape.lean);
 - all other rows, when its own syntax confines it.
 
-After a second opaque call that is not confined by its syntax, binding and
-object facts are therefore lost. Statements after it can still use rows
+The escaped regions are the realm, the regions of the opaque statements so
+far, what those statements capture, and everything that these refer to. The
+set grows when a later statement stores a reference in an escaped region.
+Local facts thus survive any number of opaque calls. If something of unknown
+content would escape, the set is given up. Statements can still use rows
 allocated later, and copy the unknown values of bindings that were
 initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.

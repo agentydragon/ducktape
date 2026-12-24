@@ -1,6 +1,5 @@
 module
 
-public import Checker.IsolatedInitializer
 public import Checker.Machine.Scope.Check
 public import EsmSplit.CoreJS.Footprint.Reachability
 public import EsmSplit.CoreJS.Machine.MachineCallIsolation
@@ -17,9 +16,15 @@ do. The set is still closed afterwards, so the next statement can use it. -/
 
 namespace Debundle.Checker.MachineUnreached
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.Machine IsolatedInitializer
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
 variable {w : World} {visible : Nat → Prop} {r : Nat} {u : LinkedUnit}
+
+/-- What a statement that cannot reach a region leaves there: its cells *and*
+objects. Other regions, the host, and the job queue may change. -/
+structure Kept (r : Nat) (s : State w) (t : State w') : Prop where
+  cells : ∀ a : Addr, a.region = r → t.cellAt a = s.cellAt a
+  objects : ∀ a : Addr, a.region = r → t.objAt a = s.objAt a
 
 @[expose] def Reached (visible : Nat → Prop) (node : HeapNode) : Prop := visible node.addr.region
 

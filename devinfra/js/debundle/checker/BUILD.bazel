@@ -3578,11 +3578,11 @@ lean_library(
     module_system = True,
     private_deps = ["//devinfra/js/debundle:corejs_machine_call_isolation"],
     deps = [
-        ":checker_isolated_initializer",
         ":checker_machine_exchange",
         ":checker_machine_object",
         ":checker_machine_region",
         ":checker_machine_scope_check",
+        ":checker_machine_unreached",
         "//devinfra/js/debundle:corejs_checkpoint_roots",
         "//devinfra/js/debundle:corejs_linked_pivot_structure",
         "//devinfra/js/debundle:corejs_private_replay",
@@ -3606,34 +3606,6 @@ lean_proof_test(
         "Debundle.Checker.MachinePrivateReset.pair?",
     ],
     deps = [":checker_machine_private_reset"],
-)
-
-lean_library(
-    name = "checker_isolated_initializer",
-    testonly = False,
-    srcs = ["Checker/IsolatedInitializer.lean"],
-    module_system = True,
-    private_deps = [
-        ":checker_machine_sites",
-        "//devinfra/js/debundle:corejs_machine_call_isolation",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-    ],
-    deps = [
-        "//devinfra/js/debundle:corejs_call_isolation",
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_region_frame",
-    ],
-)
-
-lean_proof_test(
-    name = "isolated_initializer_axioms_test",
-    modules = ["Checker.IsolatedInitializer"],
-    required_theorems = [
-        "Debundle.Checker.IsolatedInitializer.kept",
-        "Debundle.Checker.IsolatedInitializer.check?",
-    ],
-    deps = [":checker_isolated_initializer"],
 )
 
 lean_library(
@@ -3871,6 +3843,17 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_escape",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Escape.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_footprint_edit",
+        "//devinfra/js/debundle:corejs_heap_access",
+    ],
+)
+
+lean_library(
     name = "checker_machine_footprint_run",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Run.lean"],
@@ -3951,9 +3934,10 @@ lean_library(
     module_system = True,
     private_deps = ["//devinfra/js/debundle:corejs_machine_call_isolation"],
     deps = [
-        ":checker_isolated_initializer",
         ":checker_machine_exchange",
+        ":checker_machine_footprint_escape",
         ":checker_machine_footprint_trace",
+        ":checker_machine_unreached",
         ":checker_promise_domain",
     ],
 )
@@ -4179,29 +4163,6 @@ lean_library(
 )
 
 lean_library(
-    name = "checker_host_two_runs",
-    testonly = False,
-    srcs = ["Checker/Host/TwoRuns.lean"],
-    module_system = True,
-    private_deps = [":checker_host_preservation"],
-    deps = [
-        ":checker_host_footprint",
-        ":checker_machine_unreached",
-    ],
-)
-
-lean_proof_test(
-    name = "checker_host_two_runs_axioms_test",
-    modules = ["Checker.Host.TwoRuns"],
-    required_theorems = [
-        "Debundle.Checker.TwoRuns.Meeting.unknown",
-        "Debundle.Checker.TwoRuns.Walk.linked",
-        "Debundle.Checker.TwoRuns.Walk.runs",
-    ],
-    deps = [":checker_host_two_runs"],
-)
-
-lean_library(
     name = "checker_host_completion",
     testonly = False,
     srcs = ["Checker/Host/Completion.lean"],
@@ -4224,7 +4185,6 @@ lean_library(
     module_system = True,
     private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
     deps = [
-        ":checker_isolated_initializer",
         ":checker_machine_scope_check",
         "//devinfra/js/debundle:corejs_machine_call_isolation",
         "//devinfra/js/debundle:corejs_reachability",

@@ -1,10 +1,10 @@
 module
 
-public import Checker.IsolatedInitializer
 public import Checker.Machine.Exchange
 public import Checker.Machine.Object
 public import Checker.Machine.Region
 public import Checker.Machine.Scope.Check
+public import Checker.Machine.Unreached
 public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
 public import EsmSplit.CoreJS.Private.PrivateReplay
@@ -94,7 +94,7 @@ theorem keptPrivateFromAccess {w : World} {s t : State w} {r : Nat} {u : LinkedU
     (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
     (supported : MachineScope.supported u.stmt) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
-    IsolatedInitializer.Kept r s t := by
+    MachineUnreached.Kept r s t := by
   have frame := privateFrame (w := w) nz other roots supported n
   have kept := frame.preserves _ (closed.withRegion (u.id+1)) ⟨other,Or.inr rfl⟩
   obtain ⟨mid, done, rfl⟩ := inRegion_ok_state ran
@@ -114,7 +114,7 @@ theorem keptPrivate {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : 
     (roots : (u.env.capture u.stmt.free).nodes.all (reachable u))
     (supported : MachineScope.supported u.stmt) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
-    IsolatedInitializer.Kept r s t :=
+    MachineUnreached.Kept r s t :=
   keptPrivateFromAccess nz other (accessOk_sound closed) roots supported n ran
 
 /-- A permitted statement retains the promised absence of this key,
@@ -137,7 +137,7 @@ protects a dependent read through the object stored in a binding. -/
 theorem keptRow {w : World} {s t : State w} {r : Nat} {u : LinkedUnit} {f : Flow}
     (nz : r ≠ 0) (closed : Access [] (Outside r) s) (ok : safe r u) (n : Nat)
     (ran : inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s = .ok f t) :
-    IsolatedInitializer.Kept r s t := by
+    MachineUnreached.Kept r s t := by
   have frame := statementFrame (w := w) nz ok n
   simp only [safe, Bool.and_eq_true, bne_iff_ne] at ok
   have preserved := frame.preserves _ (closed.withRegion (u.id+1)) ⟨ok.1.1,trivial⟩
