@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,7 +35,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	byUID := map[string]*environmentpb.RuntimeAssignment{}
-	for _, assignment := range receiveRuntimeAssignmentSnapshot(t, stream) {
+	for _, assignment := range grpcstream.Opening(t, stream) {
 		byUID[assignment.GetEnvironmentUid()] = assignment
 	}
 	assignment := byUID[string(first.UID)]
@@ -56,7 +57,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 	}
 }
 
-func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
+func TestWatchRuntimeAssignmentsSendsChangesAfterTheOpening(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
 	objects := readerWithObjects(t, sandbox)
@@ -67,16 +68,32 @@ func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := receiveRuntimeAssignmentSnapshot(t, stream)
+	initial := grpcstream.Opening(t, stream)
 	if len(initial) != 1 || initial[0].GetGeneration() != 1 || initial[0].GetIncarnationUid() != "pod-1" {
-		t.Fatalf("initial snapshot = %v", initial)
+		t.Fatalf("opening = %v", initial)
 	}
 	changed := objects.sandbox(t, sandboxName)
 	changed.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 2, Admission: sandboxapi.RuntimeDraining}
 	objects.record(t, changed)
-	updated := receiveRuntimeAssignmentSnapshot(t, stream)
-	if len(updated) != 1 || updated[0].GetGeneration() != 2 || updated[0].GetIncarnationUid() != "" || updated[0].GetAdmission() != sandboxapi.RuntimeDraining {
-		t.Fatalf("updated snapshot = %v", updated)
+	updated := nextRuntimeAssignmentChange(t, stream).GetUpsert()
+	if updated.GetGeneration() != 2 || updated.GetIncarnationUid() != "" || updated.GetAdmission() != sandboxapi.RuntimeDraining {
+		t.Fatalf("change = %v, want the draining assignment", updated)
+	}
+	cleared := objects.sandbox(t, sandboxName)
+	cleared.Status.RuntimeAssignment = nil
+	objects.record(t, cleared)
+	if removed := nextRuntimeAssignmentChange(t, stream).GetRemoved(); removed.GetEnvironmentUid() != sandboxUID {
+		t.Fatalf("change = %v, want the assignment's removal", removed)
+	}
+}
+
+// nextRuntimeAssignmentChange skips the checkpoints of reads that found nothing new.
+func nextRuntimeAssignmentChange(t *testing.T, stream grpc.ServerStreamingClient[environmentpb.WatchRuntimeAssignmentsResponse]) *environmentpb.WatchRuntimeAssignmentsResponse {
+	t.Helper()
+	for {
+		if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+			return frame
+		}
 	}
 }
 
@@ -98,29 +115,13 @@ func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for sample := 0; sample < 2; sample++ {
-		items := receiveRuntimeAssignmentSnapshot(t, stream)
-		if len(items) != 1 || items[0].GetEnvironmentUid() != sandboxUID || items[0].GetGeneration() != 1 {
-			t.Fatalf("quiet proxy snapshot %d = %v", sample, items)
-		}
+	if items := grpcstream.Opening(t, stream); len(items) != 1 || items[0].GetEnvironmentUid() != sandboxUID || items[0].GetGeneration() != 1 {
+		t.Fatalf("opening = %v", items)
 	}
-}
-
-func receiveRuntimeAssignmentSnapshot(t *testing.T, stream grpc.ServerStreamingClient[environmentpb.WatchRuntimeAssignmentsResponse]) []*environmentpb.RuntimeAssignment {
-	t.Helper()
-	var assignments []*environmentpb.RuntimeAssignment
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch value := frame.GetFrame().(type) {
-		case *environmentpb.WatchRuntimeAssignmentsResponse_Snapshot:
-			assignments = append(assignments, value.Snapshot.GetAssignments()...)
-		case *environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp:
-			return assignments
-		default:
-			t.Fatalf("unexpected frame %v", frame)
+	// Each quiet read sends caught_up alone: the proxy's proof that its view is still current.
+	for sample := 0; sample < 2; sample++ {
+		if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+			t.Fatalf("quiet read %d sent %v, want caught_up alone", sample, frame)
 		}
 	}
 }
