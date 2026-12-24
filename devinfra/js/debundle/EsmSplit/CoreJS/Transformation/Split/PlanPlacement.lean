@@ -29,13 +29,13 @@ private theorem numberedPlacements (ss : List Stmt) (owner : String) (ids : List
 private theorem collectModules (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
     (mods : List EsmSplit.PlannedModule) (safe : ∀ m ∈ mods, EsmSplit.safeModulePath m.name = true)
     (bounded : ∀ m ∈ mods, ∀ id ∈ m.stmts, id < ss.length) :
-    ((mods.map (moduleOf ss B P)).filter (fun m => EsmSplit.safeModulePath m.name)).flatMap
+    ((mods.map (moduleOf ss B P)).filter (fun m => EsmSplit.graphModuleName m.name)).flatMap
         Module.unitPlacements =
       mods.flatMap (fun m => m.stmts.map fun id => (id, m.name)) := by
   induction mods with
   | nil => rfl
   | cons m rest ih =>
-    have hm : EsmSplit.safeModulePath m.name = true := safe m (by simp)
+    have hm : EsmSplit.graphModuleName m.name = true := EsmSplit.graphModuleName_of_safe (safe m (by simp))
     have hbound : ∀ id ∈ m.stmts, id < ss.length := bounded m (by simp)
     have hs : ∀ m ∈ rest, EsmSplit.safeModulePath m.name = true := fun m h => safe m (by simp [h])
     have hb : ∀ m ∈ rest, ∀ id ∈ m.stmts, id < ss.length := fun m h => bounded m (by simp [h])
@@ -83,7 +83,7 @@ theorem planned_places (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSpl
     exact List.mem_range.mp (coverage.mem_iff.mp inIds)
   refine ⟨coverage.nodup_iff.mpr List.nodup_range, ?_, ?_⟩
   · unfold Program.fileUnitPlacements Module.unitPlacements
-    simp only [sourceSafe, List.filter_cons, ↓reduceIte, List.filter_nil, List.flatMap_cons,
+    simp only [EsmSplit.graphModuleName_of_safe sourceSafe, List.filter_cons, ↓reduceIte, List.filter_nil, List.flatMap_cons,
       List.flatMap_nil, List.append_nil]
     rw [List.map_map]
     change (((List.range ss.length).zip ss).map Prod.fst).Perm ((assignments P).map Prod.fst)

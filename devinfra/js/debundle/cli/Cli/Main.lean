@@ -86,7 +86,7 @@ private def runOne (flagged : Flags) (args : List String)
         flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
-  let { keepGoing, host, emptyMap, .. } := flagged
+  let { keepGoing, host, emptyMap, hostModules, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
@@ -110,6 +110,7 @@ private def runOne (flagged : Flags) (args : List String)
         | .node => "node" | .standard => "standard" | .chromium => "chromium"))
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
+    let fields := if hostModules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson hostModules)]
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -136,7 +137,8 @@ private def runOne (flagged : Flags) (args : List String)
     let agreement := if guarantees.goal.skipStartup then
         if physical then "all-budget-runs" else "placement"
       else if physical then "all-budget-checkpoints" else "reference-checkpoint"
-    let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name))),
+    let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
+        !EsmSplit.hostModuleName name)),
       ("scope", .str scope), ("agreement", .str agreement),
       ("presentation", .str "common-display")]
     let fields := if guarantees.goal == .equivalence then fields else
@@ -190,7 +192,7 @@ private def runOne (flagged : Flags) (args : List String)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises emptyMap entry (outDir.getD work) work tree chunkModules standIns
+        runAuthored promises hostModules emptyMap entry (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -235,7 +237,7 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
+        runSource promises hostModules emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
           record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
@@ -301,7 +303,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
   let path : System.FilePath := entry
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let load ← prepareAuthoredInput path name flagged.host.given .openWorldReferences
-    (renameMembers := flagged.renames.getD false)
+    (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow
   let snapshot := s!"snapshot-{nonce}"

@@ -28,6 +28,13 @@ def GraphModule.fromAST (name : String) (ast : ESTree.Program)
   let some source := ast.sourceText | throw "missing source text"
   return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source, writtenImports, constructorOffsets }
 
+/-- A requested module is a local JavaScript file, or one the host supplies (`ModuleInput.hostModule?`). -/
+def checkDependency (name : String) : Except String Unit := do
+  if EsmSplit.hostModuleName name then return
+  EsmSplit.validateModulePaths [name]
+  unless name.endsWith ".mjs" || name.endsWith ".js" do
+    throw s!"expected a local .mjs or .js dependency: {name}"
+
 /-- Resolve only ordinary static requests from the parsed source, with the same
 URL rules the linker will use. The host must load the source and emitted files
 as ES modules. Reject unsupported paths before opening them. -/
@@ -37,9 +44,7 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     match node.item with
     | .import_ d =>
       let req ← ModuleInput.importDecl file.name d
-      EsmSplit.validateModulePaths [req.source]
-      unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
-        throw s!"expected a local .mjs or .js dependency: {req.source}"
+      checkDependency req.source
       deps := deps.push req.source
     | .exportAll _ => throw "unsupported re-export from another module"
     | .exportNamed d =>

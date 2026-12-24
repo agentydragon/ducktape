@@ -30,6 +30,7 @@ def main() -> None:
     parser.add_argument("--source-aliases", type=Path)
     parser.add_argument("--deployment", type=Path)
     parser.add_argument("--host-promise", action="append", default=[])
+    parser.add_argument("--host-module", action="append", default=[])
     parser.add_argument("--renames", choices=("on", "off"), required=True)
     parser.add_argument("--frame-map", action="store_true")
     goal = parser.add_mutually_exclusive_group()
@@ -50,6 +51,8 @@ def main() -> None:
         command.extend(["--deployment", str(args.deployment)])
     for promise in args.host_promise:
         command.extend(["--host-promise", promise])
+    for specifier in args.host_module:
+        command.extend(["--host-module", specifier])
     command.extend(["--spec-config", str(args.config), "--modules-root", str(args.modules_root)])
     command.extend(["--modules-manifest", str(args.modules_manifest)])
     aliases = source_aliases(args.source_aliases)
