@@ -39,10 +39,20 @@ Both forks ran independently of the live Sessions. No returned tools ran.
 The recorded outputs confirm those omissions. Neither agent identified an instruction to
 read the page twice. Comparing only matching text fragments had obscured the missing lines.
 
-**A separate question is why A returned to the page at all.** Its earlier 55-line output
-already contained the entire later excerpt, and both fields reached the model then. We
-didn't establish whether the excerpt was still in context at the later lookup. B's keyword
-search was its first recorded subscriptions lookup. The retrospective answers explain
-the immediate expansion of each search; they don't establish a cause for every revisit.
+## Did A still have the example?
+
+A's first 55 lines included the entire later excerpt. We checked the saved sampler inputs
+for the original result's content ID, its call ID and the verbatim text of lines 11–24.
+
+| Request boundary             | Input items | Original result | Verbatim excerpt |
+| ---------------------------- | ----------: | --------------- | ---------------- |
+| After the first 55 lines     |          14 | Present         | Present          |
+| Before the keyword search    |         346 | Absent          | Absent           |
+| Before the line-range lookup |         354 | Absent          | Absent           |
+| After the line-range lookup  |         357 | Absent          | Present          |
+
+The lookup restored the exact example to the visible input. Opaque compaction items
+prevent us from telling which details a summary may have preserved. For B, the keyword
+search was the first recorded subscriptions lookup.
 
 For another case, follow the [sampler interview procedure](../../sampler/cmd/interview/README.md#investigate-an-unexpected-action).

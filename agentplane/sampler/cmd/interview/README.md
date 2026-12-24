@@ -19,8 +19,11 @@ continuations, unsupported headers and route mismatches. It never runs tools or 
    a later process read and another copy of the output in History can all describe one command.
 2. **Compare what was available at each step.** Match the dispatch call ID to the result in the
    retained provider inputs. Order these by `sampler_provider_attempt.request_position`, not
-   intent UUID. Check the actual output, including truncation, against the next request. A result
-   delivered earlier in the Session may have dropped out of context. Mark gaps explicitly.
+   intent UUID. For a repeated lookup, compare the first input with the result to the inputs
+   immediately before and after the repeat. Include the recipe's prefix, the full context
+   chain in order and the suffix. Check the item count, then look for the original content ID,
+   call ID and the relevant text independently: the same text can return under a new ID.
+   Account for truncation and missing items. Treat opaque compaction items as unknown.
 3. **Pick the boundary that answers the question.** To ask why a command was issued, select
    the first attempt containing the command and its result. Verify the final call ID, model,
    input count and relevant instructions. A later attempt may include corrections or outcomes
