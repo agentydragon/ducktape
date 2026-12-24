@@ -1719,7 +1719,6 @@ lean_library(
     srcs = ["Checker/Display/Writer.lean"],
     module_system = True,
     deps = [
-        ":checker_shared_prefix",
         "//devinfra/js/debundle:corejs_binding_update",
         "//devinfra/js/debundle:corejs_machine_call",
         "//devinfra/js/debundle:corejs_own_data_read",
@@ -1731,7 +1730,6 @@ lean_proof_test(
     name = "display_writer_axioms_test",
     modules = ["Checker.Display.Writer"],
     required_theorems = [
-        "Debundle.Checker.DisplayWriter.initializeCells_machine",
         "Debundle.Checker.DisplayWriter.invoke",
         "Debundle.Checker.DisplayWriter.readName",
         "Debundle.Checker.DisplayWriter.readNameWith",
@@ -1745,294 +1743,14 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Display/Move.lean"],
     module_system = True,
-    deps = [
-        ":checker_display_writer",
-        ":checker_graph",
-        ":checker_rename",
-        "//devinfra/js/debundle:corejs_entry_exports",
-        "//devinfra/js/debundle:corejs_syntax_match",
-    ],
-)
-
-lean_library(
-    name = "checker_display_registration",
-    testonly = False,
-    srcs = ["Checker/Display/Registration.lean"],
-    module_system = True,
-    deps = [":checker_display_move"],
-)
-
-lean_library(
-    name = "checker_display_transfer",
-    testonly = True,
-    srcs = ["Checker/Display/Transfer.lean"],
-    module_system = True,
-    deps = [
-        ":checker_callback_request",
-        ":checker_display_registration",
-        ":checker_machine_schedule",
-        "//devinfra/js/debundle:corejs_linked_run",
-        "//devinfra/js/debundle:corejs_machine_argument_read",
-        "//devinfra/js/debundle:corejs_machine_job",
-    ],
 )
 
 assert_no_deps(
     name = "display_reply_no_recursive_comparison_test",
     forbidden = ["//devinfra/js/debundle/checker:checker_legacy_holds$"],
     targets = [
-        "//devinfra/js/debundle/checker:checker_display_transfer",
         "//devinfra/js/debundle/checker:checker_machine_missed_reply_check",
     ],
-)
-
-lean_proof_test(
-    name = "display_move_axioms_test",
-    modules = [
-        "Checker.Display.Move",
-        "Checker.Display.Transfer",
-    ],
-    required_theorems = [
-        "Debundle.Checker.DisplayMove.Checked.fromLog",
-        "Debundle.Checker.DisplayMove.Checked.observe",
-        "Debundle.Checker.DisplayMove.Checked.observeAt",
-        "Debundle.Checker.DisplayMove.Checked.publishedNames",
-        "Debundle.Checker.DisplayMove.Checked.rendered",
-        "Debundle.Checker.DisplayMove.published_of_exports",
-        "Debundle.Checker.DisplayMove.Checked.transfer",
-        "Debundle.Checker.DisplayWriter.initializeCells_machine",
-    ],
-    deps = [":checker_display_transfer"],
-)
-
-lean_proof_test(
-    name = "display_registration_axioms_test",
-    modules = [
-        "Checker.Display.Registration",
-        "Checker.Display.Transfer",
-    ],
-    required_theorems = [
-        "Debundle.Checker.DisplayMove.Delivery.lookupHost",
-        "Debundle.Checker.DisplayMove.Delivery.twoTurns",
-        "Debundle.Checker.DisplayMove.Registration.argument",
-        "Debundle.Checker.DisplayMove.Registration.fromLog",
-        "Debundle.Checker.DisplayMove.Registration.linked",
-        "Debundle.Checker.DisplayMove.Registration.start",
-    ],
-    deps = [":checker_display_transfer"],
-)
-
-lean_library(
-    name = "checker_callback_request",
-    testonly = False,
-    srcs = ["Checker/Callback/Request.lean"],
-    module_system = True,
-    deps = [":checker_graph"],
-)
-
-lean_library(
-    name = "checker_display_two",
-    testonly = False,
-    srcs = ["Checker/Display/Two.lean"],
-    module_system = True,
-    deps = [
-        ":checker_callback_request",
-        ":checker_callback_startup",
-        ":checker_machine_checkpoint",
-        "//devinfra/js/debundle:corejs_machine_call",
-    ],
-)
-
-lean_proof_test(
-    name = "display_two_axioms_test",
-    modules = ["Checker.Display.Two"],
-    required_theorems = [
-        "Debundle.Checker.DisplayMove.Delivery.conversation",
-        "Debundle.Checker.DisplayMove.Delivery.live",
-        "Debundle.Checker.DisplayMove.LateCopy.fromLog",
-        "Debundle.Checker.DisplayMove.LateCopy.initialize",
-        "Debundle.Checker.DisplayMove.LateCopy.resume",
-        "Debundle.Checker.DisplayMove.LateCopy.resumeAfter",
-        "Debundle.Checker.DisplayMove.LateCopy.second",
-        "Debundle.Checker.DisplayMove.LateCopy.twice",
-        "Debundle.Checker.DisplayMove.Registration.first",
-    ],
-    deps = [":checker_display_two"],
-)
-
-lean_library(
-    name = "checker_display_derived",
-    testonly = False,
-    srcs = ["Checker/Display/Derived.lean"],
-    module_system = True,
-    deps = [
-        ":checker_display_registration",
-        "//devinfra/js/debundle:corejs_frame",
-        "//devinfra/js/debundle:corejs_machine",
-        "//devinfra/js/debundle:corejs_machine_call",
-    ],
-)
-
-lean_proof_test(
-    name = "display_derived_axioms_test",
-    modules = ["Checker.Display.Derived"],
-    required_theorems = [
-        "Debundle.Checker.DisplayMove.Checked.raise",
-        "Debundle.Checker.DisplayMove.Delivery.conversationAfter",
-        "Debundle.Checker.DisplayMove.Derived.conversation",
-        "Debundle.Checker.DisplayMove.Derived.early",
-        "Debundle.Checker.DisplayMove.Derived.machineCall",
-        "Debundle.Checker.DisplayMove.machineBody",
-        "Debundle.Checker.DisplayMove.Derived.observe",
-        "Debundle.Checker.DisplayMove.Derived.ready",
-        "Debundle.Checker.DisplayMove.Derived.retained",
-        "Debundle.Checker.DisplayMove.Derived.sequence",
-        "Debundle.Checker.DisplayMove.Derived.step",
-        "Debundle.Checker.DisplayMove.Evidence.abrupt",
-        "Debundle.Checker.DisplayMove.Evidence.later",
-        "Debundle.Checker.DisplayMove.Steps.recorded",
-        "Debundle.Checker.DisplayMove.Ready.failure",
-        "Debundle.Checker.DisplayMove.deliver_stops",
-        "Debundle.Checker.DisplayMove.frameValue_keeps",
-        "Debundle.Checker.DisplayMove.survives",
-    ],
-    deps = [":checker_display_derived"],
-)
-
-lean_library(
-    name = "checker_callback_startup",
-    testonly = False,
-    srcs = ["Checker/Callback/Startup.lean"],
-    module_system = True,
-    deps = [
-        ":checker_display_derived",
-        ":checker_graph_trace",
-        ":checker_machine_checkpoint",
-        ":checker_machine_sites",
-        ":checker_shared_prefix",
-        "//devinfra/js/debundle:corejs_external_call",
-    ],
-)
-
-lean_library(
-    name = "checker_ordered_delivery",
-    testonly = False,
-    srcs = ["Checker/Ordered/Delivery.lean"],
-    module_system = True,
-    deps = [
-        ":checker_callback_request",
-        ":checker_callback_startup",
-    ],
-)
-
-lean_proof_test(
-    name = "ordered_delivery_axioms_test",
-    modules = ["Checker.Ordered.Delivery"],
-    required_theorems = [
-        "Debundle.Checker.OrderedDelivery.Accepted.published",
-        "Debundle.Checker.OrderedDelivery.Ran.files",
-        "Debundle.Checker.OrderedDelivery.Ran.replay",
-        "Debundle.Checker.OrderedDelivery.integrated",
-    ],
-    deps = [":checker_ordered_delivery"],
-)
-
-lean_library(
-    name = "checker_second_site",
-    testonly = False,
-    srcs = ["Checker/SecondSite.lean"],
-    module_system = True,
-    deps = [":checker_callback_startup"],
-)
-
-lean_proof_test(
-    name = "second_site_axioms_test",
-    modules = ["Checker.SecondSite"],
-    required_theorems = [
-        "Debundle.Checker.SecondSite.Pair.observe",
-        "Debundle.Checker.SecondSite.Pair.layout",
-        "Debundle.Checker.SecondSite.integrated",
-        "Debundle.Checker.SecondSite.Pair.secondCall",
-    ],
-    deps = [":checker_second_site"],
-)
-
-lean_library(
-    name = "checker_registration_config",
-    testonly = False,
-    srcs = ["Checker/Registration/Config.lean"],
-    module_system = True,
-    deps = [":checker_second_site"],
-)
-
-lean_library(
-    name = "checker_registration_replay",
-    testonly = False,
-    srcs = ["Checker/Registration/Replay.lean"],
-    module_system = True,
-    deps = [
-        ":checker_ordered_delivery",
-        ":checker_registration_config",
-    ],
-)
-
-lean_library(
-    name = "checker_registration_selected",
-    testonly = False,
-    srcs = ["Checker/Registration/Selected.lean"],
-    module_system = True,
-    deps = [
-        ":checker_registration_config",
-        ":checker_selector_realization",
-    ],
-)
-
-lean_proof_test(
-    name = "registration_config_axioms_test",
-    modules = [
-        "Checker.Registration.Config",
-        "Checker.Registration.Replay",
-        "Checker.Registration.Selected",
-    ],
-    required_theorems = [
-        "Debundle.Checker.RegistrationConfig.Checked.published",
-        "Debundle.Checker.RegistrationConfig.Checked.readback",
-        "Debundle.Checker.RegistrationConfig.Checked.replayed",
-        "Debundle.Checker.RegistrationConfig.selected",
-        "Debundle.Checker.SecondSite.published",
-    ],
-    deps = [
-        ":checker_registration_config",
-        ":checker_registration_replay",
-        ":checker_registration_selected",
-    ],
-)
-
-lean_proof_test(
-    name = "callback_startup_axioms_test",
-    modules = ["Checker.Callback.Startup"],
-    required_theorems = [
-        "Debundle.Checker.CallbackStartup.dispatchOnly",
-        "Debundle.Checker.CallbackStartup.Validated.observeBoth",
-        "Debundle.Checker.CallbackStartup.Validated.readback",
-        "Debundle.Checker.CallbackStartup.Validated.reentry",
-        "Debundle.Checker.CallbackStartup.Validated.lastWrite",
-        "Debundle.Checker.CallbackStartup.Validated.sequence",
-        "Debundle.Checker.CallbackStartup.Validated.sameArguments",
-        "Debundle.Checker.CallbackStartup.Validated.stops",
-        "Debundle.Checker.CallbackStartup.Validated.uncaught",
-        "Debundle.Checker.CallbackStartup.Validated.completed",
-        "Debundle.Checker.CallbackStartup.machineStartup",
-        "Debundle.Checker.CallbackStartup.copyLayoutRun",
-        "Debundle.Checker.CallbackStartup.prefixRun",
-        "Debundle.Checker.CallbackStartup.layoutRun",
-        "Debundle.Checker.DisplayMove.Delivery.atCall",
-        "Debundle.Checker.DisplayMove.LateCopy.continueWith",
-        "Debundle.Checker.DisplayMove.Evidence.fromLog",
-        "Debundle.Checker.CallbackStartup.dispatchStmt",
-        "Debundle.Checker.CallbackStartup.lookupOnly",
-    ],
-    deps = [":checker_callback_startup"],
 )
 
 lean_library(
@@ -4113,7 +3831,6 @@ lean_proof_test(
         "Debundle.Checker.SharedPrefix.Arguments.single",
         "Debundle.Checker.SharedPrefix.callBudget",
         "Debundle.Checker.SharedPrefix.Callee.step",
-        "Debundle.Checker.SharedPrefix.aliasInitializer",
         "Debundle.Checker.SharedPrefix.lexical",
         "Debundle.Checker.SharedPrefix.lexicalWrite",
         "Debundle.Checker.SharedPrefix.lexicalValue?",
@@ -6171,6 +5888,7 @@ lean_library(
     deps = [
         ":checker_checkpoint_selection",
         ":checker_display_move",
+        ":checker_display_writer",
         ":checker_graph_trace",
         ":checker_public_identity",
         ":checker_selector_realization",
@@ -8839,23 +8557,6 @@ lean_proof_test(
 )
 
 test_runner(
-    name = "display_move_runner",
-    src = "Checker/Display/Test/MoveTest.lean",
-    module_system = True,
-    deps = [
-        ":checker_callback_startup",
-        ":checker_display_transfer",
-        ":checker_machine_before_jobs",
-        ":checker_reference",
-        "//devinfra/js/debundle:corejs_constructed_output",
-        "//devinfra/js/debundle:estree_emit",
-        "//devinfra/js/debundle:estree_output_check",
-        "//devinfra/js/debundle:estree_print",
-        "//devinfra/js/debundle/native_js:input",
-    ],
-)
-
-test_runner(
     name = "writable_global_runner",
     src = "Checker/Test/WritableGlobalTest.lean",
     module_system = True,
@@ -10755,21 +10456,11 @@ assert_no_deps(
 assert_no_deps(
     name = "operation_log_no_selector_publication_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:checker_registration_selected$",
         "//devinfra/js/debundle/checker:checker_selector_comments$",
         "//devinfra/js/debundle/checker:checker_selector_realization$",
         "//devinfra/js/debundle/checker:checker_selector_resolution$",
     ],
     targets = ["//devinfra/js/debundle/cli:cli_application_run_log"],
-)
-
-assert_no_deps(
-    name = "authored_publication_no_ordered_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:checker_ordered_delivery$",
-        "//devinfra/js/debundle/checker:checker_registration_replay$",
-    ],
-    targets = ["//devinfra/js/debundle/cli:cli_application_run_authored"],
 )
 
 assert_no_deps(

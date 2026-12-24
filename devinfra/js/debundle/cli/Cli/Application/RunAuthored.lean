@@ -14,7 +14,6 @@ public import Checker.Selector.Realization
 public import Checker.Selector.Resolution
 public import Checker.Selector.SpecTree
 public import Checker.Receipt
-public import Checker.Registration.Selected
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 public import EsmSplit.ModuleFiles
@@ -113,11 +112,11 @@ private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loade
   Json.mkObj [("chunks", Lean.toJson (sources.map CertifiedChunk.decisions)),
     ("unchangedChunks", Lean.toJson inactive)]
 
-/-- One publication contract for the staged files, their decoder and any callback. -/
+/-- One publication contract for the staged files and their decoder. -/
 private structure AuthoredPublication
     {files : GraphInput} {init : GraphState} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
-    (context : CheckContext) (loaded : AuthoredSpec.Tree)
+    (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan (sources.map (·.origin.checked)) run facts enabled)
@@ -129,8 +128,6 @@ private structure AuthoredPublication
   requests : ∃ rows, SelectorRealization.declaredRequests (sources.map CertifiedChunk.declaration) bindings = .ok rows ∧
     ∀ pair ∈ rows, SelectorRealization.fileRequests tree pair.1 = .ok pair.2
   staged : SelectorRealization.Staged (sources.map (·.origin.checked)) run plan tree actual
-  registered : ∀ config, context.callback = some config →
-    RegistrationConfig.Selected context.expected plan config actual
 
 /-- Check intent before emission and close the certificate on the staged bytes. -/
 private def verifyAuthored {ps entry}
@@ -144,7 +141,7 @@ private def verifyAuthored {ps entry}
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees.toCheckContext plan.names.state →
-      Except String (PLift (AuthoredPublication guarantees.toCheckContext loaded sources bindings plan tree actual ∧
+      Except String (PLift (AuthoredPublication loaded sources bindings plan tree actual ∧
         plan.names.state.Readback guarantees.goal.skipStartup actual))) := do
   let authored := sources.map (·.origin.checked)
   let .isTrue consumed := (inferInstance : Decidable (sources.map (·.spec.chunk) = declaredChunks loaded)) |
@@ -157,19 +154,6 @@ private def verifyAuthored {ps entry}
     (SelectorReadback.operations run.steps.toList) names.state)
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
-  let ⟨permitted⟩ ← show IO (PLift (∀ config, guarantees.callback = some config →
-      guarantees.authored = true ∧ guarantees.goal.skipStartup = false ∧ files.standIns = [] ∧
-      guarantees.expected = none)) from do
-    match selected : guarantees.callback with
-    | none => return ⟨by simp [selected]⟩
-    | some _ =>
-      let .isTrue full := (inferInstance : Decidable (guarantees.authored = true ∧
-          guarantees.goal.skipStartup = false ∧ files.standIns = [])) |
-        throw (IO.userError "selector registration requires certified, fully lowered modules")
-      let .isTrue pinned := (inferInstance : Decidable (guarantees.expected =
-          none)) |
-        throw (IO.userError "accepted callback IDs differ from the retained selector operations")
-      return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
   return fun tree actual read fullDecode report => do
     let ⟨inventory⟩ ← SelectorRealization.checkFiles authored tree
     let ⟨requests⟩ ← SelectorRealization.checkRequests layout tree
@@ -179,11 +163,7 @@ private def verifyAuthored {ps entry}
     let ⟨verified⟩ ← if full : files.standIns = [] then
         pure (PLift.up ((staged.files full).readback report.matched))
       else names.state.checkReadback read report.matched
-    return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged, by
-      intro config selected
-      obtain ⟨route, certified, full, pinned⟩ := permitted config selected
-      obtain ⟨v, shared⟩ := report.registered config selected
-      exact RegistrationConfig.selected staged full pinned (report.matched certified) v (shared route)⟩, verified⟩
+    return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged⟩, verified⟩
 
 /-- Immutable source data shared across candidate layouts. Unselected dependencies
 need neither hashing nor rename analysis. -/
@@ -250,7 +230,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth
       input.parsed.resolvedWithSpans
       init (SelectorReadback.operations run.steps.toList)
-      (AuthoredPublication guarantees.toCheckContext loaded sources chunkModules plan) verify
+      (AuthoredPublication loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)

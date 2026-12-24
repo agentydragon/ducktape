@@ -1609,19 +1609,6 @@ parts at a time. The first failing guard determines the diagnostic.
    or batch. A refusal ends that operation. Only an accepted transition
    advances the log. Startup and readback still check the final layout.
 
-For pinned callback delivery, a move with explicit source and target requests
-decodes as a checked singleton batch. Matching the bare move constructor
-rejected this log. [CallbackRequest](../checker/Checker/Callback/Request.lean) retains
-the child move and the existing modules' rows; [pin](../checker/Checker/Ordered/Delivery.lean)
-matches the accepted positions against that batch followed by the rename.
-Strict replay applies those operations unchanged before comparing decoded files.
-[SecondSite.integrated](../checker/Checker/SecondSite.lean) proves the
-two-site comparison from graph initialization, successful application and
-readback. [SecondSite.published](../checker/Checker/Registration/Config.lean)
-extracts the first two facts from an accepted strict log. Keeping that step
-with `Checked.published` lets the two-site proof and log replay compile
-independently.
-
 ### Request order at the two boundaries
 
 An earlier graph check could retry with retained requests and choose by
@@ -2346,11 +2333,7 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](../checker/Checker/Installed/Readback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
-For [display transfer](../checker/Checker/Display/Transfer.lean), initialize the source
-under each display at machine fuel `n + 5`. Use the checked family's
-checkpoint at the renamed display to transfer that run. A complete Boolean
-initializer drains an empty queue; a registration cut instead resumes the
-actual linked suffix and need not finish. A [missed reply](../checker/Checker/Machine/MissedReplyCheck.lean)
+A [missed reply](../checker/Checker/Machine/MissedReplyCheck.lean)
 that yields different observed values after the drain at `n + 8` rules out
 the family if the distinguishing world is admitted. Refuting structural
 order also requires compatible active scopes.
@@ -2639,13 +2622,6 @@ produced byte-identical output. Callgrind measured a drop from 16
 initializations to one, from 4,160 calls to `Program.resolveImportCellWith`
 to 2,225 and from 791 million instructions to 571 million overall.
 
-[Registration configuration](../checker/Checker/Registration/Config.lean)
-validates the host and retains the staged readback for both publication
-paths. Only [operation-log replay](../checker/Checker/Registration/Replay.lean)
-needs the accepted operation log and its pinned strict replay. The
-registration axiom audit includes both modules, and the ordered second-site
-test exercises the actual log attachment and readback in the CLI.
-
 The [machine job laws](../EsmSplit/CoreJS/Machine/MachineJob.lean) describe
 the production FIFO drain, including failures. A
 [checked job](../EsmSplit/CoreJS/Machine/CheckedJob.lean) additionally
@@ -2706,10 +2682,8 @@ keeps the selected tree, reinstallation and preview evidence tied to one
 decode. The [staging fixtures](../checker/Checker/Graph/Test/Staging.lean) reprint
 every part and use the same verifier with no imported writer allowed.
 The [authored entry](Cli/Application/RunAuthored.lean) supplies
-[selector-derived comments](../checker/Checker/Selector/Comments.lean)
-and proves [registration against the selected files](../checker/Checker/Registration/Selected.lean).
-The common publisher receives comment text by source position. The log entry
-uses the registration witnesses from the [checked configuration](../checker/Checker/Registration/Config.lean).
+[selector-derived comments](../checker/Checker/Selector/Comments.lean).
+The common publisher receives comment text by source position.
 
 Recheck `graph_realization_axioms_test`, `keep_going_test`,
 `operations_graph_retained_reply_test` and `registration_frame_test`.

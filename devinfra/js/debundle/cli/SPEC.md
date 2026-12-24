@@ -34,8 +34,8 @@ source checkpoint followed by a successful FIFO drain at the final display
 and chosen budget in an admitted world. Transfer both states to the
 reinstalled output at those same parameters. Matching stops, throws,
 exhaustion or a successful prefix cannot witness normal startup. A timeout
-or missing evidence blocks publication. Later calls and loads need their
-own evidence.
+or missing evidence blocks publication. Startup certification makes no
+claim about calls or loads after the drain. They need their own evidence.
 
 `--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](README.md#certified-startup)
 
@@ -114,7 +114,9 @@ The parser must report exactly the certified imported assignment. Both exported 
 to their original live addresses. The source and output proofs start from their own completed startup
 states: a direct call with an undefined receiver and any arguments exhausts fuel below 11;
 otherwise it throws `TypeError` without changing its store. This proof does not cover a callback on
-the right-hand side, other receivers, or intervening client mutations.
+the right-hand side, other receivers, or intervening client mutations. It is the only
+accepted layout rule with a proof about a call after startup. No option certifies later calls to a
+function the host retains.
 
 ## Trusted and tested
 
