@@ -27,7 +27,7 @@ inductive Point where
   | object (a : Addr)
   | bindingCount (region : Nat)
   | objectCount (region : Nat)
-  deriving DecidableEq
+  deriving DecidableEq, Hashable
 
 inductive View where
   | binding (b : Option Binding)
