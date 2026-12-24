@@ -10,21 +10,14 @@ multiple module records. A rule claiming this boundary must derive both graphs
 from the actual source, the authored ownership and import priority, and the
 independently reread output. It must retain the original public export names
 and their live cells, including aliases. The debundle CLI proves, in every
-modeled world that satisfies the host premises, one of three levels (the verdict's
-`guarantee`, [`Strength`](../EsmSplit/CoreJS/Equivalence/SuspendingEquivalence.lean)):
-
-- `all-outcomes`: equal complete run results at every fuel, `unknown` endings and
-  their states included;
-- `up-to-stop`: the same normal and throwing endings with their observable state
-  (`Preserves`), and when either run stops (`unknown`), the same output, host
-  effects, queued jobs and reachable heap at the stop (`StopEquivalent`). Built-ins
-  and the global object are always reachable;
-- `endings`: `Preserves` only, nothing about runs that stop.
+modeled world that satisfies the host premises, `all-outcomes`: equal complete run
+results at every fuel, `unknown` endings and their states included.
+[How the check works](../cli/ALGORITHM.md)
 
 An unsupported or unknown operation does not become proved JavaScript behavior
 merely because both sides are unknown: nothing after a stop is claimed. Realistic
-runs stop early ([SPEC § Runs that stop](../cli/SPEC.md#acceptance)), so effects after
-the first stop are not covered by any level.
+runs stop early ([contract](../cli/SPEC.md#acceptance)), so effects after
+the first stop are not covered.
 
 The CoreJS model, parser and scope annotations, lowering, and host semantics are
 trusted or separately tested as described in [the target theorem and trusted

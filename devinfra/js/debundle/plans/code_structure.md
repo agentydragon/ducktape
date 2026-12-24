@@ -1,6 +1,6 @@
 # Code structure: remaining work
 
-Start with the [layout](../README.md#layout) and [proof glossary](../docs/proof_glossary.md). These follow-ups from #22250 can land independently of the schedule proofs.
+Start with the [layout](../README.md#layout) and [glossary](../docs/glossary.md). These follow-ups from #22250 can land independently of the schedule proofs.
 
 ## Small changes first
 
@@ -20,38 +20,17 @@ Paths relative to `devinfra/js/debundle/`.
 - Align the declaration namespace `Debundle.Checker` with the `Debundle.*` modules in [checker/Checker/](../checker/Checker/).
 - Rename `Graph.lean` to `OperationLog.lean` and `Resolved.lean` to `ResolverPlacement.lean`.
 
-## 2. `Linked*` → `CoreJS/Schedule/`
-
-"Linked" names the post-link schedule checker (namespace `CoreJS.LinkedBehavior`) and, separately, graph lowering (`LinkedInput`). One PR per namespace so rebases are one `sed`.
-
-| Old                                                                                           | New                                                                        |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| namespace `CoreJS.LinkedBehavior`                                                             | `CoreJS.Schedule`                                                          |
-| `CoreJS/LinkedBehavior.lean` (`NormalEquivalent`, `ScheduleEquivalent`, `Guarantee`)          | `CoreJS/Schedule/Equivalence.lean`                                         |
-| `CoreJS/LinkedPivotCertificate.lean`, `checkLinkedSchedules`                                  | `CoreJS/Schedule/Check.lean`, `checkSchedules`                             |
-| `CoreJS/LinkedPivot{,Check,Init,Reads}.lean`                                                  | `CoreJS/Schedule/{Pivot,PivotFrame,PivotInit,PivotReads}.lean`             |
-| `CoreJS/KeptPivot.lean`                                                                       | `CoreJS/Schedule/PivotEnvelope.lean` (its subject is the envelope `A`)     |
-| `CoreJS/ThrowPivot.lean`, `ThrowEquivalent.lean`                                              | `CoreJS/Schedule/{PivotThrows,ThrowEquivalent}.lean`                       |
-| `CoreJS/QuietAhead.lean`                                                                      | `CoreJS/Schedule/NeverThrows.lean` (it proves `NeverThrows`)               |
-| `CoreJS/LinkWorld.lean`                                                                       | `CoreJS/Schedule/LinkState.lean`                                           |
-| `CoreJS/{HiddenRegion,StructuralRefusal,ExactProjectedSwap,PrefixProjection,StateMatch}.lean` | `CoreJS/Schedule/…` (`StructuralRefusal` → `Refusal`)                      |
-| `CoreJS/Move.lean` (allocation-region locality)                                               | `CoreJS/Schedule/RegionLocal.lean` (frees `Move` for the operation)        |
-| `CoreJS/Split.lean` (`order_kept_preserves`)                                                  | `CoreJS/Schedule/OrderKept.lean` (frees `Split`)                           |
-| `CoreJS/LinkedInput.lean`, namespace `CoreJS.LinkedInput`                                     | `CoreJS/GraphInput.lean`, `CoreJS.GraphInput`                              |
-| `CoreJS/LinkedCells.lean`                                                                     | `CoreJS/LinkCells.lean`                                                    |
-| `CoreJS/LinkedDeployment.lean`                                                                | `CoreJS/DynamicImportScope.lean` (it resolves dynamic-import target names) |
-
-## 3. Vocabulary from dead designs (after 2; one PR per term)
+## 2. Vocabulary from dead designs (one PR per term)
 
 - Treat checker renames as internal cleanup. Keep public refusal codes stable.
 - Decide whether to keep the executable targets in [`lakefile.toml`](../lakefile.toml) or retain only the `lean_lib`s editors need.
 
-## 4. Research tracks → `x/`, frontend split
+## 3. Research tracks → `x/`, frontend split
 
 The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Debundle still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
 
-Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `cli/README.md` by section into `cli/docs/`.
+Split `cli/README.md` by section into `cli/docs/`.
 
-## 5. Namespace = directory (last, only if the owner wants it)
+## 4. Namespace = directory (last, only if the owner wants it)
 
 Files under `EsmSplit/` declare `CoreJS`, `ESTree`, `Effects`, `Lower`, `Translate`, not `EsmSplit`. Drop the `EsmSplit/` prefix for those trees. Touches every file and every `lean_proof_test` list; highest churn, lowest reader value.

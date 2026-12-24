@@ -28,4 +28,4 @@ assignments and closures that need private entry bindings remain in the entry.
 
 A normal run requires support for the source inspection in that same
 realm. Later obstacles, including clock reads, remain untested on this
-path. See the [publication gates](../../../cli/PLAN.md#lodash-publication-gates).
+path.

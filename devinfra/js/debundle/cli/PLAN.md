@@ -1,359 +1,78 @@
-# Debundle CLI plan
+# Checker steps not built yet
 
-<a id="one-machine-and-one-schedule"></a>
+The [algorithm](ALGORITHM.md) refuses to move anything past a statement it cannot follow. Tana needs no such move. This
+file describes how to lift the limit if a split we need runs into it. Each step keeps `all-outcomes`. A move past a call
+that can really throw changes what startup does, so it stays refused. Bring such a case to the owner instead of weakening
+the guarantee.
 
-## Current priorities
+Try a layout in source order first. In trials on large production bundles, source-order splits were refused because of
+statements tied to their file by `import.meta`, syntax the reader does not support, and modules that assign each other's
+variables. No refusal called for a contract. A layout in another order does: a 392-module split of Excalidraw needed step 1 for
+`Symbol.for` in React's setup, while all 479 placements in source order passed with two host promises.
 
-[The recursive evaluator is gone](https://github.com/agentydragon/ducktape/pull/26909).
-The [held counter proof](#after-startup-a-stateful-caller) exposes
-the reader's identity and observations after both throws. Keep their
-[regressions](VERIFICATION_ROADMAP.md#what-to-investigate-first) as gates.
-See the [dispatch queue](../TODO.md#remaining-dispatch-order) for project
-priorities. Keep the [checker structure](#checker-structure) and
-[shared staged verification](#stage-a) as extension constraints. The
-[finite caller](#after-startup-a-stateful-caller) checks the specific
-held reader on the reinstalled program before promotion. Startup alone
-does not justify advertising later observations.
+## Intended workflow
 
-Freeze whole statements, owners, names, exports and every importer's
-ordered requests, including `[]`. The author resolves conflicts. Preserve
-spelling and statement boundaries. No search, fallback or second mode.
+1. Split with no assumptions, not even about JavaScript built-ins.
+2. A refusal names the statement that moved, the one it cannot pass, and how the programs could differ.
+3. The refusal offers the contract that would settle it.
+4. The user accepts the contract or drops the move.
 
-The gates below apply to the same source, installed output, host premises
-and display. [ALGORITHM.md](ALGORITHM.md) states the obligations;
-[the verification roadmap](VERIFICATION_ROADMAP.md) indexes existing evidence.
+Steps 1 and 2 work. Example of a contract: `document` starts out as an object, its `all` property is truthy, and reading
+it neither throws nor runs code of ours.
 
-## Checker structure
+## Step 1: contracts for outside calls
 
-**Extension test.** Adding an initializer that exhausts fuel below a
-threshold and completes normally at or above it should require one rule
-for that row and its tests. Prove the threshold and successor state at
-the point of use. A local exchange also needs read and write evidence.
-The existing folds should handle either order, a longer block and a common
-prefix without new cases for each neighbor. For example, use the same
-member read across an independent allocation in both directions. Change
-the read to depend on that allocation and require refusal
-([control](../checker/Checker/Reached/Test/FieldsTest.lean)).
+The comparison steps through a call that has a contract. Both orders must call the same externals in the same order with
+equal arguments, so their event traces are equal. A contract states:
 
-The [negated field test](../checker/Checker/Test/RecordPrefixTest.lean) follows
-this pattern. Extend [the expression proof](../checker/Checker/Machine/Projection.lean)
-for the new operator. [Declaration](../checker/Checker/Machine/Declaration.lean)
-supplies the result, threshold, reads and replay law. Check the update
-and the prefix against the same reached state in
-[LinkedExchangeTest](../checker/Checker/Test/LinkedExchangeTest.lean).
+- that the call returns, and what: a fixed value, or an unknown one that both orders share;
+- whether it reads the content of an object it gets, which must then be equal at the call;
+- whether it keeps the object, which then escapes;
+- whether it calls back into the program, now or later;
+- which earlier answers stay valid after it. Today every promise lapses at the first unknown statement.
 
-Keep one owner for each decision. Switch a production caller and delete
-the displaced code in the same PR.
+`HostPromise` is a fixed set of contracts for reads. This step replaces it with an open set that also covers calls. Start
+with `Symbol.for`, then `Object.prototype` without a given key. `Obstacle.unknown` already holds the reason for a stop.
+Turn it into the contract to offer.
 
-1. **Schedule preparation.** [Preparation](../checker/Checker/Schedule/Prepare.lean)
-   owns the lazy initial state comparison, changed rows and compact
-   script. [Joint composition](../checker/Checker/JointDecision.lean) uses those
-   checks on the active slices only with a checked suffix. Keep supplied
-   positions in their submitted order. A single untrusted cursor covers
-   them and the indexed insertion runs. Ordered moves need no script.
-2. **Row laws.** [Summaries](ALGORITHM.md#statement-footprints) supply budgets
-   for any statement the interpreter follows. The rules by statement form in
-   [Prefix](../checker/Checker/Machine/Prefix.lean) and
-   [Statement](../checker/Checker/Machine/Statement.lean) are the fallback; delete
-   each one that summaries cover. [Composition](../checker/Checker/Machine/Compose.lean),
-   completion and observation use the resulting rows.
-   Keep host assumptions, array permissions and certified lexical writers
-   explicit. Resolve reads again after different writes. Share the prefix
-   only with the [linked and first-tick checks](ALGORITHM.md#composition-of-exact-rows).
-3. **Move proofs.** [JointDecision.close](../checker/Checker/JointDecision.lean)
-   owns the closed intervals. [StaticSegment](../checker/Checker/StaticSegment.lean)
-   checks both binding and region footprints with one dependency scan
-   per attempted proof. The exact and preview consumers provide
-   composition laws and a local pair proof. Keep that interface when extending the effect vocabulary.
-   [Script replay](../checker/Checker/Machine/Exchange.lean) checks supplied
-   positions and unresolved crossings, including the first refusal. [Rotations](../checker/Checker/RotationObservation.lean)
-   lift the [local exchange](../checker/Checker/Host/LocalExchange.lean) and
-   [completion](../checker/Checker/Host/Completion.lean) proofs to observations.
-   Keep distinct frame and alias proofs. Matching IDs alone cannot
-   establish capture agreement.
-4. **Reporting.** [Schedule](../checker/Checker/Schedule.lean) saves the selected
-   proof and the original exact refusal with lazy untested positions.
-   [Preview](../checker/Checker/PreviewReceipt.lean) projects the saved observation
-   or machine family at the reported strength. A script alone supplies
-   neither preview evidence nor a startup witness.
+## Step 2: follow bundled code to its end
 
-**How to judge a migration.** Compare the same authored inputs before and
-after each change. Record verdict, host assumptions, first refused pair,
-untested positions and publication result. Review any change in accepted
-layouts separately. On a synthetic long prefix with multiple swaps, count
-plan constructions, prefix rows evaluated and positions visited. Require
-one generated plan per needed cut, no repeated evaluation of an unchanged
-prefix for the same proof and no replay for diagnostics. Measure the
-[complete entries](../integration/library_splits/PLAIN_COST.md#repeating-the-measurement)
-for time and memory. Recheck the [proof and publication gates](VERIFICATION_ROADMAP.md#recheck-after-a-change).
+The interpreter gives up on some code that makes no outside call. Examples are classes that extend `Error` and bundler
+wrappers around whole modules (`__commonJS`, `__toESM`). Every call that it follows lets other statements pass, with no
+new assumption. It must prove that the call returns and does not throw, and give its reads, writes and steps.
 
-## Contract and migration gates
+## Step 3: memory that differs at a synchronization point
 
-<a id="stage-c"></a>
+At a call with a contract that it returns, the orders may hold different local memory while it runs, because startup
+cannot stop there. Compare local memory when it escapes, and at the end. Without a contract the whole memory must be equal,
+as now.
 
-**C · Contract decided.** Compare the installed original with the
-reinstalled output in every admitted world at every common display
-and original machine budget, including zero and one. Require identical
-results before jobs and through FIFO drain, live entry exports and
-each original module's public cells. Separately transfer a witnessed
-normal startup. No recursive fuel comparison remains a goal.
+## Step 4: crossing an unknown statement
 
-**Strict files.** Ordered and reordered layouts must both carry the
-[all-budget machine proof](../checker/Checker/Startup/Transfer.lean) through
-[reinstallation](../checker/Checker/Graph/Trace.lean). A bounded startup check
-alone can still serve an AST-only client.
-The [moved-write proof](../checker/Checker/Machine/FuelBoundary.lean) demonstrates the
-two obligations on different linked schedules: agreement at every budget and
-normal startup at reference fuel. Publication still requires checking the staged files.
-The [terminal preview](../checker/Checker/Projected/Stop.lean) compares literal
-throws and unresolved imports after checked prefixes. Exact exchanges use
-machine runs at equal budgets. A weaker observation can justify a preview even
-when it cannot justify certified startup.
+Without a contract, a statement could pass an unknown one only if nothing can tell the orders apart when the unknown one
+throws or stops. That is observational equivalence, which is weaker than `all-outcomes`. The deleted checker had it as
+`up-to-stop`. It takes:
 
-For an admitted `Object.defineProperty` capture moved across two scalar
-declarations, the [property test](../checker/Checker/Test/PropertyReadTest.lean) now checks
-both authored rotations and obtains the installed machine family. The
-[constructor test](../checker/Checker/Machine/Test/ConstructionTest.lean) covers
-`const item = /tag/; const aux = new RegExp("x");` in the installed graph.
-The [direct exchange](../checker/Checker/Machine/RegExpDirect.lean) checks allocation
-and initialization at each reached cell and compares both orders through
-the 14-tick boundary. It also covers a native constructor crossing a
-numeric constant in either direction on the original rows. The [adjacent checker](../checker/Checker/Machine/Exchange.lean)
-replays the submitted positions on the linked rows. A failed crossing
-retains the two original unit IDs for diagnostics. [Property rotations](../checker/Checker/Machine/Compose.lean) check the original rows
-with the effective host promises.
+- a relation on memories that ignores objects no surviving code can reach. Built-ins, globals, queued jobs, the thrown
+  value and everything handed to the host survive;
+- a proof that the unknown statement cannot reach what differs. `Visible.lean` has the reachability part;
+- worlds that really call back. An unknown function may call any closure it was given, also after startup.
 
-The [linked step](../checker/Checker/LinkedExchange.lean) now checks array
-allocations, redundant private resets and protected constant calls in
-the same traversal as literal and alias writes. The [exchange fixtures](../checker/Checker/Machine/Test/ExchangeTest.lean)
-require the installed machine family after suspension.
+The owner does not want this as a second level beside `all-outcomes`. Contracts come first.
 
-The [scalar reorder](../checker/Checker/Scalar/Test/StartupTest.lean) uses saved
-machine evidence. At fuel one, the [ordered checker](../checker/Checker/Ordered/Execution.lean)
-can prove exhaustion separately for each full schedule. For a leading
-block, loop initializer or `for…of` binding it checks scope entry in
-the statement's region at the linked probe state. Success exhausts the
-tick before the body, initializer or source expression runs.
+## Later calls
 
-The [caught allocation control](../checker/Checker/Test/CaughtAllocationTest.lean)
-checks a local call moving past a record and a read of its nested field.
-The [linked exchange](../checker/Checker/LinkedExchange.lean) compares both
-machine budgets at each crossing. Keep the rethrow control: the same
-exception value can leave different heaps. Preserve the original
-29-tick completion boundary on the full linked schedules.
+Nothing covers what clients do after startup. It would take evidence for every exported function, host callback and queued
+job. The equality at startup helps: both programs hold the same closures in the same memory, so the same later call does the
+same. A theorem would have to state which clients it covers, including ones that import a new module of the split directly.
 
-<a id="stage-r"></a>
+## Open decision
 
-**R · One authored graph.** [Resolved](../checker/Checker/Resolved.lean) requires
-explicit requests for the entry, each authored chunk and each emitted
-owner. The CLI checks all chunks and requested renames atomically. The CLI rejects `split_intervals` and
-does not propose helper files during publication. Raw logs already require declared requests for moves,
-batches and phases. [Graph](../checker/Checker/Graph.lean) checks a declared batch
-against final ownership, builds each touched file once and reports failure
-directly. There is no serial planning fallback. `--keep-going` does not
-retry a refused batch as individual moves.
+Should the guarantee become observational equivalence? `all-outcomes` compares unreachable objects too, so it refuses to move
+a temporary object across an unknown call that might throw.
 
-**Control.** Exercise the full [Acorn 8.19.0](../integration/library_splits/COMPLEXITY_LADDER.md)
-entry (`e2478dfe…`). Require these [exact rows](ALGORITHM.md#representation):
+## Adding a step
 
-| File             | Source ordinals and contents                                          | Requests in order           |
-| ---------------- | --------------------------------------------------------------------- | --------------------------- |
-| `setup.mjs`      | 0–21, 24–34: early initialization                                     | `[]`                        |
-| `whitespace.mjs` | 22–23: `isNewLine`, `nextLineBreak`                                   | `[]`                        |
-| `location.mjs`   | 35–38: `Position`, offset assignment, `SourceLocation`, `getLineInfo` | setup, whitespace           |
-| `entry.mjs`      | 39–446 including the original public exports                          | setup, whitespace, location |
-
-The [strict run](https://app.buildbuddy.io/invocation/06d4a457-4073-4d0e-932c-c72636aca017)
-published all four files. Node checked export names, constructor identities
-and source locations. The [Acorn test](../integration/library_splits/AcornMachine.lean)
-reconstructs the ordered proof for the same four files Node imports.
-Despite the shift of units 22 and 23, the reinstalled program matches the
-source through the drain at every display and fuel in every admitted
-ECMAScript world. This includes matching stops. The check runs outside
-the CLI verdict.
-
-**Why setup comes first.** Leaving setup in the entry with requests
-`[whitespace, location]` runs unit 35 before 29. This [three-file preview](https://app.buildbuddy.io/invocation/865f6fe1-c951-400f-878e-75ca2e4f4178)
-matched the tested Node observations. The [strict check](https://app.buildbuddy.io/invocation/dab7371d-163a-48c1-b95f-61b8f58d5d4d)
-refused operation 1, move 2: it could not exchange units 31 and 35.
-The same diagnostic flags a possible throw by 36 ahead of 6. No throw was
-observed and no files were published. A [different observation](ALGORITHM.md#acorn-checkpoint)
-refutes exact machine equality for this order. The four-file spec puts
-29 before 35 explicitly. The checker never needs to guess that edit.
-
-**Stable reads.** Establish the reached receiver, own descriptor and
-prefix effects on both sides of each crossing. Reuse [receiver facts](../EsmSplit/CoreJS/RecordReceiver.lean)
-and [record proofs](../checker/Checker/Reached/Record.lean). Keep the
-[wrong-address control](../checker/Checker/Test/RecordRotationTest.lean) and
-[budget control](../EsmSplitTest/ProjectionBudgetTest.lean). A folded expression may
-finish under a budget that stops the original expression.
-
-<a id="stage-v"></a>
-<a id="stage-s"></a>
-<a id="stage-o"></a>
-
-**V · Shared machine laws.** Use the actual checked links and ready
-states. Share full-row alignment, live lookup and checkpoint proofs
-across these consumers:
-
-- **O · Ordered.** Use the [ordered family](../checker/Checker/Machine/BeforeJobs.lean)
-  on both full schedules. [Missed replies](../checker/Checker/Machine/MissedReplyCheck.lean)
-  use machine checkpoints. [Layout proofs](../checker/Checker/LegacyHolds.lean) use the saved
-  machine evidence for ordered moves. Keep first-tick refusals and check
-  unsupported scopes before publication.
-- <a id="stage-e"></a> **E · Exchanges.** Follow the [checker migration](#checker-structure).
-  The [preview receipt](../checker/Checker/PreviewReceipt.lean)
-  reports `previewMachineGuarantee` for the physically checked pair at
-  the strength proved, including the [collection](../checker/Checker/Machine/Collection.lean)
-  and [unresolved import](../checker/Checker/Projected/Stop.lean) observations.
-  Each accepted exchange now carries machine evidence. The recursive
-  evaluator and its proof and test dependencies have been removed.
-  A bare script supplies no such receipt. Generalize the private
-  throw check to reached prefixes without treating weaker claims as strict startup.
-- **S · Startup and diagnostics.** [Startup](../checker/Checker/Machine/Trace.lean)
-  and [observations](../checker/Checker/TraceObservation.lean) now share the production
-  trace. `machineTrace_beforeJobs` and `machineTrace_program` relate it to
-  both checkpoints. Keep testing that instrumentation erases through
-  suspension, FIFO enqueue, callback errors and throws with pending jobs.
-  For a refused adjacent exchange, keep the checker's original reason and unit
-  IDs. The optional inventory walks the remaining requested indices without
-  checking those pairs again. See the [CLI contract](README.md) for the
-  distinction between refused and untested crossings.
-
-<a id="stage-a"></a>
-
-**A · Shared artifacts.** [ScalarTree](../checker/Checker/Scalar/Tree.lean) and
-the [CLI](Cli/Application/RunAuthored.lean) share [graph output](../checker/Checker/Graph/Output.lean)
-and `OutputLayout.stage`. The [verified decode](../checker/Checker/Graph/Realization.lean)
-includes writer accounting. Use that same evidence for physical sites,
-[selector checks](../checker/Checker/Selector/Realization.lean) and reinstallation.
-The [held reader](../checker/Checker/Test/Fixtures/LiveThrowFixture.lean) passes the
-verified program to `Realized.outputFrom`. Corrupt a writer, spelling and
-request order separately; require refusal before promotion.
-
-<a id="stage-m"></a>
-
-**M · Switch consumers.** Use the same realization path in the CLI,
-Bazel action and fixtures. Keep independent native controls. Block
-publication on any missing evidence.
-
-<a id="stage-d"></a>
-
-**D · Guard the migration.** Keep the [runtime guard](Cli/Test/RuntimeGuardTest.lean)
-and proof audits. Changes to [schedule selection](../checker/Checker/Schedule.lean)
-must preserve the original refusal and all promised observations.
-Require [positive and negative controls](VERIFICATION_ROADMAP.md#what-to-investigate-first)
-on the same revision. A helper unused by production does not close a gap.
-
-<a id="research-client-interaction-equivalence"></a>
-
-## After startup: a stateful caller
-
-**Held reader · One checked client.** The [live counter](../checker/Checker/Test/Fixtures/LiveThrowFixture.lean)
-uses the [published family](ALGORITHM.md#after-drain) on the reinstalled
-program to transfer witnessed normal startup through the drain.
-[MachineClient.installed](../checker/Checker/Machine/Client.lean) equates
-the whole exercise on both links, including its final state on success.
-It also applies to a chosen prefix, but equality alone permits two stops.
-
-The [Lean runner](../checker/Checker/Graph/Test/RealizationTest.lean) requires both
-executions to succeed. The [Node test](tests/corpus/corpus_exports_test.mjs) repeats
-the checks on source and emitted files. The held reader keeps its identity
-and agrees with both live names (0 → 2 → 5 → 9). The snapshot stays at 0.
-Both throwing calls must throw 7. The [single-alias control](../checker/Checker/Ordered/Test/PublicationTest.lean)
-separately checks thrown object identity.
-
-**L → W → T → B · Linked states.** Given one successful source exercise,
-`sharedSteps` identifies the same export lookup and drained state on both
-links. It traces one retained reader through the initial check, the check
-after `write(2)` returns 2 and the checks after both throws of 7. The check
-after writing 5 supplies the starting state for the write of 9.
-
-The [proof](../checker/Checker/Test/Fixtures/LiveThrowFixture.lean) exposes the shared address
-of `count` and `alias` and the distinct address of `snapshot`. Each
-`Reading` identifies the held reader by strict equality and gives its
-result, both live values and the stale 0. The premise is a successful
-source exercise. The runner checks that premise on the concrete fixture.
-
-### Exit criteria
-
-Require the machine-only path through readback, negative controls,
-proof audits and matching authorized observations at every step above.
-Publishing a caller guarantee also waits for **M**. Keep strict rejection
-without output.
-A startup receipt alone certifies no later call. Defer callbacks retained
-by the host, queue interleavings, reentry and arbitrary clients.
-
-## Test inputs
-
-Use focused regressions from the repository root:
-
-```sh
-p=//devinfra/js/debundle/cli
-bbr test "$p":operations_runtime_guard_test "$p":ordered_alias_test \
-  "$p":{live_throw_fixture,machine_client}_axioms_test
-bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
-  "$p":{division_pair,certified_startup,materialize_publication}_test
-```
-
-## Publication gates
-
-Require the [machine contract](SPEC.md#acceptance) for every strict
-layout. Carry witnessed startup and the all-bound family to the exact
-program reinstalled from the staged files. Check the authored rows,
-live bindings and deployment before promotion. The parser and model
-remain part of the [trust boundary](debug/plain_trust/README.md).
-
-Keep the [CLI](tests/runtime/certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py)
-checks for rejection without output. A stopped run, a partial placement,
-a [recording](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
-or a `--placement-only` preview cannot establish that the requested split
-passed these gates.
-
-## Deferred work
-
-Later interactions need evidence for every callback, queued job and
-host reply. Reentry during startup requires a relation at the interrupted
-prefix. Neither replaying one trace nor equality after drain gives that
-result. See the [earlier interaction discussion](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md#research-client-interaction-equivalence)
-for the stronger question.
-
-<a id="small-specs"></a>
-<a id="cli-corpus-migration"></a>
-<a id="deployment-level-evidence"></a>
-<a id="follow-up-work"></a>
-<a id="next-evidence-for-the-browser-free-milestone"></a>
-<a id="lodash-publication-gates"></a>
-<a id="checking-a-changed-order"></a>
-<a id="what-the-top-level-theorem-should-say"></a>
-<a id="which-bounds-matter"></a>
-
-<a id="status-2026-12-06"></a>
-
-## Historical plans
-
-See the [archived worker URL decision](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md#status-2026-12-06).
-
-The [previous plan](https://github.com/agentydragon/ducktape/blob/07f7770ce74e56605800ffcb55c67d501a6b652e/devinfra/js/debundle/lean/operations/PLAN.md)
-records the earlier corpus, library assumptions, Lodash and deployment
-questions. They are context for older reports.
-
-The numbered work assignments and dated checklists below refer to earlier
-revisions. Use the [engineering log](ENGINEERING_LOG.md) to interpret them
-and the [current priorities](#current-priorities) for new work.
-
-<a id="task-dag"></a>
-<a id="parallel-work"></a>
-<a id="deletion-checklist"></a>
-
-The archived [task DAG](https://github.com/agentydragon/ducktape/blob/adf188eb4985a8457d3b2e33da1352ad5f395c55/devinfra/js/debundle/lean/operations/PLAN.md#task-dag),
-[parallel work and handoffs](https://github.com/agentydragon/ducktape/blob/adf188eb4985a8457d3b2e33da1352ad5f395c55/devinfra/js/debundle/lean/operations/PLAN.md#parallel-work)
-and [deletion checklist](https://github.com/agentydragon/ducktape/blob/adf188eb4985a8457d3b2e33da1352ad5f395c55/devinfra/js/debundle/lean/operations/PLAN.md#deletion-checklist)
-preserve the original task IDs, dependencies and completion evidence.
-
-<a id="progress-and-next-steps-2026-12-14"></a>
-<a id="next-milestone"></a>
-
-The [December 14 checkpoint](https://github.com/agentydragon/ducktape/blob/adf188eb4985a8457d3b2e33da1352ad5f395c55/devinfra/js/debundle/lean/operations/PLAN.md#progress-and-next-steps-2026-12-14)
-and [registration, swap and reaction checks](https://github.com/agentydragon/ducktape/blob/adf188eb4985a8457d3b2e33da1352ad5f395c55/devinfra/js/debundle/lean/operations/PLAN.md#next-milestone)
-record earlier milestones and their failure criteria.
+- Prove each new fact where it is used. Host assumptions are explicit contracts and appear in the verdict.
+- Test an accepted pair, a near miss that must be refused, and the explanation.
+- Rerun the recorded library splits and Tana. A step must not lose an accepted layout or its speed.
