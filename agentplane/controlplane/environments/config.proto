@@ -1,4 +1,4 @@
-// The Sandbox Controller settings file. The Environments database URL comes from a Secret-backed environment variable.
+// The Sandbox Controller settings file. The Environment records live in the Sessions database.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
@@ -105,19 +105,16 @@ message EnvironmentService {
   };
 
   option (buf.validate.message).cel = {
-    id: "environment_service.listener"
-    message: "configure either rpc or shared_listener_only"
-    expression: "this.shared_listener_only != has(this.rpc)"
-  };
-
-  option (buf.validate.message).cel = {
     id: "environment_service.sandbox_ownership_duration"
     message: "sandbox_ownership_duration must exceed two sandbox_writer_timeout passes"
     expression: "this.sandbox_ownership_duration > this.sandbox_writer_timeout + this.sandbox_writer_timeout"
   };
 
-  agentplane.identity.auth.listener.Listener rpc = 1;
-  // Embedded Control Plane only. No separate TLS listener or certificate.
+  // The Sessions listener serves EnvironmentService.
+  reserved 1;
+  reserved rpc;
+  // CLEANUP(added 2026-12-24): Nothing reads this. Remove it and reserve 16 once the staging manifests stop
+  //   setting it (cluster/cdk8s/agentplane/sandbox_controller.py).
   bool shared_listener_only = 16;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,

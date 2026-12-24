@@ -48,7 +48,6 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = environment_service.NAME
 CONFIG_FILE_ENV = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
-DATABASE_URL_ENV = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
 _METRICS_PORT = Port(name="metrics", number=8080)
 _CONTROLLER_METRICS = Port(name="metrics", number=8084)
 _DATABASE_CONNECTIONS = 4

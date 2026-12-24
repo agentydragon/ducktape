@@ -1,4 +1,4 @@
-// Run the production listener, optionally with the Sandbox reconciler on envtest.
+// Run EnvironmentService on its production handlers, optionally with the Sandbox reconciler on envtest.
 package main
 
 import (
@@ -25,14 +25,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/component"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
+	"google.golang.org/grpc"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -125,25 +128,14 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		}
 	}
 	settings := &environmentsconfig.EnvironmentService{
-		SharedListenerOnly:       proto.Bool(ready != nil),
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:          proto.String(namespace),
-		Rpc: &listenerconfig.Listener{
-			ListenAddress: proto.String(os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS")),
-			Tls: &listenerconfig.TLS{
-				CertFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CERT")), KeyFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_KEY")),
-			},
-			Spiffe: &listenerconfig.SpiffeAuth{CaFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CA"))},
-		},
-		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
+		ServiceReaders:           split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),
 		RuntimeProxy:      runtimeProxy,
 		ServiceDelegation: delegation,
-	}
-	if ready != nil {
-		settings.Rpc = nil
 	}
 	reconcile := os.Getenv("ENVIRONMENTS_TEST_RECONCILE") == "1"
 	if reconcile || (len(callers) == 1 && callers[0] == peertls.SandboxControllerURI) {
@@ -155,6 +147,21 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	}
 	if ready != nil {
 		ready <- server.API()
+	} else {
+		api, err := hostAPI(server.API())
+		if err != nil {
+			return err
+		}
+		defer api.Stop()
+		listener, err := netlistener.Open(os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS"))
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := api.Serve(listener); err != nil {
+				log.Fatalf("EnvironmentService listener: %v", err)
+			}
+		}()
 	}
 	if !reconcile {
 		return server.Start(ctx)
@@ -205,6 +212,32 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		return err
 	}
 	return mgr.Start(ctx)
+}
+
+// hostAPI serves api as the Sessions listener does, with the fixture's Sandbox Controller SVID, for callers that need
+// no Session Dispatcher. The Dispatcher's readiness gate opens at once.
+func hostAPI(api serving.API) (*grpc.Server, error) {
+	files := peertls.Config{
+		CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"), CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"),
+	}
+	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	if err != nil {
+		return nil, err
+	}
+	transport, err := peertls.ServerCredentials(tlsConfig)
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.HealthMethods()
+	if err := api.AddMethods(methods); err != nil {
+		return nil, err
+	}
+	server := grpc.NewServer(append(methods.ServerOptions(0), api.WatchOption(), grpc.Creds(transport))...)
+	api.Register(server)
+	health, dispatcherReady := api.SharedHealth()
+	healthpb.RegisterHealthServer(server, health)
+	dispatcherReady()
+	return server, nil
 }
 
 func split(value string) []string {

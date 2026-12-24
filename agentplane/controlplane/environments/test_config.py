@@ -41,11 +41,6 @@ def _settings() -> config_pb2.Settings:
         ),
         record_store=config_pb2.RecordStore(database_max_connections=4),
         environment_service=config_pb2.EnvironmentService(
-            rpc=listener_pb2.Listener(
-                listen_address=":8082",
-                tls=listener_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"),
-                spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
-            ),
             policy_namespace="test-policy",
             sandbox_ownership_duration=duration_pb2.Duration(seconds=120),
             sandbox_writer_timeout=duration_pb2.Duration(seconds=45),

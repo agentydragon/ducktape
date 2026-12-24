@@ -39,10 +39,9 @@ var (
 	validSettings              = baseSettings + catalogSettings
 )
 
-// settingsFile writes content as the settings file, and supplies the database URL a deployment's Secret holds.
+// settingsFile writes content as the settings file.
 func settingsFile(t *testing.T, content string) string {
 	t.Helper()
-	t.Setenv(databaseURLEnv, testDatabaseURL)
 	return configtest.WriteSettings(t, content)
 }
 
@@ -53,10 +52,6 @@ const catalogSettings = `environment_service:
   sandbox_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: agentplane
-  rpc:
-    listen_address: ":8082"
-    tls: {cert_file: /tmp/server-cert, key_file: /tmp/server-key}
-    spiffe: {ca_file: /tmp/ca}
   service_readers: [spiffe://agentplane/app]
   runtime_catalog:
     models:

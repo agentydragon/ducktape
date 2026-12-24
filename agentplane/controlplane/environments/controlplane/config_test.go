@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,7 +25,7 @@ func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("accepted a harness listing no configured model")
 			}
 		})
@@ -45,7 +44,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		t.Setenv("AGENTPLANE_SANDBOX_CONTROLLER_"+name, "from-environment")
 	}
 
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,14 +77,14 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 
 func TestLoadConfigRequiresConfigFilePath(t *testing.T) {
 	t.Setenv(configFileEnv, " \t")
-	if _, err := LoadConfig(); err == nil {
+	if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 		t.Fatal("started without a settings file path")
 	}
 }
 
 func TestLoadConfigRejectsMissingFile(t *testing.T) {
 	t.Setenv(configFileEnv, filepath.Join(t.TempDir(), "missing.yaml"))
-	if _, err := LoadConfig(); err == nil {
+	if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 		t.Fatal("started without the required settings file")
 	}
 }
@@ -95,7 +94,7 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 	settings = strings.Replace(settings, "health_probe_bind_address: \":9091\"\n", "", 1)
 	t.Setenv(configFileEnv, settingsFile(t, settings))
 
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +138,7 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, content))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("started with invalid settings")
 			}
 		})
@@ -159,7 +158,7 @@ func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 				t.Fatal("test fixture no longer contains the replaced setting")
 			}
 			t.Setenv(configFileEnv, settingsFile(t, invalid))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("accepted an invalid runner Gateway caller")
 			}
 		})
@@ -171,13 +170,6 @@ const environmentServiceSettings = `environment_service:
   sandbox_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: test-policy
-  rpc:
-    listen_address: ":8082"
-    tls:
-      cert_file: /run/test/tls.crt
-      key_file: /run/test/tls.key
-    spiffe:
-      ca_file: /run/test/ca.crt
   service_readers: [spiffe://agentplane/app]
   service_managers: [spiffe://agentplane/app]
   service_operators: [spiffe://agentplane/app]
@@ -201,8 +193,8 @@ func TestSandboxOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 			settings := strings.Replace(environmentServiceSettings, "sandbox_ownership_duration: 120s", "sandbox_ownership_duration: "+tc.ownership, 1)
 			settings = strings.Replace(settings, "sandbox_writer_timeout: 45s", "sandbox_writer_timeout: "+tc.writer, 1)
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
-			if _, err := LoadConfig(); (err == nil) != tc.valid {
-				t.Fatalf("LoadConfig() error = %v, want valid %v", err, tc.valid)
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); (err == nil) != tc.valid {
+				t.Fatalf("LoadControlPlaneConfig() error = %v, want valid %v", err, tc.valid)
 			}
 		})
 	}
@@ -215,12 +207,12 @@ const environmentRuntimeProxySettings = `  runtime_proxy:
 
 func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings))
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service := c.settings.GetEnvironmentService()
-	if service.GetRpc().GetListenAddress() != ":8082" || service.RuntimeProxy != nil ||
+	if service.RuntimeProxy != nil ||
 		len(service.GetServiceReaders()) != 1 || service.GetServiceReaders()[0] != peertls.AppURI {
 		t.Fatalf("lost EnvironmentService peer roles: %v", service)
 	}
@@ -230,13 +222,12 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 		"no writer timeout":       strings.Replace(environmentServiceSettings, "  sandbox_writer_timeout: 45s\n", "", 1),
 		"no idle suspend minimum": strings.Replace(environmentServiceSettings, "  minimum_idle_suspend_after: 60s\n", "", 1),
 		"incomplete":              "environment_service: {}\n",
-		"unknown listener key":    strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
 		"wrong service role":      strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
 		"foreign method":          strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+invalid))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("accepted invalid EnvironmentService settings")
 			}
 		})
@@ -245,7 +236,7 @@ func TestEnvironmentServiceIsRequiredAndStrict(t *testing.T) {
 
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings))
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +245,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+environmentRuntimeProxySettings))
-	c, err = LoadConfig()
+	c, err = LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +266,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	for name, runtimeProxySettings := range invalid {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+runtimeProxySettings))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("accepted invalid runtime_proxy settings")
 			}
 		})
@@ -285,7 +276,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T) {
 	load := func(t *testing.T, block string) (string, error) {
 		t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+block+recordStoreSettings))
-		c, err := LoadConfig()
+		c, err := LoadControlPlaneConfig(testDatabaseURL)
 		return c.settings.GetPolicyService().GetTarget(), err
 	}
 	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
@@ -298,7 +289,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 
 func TestEnabledIdentityClaimsLimits(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", "  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n", 1)))
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +307,7 @@ func TestIdentityClaimsRequireStateAndPositiveLimits(t *testing.T) {
 	} {
 		t.Run(strings.TrimSpace(claims), func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", claims, 1)))
-			_, err := LoadConfig()
+			_, err := LoadControlPlaneConfig(testDatabaseURL)
 			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
 				t.Fatalf("rule IDs %v, want %s", rules, rule)
 			}
@@ -342,8 +333,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	const url = "postgres://test-user:never-print-this@test-postgres/other-environments"
 	block := recordStoreSettings
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+catalogSettings+block))
-	t.Setenv(databaseURLEnv, url)
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +342,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
-	if c, err := LoadConfig(); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
+	if c, err := LoadControlPlaneConfig(url); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
 		t.Fatalf("template writers: %v, %v", c.settings.GetEnvironmentService(), err)
 	}
 
@@ -366,8 +356,7 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, settings.content))
-			t.Setenv(databaseURLEnv, settings.url)
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(settings.url); err == nil {
 				t.Fatal("started with an inconsistent record_store")
 			}
 		})
@@ -376,19 +365,14 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 
 func TestSettingsIgnoreAdditions(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+"future_setting: {mode: future}\n"))
-	if _, err := LoadConfig(); err != nil {
+	if _, err := LoadControlPlaneConfig(testDatabaseURL); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestSharedListenerRequiresControlPlane(t *testing.T) {
-	const shared = "environment_service:\n  sandbox_ownership_duration: 120s\n  sandbox_writer_timeout: 45s\n  minimum_idle_suspend_after: 60s\n  policy_namespace: test-policy\n  shared_listener_only: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+"  shared_listener_only: true\n"))
-	if _, err := LoadConfig(); err == nil {
-		t.Fatal("accepted conflicting listeners")
-	}
-	t.Setenv(configFileEnv, settingsFile(t, baseSettings+shared+environmentRuntimeProxySettings))
-	c, err := LoadConfig()
+func TestControlPlaneNamespaceMatchesTheDispatcher(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+environmentRuntimeProxySettings))
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,36 +384,9 @@ func TestSharedListenerRequiresControlPlane(t *testing.T) {
 	}
 }
 
-func TestControlPlaneDatabase(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings))
-	const sessions = "postgres://test-postgres/sessions"
-	t.Setenv(databaseURLEnv, "")
-	if _, err := LoadControlPlaneConfig(sessions); err == nil {
-		t.Fatal("accepted an explicitly empty store URL")
-	}
-	if err := os.Unsetenv(databaseURLEnv); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadControlPlaneConfig(sessions)
-	if err != nil || cfg.databaseURL != sessions {
-		t.Fatalf("missing Sessions database default: %v", err)
-	}
-	t.Setenv(databaseURLEnv, "postgres://test-postgres/environments")
-	if _, err := LoadControlPlaneConfig(sessions); err == nil {
-		t.Fatal("accepted a second database")
-	}
-	t.Setenv(databaseURLEnv, sessions)
-	if _, err := LoadControlPlaneConfig(sessions); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.ValidateControlPlane(cfg.settings.GetNamespace()); err == nil {
-		t.Fatal("accepted a second listener")
-	}
-}
-
 func TestSharedPolicyScope(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+catalogSettings))
-	cfg, err := LoadConfig()
+	cfg, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}

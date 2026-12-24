@@ -24,13 +24,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -41,7 +37,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -49,8 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// API binds the same authenticated handlers on the legacy and combined listeners.
-// Each listener owns its credentials and health service. The proxy follows the management listener until it is retired.
+// API is the authenticated EnvironmentService, lifecycle and Runtime proxy handlers that the Sessions listener serves.
 type API struct {
 	proxy           *runtimeProxy
 	sharedHealth    *health.Server
@@ -68,11 +62,7 @@ func (a API) Sessions(timeout time.Duration) environmentservice.Sessions {
 func (s *Server) API() API { return s.api }
 
 // SharedHealth returns the aggregate probe and its one-shot Dispatcher gate.
-// With two listeners the deployment probes each server separately.
 func (a API) SharedHealth() (*health.Server, func()) {
-	if a.sharedHealth == nil {
-		return nil, nil
-	}
 	return a.sharedHealth, func() { close(a.dispatcherReady) }
 }
 
@@ -104,8 +94,6 @@ func (a API) Register(server *grpc.Server) {
 
 type Server struct {
 	api          API
-	settings     *environmentsconfig.EnvironmentService
-	server       *grpc.Server
 	watches      *reader.Watches
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
@@ -113,7 +101,6 @@ type Server struct {
 	// rows answers Sandbox reads.
 	rows    *recordstore.Store
 	mu      sync.RWMutex
-	address string
 	serving bool
 }
 
@@ -239,14 +226,12 @@ func New(
 		return nil, err
 	}
 	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
-	api := API{methods: methods, management: service, authority: &lifecycleAuthority{namespace: namespace, records: records}, drain: newWatchDrain()}
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
-	result := &Server{
-		settings: settings, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
-		api: api, rows: records,
+	api := API{
+		methods: methods, management: service, authority: &lifecycleAuthority{namespace: namespace, records: records}, drain: newWatchDrain(),
+		sharedHealth: rpcHealth, dispatcherReady: make(chan struct{}),
 	}
-	// Keep the proxy on its original listener during the compatibility window.
 	if proxy != nil {
 		proxyMethods, err := proxy.server.Methods()
 		if err != nil {
@@ -258,37 +243,10 @@ func New(
 		}
 		api.proxy = proxy
 	}
-	if settings.GetSharedListenerOnly() {
-		result.api = api
-		result.api.sharedHealth = rpcHealth
-		result.api.dispatcherReady = make(chan struct{})
-		return result, nil
-	}
-	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.SandboxControllerURI)
-	if err != nil {
-		return nil, fmt.Errorf("EnvironmentService listener TLS: %w", err)
-	}
-	allMethods := auth.HealthMethods()
-	if err := api.AddMethods(allMethods); err != nil {
-		return nil, err
-	}
-	options := append(allMethods.ServerOptions(0), api.WatchOption(),
-		grpc.Creds(credentials), observability.GRPCServerOption(),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
-	server := grpc.NewServer(options...)
-	api.Register(server)
-	healthpb.RegisterHealthServer(server, rpcHealth)
-	result.server = server
-	return result, nil
+	return &Server{watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, api: api, rows: records}, nil
 }
 
 func (*Server) NeedLeaderElection() bool { return false }
-
-func (s *Server) Address() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.address
-}
 
 func (s *Server) Check(*http.Request) error {
 	s.mu.RLock()
@@ -309,19 +267,6 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	}
 	defer stop()
-	var served chan error
-	var address string
-	if s.server != nil {
-		listener, err := netlistener.Open(s.settings.GetRpc().GetListenAddress())
-		if err != nil {
-			return fmt.Errorf("EnvironmentService listen: %w", err)
-		}
-		defer listener.Close()
-		address = listener.Addr().String()
-		served = make(chan error, 1)
-		go func() { served <- s.server.Serve(listener) }()
-		defer s.server.Stop()
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if s.watches != nil {
@@ -340,7 +285,7 @@ func (s *Server) Start(ctx context.Context) error {
 		defer func() { <-proxyDone }()
 	}
 	s.mu.Lock()
-	s.address, s.serving = address, true
+	s.serving = true
 	s.mu.Unlock()
 	dispatcherReady := s.api.dispatcherReady
 	for {
@@ -368,12 +313,6 @@ func (s *Server) Start(ctx context.Context) error {
 			if ctx.Err() == nil {
 				err = fmt.Errorf("Runtime proxy stopped unexpectedly: %w", proxyErr)
 			}
-		case err = <-served:
-			if ctx.Err() == nil {
-				err = fmt.Errorf("EnvironmentService listener stopped unexpectedly: %w", err)
-			} else {
-				err = nil
-			}
 		case <-ctx.Done():
 			err = nil
 		}
@@ -386,11 +325,6 @@ func (s *Server) Start(ctx context.Context) error {
 	s.rpcHealth.Shutdown()
 	cancel()
 	s.api.drain.drain()
-	if s.server != nil {
-		closing, release := graceful.DrainContext(context.Background())
-		defer release()
-		graceful.Stop(closing, s.server)
-	}
 	return err
 }
 
