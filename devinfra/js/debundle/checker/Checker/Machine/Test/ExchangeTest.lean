@@ -98,8 +98,6 @@ public def main (args : List String) : IO Unit := do
     for (xs, ys) in [(us, [b, a]), ([b, a], us)] do
       unless accepts xs ys == expected do
         throw (IO.userError "confused a captured address with a peer read")
-      if (MachineExchange.checkFootprintSchedule? [] xs ys 248 left.ready).isSome then
-        throw (IO.userError "region exchange bypassed supplied rows")
     return
   if mode == "scalar" then
     let [a, b] := us | throw (IO.userError "unexpected scalar schedule")
@@ -150,8 +148,6 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing lexical array exchange")
     if accepts [start, peer, array, seed] [start, array, peer, seed] then
       throw (IO.userError "accepted an array element in the temporal dead zone")
-    if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
-      throw (IO.userError "lexical array exchange bypassed supplied rows")
     -- A singleton array takes four element ticks plus six for allocation
     -- and declaration. Start the async call separately so it cannot mask the boundary.
     for order in [us, swapped] do
@@ -170,8 +166,6 @@ public def main (args : List String) : IO Unit := do
     let broken := {probe.ready with heap := probe.ready.heap.extract 0 (max a.id b.id + 1)}
     if (LinkedExchange.step? broken [start] a b).isSome then
       throw (IO.userError "accepted an array without its allocation region")
-    if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
-      throw (IO.userError "array exchange bypassed supplied rows")
     deliveryAlias left us 42
     return
   if mode == "noop" || mode == "overwrite" then
@@ -184,8 +178,6 @@ public def main (args : List String) : IO Unit := do
       unless (linked [] a b).isSome == (mode == "noop") do
         throw (IO.userError "wrong linked reset verdict")
     if mode == "overwrite" then return
-    if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
-      throw (IO.userError "var/call exchange bypassed supplied rows")
     let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)
@@ -311,8 +303,6 @@ public def main (args : List String) : IO Unit := do
     let [start, seed, spare, alias, extra] := us
       | throw (IO.userError "unexpected mixed alias schedule")
     let moved := [start, seed, extra, alias, spare]
-    if (MachineExchange.checkStatic? us moved).isSome then
-      throw (IO.userError "universal literal checker accepted a conditional alias")
     let some _ := MachineExchange.checkSchedule? us moved 248 left.ready
       | throw (IO.userError "compositional mixed exchange was unavailable")
     let some _ := MachineExchange.checkSchedule? moved us 248 left.ready
@@ -330,8 +320,8 @@ public def main (args : List String) : IO Unit := do
     let hoisted := {probe.ready with cells}
     let before := [start,mutableSeed,spare,alias,extra]
     let after := [start,mutableSeed,alias,extra,spare]
-    let check := MachineExchange.checkStepsFor? (LinkedExchange.step? hoisted) before after
-    unless (check (some [2,3])).isSome && (check (some [2])).isNone do
+    let accepts := fun plan => (MachineExchange.checkStepsFor (LinkedExchange.step? hoisted) before after plan).isOk
+    unless accepts (some [2,3]) && !accepts (some [2]) do
       throw (IO.userError "mixed replay missed a crossing or skipped target validation")
     let (_, _, spareEnv) := spare
     let some decoy := spareEnv.vars.lookup "spare"
@@ -394,8 +384,6 @@ public def main (args : List String) : IO Unit := do
     else
       if (LinkedExchange.step? probe.ready [start] spare alias).isSome then
         throw (IO.userError "accepted a lexical alias before its seed write")
-    if (MachineExchange.checkStatic? us vs).isSome then
-      throw (IO.userError "universal machine check accepted a conditional alias read")
     let checkResidual (a b : List LinkedUnit) (n : Nat) :=
       residualAt? probe.ready [] n (MachineProjection.Contract.empty (w := world)) a b none 0 true
     let some _ := checkResidual us moved 248
@@ -511,8 +499,6 @@ public def main (args : List String) : IO Unit := do
   if mode == "writes" then
     delivery left us 5 47
     delivery left moved 30 72
-    if (MachineExchange.checkStatic? us moved).isSome then
-      throw (IO.userError "exchanged conflicting writes")
     let .error refusal := graph.apply move [] | throw (IO.userError "accepted reordered calls")
     unless refusal.scheduleFailure.isSome do throw (IO.userError refusal.reason)
   else

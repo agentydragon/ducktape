@@ -59,7 +59,7 @@ def atBound (s : State World.probe) (d : Display) (n : Nat)
   trans a b := ⟨a.down.trans b.down⟩
   append a tail := ⟨by
     rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, a.down]⟩
-  pair pre a b tail _ := MachineExchange.reachedStep? contract none n (linkState w d s) pre a b tail
+  pair pre a b tail _ := MachineExchange.reachedStep? contract n (linkState w d s) pre a b tail
 
 /-- A shared prefix can stop before a crossing. Its scopes must match
 before this stop is evidence about both schedules. -/

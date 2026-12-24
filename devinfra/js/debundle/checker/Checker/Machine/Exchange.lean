@@ -52,25 +52,14 @@ theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
 
 /-- A resolved alias still depends on the reached state. Only the
 literal branch supplies an unconditional write. -/
-def writeWith? : (u : LinkedUnit) → (lookup : Name → Option Addr) →
-    (∀ x, lookup x = u.env.vars.lookup x) → Option (Write u)
-  | (id, .decl kind x e, env), lookup, exactLookup => do
+def write? : (u : LinkedUnit) → Option (Write u)
+  | (id, .decl kind x e, env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let some v := e.literalValue?.attach | none
-    let some dest := (lookup x).attach | none
-    return ⟨dest.val, v.val, ⟨kind, x, e, rfl, lex, (exactLookup x).symm.trans dest.property, v.property⟩, literalPrimitive v.property, fun _ n s =>
-      SharedPrefix.literalWrite (s := s) (id := id) lex
-        ((exactLookup x).symm.trans dest.property) v.property n⟩
-  | _, _, _ => none
-
-def write? (u : LinkedUnit) : Option (Write u) :=
-  writeWith? u (fun x => u.env.vars.lookup x) (fun _ => rfl)
-
-theorem writeWith_eq (u : LinkedUnit) (lookup : Name → Option Addr)
-    (correct : ∀ x, lookup x = u.env.vars.lookup x) : writeWith? u lookup correct = write? u := by
-  have h : (fun x => u.env.vars.lookup x) = lookup := (funext correct).symm
-  cases h
-  rfl
+    let some dest := (env.vars.lookup x).attach | none
+    return ⟨dest.val, v.val, ⟨kind, x, e, rfl, lex, dest.property, v.property⟩, literalPrimitive v.property, fun _ n s =>
+      SharedPrefix.literalWrite (s := s) (id := id) lex dest.property v.property n⟩
+  | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
@@ -313,11 +302,6 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
     else none
   | _ => none
 
-theorem commuteReached {n : Nat} (x : Framed a s) (y : Write b)
-    (enough : x.threshold ≤ n+8) (apart : x.cell ≠ y.cell) (kept : y.cell ∉ x.reads) :
-    Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s :=
-  commuteIndependent (x.effect enough) (y.effect n s) ⟨apart, kept, by simp [Write.effect]⟩
-
 private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
     (u : LinkedUnit) : Option (LocalEffect u n s) := do
   let row ← framed? contract s u
@@ -332,17 +316,6 @@ def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s
   if enough : row.threshold ≤ n+8 then return row.effect enough
   else none
 
-/-- Lift the structural non-conflict rule to the suspending machine.
-The two LocalEffects supply the actual step at the reached state. -/
-theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
-    (x : LocalEffect a n s) (y : LocalEffect b n s)
-    (left : EffectBridge.Covers B i a x.cell x.reads)
-    (right : EffectBridge.Covers B j b y.cell y.reads)
-    (linked : EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j))
-    (clear : B.conflict i j = false) :
-    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s :=
-  commuteIndependent x y (EffectBridge.separate left right linked clear)
-
 private def checkRows? (B : UnitSummaries) (i j : Nat)
     (x : LocalEffect a n s) (y : LocalEffect b n s) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
@@ -350,18 +323,15 @@ private def checkRows? (B : UnitSummaries) (i j : Nat)
   let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
   return ⟨commuteIndependent x y safe⟩
 
-private def independent? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
+private def independent? (contract : MachineProjection.Contract w) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
       Machine.runUnits (n+8) [b, a] s)) := do
   let x ← effect? n s a <|> projectedEffect? contract n s a
   let y ← effect? n s b <|> projectedEffect? contract n s b
-  if let some B := rows then
-    checkRows? B a.id b.id x y
-  else
-    if a.env.vars == b.env.vars then
-      if let (some left, some right) := (EffectBridge.derive? a.stmt, EffectBridge.derive? b.stmt) then
-        return ← checkRows? [left, right] 0 1 x y
-    if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
+  if a.env.vars == b.env.vars then
+    if let (some left, some right) := (EffectBridge.derive? a.stmt, EffectBridge.derive? b.stmt) then
+      return ← checkRows? [left, right] 0 1 x y
+  if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
@@ -551,7 +521,7 @@ def foldScript {R : List LinkedUnit → List LinkedUnit → Prop}
 
 /-- Verify the pair at a certified prefix state. A caller that has already
 budgeted these rows need not run them to obtain the same state again. -/
-def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries)
+def checkAtReached? (contract : MachineProjection.Contract w)
     (n : Nat) (initial : State w) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
     (reached : State w) (ran : Machine.runUnits (n+8) pre initial = .ok () reached) :
     Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
@@ -559,10 +529,10 @@ def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option Uni
   let eitherOrder (check : ∀ x y : LinkedUnit, Option (PLift (
       Machine.runUnits (n+8) [x, y] reached = Machine.runUnits (n+8) [y, x] reached))) :=
     check a b <|> (check b a).map fun ⟨same⟩ => ⟨same.symm⟩
-  let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
-    guard rows.isNone
-    regions? contract n reached a b <|> eitherOrder (bindingPair? n reached) <|>
-      eitherOrder (writerPair? n reached) <|> eitherOrder (checkResetCall? (n+8) reached))
+  let ⟨pair⟩ ← (independent? contract a b n reached <|> (regions? contract n reached a b <|>
+    eitherOrder (bindingPair? n reached) <|> eitherOrder (writerPair? n reached) <|>
+    eitherOrder (checkResetCall? (n+8) reached)) : Option (PLift (
+      Machine.runUnits (n+8) [a, b] reached = Machine.runUnits (n+8) [b, a] reached)))
   return ⟨by
     change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
       Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
@@ -570,43 +540,28 @@ def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option Uni
     simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
       append (n+8) [b, a] tail, pair]⟩
 
-/-- Conditional exchanges use the state reached by the current prefix.
-Supplied rows, even an empty table, require the footprint proof at every
-crossing and disable the literal, array and call shortcuts. -/
-def reachedStep? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+/-- Conditional exchanges use the state reached by the current prefix. -/
+def reachedStep? (contract : MachineProjection.Contract w) (n : Nat) (initial : State w)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
       Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
-  if rows.isNone then
-    if let some ⟨same⟩ := literalStep? pre a b tail then
-      return ⟨congrFun (same w (n+6)) initial⟩
+  if let some ⟨same⟩ := literalStep? pre a b tail then
+    return ⟨congrFun (same w (n+6)) initial⟩
   match ran : Machine.runUnits (n+8) pre initial with
   | .ok () reached =>
-    checkAtReached? contract rows n initial pre a b tail reached ran
+    checkAtReached? contract n initial pre a b tail reached ran
   | _ => none
-
-private def schedule? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
-    Option (PLift (Machine.runUnits (n+8) us initial =
-      Machine.runUnits (n+8) vs initial)) := do
-  let runs := fun left right => Machine.runUnits (n+8) left initial = Machine.runUnits (n+8) right initial
-  (foldScript (R := runs) (S := runs) (fun h => congrFun (h.runs w (n+6)) initial)
-    Eq.trans (reachedStep? contract rows n initial) us vs (← plan)).toOption
-
-/-- Check every crossing against the supplied rows, indexed by source
-unit id. Even a literal pair must pass the summary and conflict checks.
-Unchanged units are not certified. The result is equality of the complete
-machine executions at this initial state and bound. -/
-def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
-    (n : Nat) (initial : State w) :=
-  schedule? .empty (some rows) us vs n initial
 
 /-- Infer summaries for reached lexical exchanges within a common scope.
 Retain the universal literal fast path and concrete cross-scope/call proofs. -/
 def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs)
-    (contract : MachineProjection.Contract w := .empty) :=
-  schedule? contract none us vs n initial plan
+    (contract : MachineProjection.Contract w := .empty) :
+    Option (PLift (Machine.runUnits (n+8) us initial =
+      Machine.runUnits (n+8) vs initial)) := do
+  let runs := fun left right => Machine.runUnits (n+8) left initial = Machine.runUnits (n+8) right initial
+  (foldScript (R := runs) (S := runs) (fun h => congrFun (h.runs w (n+6)) initial)
+    Eq.trans (reachedStep? contract n initial) us vs (← plan)).toOption
 
 /-- A candidate split point based on unit identity only. The caller must
 still establish full linked-unit agreement for the prefix before using it. -/
@@ -643,18 +598,5 @@ def checkStepsFor {starts : (w : World) → State w → Prop}
         change Machine.runUnits _ ([a,b] ++ tail) mid = Machine.runUnits _ ([b,a] ++ tail) mid
         rw [append, append, M.bind_apply, M.bind_apply, pair w n s start mid ran]⟩)
     us vs positions
-
-def checkStepsFor? {starts : (w : World) → State w → Prop}
-    (step : ∀ pre a b, Option (PLift (PairAt starts pre a b)))
-    (us vs : List LinkedUnit) (plan : Option (List Nat)) :
-    Option (PLift (∀ w n (s : State w), starts w s →
-      Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s)) :=
-  (checkStepsFor step us vs plan).toOption
-
-/-- The standalone static checker needs no facts about the prefix. -/
-def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
-    Option (PLift (EqualRuns us vs)) := do
-  (foldScript (R := EqualRuns) (S := EqualRuns) Ordered.runs
-    (fun first rest w n => (first w n).trans (rest w n)) literalStep? us vs (← plan)).toOption
 
 end Debundle.Checker.MachineExchange
