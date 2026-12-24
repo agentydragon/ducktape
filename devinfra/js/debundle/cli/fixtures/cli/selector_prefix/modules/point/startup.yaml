@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "finish(20);"
+    claim_statement: true

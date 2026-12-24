@@ -1696,6 +1696,52 @@ source_matches:
   assert.deepEqual(verdicts[1].selection, expected("side2.mjs"));
 });
 
+test("selector batches distinguish a prefix endpoint from a claim on the same statement", () => {
+  const root = path.join(import.meta.dirname, "../../fixtures/cli/selector_prefix");
+  const entry = path.join(root, "entry.mjs");
+  const batch = path.join(tmp, "selector-batch-prefix.json");
+  const rows = ["point", "prefix", "split"].map((variant) => [
+    "--spec-config",
+    path.join(root, "config.yaml"),
+    "--modules-root",
+    path.join(root, "modules", variant),
+    "--chunk",
+    "main=entry.mjs",
+  ]);
+  writeFileSync(batch, JSON.stringify(rows));
+  const selected = trial(["--selector-batch", batch, entry]);
+  assert.equal(selected.status, 0, selected.stdout);
+  const record = (kind, selectorIndex, unit, binding = null, name = null) => ({
+    chunk: "main",
+    file: "entry.mjs",
+    owner: "startup",
+    kind,
+    selectorIndex,
+    unit,
+    binding,
+    name,
+  });
+  // The prefix also owns gap, but only its endpoint gets a selector record.
+  assert.deepEqual(
+    selected.stdout
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+      .map((row) => row.selection),
+    [
+      [record("source_match", 0, 5)],
+      [
+        record("member", 0, 0, "seed", "seed"),
+        record("source_match", 0, 1, "a", "left"),
+        record("source_match", 0, 1, "b", "right"),
+        record("source_match", 1, 2),
+        record("through_match", 0, 5),
+      ],
+      [record("through_match", 0, 4)],
+    ]
+  );
+});
+
 test("selector batches do not report private helper units as selector indices", () => {
   const root = path.join(import.meta.dirname, "../../fixtures/cli/bindings_private");
   const batch = path.join(tmp, "selector-batch-private-helpers.json");

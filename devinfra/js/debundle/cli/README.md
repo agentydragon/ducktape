@@ -198,15 +198,25 @@ For selector edits, use the same arguments and JSON with
 `--selector-batch` in place of `--trial-batch`. Each successful row has
 `status: "provisional"` and `scope: "selectors"`. This catches unmatched
 patterns and overlapping claims before planning. Each successful row also
-contains a `selection` array with one record for each resolved selector
-target: `chunk`, `owner`, `kind` (`member` or `source_match`), `selectorIndex`,
-`file`, `unit`, `binding`, and readable `name` (null for an anonymous
-statement claim). Only claimed units appear; private helper units do not.
-Compare these records across rows to see which units and bindings each owner
-actually claims. `selectorIndex` is zero-based within the corresponding
-selector list. A successful row can still fail scheduling, linking, renaming
-or publication. Use the full command with an output directory for a file
-verdict.
+contains a `selection` array with one record per resolved selector target.
+Each record identifies the `chunk`, source `file`, canonical `owner`, selector
+`kind`, `selectorIndex`, split source `unit`, local `binding` and readable `name`.
+
+| `kind`          | `selectorIndex`                         | Reported target                                                    |
+| --------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| `member`        | Zero-based position in `members`        | The resolved local binding                                         |
+| `source_match`  | Zero-based position in `source_matches` | Each requested binding or the anonymous statement                  |
+| `through_match` | Always 0                                | Only the endpoint, at the last split unit of the matched statement |
+
+Compare resolved targets by `chunk`, `file`, `owner`, `kind`, `selectorIndex`,
+`unit` and `binding`. Two targets from one destructuring declaration can
+share a selector index and unit. The readable `name` can change independently.
+Anonymous claims and prefix endpoints have null `binding` and `name`.
+Units included only by prefix expansion, private helper inference or a
+catchall have no selector record.
+
+A successful row can still fail scheduling, linking, renaming or publication.
+Use the full command with an output directory for a file verdict.
 
 ### Try layouts interactively
 

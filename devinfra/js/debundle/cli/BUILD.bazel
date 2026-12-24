@@ -1607,6 +1607,7 @@ js_test(
     ] + glob([
         "fixtures/cli/bindings_class_relay/**",
         "fixtures/cli/bindings_private/**",
+        "fixtures/cli/selector_prefix/**",
     ]),
     entry_point = "tests/selectors/authored_spec_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},

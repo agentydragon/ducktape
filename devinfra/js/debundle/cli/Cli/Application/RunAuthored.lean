@@ -382,12 +382,16 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
           ])
       rows := rows ++ checked.receipt.hits.filterMap fun hit => do
         guard (chunk.origin.taken.contains hit.ordinal)
+        -- The resolver appends the prefix to its drafts. The spec has one
+        -- through_match field independent of the source_matches list.
+        let (kind, index) := if hit.target.throughLeading then ("through_match", 0)
+          else ("source_match", hit.target.selectorIndex)
         some (Json.mkObj [
           ("chunk", .str chunk.spec.chunk),
           ("file", .str chunk.file),
           ("owner", .str hit.target.owner),
-          ("kind", .str "source_match"),
-          ("selectorIndex", Lean.toJson hit.target.selectorIndex),
+          ("kind", .str kind),
+          ("selectorIndex", Lean.toJson index),
           ("unit", Lean.toJson hit.ordinal),
           ("binding", Lean.toJson hit.binding),
           ("name", Lean.toJson (hit.target.names.map Prod.snd)),
