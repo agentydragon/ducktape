@@ -129,15 +129,25 @@ private def promises : IO Unit := do
   check "after a promised read" [.ecmascript] s [obj,pi] [x,y] [y,x] (.ok true)
   check "a missing promise" [] s [obj] [x,pi] [pi,x] (.error [x.id,pi.id])
 
-/-- A literal too long for a summary still swaps by its region, even when
-another row blocks the scan of the whole interval. -/
+/-- A long literal gets a summary sized to it. The write blocks the scan of
+the whole interval. -/
 private def longLiteral : IO Unit := do
   let (s, rows) ← linkRows [const "obj" (record ["x"]), put "obj" "x" (.num 1),
     const "big" (.arr (List.replicate 20000 (.num 1))), const "one" (.num 1)]
   let [obj,x,big,one] := rows | throw (IO.userError "literal rows")
-  let some slots := Schedule.inventory? [x,big,one] [one,x,big] | throw (IO.userError "literal slots")
-  unless (JointDecision.close (JointDecision.exactLaws [] s) [obj] [x,big,one] [one,x,big] slots).isOk do
-    throw (IO.userError "long literal")
+  check "long literal" [] s [obj] [x,big,one] [one,x,big] (.ok false)
+
+/-- Past the cap there is no summary. The refusal has to blame the literal. -/
+private def tooLarge : IO Unit := do
+  let (s, rows) ← linkRows [const "obj" (record ["x"]), put "obj" "x" (.num 1),
+    const "big" (.arr (List.replicate 270000 (.num 1))), const "one" (.num 1)]
+  let [obj,x,big,one] := rows | throw (IO.userError "large rows")
+  let some slots := Schedule.inventory? [x,big,one] [one,x,big] | throw (IO.userError "large slots")
+  match JointDecision.close (JointDecision.exactLaws [] s) [obj] [x,big,one] [one,x,big] slots with
+  | .ok _ => throw (IO.userError "accepted a literal past the cap")
+  | .error refused =>
+    unless refused.units == [big.id,one.id] && JointDecision.tooLarge? s rows refused == some big.id do
+      throw (IO.userError s!"large literal: {refused.reason}")
 
 /-- 8,128 inversions, with all receivers aliased. A write to the first key at
 the far end of the block conflicts with the first write. Replaying the safe
@@ -159,4 +169,5 @@ public def main : IO Unit := do
   receivers
   promises
   longLiteral
+  tooLarge
   reversal
