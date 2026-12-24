@@ -19,11 +19,12 @@ import { MigrationService } from "../../../proto/migrations_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import type { CheckedComponentStatus } from "./system_status_client";
+import { SystemStatus } from "./system";
+
 let health: ServedRpcWatch<typeof AppService.method.watchSystemStatus>[];
 let initial: CheckedComponentStatus[] | null;
 let journal: ReturnType<typeof makeStats>;
 const makeStats = () => create(GetJournalStatsResponseSchema);
-import { SystemStatus } from "./system";
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 let migrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
