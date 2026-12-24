@@ -973,12 +973,12 @@ registerRoutes(
       ? fail(Code.Unavailable, "the egress proxy did not answer: connection refused")
       : rpcWatch(
           [
-            create(WatchDecisionsResponseSchema, {
-              frame: {
-                case: "snapshot",
-                value: { decisions: DECISIONS.map((decision) => ({ ...decision, identityUid: identity.uid })) },
-              },
-            }),
+            ...DECISIONS.map((decision) =>
+              create(WatchDecisionsResponseSchema, {
+                frame: { case: "upsert", value: { ...decision, identityUid: identity.uid } },
+              })
+            ),
+            create(WatchDecisionsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
           ],
           signal
         );
