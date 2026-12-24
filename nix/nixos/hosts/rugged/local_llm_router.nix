@@ -72,6 +72,22 @@ let
     builtins.filter (profile: profile.section == "rugged-qwen35-9b-128k") modelPresets
   );
 
+  # Qwen drops previous turns' empty thinking blocks on the next user
+  # message. Keep the serialized prefix stable so the slot can reuse it.
+  qwen9bTemplate =
+    pkgs.runCommand "rugged-qwen35-9b.jinja"
+      {
+        src = pkgs.fetchurl {
+          url = "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/c202236235762e1c871ad0ccb60c8ee5ba337b9a/chat_template.jinja";
+          hash = "sha256-pK7or88uBxGULPhIiZvmYBb40UqIn/nt4HvKCZwo9xU=";
+        };
+      }
+      ''
+        substitute "$src" "$out" --replace-fail \
+          '{%- if loop.index0 > ns.last_query_index %}' \
+          '{%- if loop.index0 > ns.last_query_index or (enable_thinking is defined and not enable_thinking) %}'
+      '';
+
   modelPreset = pkgs.writeText "rugged-llama-router-models.ini" ''
     version = 1
 
@@ -106,6 +122,9 @@ let
 
     ${profilePreset qwen9bProfile}
     ctx-size = 139264
+    chat-template-file = ${qwen9bTemplate}
+    # Read weights into GPU buffers without also populating the file cache.
+    load-mode = dio
     batch-size = 256
     ubatch-size = 256
     cache-type-k = q4_0
