@@ -185,25 +185,15 @@ func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
 	return &FollowView{filter: filter, budget: budget}
 }
 
-// ReadFollowedContext reads, from one snapshot, a page of the followed items' entries after their held cursors,
-// whole, after after and through start, the stream's first cursor. ThroughCursor is start once none remain.
-func (s *Store) ReadFollowedContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
+// ReadFollowContext reads, from one snapshot, a page of what the stream's view needs from at or before start, its
+// first cursor, after after: the followed items' entries after their held cursors, whole, and with window_context
+// the window's state and continued items, under the view's budgets. ThroughCursor is start once none remain.
+func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
 	page := FollowPage{ThroughCursor: start}
-	held := itemSelection{}
-	first := start + 1
-	for _, item := range view.followed() {
-		if cursor := item.GetHeldThroughCursor(); cursor != 0 && cursor < start {
-			held[item.GetItemId()] = itemSpan{first: cursor + 1, last: start}
-			first = min(first, cursor+1)
-		}
-	}
-	window := cursorWindow{first: max(first, after+1), last: start, kinds: itemKinds, items: held}
-	if len(kinds) > 0 {
-		window.kinds = slices.DeleteFunc(slices.Clone(itemKinds), func(kind historypb.EventKind) bool { return !slices.Contains(kinds, kind) })
-	}
-	if window.first > window.last || len(window.kinds) == 0 {
+	if after >= start || (len(view.followed()) == 0 && !view.windowContext()) {
 		return page, nil
 	}
+	request := pageRequest{limit: FollowEntriesLimit, kinds: kinds, view: view.filter}
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
@@ -212,22 +202,65 @@ func (s *Store) ReadFollowedContext(ctx context.Context, sessionID uuid.UUID, ki
 		if start > page.LastCursor {
 			return ErrOutOfRange
 		}
-		request := pageRequest{limit: FollowEntriesLimit, view: view.filter}
-		entries, more, err := windowEntries(ctx, tx, sessionID, window, request, FollowEntriesLimit, nil)
-		if err != nil {
+		items := itemSelection{}
+		for _, item := range view.followed() {
+			if cursor := item.GetHeldThroughCursor(); cursor != 0 && cursor < start {
+				items[item.GetItemId()] = itemSpan{first: cursor + 1, last: start}
+			}
+		}
+		var state []*eventlogpb.EventEntry
+		if view.windowContext() {
+			var continued map[string]uint64
+			if state, continued, err = windowState(ctx, tx, sessionID, start); err != nil {
+				return err
+			}
+			for itemID, first := range continued {
+				if _, held := items[itemID]; !held {
+					items[itemID] = itemSpan{first: first, last: start}
+				}
+			}
+		}
+		budget := newBudget(view.filter)
+		window := cursorWindow{first: start + 1, last: start, kinds: itemKinds, items: items}
+		for _, span := range items {
+			window.first = min(window.first, span.first)
+		}
+		window.first = max(window.first, after+1)
+		if len(kinds) > 0 {
+			window.kinds = slices.DeleteFunc(slices.Clone(itemKinds), func(kind historypb.EventKind) bool { return !slices.Contains(kinds, kind) })
+		}
+		var entries []*eventlogpb.EventEntry
+		more := false
+		if window.first <= window.last && len(window.kinds) > 0 {
+			budget.startRun(window.first)
+			if entries, more, err = windowEntries(ctx, tx, sessionID, window, request, FollowEntriesLimit, budget); err != nil {
+				return err
+			}
+		}
+		through := start
+		if more {
+			through = entries[len(entries)-1].GetCursor()
+		}
+		// The state entries this page covers join the items' entries in cursor order.
+		state = slices.DeleteFunc(state, func(entry *eventlogpb.EventEntry) bool {
+			return entry.GetCursor() <= after || entry.GetCursor() > through || !request.requests(entry) ||
+				slices.ContainsFunc(entries, func(held *eventlogpb.EventEntry) bool { return held.GetCursor() == entry.GetCursor() })
+		})
+		if state, _, err = budget.apply(ctx, tx, sessionID, state, len(state)); err != nil {
 			return err
 		}
+		entries = append(entries, state...)
+		slices.SortFunc(entries, func(a, b *eventlogpb.EventEntry) int { return compareCursors(a.GetCursor(), b.GetCursor()) })
 		size := 32
 		for count, entry := range entries {
 			if size += proto.Size(entry) + 6; count > 0 && size > FollowBytesLimit {
-				entries, more = entries[:count], true
+				entries, through = entries[:count], entries[count-1].GetCursor()
 				break
 			}
 		}
-		page.Entries = entries
-		if more {
-			page.ThroughCursor = entries[len(entries)-1].GetCursor()
-		}
+		page.Entries, page.ThroughCursor = entries, through
+		page.Cuts = slices.DeleteFunc(budget.takeCuts(), func(cut *historypb.BodyCut) bool { return cut.GetCursor() > through })
+		slices.SortFunc(page.Cuts, func(a, b *historypb.BodyCut) int { return compareCursors(a.GetCursor(), b.GetCursor()) })
 		return nil
 	})
 	return page, err
@@ -239,6 +272,8 @@ func (v *FollowView) followed() []*historypb.FollowedItem {
 	}
 	return v.filter.GetFollowItems()
 }
+
+func (v *FollowView) windowContext() bool { return v != nil && v.filter.GetWindowContext() }
 
 func (v *FollowView) skipsSuperseded() bool { return v != nil && v.filter.GetSkipSupersededDeltas() }
 

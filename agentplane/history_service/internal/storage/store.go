@@ -927,6 +927,9 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 	if err := validView(request.GetView()); err != nil {
 		return nil, err
 	}
+	if request.GetView().GetWindowContext() {
+		return nil, invalid("window context on a page read")
+	}
 	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
 	case nil:

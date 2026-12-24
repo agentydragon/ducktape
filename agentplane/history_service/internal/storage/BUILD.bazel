@@ -24,6 +24,7 @@ go_library(
         "store.go",
         "superseded.go",
         "turns.go",
+        "window_context.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/storage",
     deps = [
@@ -85,6 +86,7 @@ go_test(
         "store_integration_testmain_test.go",
         "superseded_integration_test.go",
         "turns_integration_test.go",
+        "window_context_integration_test.go",
     ],
     embed = [":storage"],
     tags = ["requires_docker"],

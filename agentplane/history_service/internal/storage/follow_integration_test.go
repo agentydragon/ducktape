@@ -249,7 +249,7 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 		{"every kind", nil, []uint64{3, 7}},
 		{"no item kinds", []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}, nil},
 	} {
-		page, err := store.ReadFollowedContext(t.Context(), sessionID, test.kinds, view, 0, 7)
+		page, err := store.ReadFollowContext(t.Context(), sessionID, test.kinds, view, 0, 7)
 		if err != nil {
 			t.Fatalf("%s: %v", test.name, err)
 		}
@@ -270,7 +270,7 @@ func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
 	view = NewFollowView(&historypb.ViewFilter{FollowItems: []*historypb.FollowedItem{{ItemId: "reasoning-item", HeldThroughCursor: 7}}}, start)
 	var paged []uint64
 	for after := uint64(0); after < start; {
-		page, err := store.ReadFollowedContext(t.Context(), sessionID, nil, view, after, start)
+		page, err := store.ReadFollowContext(t.Context(), sessionID, nil, view, after, start)
 		if err != nil {
 			t.Fatal(err)
 		}

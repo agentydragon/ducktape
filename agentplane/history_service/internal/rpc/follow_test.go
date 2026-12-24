@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -624,4 +625,26 @@ func TestFollowSessionSendsAFollowedItemsHeldBackEntriesFirst(t *testing.T) {
 		t.Fatalf("followed live delta came cut: %v", live)
 	}
 	follow.wantCaughtUp(5)
+}
+
+func TestFollowSessionSendsWindowContextBeforeItsEntries(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID,
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "test-turn", Model: "test-model"}}}),
+		testItemEntry(2, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-reasoning"}}}),
+		testReasoningDelta(3, "abc"), testEntry(4))
+	follow := server.follow(t, &historypb.FollowSessionRequest{
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 4},
+		View: &historypb.ViewFilter{WindowContext: true},
+	})
+	window := follow.receive()
+	var cursors []uint64
+	for _, entry := range window.GetContext().GetEntries() {
+		cursors = append(cursors, entry.GetCursor())
+	}
+	if !slices.Equal(cursors, []uint64{1, 2, 3}) || window.GetThroughCursor() != 4 {
+		t.Fatalf("want the open turn and its running item in a context frame through 4, received %v", window)
+	}
+	follow.wantCaughtUp(4)
 }
