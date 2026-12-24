@@ -83,7 +83,7 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 }
 
 // sendLinkageSnapshot sends the linkages as snapshot frames of at most snapshotChunk linkages, then
-// snapshot_complete.
+// caught_up.
 func (s *OperatorService) sendLinkageSnapshot(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[operator_action_servicepb.WatchMcpServersResponse], linkages []*operator_action_servicepb.McpServerLinkage) error {
 	for chunk := range slices.Chunk(linkages, snapshotChunk) {
 		if err := send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
@@ -93,7 +93,7 @@ func (s *OperatorService) sendLinkageSnapshot(ctx, writeCtx context.Context, str
 		}
 	}
 	return send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
-		Frame: &operator_action_servicepb.WatchMcpServersResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &operator_action_servicepb.WatchMcpServersResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

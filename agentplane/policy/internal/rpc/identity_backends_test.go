@@ -300,8 +300,8 @@ func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
 		t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
 	}
 	complete := grpcstream.Recv(t, stream)
-	if complete.GetSnapshotComplete() == nil || complete.GetRevision() != 70 {
-		t.Fatalf("snapshot_complete = %v", complete)
+	if complete.GetCaughtUp() == nil || complete.GetRevision() != 70 {
+		t.Fatalf("caught_up = %v", complete)
 	}
 
 	late := f.create(t, "late")
@@ -423,7 +423,7 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatalf("snapshot after the restart = %v", snapshot)
 	}
 	if complete := grpcstream.Recv(t, stream); complete.GetRevision() != 4 {
-		t.Fatalf("snapshot_complete after the restart = %v, want revision 4", complete)
+		t.Fatalf("caught_up after the restart = %v, want revision 4", complete)
 	}
 }
 
@@ -433,8 +433,8 @@ func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 	f := newBackendFixture(t, url)
 	stream := watchIdentities(t, f)
 	// An empty record set sends no snapshot chunk.
-	if first := grpcstream.Recv(t, stream); first.GetSnapshotComplete() == nil {
-		t.Fatalf("first frame = %v, want snapshot_complete", first)
+	if first := grpcstream.Recv(t, stream); first.GetCaughtUp() == nil {
+		t.Fatalf("first frame = %v, want caught_up", first)
 	}
 	db := postgres.Open(t, url)
 	if _, err := db.ExecContext(t.Context(), `WITH bumped AS (UPDATE identity_revision SET revision = revision + 1 RETURNING revision)

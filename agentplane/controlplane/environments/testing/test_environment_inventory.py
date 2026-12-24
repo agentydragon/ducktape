@@ -27,10 +27,7 @@ def test_inventory_completes_snapshot_then_applies_changes() -> None:
         snapshot=environment_service_pb2.EnvironmentChunk(environments=[second, first])
     )
     assert inventory.apply(chunk) is None
-    assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(snapshot_complete=Empty())) == [
-        first,
-        second,
-    ]
+    assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(caught_up=Empty())) == [first, second]
     assert inventory.apply(_removed("first-uid")) == [second]
     assert inventory.apply(_removed("first-uid")) is None
     assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(upsert=replacement)) == [

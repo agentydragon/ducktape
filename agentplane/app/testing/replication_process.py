@@ -499,7 +499,7 @@ class BrowserProxy:
             await send(
                 {
                     "type": "http.response.body",
-                    # Recorded binary Connect messages for an empty snapshot and snapshot_complete.
+                    # Recorded binary Connect messages for an empty snapshot and caught_up.
                     "body": bytes.fromhex("00 00000002 0a00 00 00000002 1200"),
                     "more_body": True,
                 }

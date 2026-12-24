@@ -17,7 +17,7 @@ import { NOW } from "./clock";
 import { rpcRoute, type RpcRoute } from "./connect_fetch";
 import { liveRpcWatch, rpcWatch } from "./network";
 
-const snapshotComplete = { frame: { case: "snapshotComplete", value: {} } } as const;
+const caughtUp = { frame: { case: "caughtUp", value: {} } } as const;
 
 function retiredConnectionRows(): Connection[] {
   const sample = sampleConnection();
@@ -73,7 +73,7 @@ export const connectionRoutes: RpcRoute[] = [
             value: { connections: [sampleConnection(), ...retiredConnectionRows()] },
           },
         },
-        snapshotComplete,
+        caughtUp,
       ],
       () => [
         {
@@ -124,7 +124,7 @@ export const credentialRoutes: RpcRoute[] = [
             },
           },
         }),
-        create(WatchCredentialsResponseSchema, { frame: { case: "snapshotComplete", value: {} } }),
+        create(WatchCredentialsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
     )

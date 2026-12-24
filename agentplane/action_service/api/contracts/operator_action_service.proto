@@ -24,7 +24,7 @@ import "agentplane/proto/browser_access.proto";
 // An `*_UNSPECIFIED` enum value in a request fails `INVALID_ARGUMENT`; a response never carries one.
 //
 // `WatchMcpServers` sends the current set as `snapshot` frames of a bounded number of items each, then
-// `snapshot_complete` (alone, for an empty set), then one `upsert` per item that changes afterwards, carrying the item
+// `caught_up` (alone, for an empty set), then one `upsert` per item that changes afterwards, carrying the item
 // as it now stands. A client replaces what it holds under the item's identity. A change wakes the server but the item
 // is read from the table, so changes in quick succession may arrive as one `upsert`, and one that happens with the
 // clock alone (a token reaching its expiry) arrives too. Nothing is replayed: a new stream starts from a new
@@ -330,7 +330,7 @@ message WatchMcpServersRequest {}
 message WatchMcpServersResponse {
   oneof frame {
     McpServerLinkageChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     McpServerLinkage upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.

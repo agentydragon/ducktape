@@ -41,7 +41,7 @@ import "agentplane/proto/browser_access.proto";
 // response never carries one.
 //
 // `WatchActionRequests` and `WatchActionGroups` send the current set as `snapshot` frames of a bounded number of items
-// each, then `snapshot_complete` (alone, for an empty set), then one `upsert` per item that changes afterwards,
+// each, then `caught_up` (alone, for an empty set), then one `upsert` per item that changes afterwards,
 // carrying the item as it now stands. A client replaces what it holds under the item's identity. A change wakes the
 // server but the item is read from the table, so changes in quick succession may arrive as one `upsert`. Nothing is
 // replayed: a new stream starts from a new snapshot, which is the whole set. The bearer is checked again before every
@@ -273,7 +273,7 @@ message WatchActionRequestsRequest {
 message WatchActionRequestsResponse {
   oneof frame {
     ActionRequestChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     ActionRequest upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
@@ -349,7 +349,7 @@ message WatchActionGroupsRequest {
 message WatchActionGroupsResponse {
   oneof frame {
     ActionGroupChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     ActionGroup upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.

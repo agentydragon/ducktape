@@ -34,7 +34,7 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   const { served } = stubRpcWatchFetch(EnvironmentService.method.watchRuntimeAssignments, (watch) => {
     if (served.length > 1) return;
     watch.send({ frame: { case: "snapshot", value: { assignments: [assignment] } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const onOpen = vi.fn();
   const container = await renderWithMantine(<RuntimeAssignments onOpen={onOpen} />);
@@ -65,9 +65,9 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   await act(async () => served[1]!.send(chunk));
   expect(container.textContent).toContain("Last seen");
   expect(environment.disabled).toBe(true);
-  await act(async () => served[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+  await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("next-boot");
   expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
-  await act(async () => served[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+  await act(async () => served[1]!.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("No Runtime assignments");
 });

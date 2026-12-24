@@ -51,7 +51,7 @@ async function render() {
   });
   const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     watch.send({ frame: { case: "snapshot", value: { environments: [SANDBOX] } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const threadWatches = threadListWatchRoutes(() => THREADS);
   const listThreads = vi.fn(() => THREADS.map((row) => row.metadata));

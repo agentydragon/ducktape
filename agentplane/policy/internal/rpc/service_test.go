@@ -495,7 +495,7 @@ func TestBindingWatchScopeAndChanges(t *testing.T) {
 	if got := first.GetSnapshot().GetBindings(); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "one" {
 		t.Fatalf("snapshot = %v", got)
 	}
-	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("snapshot complete %v %v", frame, err)
 	}
 	row, err := state.policies.Policy(t.Context(), identitystore.Binding, "one")
@@ -532,7 +532,7 @@ func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
 	if got := first.GetSnapshot().GetPolicySets(); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "base" {
 		t.Fatalf("snapshot = %v", got)
 	}
-	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("snapshot complete %v %v", frame, err)
 	}
 	row, err := state.policies.Policy(t.Context(), identitystore.Set, "base")

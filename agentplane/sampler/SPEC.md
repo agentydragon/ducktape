@@ -224,7 +224,7 @@ through the bounded attempt chain described below.
 
 When `actions` is configured, each replica opens two watches shared across Session identities.
 This assumes common tool visibility. `WatchActionGroups` selects executor kind, availability
-and Actions across all groups. The sampler publishes a replacement only at `snapshot_complete`,
+and Actions across all groups. The sampler publishes a replacement only at `caught_up`,
 then applies upserts by group key. `WatchExecutionProfiles` replaces the profile set on connect.
 The two watches reconnect independently and retain their last complete views across outages.
 A cell never waits for either stream. Before the group snapshot arrives, only native tools are

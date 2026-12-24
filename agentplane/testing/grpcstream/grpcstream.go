@@ -25,22 +25,22 @@ func Recv[Frame any](t testing.TB, stream receiver[Frame]) Frame {
 	return frame
 }
 
-// Snapshot reads through snapshot_complete, preserving chunk boundaries for size
+// Snapshot reads through caught_up, preserving chunk boundaries for size
 // and ordering assertions. The next Recv reads the first live update.
 func Snapshot[Chunk any, Frame interface {
 	GetSnapshot() *Chunk
-	GetSnapshotComplete() *emptypb.Empty
+	GetCaughtUp() *emptypb.Empty
 }](t testing.TB, stream receiver[Frame]) []*Chunk {
 	t.Helper()
 	var chunks []*Chunk
 	for {
 		frame := Recv(t, stream)
-		if frame.GetSnapshotComplete() != nil {
+		if frame.GetCaughtUp() != nil {
 			return chunks
 		}
 		chunk := frame.GetSnapshot()
 		if chunk == nil {
-			t.Fatalf("unexpected %T before snapshot_complete: %v", frame, frame)
+			t.Fatalf("unexpected %T before caught_up: %v", frame, frame)
 		}
 		chunks = append(chunks, chunk)
 	}

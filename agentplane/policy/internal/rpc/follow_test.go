@@ -63,7 +63,7 @@ func followIdentities(t *testing.T, names ...string) (*followed, [][]*policypb.I
 	var chunks [][]*policypb.Identity
 	for {
 		frame := f.next()
-		if frame.GetSnapshotComplete() != nil {
+		if frame.GetCaughtUp() != nil {
 			return f, chunks
 		}
 		chunks = append(chunks, frame.GetSnapshot().GetIdentities())

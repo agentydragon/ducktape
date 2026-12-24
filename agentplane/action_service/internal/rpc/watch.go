@@ -216,7 +216,7 @@ func (w *setWatch) selects(state action_servicepb.ActionState) bool {
 	return len(w.states) == 0 || slices.Contains(w.states, state)
 }
 
-// snapshot sends the filtered set as snapshot frames of at most snapshotChunk requests, then snapshot_complete.
+// snapshot sends the filtered set as snapshot frames of at most snapshotChunk requests, then caught_up.
 func (w *setWatch) snapshot() error {
 	w.shown = map[uuid.UUID]int64{}
 	page := store.ListFilter{States: w.states, Limit: snapshotChunk}
@@ -245,7 +245,7 @@ func (w *setWatch) snapshot() error {
 		page.Cursor = next
 	}
 	return w.send(&action_servicepb.WatchActionRequestsResponse{
-		Frame: &action_servicepb.WatchActionRequestsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &action_servicepb.WatchActionRequestsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

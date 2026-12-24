@@ -394,11 +394,11 @@ message IdentityChunk { repeated Identity identities = 1; }
 message WatchIdentitiesResponse {
   oneof frame {
     IdentityChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     Identity upsert = 3;
     PolicyResourceIdentity removed = 4;
   }
-  // The record-set revision a `snapshot_complete`, `upsert` or `removed` frame reflects (an `upsert`'s is
+  // The record-set revision a `caught_up`, `upsert` or `removed` frame reflects (an `upsert`'s is
   // its Identity's `revision`; a `removed`'s is the revision of the deletion). Absent on `snapshot` chunks.
   optional int64 revision = 5;
 }
@@ -419,7 +419,7 @@ message PolicySetChunk { repeated PolicySet policy_sets = 1; }
 message WatchPolicyBindingsResponse {
   oneof frame {
     PolicyBindingChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     PolicyBinding upsert = 3;
     PolicyResourceIdentity removed = 4;
   }
@@ -427,7 +427,7 @@ message WatchPolicyBindingsResponse {
 message WatchPolicySetsResponse {
   oneof frame {
     PolicySetChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     PolicySet upsert = 3;
     PolicyResourceIdentity removed = 4;
   }
@@ -471,7 +471,7 @@ message EgressCredentialChunk { repeated EgressCredential credentials = 1; }
 message WatchEgressCredentialsResponse {
   oneof frame {
     EgressCredentialChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     EgressCredential upsert = 3;
     PolicyResourceIdentity removed = 4;
   }

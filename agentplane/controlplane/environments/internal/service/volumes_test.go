@@ -209,7 +209,7 @@ func TestWatchVolumes(t *testing.T) {
 	if rows := next().GetSnapshot().GetVolumes(); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
 		t.Fatalf("snapshot: %v", rows)
 	}
-	if frame := next(); frame.GetSnapshotComplete() == nil {
+	if frame := next(); frame.GetCaughtUp() == nil {
 		t.Fatalf("missing checkpoint: %v", frame)
 	}
 	// Backing changes without a record write must reach the same stream.

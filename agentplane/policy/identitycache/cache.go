@@ -318,7 +318,7 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 			for _, identity := range frame.Snapshot.GetIdentities() {
 				put(pending, identity)
 			}
-		case *policypb.WatchIdentitiesResponse_SnapshotComplete:
+		case *policypb.WatchIdentitiesResponse_CaughtUp:
 			c.mu.Lock()
 			c.refreshLocked()
 			c.synced, c.brokenAt = true, time.Time{}

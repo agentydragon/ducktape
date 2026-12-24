@@ -66,10 +66,10 @@ async function render(
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     watch.send({ frame: { case: "snapshot", value: { volumes: initialVolumes } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
-    watch.send({ frame: { case: "snapshotComplete", value: {} } })
+    watch.send({ frame: { case: "caughtUp", value: {} } })
   );
   const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
     watch.send({
@@ -78,12 +78,12 @@ async function render(
         value: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) },
       },
     });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (!liveSandboxData.snapshot) return;
     watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route, volumes.route]));
   const onOpen = vi.fn();
@@ -522,7 +522,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   });
   await act(async () => {
     inventory().send(snapshot("original", "u1"));
-    inventory().send({ frame: { case: "snapshotComplete", value: {} } });
+    inventory().send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(button()?.disabled).toBe(false);
   vi.useFakeTimers();
@@ -548,7 +548,7 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     });
     await act(async () => {
       inventory().send(snapshot("replacement", "u2"));
-      inventory().send({ frame: { case: "snapshotComplete", value: {} } });
+      inventory().send({ frame: { case: "caughtUp", value: {} } });
     });
     expect(container.textContent).toContain("replacement");
     expect(container.textContent).not.toContain("original");
@@ -568,7 +568,7 @@ async function renderVolumes(volumes: Volume[]) {
   const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     if (inventory.served.length > 1) return;
     watch.send({ frame: { case: "snapshot", value: { volumes } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal("fetch", rpcFetch([inventory.route]));
   const container = await renderWithMantine(
@@ -611,7 +611,7 @@ it("keeps the last rows read-only until the full replacement arrives", async () 
     await act(async () => watches[1]!.send({ frame: { case: "snapshot", value: { volumes: [replacement] } } }));
     expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
     expect(container.textContent).not.toContain("new");
-    await act(async () => watches[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+    await act(async () => watches[1]!.send({ frame: { case: "caughtUp", value: {} } }));
     expect(container.textContent).not.toContain("disk");
     expect(volumeButton(container, "Delete volume new").disabled).toBe(false);
   } finally {

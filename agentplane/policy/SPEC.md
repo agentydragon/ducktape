@@ -121,7 +121,7 @@ ignores the retired `identity_store` key.
 
 The catalog revision advances in commit order and survives restart. Creates and reads return
 the Identity's last change revision. [WatchIdentities](../policy/v1/policy_service.proto)
-reports the snapshot revision on `snapshot_complete`, the Identity's revision on `upsert`
+reports the snapshot revision on `caught_up`, the Identity's revision on `upsert`
 and the deletion revision on `removed`. Snapshot chunks have no frame revision. The watch
 checks for changes on PostgreSQL notifications and every five seconds to recover missed
 notifications. Readiness checks the database and change listener.
@@ -245,7 +245,7 @@ incarnation's grants to a same-named replacement.
 The server revalidates the service certificate at admission, before each stream frame, and while
 idle; an expired or refused certificate ends the stream.
 
-Each stream sends snapshot chunks, `snapshot_complete`, then coalesced resource upserts and
+Each stream sends snapshot chunks, `caught_up`, then coalesced resource upserts and
 UID-fenced removals. A failed watch ends the RPC; a client must mark the data stale and reconnect
 for a fresh snapshot. The independent watches do not provide an atomic cross-kind view.
 No fixed timer forces healthy clients to reconnect.

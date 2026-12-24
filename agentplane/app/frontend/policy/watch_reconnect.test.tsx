@@ -54,8 +54,8 @@ it("drops stale policy on stream loss and publishes only a completed replacement
           value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
         },
       });
-      originalBindings.send({ frame: { case: "snapshotComplete", value: {} } });
-      originalSets.send({ frame: { case: "snapshotComplete", value: {} } });
+      originalBindings.send({ frame: { case: "caughtUp", value: {} } });
+      originalSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("old");
@@ -81,12 +81,12 @@ it("drops stale policy on stream loss and publishes only a completed replacement
           value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "new" } }] },
         },
       });
-      replacementBindings.send({ frame: { case: "snapshotComplete", value: {} } });
+      replacementBindings.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("loading");
     await act(async () => {
-      replacementSets.send({ frame: { case: "snapshotComplete", value: {} } });
+      replacementSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("new");

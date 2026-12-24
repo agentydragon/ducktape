@@ -239,7 +239,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 	}
 }
 
-// sendGroupSnapshot sends the groups as snapshot frames of at most snapshotChunk groups, then snapshot_complete.
+// sendGroupSnapshot sends the groups as snapshot frames of at most snapshotChunk groups, then caught_up.
 func (s *Service) sendGroupSnapshot(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse], groups []*action_servicepb.ActionGroup) error {
 	for chunk := range slices.Chunk(groups, snapshotChunk) {
 		if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
@@ -249,7 +249,7 @@ func (s *Service) sendGroupSnapshot(ctx, writeCtx context.Context, stream grpc.S
 		}
 	}
 	return send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
-		Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &action_servicepb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

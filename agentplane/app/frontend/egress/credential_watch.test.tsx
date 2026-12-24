@@ -37,7 +37,7 @@ it("applies credential snapshots and UID-fenced changes, then clears on disconne
   });
   expect(container.textContent).toBe("unavailable");
   await act(async () => {
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(container.textContent).toBe("github:first");

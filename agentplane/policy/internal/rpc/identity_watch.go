@@ -72,7 +72,7 @@ func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.Wat
 	return follow(ctx, changes, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames())
 }
 
-// frames are the stream's frames: a snapshot_complete carries the revision of the snapshot, an upsert its Identity's
+// frames are the stream's frames: a caught_up carries the revision of the snapshot, an upsert its Identity's
 // revision, a removed the revision at which that incarnation was deleted.
 func (v *identityView) frames() watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse] {
 	return watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse]{
@@ -80,7 +80,7 @@ func (v *identityView) frames() watchFrames[*policypb.Identity, policypb.WatchId
 			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: items}}}
 		},
 		complete: func() *policypb.WatchIdentitiesResponse {
-			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}, Revision: proto.Int64(v.revision)}
+			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}, Revision: proto.Int64(v.revision)}
 		},
 		upsert: func(item *policypb.Identity) *policypb.WatchIdentitiesResponse {
 			return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}, Revision: item.Revision}

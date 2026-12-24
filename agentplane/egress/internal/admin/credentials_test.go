@@ -42,7 +42,7 @@ func TestWatchCredentialsRedactedUpdatesAndHealth(t *testing.T) {
 	if len(snapshot.GetSnapshot().GetCredentials()) != 1 || snapshot.GetSnapshot().GetCredentials()[0].GetDescription() != "GitHub API access" || snapshot.GetSnapshot().GetCredentials()[0].GetTargets()[0].GetScheme() != "Bearer" {
 		t.Fatalf("snapshot = %v", snapshot)
 	}
-	if done := receive().GetSnapshotComplete(); done == nil {
+	if done := receive().GetCaughtUp(); done == nil {
 		t.Fatal("snapshot did not complete")
 	}
 	encoded, err := protojson.Marshal(snapshot)
@@ -144,7 +144,7 @@ func TestWatchCredentialsChunksInitialSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame.GetSnapshotComplete() == nil {
+	if frame.GetCaughtUp() == nil {
 		t.Fatalf("missing snapshot completion: %v", frame)
 	}
 }

@@ -122,7 +122,7 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 			return err
 		}
 	}
-	if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+	if err := send(&environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 		return err
 	}
 	// Revalidate idle streams without interrupting streams whose credentials remain valid.

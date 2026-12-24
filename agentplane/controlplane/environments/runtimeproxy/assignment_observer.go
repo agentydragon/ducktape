@@ -110,7 +110,7 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 				}
 				staged[assignment.GetEnvironmentUid()] = proto.Clone(assignment).(*environmentpb.RuntimeAssignment)
 			}
-		case frame.GetSnapshotComplete() != nil:
+		case frame.GetCaughtUp() != nil:
 			if err := o.replaceSnapshot(ctx, staged); err != nil {
 				return synced, err
 			}

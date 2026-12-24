@@ -57,7 +57,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Snapshot{Snapshot: &policypb.PolicyBindingChunk{Bindings: items}}}
 			},
 			complete: func() *policypb.WatchPolicyBindingsResponse {
-				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},
 			upsert: func(item *policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
 				return &policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_Upsert{Upsert: item}}
@@ -120,7 +120,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
 			},
 			complete: func() *policypb.WatchPolicySetsResponse {
-				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 			},
 			upsert: func(item *policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Upsert{Upsert: item}}

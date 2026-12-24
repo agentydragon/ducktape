@@ -44,7 +44,7 @@ class _Stream:
 async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     target = identity_pb2.EnvironmentTarget(name="native", uid="sandbox-uid")
     create = AsyncMock(return_value=environment_service_pb2.CreateEnvironmentResponse(name="native", uid="sandbox-uid"))
-    stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(snapshot_complete=Empty())])
+    stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(caught_up=Empty())])
     watch = Mock(return_value=stream)
     stub = SimpleNamespace(CreateEnvironment=create, WatchEnvironments=watch)
     monkeypatch.setattr(environment_transport.environment_service_pb2_grpc, "EnvironmentServiceStub", lambda _: stub)

@@ -139,7 +139,7 @@ class PolicyClient:
         result: list[policy_service_pb2.PolicyBinding] = []
         try:
             async for frame in frames:
-                if frame.HasField("snapshot_complete"):
+                if frame.HasField("caught_up"):
                     return result
                 result.extend(frame.snapshot.bindings)
         finally:

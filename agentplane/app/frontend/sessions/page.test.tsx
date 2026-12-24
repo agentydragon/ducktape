@@ -290,7 +290,7 @@ beforeEach(async () => {
   const environmentRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (sandboxes === null || inventoryWatches.some((previous) => previous.dropped)) return;
     watch.send({ frame: { case: "snapshot", value: { environments: sandboxes } } });
-    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
     if (!inventoryFresh || inventoryDrops) watch.drop();
   });
   const threadWatches = threadListWatchRoutes(() => threadRows ?? [sharedThreadView()], {

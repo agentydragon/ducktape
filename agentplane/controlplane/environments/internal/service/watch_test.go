@@ -588,7 +588,7 @@ func receiveCollection(t *testing.T, stream grpc.ServerStreamingClient[environme
 		switch value := frame.Frame.(type) {
 		case *environmentpb.WatchEnvironmentsResponse_Snapshot:
 			found = append(found, value.Snapshot.Environments...)
-		case *environmentpb.WatchEnvironmentsResponse_SnapshotComplete:
+		case *environmentpb.WatchEnvironmentsResponse_CaughtUp:
 			return found
 		default:
 			t.Fatalf("unexpected frame %v", frame)

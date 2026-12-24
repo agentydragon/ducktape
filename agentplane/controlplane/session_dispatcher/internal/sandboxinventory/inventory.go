@@ -114,7 +114,7 @@ func (i *Inventory) follow(ctx context.Context) (bool, error) {
 				}
 				pending[environment.GetUid()] = environment
 			}
-		case *environmentpb.WatchEnvironmentsResponse_SnapshotComplete:
+		case *environmentpb.WatchEnvironmentsResponse_CaughtUp:
 			if synced {
 				return errors.New("WatchEnvironments completed its snapshot twice")
 			}

@@ -237,8 +237,8 @@ func TestASubscriptionWatchEndsUnauthenticatedOnceItsBearerExpires(t *testing.T)
 	// Past its expiry, but within the clock skew for a few seconds more.
 	lapsing := p.issuer.Token(t, map[string]any{"exp": time.Now().Add(-operatorClockSkew + 5*time.Second).Unix()})
 	stream := p.watch(t, lapsing)
-	if frame := grpcstream.Recv(t, stream); frame.GetSnapshotComplete() == nil {
-		t.Fatalf("frame %v, want snapshot_complete", frame)
+	if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+		t.Fatalf("frame %v, want caught_up", frame)
 	}
 	grpcstream.WantEnd(t, "a lapsed operator token's watch", stream, codes.Unauthenticated)
 }

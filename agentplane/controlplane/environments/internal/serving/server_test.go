@@ -429,7 +429,7 @@ func (s *delayedIdentitySnapshotStream) Recv() (*policypb.WatchIdentitiesRespons
 	if err != nil {
 		return nil, err
 	}
-	if _, complete := frame.GetFrame().(*policypb.WatchIdentitiesResponse_SnapshotComplete); complete {
+	if _, complete := frame.GetFrame().(*policypb.WatchIdentitiesResponse_CaughtUp); complete {
 		s.heldSnapshot.Do(func() {
 			close(s.held)
 			<-s.release

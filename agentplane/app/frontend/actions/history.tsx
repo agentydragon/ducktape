@@ -386,7 +386,7 @@ function ActionHistoryRequests({
       onOpen: () => undefined,
       onFrame: (message) => {
         const frame = message.frame;
-        if (frame.case === "snapshotComplete" || frame.case === "upsert") void refresh();
+        if (frame.case === "caughtUp" || frame.case === "upsert") void refresh();
       },
       onConnection: setConnection,
     });

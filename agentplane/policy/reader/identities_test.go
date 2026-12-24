@@ -68,7 +68,7 @@ func viewed(name, uid string) *policypb.Identity {
 func snapshotOf(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
 	return []*policypb.WatchIdentitiesResponse{
 		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}},
-		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
 	}
 }
 

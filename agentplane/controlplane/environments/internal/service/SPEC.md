@@ -186,7 +186,7 @@ connection itself.
 - An empty incarnation withdraws a route but keeps its generation. An absent assignment supplies no
   endpoint. Neither proves that compute stopped or that a disk is safe to move.
 - The [watch](runtime_assignments.go) sends a complete replacement snapshot on every change and
-  every five seconds. Consumers publish a new set only on `snapshot_complete`; a partial snapshot
+  every five seconds. Consumers publish a new set only on `caught_up`; a partial snapshot
   neither withdraws nor renews a route. Expiry of a disconnected replica's last snapshot and
   generation checks are in the gateway contract.
 - An assignment says where a Runtime should be. It does not attest that any gateway replica can
@@ -229,7 +229,7 @@ backpressure bound. A blocked write ends the RPC with `DEADLINE_EXCEEDED` and is
 ## Collection watch
 
 `WatchEnvironments` begins with the caller-visible descriptor set in bounded snapshot chunks followed
-by `snapshot_complete`. A client replaces its prior set only after completion, including for an
+by `caught_up`. A client replaces its prior set only after completion, including for an
 empty snapshot; it discards incomplete snapshots on disconnect. After the initial snapshot, `upsert`
 replaces one descriptor and `removed` removes the given namespace, name, and UID. A same-name
 replacement removes the prior UID before upserting the new one. Visibility loss also removes an item.

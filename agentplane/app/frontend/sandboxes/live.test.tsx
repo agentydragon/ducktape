@@ -52,7 +52,7 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
   });
   expect(container.textContent).toBe("waiting");
   await act(async () => {
-    served[0]?.send({ frame: { case: "snapshotComplete", value: {} } });
+    served[0]?.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toBe("box:old");
   await act(async () => {
@@ -84,7 +84,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   );
   await act(async () => {
     watches[0]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("old", "u1")] } } });
-    watches[0]?.send({ frame: { case: "snapshotComplete", value: {} } });
+    watches[0]?.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toBe("old:u1");
   await act(async () => {
@@ -108,7 +108,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   });
   expect(container.textContent).toBe("old:u1");
   await act(async () => {
-    watches[2]?.send({ frame: { case: "snapshotComplete", value: {} } });
+    watches[2]?.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toBe("new:u4");
 });

@@ -84,7 +84,7 @@ func (c *Client) followGroups(ctx context.Context, ready func()) error {
 			for _, group := range f.Snapshot.GetActionGroups() {
 				pending[group.Key] = group
 			}
-		case *pb.WatchActionGroupsResponse_SnapshotComplete:
+		case *pb.WatchActionGroupsResponse_CaughtUp:
 			if pending == nil {
 				return errors.New("duplicate group snapshot completion")
 			}

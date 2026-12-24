@@ -89,7 +89,7 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := ss.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := ss.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("empty catalog snapshot = %v, %v", frame, err)
 	}
 	create := &policypb.CreatePolicySetRequest{Name: "base", IdempotencyKey: "original", Spec: egressPolicySpec("example.org")}
@@ -256,7 +256,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("empty binding catalog snapshot = %v, %v", frame, err)
 	}
 	for _, name := range []string{"base", "other"} {
@@ -461,7 +461,7 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("starting snapshot: %v, %v", frame, err)
 	}
 	spec := testBearerCredentialSpec()
@@ -654,7 +654,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		resolved[1].GetGeneration() != postgres.GetGeneration() || !slices.Equal(resolved[1].GetRuleIndices(), []uint32{0}) {
 		t.Fatalf("exact resolved rules, including PostgreSQL = %v", resolved)
 	}
-	if frame, err := operator.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+	if frame, err := operator.Recv(); err != nil || frame.GetCaughtUp() == nil {
 		t.Fatalf("diagnostics snapshot marker = %v, %v", frame, err)
 	}
 	// A later creation cannot satisfy the deleted pin. Fix a live set in

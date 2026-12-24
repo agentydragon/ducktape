@@ -43,7 +43,7 @@ function serve(
       rpcWatch(
         [
           create(methods.watchConnections.output, { frame: { case: "snapshot", value: { connections: current() } } }),
-          create(methods.watchConnections.output, { frame: { case: "snapshotComplete", value: {} } }),
+          create(methods.watchConnections.output, { frame: { case: "caughtUp", value: {} } }),
         ],
         signal
       )

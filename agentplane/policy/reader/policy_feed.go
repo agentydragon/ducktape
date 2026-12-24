@@ -144,7 +144,7 @@ func WatchEgressCredentials(w *Watches, service policypb.PolicyServiceClient, na
 			switch item := response.GetFrame().(type) {
 			case *policypb.WatchEgressCredentialsResponse_Snapshot:
 				f.snapshot = wrapAll(item.Snapshot.GetCredentials())
-			case *policypb.WatchEgressCredentialsResponse_SnapshotComplete:
+			case *policypb.WatchEgressCredentialsResponse_CaughtUp:
 				f.complete = true
 			case *policypb.WatchEgressCredentialsResponse_Upsert:
 				f.upsert = wrap(item.Upsert)
@@ -169,7 +169,7 @@ func (w *PolicyWatches) watchSets(ctx context.Context) (func() (frame[*policypb.
 		switch item := response.GetFrame().(type) {
 		case *policypb.WatchPolicySetsResponse_Snapshot:
 			f.snapshot = wrapAll(item.Snapshot.GetPolicySets())
-		case *policypb.WatchPolicySetsResponse_SnapshotComplete:
+		case *policypb.WatchPolicySetsResponse_CaughtUp:
 			f.complete = true
 		case *policypb.WatchPolicySetsResponse_Upsert:
 			f.upsert = wrap(item.Upsert)
@@ -194,7 +194,7 @@ func (w *PolicyWatches) watchBindings(ctx context.Context) (func() (frame[*polic
 		switch item := response.GetFrame().(type) {
 		case *policypb.WatchPolicyBindingsResponse_Snapshot:
 			f.snapshot = wrapAll(item.Snapshot.GetBindings())
-		case *policypb.WatchPolicyBindingsResponse_SnapshotComplete:
+		case *policypb.WatchPolicyBindingsResponse_CaughtUp:
 			f.complete = true
 		case *policypb.WatchPolicyBindingsResponse_Upsert:
 			f.upsert = wrap(item.Upsert)
