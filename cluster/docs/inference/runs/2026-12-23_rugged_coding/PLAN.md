@@ -6,7 +6,10 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## December 24 progress
+## Paused December 24 at 04:53 PST
+
+[Pause point](README.md#04470453--fresh-source-prefill-and-pause).
+No inference is queued. Resume only on request.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -16,9 +19,9 @@ layer placements on some extensions. Flint and the two OpenCode
 selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
 blobs are cached. Activation is separate.
 
-1. Check uninterrupted Qwen4 prefill on actual source code and two
-   short additions at 128k. Distinguish cold prompt cost from the
-   cost of updating an existing prefix.
+1. The first fresh Qwen4 source prompt stopped under memory pressure.
+   The second was paused. Check uninterrupted prefill and two short
+   additions at 128k when resuming. Keep the pressure guards.
 2. Check AC, profile, available RAM and the merged picker settings.
    Run the same short b13676 requests on AC across the original
    nine presets. Keep the one battery result separate. The two

@@ -1690,3 +1690,29 @@ At the deepest request the server reused 131,391 tokens and processed
 in the 139,264-position slot. These results establish cache reuse at
 depth across restarts. The long growth test needed multiple restores.
 The automatic memory stops still matter on a busy desktop.
+
+### 04:47–04:53 · Fresh source prefill and pause
+
+**A fresh 128k code prompt remains unverified.** Use the same
+139,264-position full-offload server with no restored slot. Take the
+first 131,072 tokens of the [b13676 source](https://github.com/ggml-org/llama.cpp/tree/b13676/src),
+joining `llama-model.cpp`, `llama-context.cpp`, `llama-kv-cache.cpp`,
+`llama-model-loader.cpp` and `llama-graph.cpp` with newlines in that
+order. This covers 4,221 distinct token IDs. The short instruction
+and chat template brought the request to 131,115 tokens. Use the AC
+performance profile. Wait for full memory PSI to fall below 2%
+after loading, up to 45 seconds.
+
+- First attempt loaded in 13.32 s. The last reported progress was
+  52,749 tokens in 261.05 s (202.07 prompt tokens/s). The pressure
+  guard stopped it at 26.98% full PSI with 6.60 GiB available.
+  This attempt overlapped a log commit and push.
+- The repeat loaded in 13.06 s. At the requested pause it had
+  processed 9,229 tokens in 34.28 s. Full PSI was 0.06% when stopped.
+  Neither attempt reached generation. The partial prefill rates cover
+  different depths and cannot predict full request latency.
+
+Stopped the temporary server and sampler. Verified balanced mode,
+no test listener, the original router active with all eight profiles
+unloaded and no inference queued. The last saved synthetic slot
+contains 122,975 tokens. A fresh code run starts from zero.
