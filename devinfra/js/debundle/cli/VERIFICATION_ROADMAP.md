@@ -37,6 +37,14 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   For hoist indexing, `corejs_cell_footprint_axioms_test` audits
+   `CoreJS.initFunctions_eq_indexed` for every list of linked units.
+   [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
+   returns to the first module after a hoist in another module. Check
+   both captures, including a redirected call. Two opaque providers
+   share the first binding address but disagree on later bindings.
+   Compare the complete state at the missing destination, including
+   the earlier write and the allocation before failure.
    The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
    ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
@@ -528,6 +536,12 @@ Moving past the multiplication must preserve
 entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
+
+- Run `shared_summary_rows_axioms_test` for [glue exports](../EsmSplit/Split.lean)
+  and [indexed modules](../EsmSplit/CoreJS/Transformation/Split/SplitProgram.lean).
+  `attachExports_eq` and `moduleOfIndexed_eq` compare the shared array with
+  the list-based model. Check public aliases with `named_exports_test` and
+  ordered provider requests with `batch_move_test`.
 
 - [Graph output](../checker/Checker/Graph/Output.lean) shares preparation, name
   restoration and staged verification. In [the live counter test](tests/corpus/corpus_exports_test.mjs),
