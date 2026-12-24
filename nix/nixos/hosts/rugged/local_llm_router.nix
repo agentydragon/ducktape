@@ -40,36 +40,32 @@ let
     text = builtins.readFile ./provision_llama_router_models.sh;
   };
 
-  modelPresets = lib.mapAttrsToList (section: profile: {
-    inherit section;
-    inherit (profile) alias;
-    modelArtifact = profile.model_artifact;
-    projectorArtifact = profile.projector_artifact or null;
-  }) artifactManifest.profiles;
-  profilePreset = profile: ''
-    [${profile.section}]
-    alias = ${profile.alias}
-    model = ${artifactBlobPath profile.modelArtifact}
-    ${lib.optionalString (
-      profile.projectorArtifact != null
-    ) "mmproj = ${artifactBlobPath profile.projectorArtifact}"}
-  '';
+  profilePreset =
+    section:
+    let
+      profile = artifactManifest.profiles.${section};
+    in
+    ''
+      [${section}]
+      alias = ${profile.alias}
+      model = ${artifactBlobPath profile.model_artifact}
+      ${lib.optionalString (
+        profile ? projector_artifact
+      ) "mmproj = ${artifactBlobPath profile.projector_artifact}"}
+    '';
+  gemmaLongProfile = "rugged-gemma4-e2b-it-qat-long-128k-b128";
+  qwenLongProfile = "rugged-qwen35-0.8b-256k";
+  qwen9bProfile = "rugged-qwen35-9b-128k";
+  miniCPMProfile = "rugged-minicpm5-15b-160k";
   baseModelPresets = lib.concatMapStringsSep "\n" profilePreset (
-    builtins.filter (
-      profile:
-      profile.section != "rugged-gemma4-e2b-it-qat-long-128k-b128"
-      && profile.section != "rugged-qwen35-0.8b-256k"
-      && profile.section != "rugged-qwen35-9b-128k"
-    ) modelPresets
-  );
-  gemmaLongProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-gemma4-e2b-it-qat-long-128k-b128") modelPresets
-  );
-  qwenLongProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-qwen35-0.8b-256k") modelPresets
-  );
-  qwen9bProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-qwen35-9b-128k") modelPresets
+    builtins.attrNames (
+      builtins.removeAttrs artifactManifest.profiles [
+        gemmaLongProfile
+        qwenLongProfile
+        qwen9bProfile
+        miniCPMProfile
+      ]
+    )
   );
 
   # Qwen drops previous turns' empty thinking blocks on the next user
@@ -127,6 +123,16 @@ let
     load-mode = dio
     batch-size = 256
     ubatch-size = 256
+    cache-type-k = q4_0
+    cache-type-v = q4_0
+    flash-attn = on
+    fit = off
+
+    ${profilePreset miniCPMProfile}
+    ctx-size = 163840
+    load-mode = dio
+    batch-size = 512
+    ubatch-size = 512
     cache-type-k = q4_0
     cache-type-v = q4_0
     flash-attn = on
