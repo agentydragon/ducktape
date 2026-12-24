@@ -2454,26 +2454,13 @@ exit. Otherwise keep the declaration pending too. Use the reached heap
 to check which closures and aliases can observe the declaration. Compare
 the final stores and the complete residual words, including scopes.
 
-For [subclasses between calls](tests/runtime/nested_member_read_test.mjs),
-resolve the parent after creating the child's name binding. The
-[heritage check](../checker/Checker/Machine/Derived.lean) requires an ordinary
-class constructor with its own data `prototype` holding an object.
-Run the intervening class declarations before the first call in both
-orders, checking that the call cannot reach the parent or children.
-Compare the array of field reads across all pending calls together. Each
-call must preserve the source table, the resulting array stays private
-and the calls keep their order. Deferred fields on a parent run only
-when an instance is initialized.
-
-For [linked factories that store callbacks](tests/runtime/nested_member_read_test.mjs),
-resolve the callee binding before evaluating the arguments and check the
-function object at dispatch. The [machine proof](../checker/Checker/Machine/Factory.lean)
-replays argument allocation, function entry and the allocation-only
-return. It charges for hoists but leaves their bodies for later calls.
-Move the field reads past the intervening report in the state reached by
-the factory. Then compare both orders around the factory, including
-the returned object and all captured cells. A factory that runs a
-callback while building its result does not pass this check.
+For [subclasses between calls and linked factories that store
+callbacks](tests/runtime/nested_member_read_test.mjs), the
+[summary](#ahead-of-host-calls) follows the class definition or the call itself.
+Run the intervening declarations before the first call in both orders. Compare
+the array of field reads across all pending calls together. The calls keep
+their order, and deferred fields on a parent run only when an instance is
+initialized.
 
 For [a constructor receiving an array of fields](tests/runtime/nested_member_read_test.mjs),
 the [machine reduction](../checker/Checker/Machine/ArrayArgument.lean) resolves
@@ -2589,10 +2576,17 @@ A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private
 state. That call may even pass a read of a built-in that no promise fixes. The
-result is then `up-to-stop`, not `all-outcomes`. It replaces the two older rules
-for declarations that read outer bindings. The other older rules remain for
-rows it refuses, such as a read of a promised built-in or a statement without
-a summary.
+result is then `up-to-stop`, not `all-outcomes`. It replaces the older rules
+for declarations that read outer bindings, nested literals, subclasses and
+calls of local factories. The other older rules remain for rows it refuses:
+
+- a read of a promised built-in, or a spread under the promise of native array
+  iteration (`spread?`);
+- a statement without a summary, such as a new property on an object with a
+  null prototype;
+- a pending `new Set([holder.size])`, when `holder` also leads to the row
+  (`constructor?`). The general rule treats everything that the pending
+  statement can reach as visible.
 
 [Budgets](#promised-answers) for completed prefixes now come from summaries
 first. The rules by statement form in `MachinePrefix.formRow?` and
@@ -3148,7 +3142,7 @@ prefix and window against that exclusion. In the two-hop regression,
 `indirect()` can reach `last` through `read()`; calling it prevents
 the move even though the call site does not mention `last`.
 
-For a flat or nested array or record, check the [allocation tree](../checker/Checker/Machine/NestedArray.lean)
+For a flat or nested array or record, take its [summary](#ahead-of-host-calls)
 at the reached state. For `var rows = [seed.value]`, protect the
 input regions and the destination. In [the test](../checker/Checker/Reached/Test/FieldsTest.lean),
 an independent call cannot change the projected property. The write
@@ -3195,8 +3189,8 @@ Both versions returned identical fuel thresholds and full states at all
 nine widths, including empty and single-field records.
 
 During [host rotation](../checker/Checker/RotationObservation.lean),
-try two reusable proofs for declarations crossing delayed actions.
-Both use [the same index](../checker/Checker/Host/Allocation.lean) of
+reuse one frame proof for declarations crossing delayed actions. Every rule
+uses [the same index](../checker/Checker/Host/Allocation.lean) of
 direct roots. When an action is delayed, `PeerRoots.extend?` records its
 own region and the regions captured by its linked environment. It checks
 scope support when extending the index. The single-call fallback can
@@ -3221,54 +3215,8 @@ declaration can therefore reuse the frame. Delaying another action
 invalidates it.
 
 The observation scan checks the initializer, the destination's write
-permission and the whole peer frame before it publishes a binding.
-`MachineNestedArray.prepareOn?` returns a function that performs the
-checked assignment. `HostRotation.prepareAllocation?` checks the frame
-and returns a function that also carries its proof to the successor.
-`Compose.Driver.scan` calls it once the step has succeeded. The stop
-and fallback branches no longer need the old cursor at that point, so
-Lean can reuse the cell array when it has a single owner. The proof
-transformer for the remaining rows retains only the tick count at
-runtime. A failed check still leaves the same reached state available
-to the next rule.
-
-The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.lean)
-across both successful and delayed rows. `ScopeIndex.of` checks each
-row's ordered bindings before reusing the map. A different scope rebuilds
-it, and the first binding wins when a name occurs twice. The index supplies
-the destination address and the addresses of variable operands, including
-those nested inside arrays, record values and arithmetic. The
-[operand check](../checker/Checker/Machine/Projection.lean) reads each cell
-from the state reached at that point. It still requires an initialized
-value and a private region. The planner checks write permission at
-publication. Property paths and closure creation keep their own lookups.
-[`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
-the indexed lookup returns the same deferred plan or refusal as list lookup.
-
-A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
-of two synthetic schedules attributed 746 ms and 1.01 s to binding
-publication alone. Both interleaved scalar declarations, closures,
-records and arrays after an opaque call. One added a host call every
-nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/invocation/37530c27-c9aa-4721-b167-e44f7a9b43da),
-`lean_copy_expand_array` took 19.6% and 23.2% of samples. With
-[deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
-it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
-3.07 to 1.65 s. Both schedules still refused the same requested moves.
-
-On the same schedules with 70-method classes interleaved, a
-[profile before indexing](https://app.buildbuddy.io/invocation/7142c210-bc92-4134-8321-3f200f93406c)
-measured 202 and 275 ms in publication preparation.
-[Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
-reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
-These exclusive times omit initializer evaluation and the final assignment.
-
-A [paired check](https://app.buildbuddy.io/invocation/f34a46aa-5556-455d-aeaa-0956beb5f98c)
-prepared 1,200 arrays containing a record whose inner array reads a variable
-and its negation. With 7,000 earlier bindings, direct lookup took 36 ms
-for initialized inputs and 12 ms for refusals on an uninitialized cell.
-Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
-This comparison excludes initial index construction. With four earlier
-bindings the two versions took about the same time.
+permission and the whole peer frame before it advances. A failed check leaves
+the same reached state available to the next rule.
 
 A nested initializer keeps the original heap available for fallback.
 After its first private write, Lean can reuse the new heap for the

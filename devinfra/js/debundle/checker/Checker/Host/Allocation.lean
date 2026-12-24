@@ -5,8 +5,6 @@ import EsmSplit.CoreJS.Footprint.Reachability
 import Checker.Host.Preservation
 import EsmSplit.CoreJS.Host.HostWriteFilter
 import Checker.Machine.ArrayArgument
-import Checker.Machine.Derived
-import Checker.Machine.Factory
 import Checker.Machine.FreshEnum
 import Checker.Machine.NestedArray
 import Checker.Machine.NullReceiver
@@ -175,15 +173,15 @@ private def planWindow (ps : List HostPromise) (s : State World.probe) (calls : 
       exact (frames u mem safe.2).2⟩,next⟩
 
 def planWindow? (ps : List HostPromise) (s : State World.probe) (calls : List LinkedUnit) (row : LinkedUnit)
-    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (finish : Unit → MachinePathArray.PlanOn keep s row native)
+    {keep : Nat → Prop} [DecidablePred keep] {native : Bool} (plan : MachinePathArray.PlanOn keep s row native)
     (startNative : native → NativeArrayIteration s)
     (promised : native → HostPromise.nativeArrayIteration ∈ ps)
     (checked : Thunk (Option (PLift (ClosedWindow keep s calls))) := Thunk.mk fun _ =>
       if h : ClosedWindow keep s calls then some ⟨h⟩ else none) :
-    Option (Unit → {h : Advances ps s calls row // ClosedWindow keep h.next calls}) := do
+    Option {h : Advances ps s calls row // ClosedWindow keep h.next calls} := do
   let ⟨ok⟩ ← checked.get
   let .isTrue safe := (inferInstance : Decidable (¬ keep 0 ∧ keep (row.id+1))) | none
-  return fun _ => planWindow ps s calls row (finish ()) startNative promised ok safe
+  return planWindow ps s calls row plan startNative promised ok safe
 
 /-- Expand each reached region once. Heap and cell rows can have different
 bounds, so follow both independently. -/
@@ -266,48 +264,29 @@ def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) 
 def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal s peers :=
   ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
 
-/-- Reject impossible initializers before scanning the store and peers.
-Include the scalar and projection cases of MachineNestedArray.element?,
-even at the root. MachinePathArray also starts with an array. -/
-def allocationCandidate : Expr → Bool
-  | .arr .. | .obj .. | .func .. | .derived _ _ (.var _) [] _ => true
-  | .var .. | .get .. | .unary .. | .binary .. | .cond .. => true
-  | e => e.literalValue?.isSome
+/-- Reject other initializers before scanning the store and peers. -/
+def spreadsArray : Expr → Bool
+  | .arr es => es.any (· matches .spreadArg _)
+  | _ => false
 
-/-- All ordinary allocations, including nested arrays and objects, use
-the same reached-state proof regardless of the number of peers. -/
-def prepareAllocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
+/-- A new array that spreads arrays with the promised native iteration. A
+summary never iterates a spread, so the general rule refuses these. -/
+def spread? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
     (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
-      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s))
-    (scope : Option {i : ScopeIndex // i.vars = row.env.vars} := none) :
-    Option (Unit → (h : Advances ps s peers row) × AllocationFrame h.next peers) := do
+      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s)) :
+    Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
-  guard (allocationCandidate init)
-  let ⟨visible,proof⟩ ← proposal.get
-  let keep := fun g => g ∉ visible
-  if let some finish := MachineNestedArray.prepareOn? keep s row scope <|>
-      (MachineDerived.planOn? keep s row).map (fun plan (_ : Unit) => plan) then
-    let applyPlan ← planWindow? ps s peers row finish (by simp) (by simp) proof
-    return fun _ =>
-      let ⟨h,next⟩ := applyPlan ()
-      ⟨h,visible,next⟩
+  guard (spreadsArray init)
   let .isTrue mem := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   -- GetIterator reads both @@iterator and next. A receiver reached
   -- through a property lookup can alias the prototype even if its
   -- binding is independent of the source array.
   guard (!peers.any (mayStoreKey "next"))
   let ⟨native⟩ ← nativeArrayIteration? s
-  let plan ← MachinePathArray.planOn? true keep s row
-  let applyPlan ← planWindow? ps s peers row (fun _ => plan) (fun _ => native) (fun _ => mem) proof
-  return fun _ =>
-    let ⟨h,next⟩ := applyPlan ()
-    ⟨h,visible,next⟩
-
-def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
-    (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
-      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s)) :
-    Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
-  return (← prepareAllocation? ps s peers row proposal) ()
+  let ⟨visible,proof⟩ ← proposal.get
+  let plan ← MachinePathArray.planOn? true (fun g => g ∉ visible) s row
+  let ⟨h,next⟩ ← planWindow? ps s peers row plan (fun _ => native) (fun _ => mem) proof
+  return ⟨h,visible,next⟩
 
 open MachinePrivateReset MachinePathArray in
 private def constructor? (ps : List HostPromise) (s : State World.probe) (row : LinkedUnit) :
@@ -381,9 +360,9 @@ def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedU
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
-    return ((← planWindow? ps s [call] row (fun _ => plan) (by simp) (by simp)) ()).val
+    return (← planWindow? ps s [call] row plan (by simp) (by simp)).val
   guard tryAllocation
-  return (← allocation? ps s [call] row).1
+  return (← spread? ps s [call] row).1
 
 end Debundle.Checker.HostRotation
 end

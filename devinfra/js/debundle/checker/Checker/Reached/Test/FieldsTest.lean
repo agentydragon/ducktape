@@ -1,6 +1,7 @@
 module
 
 import Checker.Host.Allocation
+import Checker.Host.Footprint
 import Checker.Host.Rotation
 import Checker.Machine.Batch
 import Checker.Machine.Object
@@ -250,10 +251,12 @@ private def allocationFrame : IO Unit := do
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let [call,a,pattern,b,target,later,watch,late] := OrderedMachine.active pair.before
     | throw (IO.userError "unexpected allocation window")
-  let some ⟨first,frame⟩ := HostRotation.allocation? [] pair.before.ready [call] a
-    | throw (IO.userError "missing allocation frame")
   let some roots := HostRotation.PeerRoots.ofList? [call]
     | throw (IO.userError "missing direct capture index")
+  let ahead := fun {s} (f : HostRotation.AllocationFrame s [call]) row =>
+    (HostRotation.completes? s row).bind (·.ahead? [] f)
+  let some start := (roots.propose pair.before.ready).frame? | throw (IO.userError "missing frame")
+  let some ⟨first,frame⟩ := ahead start a | throw (IO.userError "missing first declaration")
   unless (roots.check? first.next frame.visible).isSome do
     throw (IO.userError "independent initialization broke the frame")
   if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
@@ -273,31 +276,27 @@ private def allocationFrame : IO Unit := do
   unless (more.check? first.next (extended.insert (a.id+1))).isSome do
     throw (IO.userError "rejected the extended envelope")
   let proposal := frame.proposal
-  if (HostRotation.allocation? [] first.next [call] pattern (Thunk.mk fun _ => some proposal)).isSome then
-    throw (IO.userError "expected the regular expression to require a local declaration proof")
   let some init := HostRotation.declaration? work [] first.next pattern
     | throw (IO.userError "missing regular expression declaration proof")
   let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
     | throw (IO.userError "regular expression lost the allocation frame")
   let incomplete := roots.resume step.next (saved.visible.erase (target.id+1)) []
-  if (HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some incomplete)).isSome then
-    throw (IO.userError "prepared a write before checking the frame")
-  let some finish := HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
+  if incomplete.frame?.isSome then
+    throw (IO.userError "accepted a frame missing the hoisted reader's target")
+  let some ⟨second,next⟩ := ahead saved b
     | throw (IO.userError "could not reuse the regular expression's successor frame")
-  let ⟨second,next⟩ := finish ()
   let .ok () done := Machine.runUnits second.ticks [b] step.next
-    | throw (IO.userError "prepared declaration exhausted its budget")
+    | throw (IO.userError "declaration exhausted its budget")
   unless (StateMatch.probe second.next done).isSome do
-    throw (IO.userError "deferred write differs from machine execution")
+    throw (IO.userError "summary differs from machine execution")
   let some protectedInit := HostRotation.declaration? work [] second.next target
     | throw (IO.userError "missing declaration proof for the hoisted reader's target")
   if (HostRotation.localWindow? protectedInit next.proposal).isSome then
     throw (IO.userError "local declaration ignored the hoisted reader")
-  if (HostRotation.allocation? [] second.next [call] target (Thunk.mk fun _ => some next.proposal)).isSome then
+  if (ahead next target).isSome then
     throw (IO.userError "saved frame ignored the hoisted reader")
 
-/-- Exercise a wide literal through the same allocation planner used for
-host crossings. The complete property list must stay in source order. -/
+/-- Move a wide literal ahead of a host call. The complete property list must stay in source order. -/
 private def wideRecord : IO Unit := do
   let indices := List.range 8192
   let props := String.intercalate ", " (indices.map fun i => s!"field{i}: {i}")
@@ -307,11 +306,11 @@ private def wideRecord : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let linked ← IO.ofExcept (checkLink graph.installed)
   let [call,row] := OrderedMachine.active linked | throw (IO.userError "unexpected record schedule")
-  let some ⟨step,_⟩ := HostRotation.allocation? [] linked.ready [call] row
+  let some step := HostRotation.summarized? [] linked.ready [call] row
     | throw (IO.userError "could not move a wide record across an independent call")
   let some budget := MachineObject.check? linked.ready row | throw (IO.userError "missing wide declaration")
   unless budget.threshold == indices.length*6+6 && (StateMatch.probe budget.next step.next).isSome do
-    throw (IO.userError "wide declaration disagrees with the allocation plan")
+    throw (IO.userError "wide declaration disagrees with the summary")
   let .ok (.obj a) _ := readVar row.env "tree" step.next | throw (IO.userError "unpublished record")
   let some obj := step.next.objAt a | throw (IO.userError "missing record")
   unless obj.props.map Prod.fst == indices.map (fun i => PropertyKey.str s!"field{i}") do
