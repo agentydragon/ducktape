@@ -125,6 +125,34 @@ def ReferenceRunResult.deploymentSource? {p q ps base d} {link : CheckedLink p W
         exact (checked strict).checkpoint⟩
     else none⟩
 
+/-- Establish the source's completed result for the installed candidate, in
+the same world and display and at the same budget. A family or ordered links
+transfer it directly. An observation proof equates normal endings at some
+budget, so the candidate must also complete at this one. -/
+def CheckedSchedule.completeCandidate (layout : CheckedSchedule ps p q) (hw : HostPromise.Worlds ps w)
+    (split : CheckedLink q w d) (stopText : LinkedUnit → GraphTraceStop → Except String String)
+    (completed : Machine.runProgram w d referenceFuel p = .ok () final) :
+    Except String (PLift (Machine.runProgram w d referenceFuel q = .ok () final)) :=
+  let transfer (same : beforeJobs w d referenceFuel p = beforeJobs w d referenceFuel q) :=
+    PLift.up ((MachineCheckpoint.transfer same).symm.trans completed)
+  match layout.proof with
+  | .behavioral (.observation _ same ..) =>
+    match traceStartup split referenceFuel with
+    | .normal _ _ ran => .ok ⟨by
+        have ended := (same.1 w hw d final).mp ⟨_, completed, nofun⟩
+        cases ended.unique ⟨_, ran, nofun⟩
+        exact ran⟩
+    | .stopped _ unit stop => do throw (← stopText unit stop)
+    | .drain stop => throw s!"candidate job drain did not complete normally: {traceStopText stop}"
+  | .ordered saved =>
+    match saved.before? layout.pair referenceFuel with
+    | some ⟨same⟩ => .ok (transfer (same w d))
+    | none => throw "cannot transfer startup: ordered layout has no machine proof"
+  | _ =>
+    match layout.checkedFor? with
+    | some ⟨family⟩ => .ok (transfer (family.before w hw d referenceFuel))
+    | none => throw "cannot transfer startup: unresolved entry exports"
+
 /-- Certify one fully lowered output in a particular deployment. The
 completed source and transfer must cover the same two installed programs.
 Check replay consumption, reinstallation and both sets of sites even when
@@ -166,13 +194,17 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     let saved ← state.layout.link
     let split := saved.forWorld world state.startupDisplay
     let candidateSites ← collectionSites premises (unitsOf split.linked)
-    let ⟨checkpoint⟩ ← match execution.checkpoint, preview with
-      | some proof, _ => pure proof
-      | none, some ⟨family⟩ => pure ⟨family.before world execution.admitted state.startupDisplay referenceFuel⟩
+    let ⟨final⟩ : PLift (Machine.runProgram world state.startupDisplay referenceFuel state.layout.installed =
+        .ok () execution.final) ← match execution.checkpoint, preview with
+      | some ⟨same⟩, _ => pure ⟨(MachineCheckpoint.transfer same).symm.trans execution.completed⟩
+      | none, some ⟨family⟩ => pure ⟨(MachineCheckpoint.transfer
+          (family.before world execution.admitted state.startupDisplay referenceFuel)).symm.trans execution.completed⟩
       | none, none =>
-        checkMachineTransfer execution.admitted link split (referenceFuel - 8)
-          (some ⟨⟨original.link, saved⟩, state.layout.proof⟩)
-    -- Full result equality at this world, display and fuel makes the source final the candidate final too.
+        CheckedSchedule.completeCandidate ⟨⟨original.link, saved⟩, state.layout.proof⟩ execution.admitted split
+          (fun unit stop => do
+            let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
+            return s!"candidate startup did not complete normally at {source.module}#{source.ordinal.toNat}: {traceStopText stop}")
+          execution.completed
     let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
     let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
       let source ← state.locateUnitSource (GraphUnitId.ofNat id)
@@ -184,7 +216,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
              collectionSites := Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)]
              observations
              completed := ⟨execution.final, execution.completed,
-               by rw [same]; exact (MachineCheckpoint.transfer checkpoint).symm.trans execution.completed, rfl⟩ }
+               by rw [same]; exact final, rfl⟩ }
 
 /-- Keep a wall-clock bound on deployment startup, including when the reference
 execution spends its fuel within a single deeply nested unit. -/
