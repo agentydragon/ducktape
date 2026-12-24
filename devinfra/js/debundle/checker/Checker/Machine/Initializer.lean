@@ -120,24 +120,6 @@ An ordinary operand is evaluated even when the function ignores it. -/
 
 theorem Arguments.empty {s : State w} {env} : Arguments s env [] [] 1 := fun _ _ => rfl
 
-theorem Arguments.single {s : State w} {env e v ticks}
-    (plain : e.argument.1 = false) (read : Evaluates s env e ticks v s) :
-    Arguments s env [e] [v] (ticks+4) := by
-  intro k n
-  rw [show n+(ticks+4) = n+3+ticks+1 by omega]
-  change Machine.run (n+3+ticks) (.expr env e.argument.2, .argHead env e.argument.1 [] :: k) s = _
-  rw [plain, show e.argument.2 = e by cases e <;> first | rfl | simp [Expr.argument] at plain, read]
-  rfl
-
-/-- Eliminate saved argument-list evidence at one continuation and budget.
-Keep this projection public so clients can compose it without unfolding the
-argument proof's module-private representation. -/
-@[expose] def Arguments.at {s : State w} {env : Env} {es : List Expr} {vs : List Val}
-    {ticks : Nat} (args : Arguments s env es vs ticks) (k : List Frame) (n : Nat) :
-    Machine.run (n+ticks) (.args env es, k) s = Machine.run n (.ret (.vals vs), k) s :=
-  (show ∀ k n, Machine.run (n+ticks) (.args env es, k) s =
-    Machine.run n (.ret (.vals vs), k) s from args) k n
-
 /-- Save the callee before evaluating the arguments. After dispatch,
 initialize the destination in the returned store. -/
 theorem callBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
@@ -220,17 +202,6 @@ theorem assignReadBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : 
         by_cases low : k < 3
         · rw [ite_eq_left low, ite_eq_left (show k+5 < 8 by omega)]
         · rw [ite_eq_right low, ite_eq_right (show ¬k+5 < 8 by omega)]
-
-/-- A literal assignment has no additional read obligation. -/
-theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val} {rhs : Expr} {v : Val}
-    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
-    (lit : rhs.literalValue? = some v) (fuel : Nat) :
-    Machine.execStmt fuel env (.expr (.assign (.var x) rhs)) s =
-      if fuel < 8 then .fuel else .ok .normal (s.assign c v) := by
-  refine assignReadBudget linked live ?_ fuel
-  intro k n
-  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-    subst lit <;> rfl
 
 end Debundle.Checker.SharedPrefix
 

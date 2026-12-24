@@ -18,17 +18,6 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
       (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) :=
   OrderedRows.append (Machine.runUnits fuel) (Machine.execStmt fuel) (fun _ _ => rfl) rfl pre tail
 
-/-- The same linked prefix may stop or leave a pending reaction. Only
-compare the suffixes in the state actually reached at this fuel. -/
-theorem afterPrefix (fuel : Nat) (s : State w) (pre us vs : List LinkedUnit)
-    (same : ∀ mid, Machine.runUnits fuel pre s = .ok () mid →
-      Machine.runUnits fuel us mid = Machine.runUnits fuel vs mid) :
-    Machine.runUnits fuel (pre ++ us) s = Machine.runUnits fuel (pre ++ vs) s := by
-  rw [append, append, M.bind_apply, M.bind_apply]
-  cases ran : Machine.runUnits fuel pre s with
-  | ok u mid => cases u; exact same mid ran
-  | _ => rfl
-
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
 

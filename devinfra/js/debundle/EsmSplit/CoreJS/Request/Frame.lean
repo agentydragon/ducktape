@@ -71,13 +71,6 @@ structure ReachFrame (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : L
   checkpoint : ∀ s, Access cells A s → Runs G r s.region → CheckpointRoots A s →
     (m s).StateOutcome (CheckpointRoots A)
 
-/-- Project the common replacement and preservation obligations at one framed state. -/
-theorem ReachFrame.framesAt {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
-    {cells : List (Option Addr)} {A : HeapNode → Prop} {P : α → Prop} {m : M W α}
-    (frame : ReachFrame G r R cells A P m) (s : State W) (access : Access cells A s)
-    (runs : Runs G r s.region) : FramesAt r R m s :=
-  ⟨fun H C => frame.replace s H C access runs, frame.preserves s access runs⟩
-
 theorem ReachFrame.of_frames {r R cells A P} {m : M W α} (h : Frames r R m)
     (queued : ∀ s, Access cells A s → Runs G r s.region → CheckpointRoots A s →
       (m s).StateOutcome (CheckpointRoots A))
@@ -651,19 +644,6 @@ theorem perform_bindingOrKeys {r R cells A} (away : Away r R A) (call : Call W)
     split
     · exact reachFrame_pure r R cells A (Told.keys _) trivial
     · exact reachFrame_unknown r R cells A _ _
-
-/-- A read can publish an object handle, initialization can copy that handle into another binding, and a later read
-can publish the alias again. The same capability envelope covers the whole sequence, including failed requests. -/
-theorem publish_alias_frame {r R cells A} (away : Away r R A) (call : Call W)
-    (construct : Val → List Val → M W Val) (code src dst handle : Nat) :
-    ReachFrame G r R cells A (fun _ => True)
-      (do
-        let _ ← perform call construct code cells (.readVar src)
-        let _ ← perform call construct code cells (.initVar dst (.handle handle))
-        perform call construct code cells (.readVar dst)) :=
-  (perform_bindingOrKeys away call construct code (.readVar src) rfl).bind fun _ _ =>
-    (perform_bindingOrKeys away call construct code (.initVar dst (.handle handle)) rfl).bind
-      fun _ _ => perform_bindingOrKeys away call construct code (.readVar dst) rfl
 
 end CoreJS
 

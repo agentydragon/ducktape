@@ -155,14 +155,6 @@ def then_ {m : ∀ w, M w α} {g : ∀ w, α → M w β} (a : Run s m)
   | .fuel => return ⟨a.reads, a.edits, .fuel, fun w t region agree =>
       ⟨(a.runs w t region agree).1, fun host => by rw [M.bind_apply, (a.runs w t region agree).2 host, first]; rfl⟩⟩
 
-def attempt {m : ∀ w, M w α} (a : Run s m) : Run s (fun w => CoreJS.attempt (m w)) :=
-  ⟨a.reads, a.edits, (match a.outcome with
-    | .ok v => .ok (.ok v)
-    | .throw v => .ok (.error v)
-    | .fuel => .fuel), fun w t region agree => ⟨(a.runs w t region agree).1, fun host => by
-      rw [CoreJS.attempt, (a.runs w t region agree).2 host]
-      cases a.outcome <;> rfl⟩⟩
-
 /-- Take one of two known branches. -/
 def branch {c : Prop} [Decidable c] {m m' : ∀ w, M w α} (yes : c → Search (Run s m))
     (no : ¬c → Search (Run s m')) : Search (Run s (fun w => if c then m w else m' w)) :=

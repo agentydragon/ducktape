@@ -39,10 +39,6 @@ theorem Scoped.host (name : String) : Scoped (.host name) := by
   | zero => rfl
   | succ n => exact ret.value n (.host name)
 
-theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
-  intro w e e' agree k l ret
-  exact ret.nullary p
-
 mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))

@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.Machine.MachineArgumentRead
+import EsmSplit.CoreJS.Footprint.HeapGraph
 
 open CoreJS
 

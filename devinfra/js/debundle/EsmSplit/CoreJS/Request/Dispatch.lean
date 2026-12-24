@@ -549,63 +549,6 @@ theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     subst node
     exact promiseRoot
 
-/-- An async body runs to its first `await` inside the envelope: the handlers it allocates keep only the
-function's scope and promise. -/
-theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
-    (errors : NativeErrorsFramed W G r R cells A)
-    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
-    (functionRoot : A (.obj functionProto)) {call : Call W} (calls : CallFramed G r R cells A call)
-    (framed : AsyncPrefix.ObjectFramed G r R cells A call)
-    {body : Env → List Stmt → M W Flow}
-    (stmts : ∀ env ss, Env.Safe A env →
-      ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v) (body env ss))
-    {promise : Addr} (hp : A (.obj promise)) {env : Env} (henv : Env.Safe A env) (ss : List Stmt) :
-    ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
-      (runAsyncBody call body promise env ss : M W (Option Val)) := by
-  have result (flow : Flow) (safe : ∀ v, flow = .ret v → SafeVal A v) :
-      ReachFrame G r R cells A (fun result => ∀ value, result = some value → SafeVal A value)
-        (do pure (some (← Flow.functionResult flow)) : M W (Option Val)) := by
-    cases flow
-    case ret v => exact reachFrame_pure r R cells A (some v) (fun _ h => by cases h; exact safe v rfl)
-    all_goals exact reachFrame_pure r R cells A (some Val.undef) (fun _ h => by cases h; intro _ hn; cases hn)
-  unfold runAsyncBody
-  split
-  · exact (stmts env ss henv).bind result
-  · rename_i before target operand rest _
-    apply (stmts env before henv).bind
-    intro flow safe
-    split
-    · apply (reachFrame_readVar away errors env operand henv).bind
-      intro value hv
-      simp only [awaitValue]
-      refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A none (fun _ h => by cases h)
-      apply (reachFrame_awaitedPromise away outside promiseRoot calls framed value hv).bind
-      intro awaited ha
-      have handler (rejected : Bool) : ∀ node ∈ (awaitHandler rest env target promise rejected).nodes, A node := by
-        intro node member
-        simp only [awaitHandler, Obj.nodes, Obj.internalNodes, Obj.setData, Obj.mapData, Obj.mapValueCursor, Obj.proxy,
-          Obj.generator, ObjKind.setData?, ObjKind.mapData?, ObjKind.mapValueCursor?, ObjKind.proxy?, ObjKind.generator?, ObjKind.promise?,
-          Code.nodes, Option.toList_some, Option.toList_none,
-          List.map_cons, List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
-        rcases member with protoNode | inEnv | promiseNode
-        · subst protoNode; exact functionRoot
-        · exact henv _ inEnv
-        · subst promiseNode; exact hp
-      apply (reachFrame_alloc _ (handler false) outside).bind
-      intro onFulfilled hf
-      apply (reachFrame_alloc _ (handler true) outside).bind
-      intro onRejected hr
-      refine reachFrame_performPromiseThen away ha _ ?_
-      intro node member
-      simp only [PromiseReaction.nodes, Option.toList_some, Option.toList_none, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, List.nil_append, List.mem_append, Val.nodes,
-        List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with fulfilled | rejected
-      · subst fulfilled; exact hf
-      · subst rejected; exact hr
-    · exact result flow safe
-
 private theorem reachFrame_promiseHandler {r R cells A} (away : Away r R A) (v : Val) (safe : SafeVal A v) :
     ReachFrame G r R cells A (fun handler => ∀ h ∈ handler, SafeVal A h) (promiseHandler v : M W (Option Val)) := by
   unfold promiseHandler

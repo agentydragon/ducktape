@@ -225,29 +225,6 @@ theorem baseClassFinish_frame {r R cells A} (away : Away r R A) (eval : Env → 
   intro _ _
   exact static.bind fun _ _ => reachFrame_pure r R cells A (Val.obj c) (safeVal_obj.2 hc)
 
-theorem classAfterScope_frame {r R cells A} (eval : Env → Expr → M W Val)
-    (install : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
-    (away : Away r R A)
-    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (objectRoot : A (.obj objectProto))
-    (functionRoot : A (.obj functionProto)) (localEnv : Env) (hlocal : Env.Safe A localEnv)
-    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
-    (evalMemberList :
-      ∀ proto c, A (.obj proto) → A (.obj c) →
-        ReachFrame G r R cells A (fun _ => True) (install localEnv proto c members : M W _))
-    (static : ∀ c keys (ctorEnv : Env), (∀ node ∈ ctorEnv.nodes, A node) → A (.obj c) →
-      ReachFrame G r R cells A (fun _ => True)
-        (evalStaticInitializers (eval ctorEnv) c (staticInitializers members keys) : M W Unit)) :
-    ReachFrame G r R cells A (SafeVal A)
-      (buildBaseClass eval install localEnv name self ctor members : M W Val) := by
-  unfold buildBaseClass
-  apply (baseClassStart_frame away objects objectRoot functionRoot localEnv hlocal name ctor members).bind
-  rintro ⟨proto, c, closed⟩ ⟨hp, hc, hclosed⟩
-  apply (evalMemberList proto c hp hc).bind
-  intro keys _
-  apply baseClassFinish_frame away eval localEnv hlocal name self ctor members c hc closed hclosed keys
-  exact static c keys _ (Env.Safe.setHome (Env.Safe.setThis hlocal (safeVal_obj.2 hc)) _ (by simpa)) hc
-
 
 private theorem reachFrame_classParentsNonNull {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed G r R cells A call) (root : A (.obj objectProto))
@@ -360,28 +337,6 @@ theorem derivedClassFinish_frame {r R cells A} (away : Away r R A) (env : Env) (
   · exact
       (reachFrame_constructorCode away c hc _ (derivedCtorCode_safe ctorSafe ctor _)).bind
         fun _ _ => done
-
-theorem reachFrame_finishDerived {r R cells A} (away : Away r R A)
-    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (env : Env)
-    (safe : Env.Safe A env) (name : DisplayName) (self : Bool) (members : List ClassMember)
-    (parents : Addr × Option Addr) (ctor : Option (List Stmt × SuperCall × Func))
-    (guard : A (.obj parents.1) ∧ ∀ a ∈ parents.2, A (.obj a))
-    (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
-    (framed :
-      ∀ proto c,
-        A (.obj proto) →
-          A (.obj c) → ReachFrame G r R cells A (fun _ => True) (runMembers env proto c members))
-    (initStatic : Addr → List (Bool × PropertyKey) → M W Unit)
-    (staticFramed :
-      ∀ c keys, A (.obj c) → ReachFrame G r R cells A (fun _ => True) (initStatic c keys)) :
-    ReachFrame G r R cells A (SafeVal A)
-      (finishDerived runMembers env name self members parents ctor initStatic) := by
-  unfold finishDerived
-  apply (derivedClassStart_frame away objects env safe name parents ctor guard).bind
-  rintro ⟨proto, c, ctorEnv⟩ ⟨hp, hc, henv⟩
-  apply (framed proto c hp hc).bind
-  intro keys _
-  exact derivedClassFinish_frame away env safe name self members ctor c hc ctorEnv henv keys _ (staticFramed c keys hc)
 
 
 end CoreJS

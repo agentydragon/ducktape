@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.Machine.Machine
 
 public section

@@ -1,7 +1,6 @@
 module
 
 public import Checker.Machine.Footprint.Known
-import Checker.Machine.Exchange
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section

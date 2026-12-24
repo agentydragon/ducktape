@@ -19,22 +19,6 @@ variable (away : Away r R A) (h : Hooks W) (framed : CallFramed G r R cells A h.
 
 include away framed objectRoot arrayRoot intrinsic safe
 
-/-- A successful yield installs a guard for the successor cursor before binding.
-Exhaustion returns normally; a failing iterator step never installs this guard. -/
-theorem enterForOfNext_reachFrame :
-    ReachFrame G r R cells A (fun c => c = (.ret (.flow .normal), []) ∨
-      ∃ v next, SafeVal A v ∧ IteratorCursor.Safe A next ∧
-        c = (.forOfTurn env kind pattern body v, [.forOfTurn env kind pattern body next]))
-      (enter h (.forOfNext env kind pattern body cursor)) := by
-  simp only [enter]
-  apply (iteratorStep_reachFrame away h.call framed objectRoot arrayRoot intrinsic cursor true safe).bind
-  intro result ok
-  cases result with
-  | none => exact reachFrame_pure r R cells A _ (.inl rfl)
-  | some pair =>
-    obtain ⟨value, next⟩ := pair
-    exact reachFrame_pure r R cells A _ (.inr ⟨value, next, ok.1, ok.2, rfl⟩)
-
 include arrayIteratorRoot
 
 /-- Unlabeled continue and normal completion take another turn. Every other

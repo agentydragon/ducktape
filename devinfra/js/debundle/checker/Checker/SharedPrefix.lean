@@ -45,15 +45,6 @@ theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name
       if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
   exact lexicalWrite (t := {s with region := id+1}) lex bound n value
 
-/-- A primitive literal reads no cells, so the declaration law holds
-even in an arbitrary state reached after suspension. -/
-theorem literalWrite {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
-    {e : Expr} {v : Val} {dest : Addr} (lex : kind ≠ .var)
-    (bound : env.vars.lookup x = some dest) (lit : e.literalValue? = some v) (n : Nat) :
-    inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
-      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} :=
-  lexical lex bound n (congrFun (OrderedMachine.literalTwo lit env kind x n) _)
-
 /-- Resolution records the cell a lexical read depends on. Its value
 can change before this declaration runs. -/
 inductive Source (env : Env) : Expr → Type where
@@ -141,17 +132,6 @@ theorem varWrite {s t : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
       writeLive bound live v]
     cases k <;> rfl
-
-/-- A literal `var` initializer writes an existing mutable binding. This is
-the machine step used when a shared prefix seeds a later lexical read. -/
-theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
-    {v : Val} {dest : Addr} {old : Val} (bound : env.vars.lookup x = some dest)
-    (live : s.cellAt dest = some ⟨some old, true⟩)
-    (literal : e.literalValue? = some v) (n : Nat) :
-    inRegion id (Machine.execStmt (n+2) env (.decl .var x e)) s =
-      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
-  have value := congrFun (OrderedMachine.literalTwo literal env .var x n) {s with region := id+1}
-  exact varWrite bound (t := {s with region := id+1}) live n value
 
 theorem Source.declaration {env : Env} {e : Expr} {s : State World.probe} {v : Val}
     (source : Source env e) (value : source.Value s v) (w : World) (d : Display) (id : Nat)

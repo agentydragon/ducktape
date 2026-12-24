@@ -154,10 +154,6 @@ theorem Scoped.primitive {p : Prim} (ordinary : p ≠ .awaitValue) (args : Args 
           | [_] => cases p <;> first | rfl | contradiction)
         (fun _ _ _ => rfl)) n
 
-theorem Scoped.sparseArray (holes : List Nat) (args : Args es) :
-    Scoped (.prim (.sparseArray holes) es) :=
-  Scoped.primitive (by intro h; cases h) args
-
 end Debundle.Checker.MachineScope
 
 end

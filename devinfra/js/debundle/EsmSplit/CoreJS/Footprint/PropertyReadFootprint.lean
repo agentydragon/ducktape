@@ -30,10 +30,6 @@ structure AbsentProperty (s : State W) (receiver parent : Addr) (key : String) :
   receiverRecord : ∃ o, s.objAt receiver = some o ∧ o.proto = some parent ∧ o.integerView = none ∧ o.proxy = none ∧ o.props.lookup (.str key) = none
   parentRecord : ∃ p, s.objAt parent = some p ∧ p.proto = none ∧ p.integerView = none ∧ p.proxy = none ∧ p.props.lookup (.str key) = none
 
-theorem AbsentProperty.transport {s t : State W} (h : AbsentProperty s a p k)
-    (receiver : s.objAt a = t.objAt a) (parent : s.objAt p = t.objAt p) : AbsentProperty t a p k := by
-  exact ⟨receiver ▸ h.receiverRecord, parent ▸ h.parentRecord⟩
-
 private theorem AbsentProperty.find {s : State W} (h : AbsentProperty s a p k) (n : Nat) :
     findProp s n a (.str k) = .known none := by
   obtain ⟨⟨_, obj, proto, view, ordinary, field⟩, ⟨_, parent, last, rootView, rootOrdinary, absent⟩⟩ := h
@@ -74,22 +70,6 @@ theorem AbsentProperty.observe {s : State W} (h : AbsentProperty s a p k) (ordin
     simp only [getOrdinaryFromWith, M.bind_apply, lookup]; rfl
   · simp only [hasProp, M.bind_apply, show toKey (.str k) s = .ok (.str k) s from rfl, lookup]
     rfl
-
-/-- A foreign receiver and prototype can be shared across the exchange. Only
-the read footprint needs to agree. Each side can allocate in its own region. -/
-theorem SeesObjects.observeAbsent {s t : State W} (view : SeesObjects r cells objects s t)
-    (receiver : objects a) (parent : objects p) (absent : AbsentProperty s a p k) (ordinaryParent : p ≠ functionProto) (call : Call W) :
-    getProp call (.obj a) (.str k) t = .ok .undef t ∧
-      hasProp (.str k) (.obj a) t = .ok (.bool false) t :=
-  (absent.transport (view.objectsAgree a receiver) (view.objectsAgree p parent)).observe ordinaryParent call
-
-/-- A factory reading an own data slot only needs the receiver in its object
-footprint. Its value can itself be an object or closure. -/
-theorem SeesObjects.readOwnData {s t : State W} (view : SeesObjects r cells objects s t)
-    (receiver : objects a) (present : s.objAt a = some o) (ordinary : o.proxy = none)
-    (field : o.props.lookup (.str k) = some (.data v writable enumerable configurable)) (call : Call W) :
-    getProp call (.obj a) (.str k) t = .ok v t :=
-  getProp_ownData call ((view.objectsAgree a receiver).symm.trans present) ordinary field
 
 end CoreJS
 

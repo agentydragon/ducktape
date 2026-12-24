@@ -1,8 +1,8 @@
 module
 
 public import Checker.Machine.Footprint.Summary
+public import Checker.Machine.Segments
 public import EsmSplit.CoreJS.Equivalence.StateMatch
-import Checker.Machine.Exchange
 
 public section
 

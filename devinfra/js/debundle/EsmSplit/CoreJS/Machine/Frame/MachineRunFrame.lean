@@ -73,25 +73,6 @@ theorem stop_frame (away : Away r R A) (errors : NativeErrorsFramed W G r R cell
       · contradiction
     · contradiction
 
-/-- The step premise is needed only when neither a terminal return or
-throw nor an await pause has already determined this run. -/
-theorem run_frame (away : Away r R A) (errors : NativeErrorsFramed W G r R cells A)
-    (fuel : Nat)
-    (steps : ∀ k < fuel, ∀ c : Config, ConfigSafe A c → c.stop? (W := W) = none →
-      ReachFrame G r R cells A (ConfigSafe A) (step (hooks W k) c))
-    (c : Config) (safe : ConfigSafe A c) :
-    ReachFrame G r R cells A (ResultSafe A) (run (W := W) fuel c) := by
-  induction fuel generalizing c with
-  | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) (fun _ _ _ _ => trivial) fun _ _ _ => trivial
-  | succ n ih =>
-    rw [run]
-    cases stopped : c.stop? (W := W) with
-    | some m => exact stop_frame away errors safe stopped
-    | none =>
-      apply (steps n (by omega) c safe stopped).bind
-      intro next ok
-      exact ih (fun k hk => steps k (by omega)) next ok
-
 end CoreJS.Machine
 
 end

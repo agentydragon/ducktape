@@ -51,13 +51,6 @@ inductive StructuralRefusalCode where
   | initializerMayThrowAhead (pivot : Nat) (missingHostPromises : List HostPromise := [])
   deriving Repr, DecidableEq, Inhabited
 
-def StructuralRefusalCode.label : StructuralRefusalCode → String
-  | .nonLocalAllocation _ => "structural_non_local_allocation"
-  | .movedRegionAccess => "structural_moved_region_access"
-  | .opaqueUnitContext => "structural_opaque_unit_context"
-  | .unsupportedSparseArrayHole => "structural_unsupported_sparse_array_hole"
-  | .initializerMayThrowAhead _ _ => "structural_initializer_may_throw_ahead"
-
 /-- The position of an implicated unit in this particular frame check. -/
 inductive MovedRegionAccessPosition where
   | alreadyEvaluated
@@ -80,10 +73,6 @@ inductive RegionCapture where
   | receiver (addr : Addr)
   deriving DecidableEq, Repr
 
-def RegionCapture.node : RegionCapture → HeapNode
-  | .binding b => .cell b.addr
-  | .homeObject addr | .receiver addr => .obj addr
-
 /-- The reason the scope check cannot isolate a unit from a protected region. -/
 inductive UnitRegionAccess where
   | runsInRegion
@@ -99,24 +88,11 @@ inductive RegionPathRoot where
   | linkedRecord (node : HeapNode)
   deriving DecidableEq, Repr
 
-def RegionPathRoot.node : RegionPathRoot → HeapNode
-  | .unitRegion _ node | .unitCapture _ node _ | .linkedRecord node => node
-  | .handedObject addr => .obj addr
-
-def RegionPathRoot.windowUnit? : RegionPathRoot → Option RegionWindowUnit
-  | .unitRegion unit _ | .unitCapture unit _ _ => some unit
-  | .handedObject _ | .linkedRecord _ => none
-
 inductive RegionPathStep where
   | record (node : HeapNode)
   | closureCapture (capture : RegionCapture)
   | opaqueCapture (slot : Nat) (addr : Addr)
   deriving DecidableEq, Repr
-
-def RegionPathStep.node : RegionPathStep → HeapNode
-  | .record node => node
-  | .closureCapture capture => capture.node
-  | .opaqueCapture _ addr => .cell addr
 
 /-- An actual record path, in order from its root to the protected region. -/
 structure RegionAccessPath where
@@ -129,17 +105,6 @@ inductive ProtectedRegion where
   | readBinding (pivot : Nat) (binding : RegionBinding)
   deriving DecidableEq, Repr
 
-def ProtectedRegion.region : ProtectedRegion → Nat
-  | .movedAllocation pivot _ => pivot + 1
-  | .readBinding _ binding => binding.addr.region
-
-def ProtectedRegion.pivot : ProtectedRegion → Nat
-  | .movedAllocation pivot _ | .readBinding pivot _ => pivot
-
-def regionOwner? : Nat → Option Nat
-  | 0 => none
-  | id + 1 => some id
-
 inductive RegionRefusalCause where
   | windowScope (unit : RegionWindowUnit) (access : UnitRegionAccess)
   | linkedState (path : Option RegionAccessPath)
@@ -150,12 +115,6 @@ structure RegionWitness where
   subject : ProtectedRegion
   cause : RegionRefusalCause
   deriving DecidableEq, Repr
-
-def RegionWitness.windowUnit? (witness : RegionWitness) : Option RegionWindowUnit :=
-  match witness.cause with
-  | .windowScope unit _ => some unit
-  | .linkedState path => path.bind (·.root.windowUnit?)
-  | .readOutsideUnits => none
 
 /-- The source text and optional stable category travel together through the
 structural decoder and checker. Unclassified failures still retain their text. -/
@@ -173,27 +132,9 @@ def StructuralRefusal.reason : StructuralRefusal → String
   | .linkedSchedule _ reason => reason
   | .concreteLowering error => error.reason
 
-def StructuralRefusal.reasonCode : StructuralRefusal → Option StructuralRefusalCode
-  | .unclassified _ => none
-  | .coded code _ => some code
-  | .region witness _ =>
-    match witness.cause with
-    | .windowScope _ _ => some .movedRegionAccess
-    | .linkedState _ | .readOutsideUnits => none
-  | .linkedSchedule _ _ | .concreteLowering _ => none
-
 def StructuralRefusal.loweringCause? : StructuralRefusal → Option CoreJS.LoweringRefusalCause
   | .concreteLowering error => error.cause?
   | .unclassified _ | .coded _ _ | .region _ _ | .linkedSchedule _ _ => none
-
-def StructuralRefusal.regionWitness? : StructuralRefusal → Option RegionWitness
-  | .unclassified _ | .coded _ _ => none
-  | .region witness _ => some witness
-  | .linkedSchedule _ _ | .concreteLowering _ => none
-
-def StructuralRefusal.linkedScheduleDifference? : StructuralRefusal → Option LinkedScheduleDifference
-  | .linkedSchedule difference _ => some difference
-  | .unclassified _ | .coded _ _ | .region _ _ | .concreteLowering _ => none
 
 def StructuralRefusal.mapReason (f : String → String) : StructuralRefusal → StructuralRefusal
   | .unclassified reason => .unclassified (f reason)

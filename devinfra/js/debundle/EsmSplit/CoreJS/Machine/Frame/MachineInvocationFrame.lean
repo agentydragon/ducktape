@@ -77,21 +77,6 @@ theorem invocations_succ (n : Nat) (prev : InvocationsFramed W G r R A n)
     · intro env ss he
       exact weakenFrame (exec.body env ss he) fun _ ok => ok.2
 
-/-- A run proof may itself use the call, constructor and conversation
-frames at its own bound. The successor invocation consumes one more step. -/
-theorem invocations_of_runs (fuel : Nat) (away : Away r R A)
-    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (cell : ∀ a : Addr, Runs G r a.region → A (.cell a))
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
-    (execute : ∀ k < fuel, InvocationsFramed W G r R A k →
-      ∀ inner, (∀ a, some a ∈ inner → A (.cell a)) → InvocationRuns W G r R inner A k) :
-    InvocationsFramed W G r R A fuel := by
-  induction fuel with
-  | zero => exact invocations_zero
-  | succ n ih =>
-    have prev := ih (fun k hk => execute k (by omega))
-    exact invocations_succ n prev away objects cell intrinsic (execute n (by omega) prev)
-
 /-- The generic result invariant includes every projection used by
 invocations. No assurance of the expected result kind is needed here. -/
 theorem ResultSafe.invocation {out : Ret} (safe : ResultSafe A out) :

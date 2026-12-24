@@ -35,14 +35,6 @@ def send (s : State W) (a : Addr) :
     · simp [Array.findIdx?_push, fresh, Option.or]
     · simp [fresh]
 
-/-- Recover the invariant from an already executed conversion, without
-assuming that the supplied slot was the last one in the table. -/
-theorem of_sent (sent : toW (.obj a) s = .ok (.handle k) t) : Sent s a k t := by
-  obtain ⟨_, _, ⟨actual, info⟩⟩ := send s a
-  rw [sent] at actual
-  cases actual
-  exact info
-
 /-- Appending an address preserves the first slot of every old address. -/
 theorem Sent.kept (info : Sent s a k t) (old : s.world.handed.findIdx? (· == b) = some j) :
     t.world.handed.findIdx? (· == b) = some j := by
@@ -84,19 +76,9 @@ theorem Holds.lookup (held : Holds s k a o) : s.world.handed[k]? = some a :=
 theorem Sent.resolve (info : Sent s a k t) : fromW (.handle k) t = .ok (.obj a) t := by
   simp [fromW, lookup info.canonical]
 
-/-- A successful host lookup resolves exactly a handed slot. Allocating a
-heap object alone cannot make its address available to the host. -/
-theorem resolve_iff {v : Val} :
-    fromW (.handle k) s = .ok v t ↔ s.world.handed[k]?.map Val.obj = some v ∧ s = t := by
-  cases found : s.world.handed[k]? <;> simp [fromW, found]
-
 theorem Holds.resolve (held : Holds s k a o) :
     fromW (.handle k) s = .ok (.obj a) s := by
   simp [fromW, held.lookup]
-
-theorem Holds.resend (held : Holds s k a o) :
-    toW (.obj a) s = .ok (.handle k) s := by
-  simp [toW, held.1]
 
 /-- A later handoff may append a new slot. It cannot retarget an existing
 slot, change its object, or change the handle returned on a repeat handoff. -/
@@ -108,12 +90,6 @@ theorem Holds.after_handoff (held : Holds s k a o) {out : WVal}
   refine ⟨info.kept held.1, ?_⟩
   rw [info.frame]
   exact held.2
-
-theorem Holds.after_talk (held : Holds s k a o) {msg : Told} {req : Request}
-    (step : talk msg s = .ok req t) : Holds t k a o := by
-  unfold talk at step
-  cases step
-  exact ⟨held.1, held.2⟩
 
 /-- Canonical slots track address identity even when two objects have
 identical contents. Repeated handoffs of one address reuse its first slot. -/

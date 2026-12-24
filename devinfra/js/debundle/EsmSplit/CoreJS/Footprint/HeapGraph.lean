@@ -126,10 +126,6 @@ def Property.nodes : Property → List HeapNode
   | .accessor get set _ _ => get.nodes ++ set.nodes
   | .named .. | .unobserved => []
 
-/-- A `name` property `SetFunctionName` gives references no heap node. -/
-@[simp 1100] theorem DisplayName.nodes_property (name : DisplayName) : name.property.nodes = [] := by
-  cases name <;> rfl
-
 def PromiseCapability.nodes (c : PromiseCapability) : List HeapNode :=
   c.promise.nodes ++ c.resolve.nodes ++ c.reject.nodes
 

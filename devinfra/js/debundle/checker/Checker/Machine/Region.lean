@@ -111,10 +111,6 @@ theorem Operand.readLocal {x : Name} (ok : ∀ c, env.vars.lookup x = some c →
     exact advance (n := n) (next := fun v => (.ret (.val v), []))
       h (local_readVar ok) fun v _ => cont n v
 
-theorem Operand.read {x : Name} (ok : ∀ c, env.vars.lookup x = some c → R c) :
-    Operand w r R env (.var x) :=
-  Operand.readLocal fun c hc => .inl (ok c hc)
-
 theorem Operand.regexp (data : RegExpData) : Operand w r R env (.regexp data) := by
   intro k h cont n
   cases n with
@@ -485,18 +481,6 @@ theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
       refine Local.bind' ?_ fun _ => ?_
       · exact localInitSelf region scope _
       · exact (staticFields ctorOwn _ i (checked.fields region scope c) keys).bind' fun _ => local_pure _
-
-/-- Host-backed keys still use closed static field initializers. -/
-theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : ∀ inner, MemberOperands w r R inner ms) (safe : ms.all simpleStatic = true) :
-    Operand w r R env (.cls name self ctor ms) :=
-  Operand.baseClassScoped name self ctor ⟨fun _ _ => plain _, fun _ _ _ m mem =>
-    simpleStatic_operand (List.all_eq_true.mp safe m mem)⟩
-
-theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
-    Operand w r R env (.cls name self ctor ms) :=
-  Operand.baseClassWith name self ctor (fun _ => literalMembers plain) safe
 
 theorem uncaughtNil : Uncaught w [] := by
   intro m err s v t

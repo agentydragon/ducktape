@@ -152,16 +152,6 @@ def locate (n count : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := 
     | _, _ => throw "missing result cell or incomplete prefix"
   | _ => throw "expected a direct call with one lexical argument"
 
-/-- A completed prefix may be proved separately. Keep the actual call
-and suffix, including the state in which the operands were evaluated. -/
-def Found.prepend {units pre tail : List LinkedUnit} {s t : State w}
-    (a : Found n tail t k) (split : units = pre ++ tail)
-    (ran : Machine.runUnits (n+15) pre s = .ok () t) : Found n units s k :=
-  { a with
-    pre := pre ++ a.pre
-    split := by rw [split, List.append_assoc]; exact congrArg (pre ++ ·) a.split
-    ran := by rw [MachineExchange.append, M.bind_apply, ran]; exact a.ran }
-
 theorem Found.run {units} {s : State w} (a : Found n units s k) :
     Machine.runUnits (n+15) units s = a.cut.resume a.cut.production := by
   conv => lhs; rw [a.split, MachineExchange.append, M.bind_apply, a.ran]
@@ -204,19 +194,6 @@ def firstActive (link : CheckedLink p w d) (n count : Nat) : Except String (Curs
   let a ← locate n count (OrderedMachine.active link) link.ready .lexical
   return ⟨a.cut, .active link root a⟩
 
-/-- A final lexical initializer must still have its uninitialized constant
-at dispatch. Never discard a trailing unit to make the call terminal. -/
-def terminal (link : CheckedLink p w d) (n count : Nat) :
-    Except String {c : Cursor p w d n .lexical //
-      c.cut.rest = [] ∧ c.cut.atCall.cellAt c.cut.result = some ⟨none, false⟩} := do
-  let c ← first link n count .lexical
-  match rest : c.cut.rest with
-  | [] =>
-    if fresh : c.cut.atCall.cellAt c.cut.result = some ⟨none, false⟩ then
-      return ⟨c, rest, fresh⟩
-    else throw "expected an uninitialized constant"
-  | _ :: _ => throw "unexpected units after the call"
-
 def Cursor.next (a : Cursor p w d n k) (count : Nat) (nextKind : Kind := .global) :
     Except String (Cursor p w d n nextKind) :=
   match ok : a.cut.production with
@@ -253,16 +230,6 @@ theorem Reached.program {c : Cut w n k} (h : Reached p d c) :
   rw [← h.before]
   exact MachineCheckpoint.finish w d (n+15) p
 
-/-- Publish a normal reply in the call's region, then return to the root
-for the actual suffix. Abrupt replies bypass publication and the suffix. -/
-theorem Reached.withRest {c : Cut w n k} (h : Reached p d c) :
-    Machine.runProgram w d (n+15) p = checkpoint (n+15) (c.production.bindM fun v => do
-      setCell c.result v
-      modifyState fun s => { s with region := 0 }
-      Machine.runUnits (n+15) c.rest) := by
-  rw [h.program]
-  cases c.production <;> rfl
-
 /-- Check the evaluated request, rather than trusting a source spelling
 or a slot number in a plan. The direct-call receiver is always undefined. -/
 def Cut.expect (c : Cut w n k) (callee argument : Val) :
@@ -270,30 +237,6 @@ def Cut.expect (c : Cut w n k) (callee argument : Val) :
   let .isTrue same := (inferInstance : Decidable (c.callee = callee ∧ c.argument = argument))
     | throw "different evaluated request"
   return ⟨same⟩
-
-/-- Propagating a host throw neither resets the unit region nor executes
-the suffix or drains the pending jobs. The caller may checkpoint separately. -/
-theorem Reached.thrown {c : Cut w n k} {reason : Val} {t : State w} (h : Reached p d c)
-    (reply : c.production = .throw reason t) :
-    beforeJobs w d (n+15) p = .throw reason t ∧
-    Machine.runProgram w d (n+15) p = .throw reason t := by
-  rw [h.before, h.program, reply]
-  exact ⟨rfl, rfl⟩
-
-/-- A successful call initializes only its destination before entering
-the remaining schedule with the entire queue and all callback effects. -/
-theorem Reached.returned {c : Cut w n k} {v : Val} {t : State w} (h : Reached p d c)
-    (reply : c.production = .ok v t) :
-    (c.after v t).jobs = t.jobs ∧ (c.after v t).world = t.world ∧
-    (c.after v t).cellAt c.result = (t.cellAt c.result).map (fun b => { b with value := some v }) ∧
-    beforeJobs w d (n+15) p = Machine.runUnits (n+15) c.rest (c.after v t) := by
-  rw [h.before, reply]
-  exact ⟨rfl, rfl, t.cellAt_assign_self c.result v, rfl⟩
-
-theorem Reached.exhausted {c : Cut w n k} (h : Reached p d c) (stop : c.production = .fuel) :
-    beforeJobs w d (n+15) p = .fuel ∧ Machine.runProgram w d (n+15) p = .fuel := by
-  rw [h.before, h.program, stop]
-  exact ⟨rfl, rfl⟩
 
 end Debundle.Checker.MachineSites
 

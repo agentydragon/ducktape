@@ -1,7 +1,6 @@
 module
 
 public import EsmSplit.CoreJS.Modules.ProgramLink
-public import EsmSplit.CoreJS.StateImage
 
 @[expose] public section
 
@@ -62,11 +61,6 @@ theorem lt_iff_of_getElem? {α : Type} {xs : Array α} {ys : Array α} {r : Nat}
     rcases Nat.lt_or_ge r xs.size with hx | hx
     · exact hx
     · rw [Array.getElem?_eq_getElem hy, Array.getElem?_eq_none hx] at h; cases h
-
-@[simp]
-theorem State.put_region (s : State W) (r : Nat) (H : Array Obj) (C : Array Binding) :
-    (s.put r H C).region = r' ↔ s.region = r' :=
-  Iff.rfl
 
 theorem State.put_put (s : State W) (r : Nat) (H H' : Array Obj) (C C' : Array Binding) :
     (s.put r H C).put r H' C' = s.put r H' C' := by
@@ -143,28 +137,6 @@ section local_
 
 variable {r : Nat} {R : Addr → Prop}
 
-/-- A successful step local to an allocation region retains checked root
-absence without a host promise. -/
-theorem Local.rootOwnAbsent_of_ok {α : Type} {m : M W α} {s t : State W} {v : α}
-    {key : PropertyKey} (frame : Local r R m) (region : s.region = r) (nonzero : r ≠ 0)
-    (run : m s = .ok v t) (absent : s.RootOwnAbsent key) : t.RootOwnAbsent key := by
-  have sees : Sees r R s s := ⟨region, region, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨H, C, rfl, _⟩ := frame s s v t sees run
-  obtain ⟨root, atRoot, rootProto, noView, missing⟩ := absent
-  have outside : objectProto.region ≠ r := Ne.symm nonzero
-  exact ⟨root, by simp only [State.objAt_put, outside, ↓reduceIte, atRoot], rootProto, noView, missing⟩
-
-/-- A successful write that changes an object outside the running region rules
-out locality, even if the computation may read arbitrary binding cells. -/
-theorem not_local_of_foreign_object_change {α : Type} {m : M W α} {s t : State W} {a : Addr} {v : α}
-    (region : s.region = r) (run : m s = .ok v t) (foreign : a.region ≠ r)
-    (changed : t.objAt a ≠ s.objAt a) : ¬Local r R m := by
-  intro localStep
-  have sees : Sees r R s s := ⟨region, region, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨h, c, eq, _⟩ := localStep s s v t sees run
-  apply changed
-  rw [eq, State.objAt_put, ite_eq_right foreign]
-
 theorem Local.same {s t : State W} (h : Sees r R s t) : ∃ H C, s = s.put r H C ∧ t = t.put r H C :=
   ⟨s.heap[r]?.getD #[], s.cells[r]?.getD #[], by simp only [State.put, set!_same rfl], by
     simp only [State.put, h.heap, h.cells, set!_same rfl]⟩
@@ -220,10 +192,6 @@ theorem Local.bind {α β : Type} {m : M W α} {f : α → M W β} (hm : Local r
 theorem Local.bind' {α β : Type} {m : M W α} {f : α → M W β} (hm : Local r R m)
     (hf : ∀ a, Local r R (f a)) : Local r R (m >>= f) :=
   hm.bind fun a _ => hf a
-
-theorem Local.seq {α β : Type} {m : M W α} {k : M W β} (hm : Local r R m) (hk : Local r R k) :
-    Local r R (m >>= fun _ => k) :=
-  hm.bind' fun _ => hk
 
 theorem local_getNonProxyObj {a : Addr} (ha : a.region = r) : Local r R (getNonProxyObj a : M W Obj) := by
   refine Local.of_view fun s t o s' hst h => ?_
@@ -454,39 +422,6 @@ theorem local_makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (aff
     | wellKnown => exact local_makeFunc _ f _
     | registered | fresh => exact local_unknown _
 
-theorem local_makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : DisplayName)
-    (length : Nat) (constructor : Bool) :
-    Local r R (makeOpaque code part cells name length constructor : M W Val) := by
-  unfold makeOpaque
-  refine (local_alloc _).bind fun a ⟨s, s', hr, h⟩ => ?_
-  have ha : a.region = r := (alloc_region h).trans hr
-  refine Local.bind' ?_ fun _ => local_pure _
-  split
-  · unfold addPrototype
-    exact (local_alloc _).bind' fun _ => local_initializeObj ha _
-  · exact local_pure _
-
-theorem local_initClosures {env : Env} (code : Nat) (cells : List (Option Addr)) :
-    ∀ (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat),
-      (∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = r) →
-        Local r R (initClosures code cells env decls fns part : M W Unit)
-  | [], [], _, _ => by
-    unfold initClosures; exact local_pure _
-  | [], _ :: _, _, _ => by
-    unfold initClosures; exact local_unknown _
-  | _ :: _, [], _, _ => by
-    unfold initClosures; exact local_unknown _
-  | (x, kind) :: decls, (name, length, constructor) :: fns, part, h => by
-    unfold initClosures
-    refine
-      (local_makeOpaque _ _ _ _ _ _).bind' fun v =>
-        Local.bind' ?_ fun _ =>
-          local_initClosures code cells decls fns (part + 1) fun y hy =>
-            h y (List.mem_cons_of_mem _ hy)
-    split
-    · exact local_writeVar (h x List.mem_cons_self) v
-    · exact local_initVar (h x List.mem_cons_self) v
-
 end local_
 
 /-! ## Two units commute -/
@@ -515,9 +450,6 @@ theorem inRegion_of {α : Type} {id : Nat} {m : M W α} {s u : State W} {f : α}
   rw [bind_of_ok h]
   rfl
 
-theorem Sees.symm {r : Nat} {R : Addr → Prop} {s t : State W} (h : Sees r R s t) : Sees r R t s :=
-  ⟨h.region', h.region, h.heap.symm, h.cells.symm, fun c hc => (h.reads c hc).symm⟩
-
 theorem Sees.refl {r : Nat} {R : Addr → Prop} {s : State W} (h : s.region = r) : Sees r R s s :=
   ⟨h, h, rfl, rfl, fun _ _ => rfl⟩
 
@@ -529,93 +461,6 @@ theorem Local.inRegion_put {α : Type} {id : Nat} {m : M W α} {s t : State W} {
   obtain ⟨u, ran, rfl⟩ := inRegion_ok_state ok
   obtain ⟨H, C, rfl, _⟩ := localStep _ _ _ _ (Sees.refl rfl) ran
   exact ⟨H, C, rfl⟩
-
-/-- A state that another region's replacement made sees region `r` as before. -/
-theorem Sees.put_other {r q : Nat} {R : Addr → Prop} {s : State W} (hq : q ≠ r)
-    (hR : ∀ c, R c → c.region ≠ q) (H : Array Obj) (C : Array Binding) (k : Nat) (hk : k = r) :
-    Sees r R { s.put q H C with region := k } { s with region := k } := by
-  subst hk
-  refine ⟨rfl, rfl, ?_, ?_, fun c hc => ?_⟩
-  · show (s.heap.set! q H)[k]? = s.heap[k]?
-    rw [set!_getElem?]; simp [hq]
-  · show (s.cells.set! q C)[k]? = s.cells[k]?
-    rw [set!_getElem?]; simp [hq]
-  · show (s.put q H C).cellAt c = s.cellAt c
-    rw [State.cellAt_put]; simp [hR c hc]
-
-/-- The observations of a computation that can also inspect specific foreign objects.
-Object and binding addresses index separate stores. -/
-structure SeesObjects (r : Nat) (cells objects : Addr → Prop) (s t : State W) : Prop
-    extends Sees r cells s t where
-  objectsAgree : ∀ a, objects a → s.objAt a = t.objAt a
-
-/-- A successful computation reads its footprint and replaces only its allocation region.
-Completion and the order of exceptions require separate proofs. -/
-def LocalWithObjects (r : Nat) (cells objects : Addr → Prop) (m : M W α) : Prop :=
-  ∀ s t a s', SeesObjects r cells objects s t → m s = .ok a s' →
-    ∃ H C, s' = s.put r H C ∧ m t = .ok a (t.put r H C)
-
-theorem Local.withObjects (h : Local r cells (m : M W α)) : LocalWithObjects r cells objects m :=
-  fun s t a s' view => h s t a s' view.toSees
-
-theorem SeesObjects.symm (h : SeesObjects r cells objects (s : State W) t) :
-    SeesObjects r cells objects t s :=
-  ⟨h.toSees.symm, fun a ha => (h.objectsAgree a ha).symm⟩
-
-theorem SeesObjects.put_other {r q : Nat} {s : State W} (hq : q ≠ r)
-    (hc : ∀ c, cells c → c.region ≠ q) (ho : ∀ a, objects a → a.region ≠ q)
-    (H : Array Obj) (C : Array Binding) :
-    SeesObjects r cells objects { s.put q H C with region := r } { s with region := r } := by
-  refine ⟨Sees.put_other hq hc H C r rfl, fun a ha => ?_⟩
-  change (s.put q H C).objAt a = s.objAt a
-  simp [State.objAt_put, ho a ha]
-
-/-- Inspecting the object itself reads that one heap record, including its descriptors.
-Invoking a getter or following its prototype would need its own footprint. -/
-theorem localWithObjects_getNonProxyObj (a : Addr) :
-    LocalWithObjects r (fun _ => False) (· = a) (getNonProxyObj a : M W Obj) := by
-  intro s t o s' view run
-  have same := view.objectsAgree a rfl
-  obtain ⟨H, C, hs, ht⟩ := Local.same view.toSees
-  obtain ⟨present, ordinary, rfl⟩ := getNonProxyObj_ok run
-  have other := same.symm.trans present
-  exact ⟨H, C, hs, by rw [← ht]; simp [getNonProxyObj, other, ordinary]⟩
-
-/-- Two successful computations commute if neither reads objects or bindings
-in the region the other replaces. Both can inspect the same third object. -/
-theorem localWithObjects_inRegion_commute {α β : Type} {i j : Nat} {a : M W α} {b : M W β}
-    {R1 R2 O1 O2 : Addr → Prop} (hij : i ≠ j)
-    (h1 : LocalWithObjects (i + 1) R1 O1 a) (h2 : LocalWithObjects (j + 1) R2 O2 b)
-    (hR1 : ∀ c, R1 c → c.region ≠ j + 1) (hR2 : ∀ c, R2 c → c.region ≠ i + 1)
-    (hO1 : ∀ o, O1 o → o.region ≠ j + 1) (hO2 : ∀ o, O2 o → o.region ≠ i + 1) :
-    Commute (inRegion i a) (inRegion j b) := by
-  intro s u s' fa fb ha hb
-  have hne : i + 1 ≠ j + 1 := fun h => hij (by omega)
-  obtain ⟨u0, hu0, rfl⟩ := inRegion_ok_state ha
-  obtain ⟨v0, hv0, rfl⟩ := inRegion_ok_state hb
-  obtain ⟨H1, C1, rfl, -⟩ := h1 _ _ fa u0 ⟨Sees.refl rfl, fun _ _ => rfl⟩ hu0
-  -- `j` sees the same after `i` as before it
-  obtain ⟨H2, C2, rfl, hj⟩ :=
-    h2 _ { s with region := j + 1 } fb v0
-      (SeesObjects.put_other hne hR2 hO2 H1 C1) hv0
-  refine ⟨_, inRegion_of hj, ?_⟩
-  -- and `i` sees the same after `j` as before it
-  obtain ⟨H, C, hu, hi⟩ :=
-    h1 { s with region := i + 1 } { s.put (j + 1) H2 C2 with region := i + 1 } fa _
-      (SeesObjects.put_other (s := s) hne.symm hR1 hO1 H2 C2).symm hu0
-  refine (inRegion_of hi).trans ?_
-  have hh : s.heap.set! (i + 1) H1 = s.heap.set! (i + 1) H := congrArg State.heap hu
-  have hc : s.cells.set! (i + 1) C1 = s.cells.set! (i + 1) C := congrArg State.cells hu
-  simp only [State.put]
-  rw [hh, hc, set!_comm s.heap hne, set!_comm s.cells hne]
-
-/-- **Two local computations in different regions commute**, when neither reads a binding of the other's region. -/
-theorem local_inRegion_commute {α β : Type} {i j : Nat} {a : M W α} {b : M W β}
-    {R1 R2 : Addr → Prop} (hij : i ≠ j) (h1 : Local (i + 1) R1 a) (h2 : Local (j + 1) R2 b)
-    (hR1 : ∀ c, R1 c → c.region ≠ j + 1) (hR2 : ∀ c, R2 c → c.region ≠ i + 1) :
-    Commute (inRegion i a) (inRegion j b) :=
-  localWithObjects_inRegion_commute (O1 := fun _ => False) (O2 := fun _ => False)
-    hij h1.withObjects h2.withObjects hR1 hR2 (fun _ h => h.elim) (fun _ h => h.elim)
 
 end CoreJS
 

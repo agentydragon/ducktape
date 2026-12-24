@@ -110,58 +110,6 @@ def route? (r : Request) (p : Program) : Option (Routed r p) := do
       obj, closed, found, plain, funEq ▸ code, captured⟩
   | _ => none
 
-def Routed.after {r actual} (t : Routed r actual) (w : World) (d : Display) : State w :=
-  { (linkState w d t.link.ready).assign r.localWriter.source.target (.num r.localWriter.source.n) with region := 0 }
-
-/-- Startup of the actual split visits the hoisted writer first and then the
-literal declaration. No other row can call the writer or change the capture. -/
-theorem Routed.machine {r actual} (t : Routed r actual) (w : World) (d : Display) (fuel : Nat) :
-    Machine.runProgram w d fuel actual = if fuel < 4 then .fuel else .ok () (t.after w d) := by
-  simp only [Machine.runProgram, M.bind_apply, link_from_probe t.link, t.order, Request.units]
-  match fuel with
-  | 0 | 1 | 2 => rfl
-  | k+3 =>
-    have step : (Machine.execStmt (k+3) t.homeEnv (.decl .const r.localWriter.source.x (.num r.localWriter.source.n)) : M w Flow) =
-        (((Machine.Next.over [] <$> Machine.guarded
-          (do initVar t.homeEnv r.localWriter.source.x (.num r.localWriter.source.n); Machine.give (.flow .normal))) >>=
-            Machine.run k) >>= Machine.Ret.flow?) := by rfl
-    simp only [Machine.runUnits, step, initVar, t.providerCell]
-    cases k <;> rfl
-
-/-- The raw candidate and normalized source finish in exactly the same
-store. Relative to the original source, only the checked closure code differs. -/
-theorem Routed.after_eq {r actual} (t : Routed r actual) (w : World) (d : Display) :
-    t.after w d = ConstWriterLowering.replaceCode r.localWriter.source (r.localWriter.source.after w d) := by
-  rw [← r.localWriter.bridge.after_eq w d]
-  unfold Routed.after ConstWriterLowering.Bridge.after
-  rw [t.sameReady]
-
-theorem Routed.initialized {r actual} (t : Routed r actual) (w : World) (d : Display) :
-    (t.after w d).cellAt r.localWriter.source.target = some ⟨some (.num r.localWriter.source.n), false⟩ := by
-  change ((linkState w d t.link.ready).assign _ _).cellAt _ = _
-  rw [State.cellAt_assign_self, show (linkState w d t.link.ready).cellAt _ = _ from t.fresh]
-  rfl
-
-/-- Call the function held by the public writer cell in the completed candidate.
-After sufficient fuel, the ordinary call throws without changing that store. -/
-theorem Routed.dispatch {r actual} (t : Routed r actual) (w : World) (d : Display) (args : List Val) (fuel : Nat) :
-    (readCell r.localWriter.source.binding >>= fun f => Machine.call fuel f .undef args) (t.after w d) =
-      if fuel < 11 then .fuel else .throw (.error .type "assignment to constant variable") (t.after w d) := by
-  let h := r.localWriter.source
-  have distinct : h.binding ≠ h.target := by
-    intro eq
-    have bound := t.bound
-    change t.link.ready.cellAt h.binding = _ at bound
-    rw [eq, t.fresh] at bound
-    cases bound
-  have held : (t.after w d).cellAt h.binding = some ⟨some (.obj h.fn), h.writable⟩ :=
-    (State.cellAt_assign_other (linkState w d t.link.ready) h.target (.num h.n) h.binding distinct).trans t.bound
-  obtain ⟨obj, closed, found, plain, code, captured⟩ := t.closure
-  change ((readCell h.binding >>= _) (t.after w d)) = _
-  simp only [readCell, M.bind_apply, getState, held]
-  exact ConstWriterEntry.callWriter (s := t.after w d) found plain code (.inr rfl)
-    captured (t.initialized w d) h.notArguments h.notTarget args fuel
-
 /-- Only these two possibilities account for the complete parser report. A
 routed write also has an exact raw decoded body and checked original source. -/
 inductive Accounted (written : Std.TreeMap String (List String)) (physical : Except String Program) (actual : Program) : Option Request → Prop where
