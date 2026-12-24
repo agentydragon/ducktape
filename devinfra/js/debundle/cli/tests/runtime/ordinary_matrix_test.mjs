@@ -164,19 +164,12 @@ async function publish(example, control = false) {
   counts[control ? "certifiedControls" : "certified"]++;
 }
 
-function refuseEarly({ lines, early, cycle }) {
+function refuseEarly({ lines, early }) {
   const { entry, operation, out } = stageMove(lines.join("\n"), early, movedLeaf);
   const verdict = strictRefusal([...flags, entry, operation, out]);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
-  const { movedUnits, crossedUnits, regionWitness, obligationCode } = verdict.refusal.scheduleFailure;
-  const [pivot, crossed] = cycle ? [4, 3] : [8, 7];
-  assert.ok(movedUnits.some((u) => u.id === pivot && u.candidate.module === "moved.mjs"));
-  assert.ok(crossedUnits.some((u) => u.id === crossed && u.candidate.module === "entry.mjs"));
-  if (cycle) {
-    assert.equal(regionWitness.cause.kind, "linked-state");
-    assert.ok(regionWitness.subject.bindings.some((b) => b.name === "current"));
-  } else assert.equal(obligationCode, "structural_initializer_may_throw_ahead");
+  assert.equal(verdict.refusal.scheduleFailure.binding, "seen");
   counts.scheduleRefusals++;
 }
 

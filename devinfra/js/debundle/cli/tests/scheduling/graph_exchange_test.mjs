@@ -153,7 +153,7 @@ test("refuse to move right ahead of the initializer it reads", () => {
     export const total = left + middle + right;
     export { trace };`;
   writeFileSync(values, provider(middle, right));
-  refuseStagedSchedule([entry, recipe, path.join(dir, "out")], "structural_non_local_allocation");
+  refuseStagedSchedule([entry, recipe, path.join(dir, "out")]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { total: 59, trace: ["startup", "consumer", 59] } });
   writeFileSync(values, provider(right, middle));
   assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });

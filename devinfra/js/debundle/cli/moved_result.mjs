@@ -41,7 +41,7 @@ export async function checkMovedResult({ provider, entry, move, observe, failure
     return;
   }
   assert.equal(verdict.status, "accepted");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.ok(verdict.modules.includes("result.mjs"));

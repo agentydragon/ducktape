@@ -240,13 +240,12 @@ theorem Checked.strict {ps entry input initial final ops existing tree}
   rw [physical.decoded]
   exact GraphState.applyAll_installation initialized accepted
 
-theorem Checked.keepGoing {ps entry input initial final ops existing tree levels refused}
+theorem Checked.keepGoing {ps entry input initial final ops existing tree refused}
     (physical : Checked input initial final tree)
     (initialized : GraphState.init ps entry input = .ok initial)
-    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (initial, #[]) ops =
-      ((final, levels), refused)) :
+    (run : applyKeepGoing (·.apply · existing) initial ops = (final, refused)) :
     Realized input initial final (acceptedOperations ops refused) tree :=
-  physical.strict initialized (GraphState.applyKeepGoing_accepted run)
+  physical.strict initialized (applyKeepGoing_replay run)
 
 /-- Follow a replayed assignment through its decoded statement to a
 specific slot in a specific reread file. -/

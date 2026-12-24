@@ -7,7 +7,7 @@ public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.Modules.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.OrderedRows
-public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
+public import EsmSplit.CoreJS.SuspendingFuel
 public import EsmSplit.CoreJS.Equivalence.UnitMatch
 
 @[expose] public section
@@ -471,11 +471,18 @@ theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready :=
   (evidence proof l r ok).units l r (n+8) (by omega)
 
+/-- Equality before draining suffices at the very same bound, even when
+one of the queued jobs stops or schedules further work. -/
+theorem run_eq_of_units {p q : Program} {d : Display} (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}
+    (same : Machine.runUnits n (unitsOf l.linked) l.ready = Machine.runUnits n (unitsOf r.linked) r.ready) :
+    Machine.runProgram w d n p = Machine.runProgram w d n q := by
+  simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, same]
+
 theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (bound : n = 1 → sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
-  Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
+  run_eq_of_units l r (ev.units l r n bound)
 
 /-- Only one tick requires matching first actions on the full rows. -/
 theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
@@ -586,15 +593,6 @@ theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedPro
     SameScheduleFrom cutoff p q := by
   intro world display n
   exact ev.before pair (n + cutoff) (fun one => bound.resolve_left (by omega)) world display
-
-/-- Even when the first tick differs, the complete result (including
-any abrupt outcome) is the same in every world and display. -/
-theorem Evidence.ends {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
-    (world : World) (display : Display) (result : Res world Unit) :
-    Machine.Suspending.Ends world display p result ↔ Machine.Suspending.Ends world display q result :=
-  Machine.Suspending.ends_of_offset (worlds := fun _ => True) (k := 2)
-    (fun w _ d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) (n+2) (by omega))
-    world trivial display result
 
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)

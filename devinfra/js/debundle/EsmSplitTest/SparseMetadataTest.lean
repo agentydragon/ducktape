@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Equivalence.SuspendingEquivalence
+public import Checker.Ordered.Execution
 public import EsmSplit.CoreJS.Modules.DeploymentPlacement
 public import EsmSplit.CoreJS.Modules.CheckedLink
 public import Checker.Machine.Scope.Check
@@ -68,7 +68,7 @@ private def orderedLink (w : World) (display : Display) : CheckedLink ordered w 
 world and fuel. This includes throws, unknowns, fuel and all state fields. -/
 theorem sparse_order_kept (w : World) (display : Display) (fuel : Nat) :
     Machine.runProgram w display fuel source = Machine.runProgram w display fuel ordered := by
-  apply run_eq_of_units (sourceLink w display) (orderedLink w display)
+  apply Debundle.Checker.OrderedMachine.run_eq_of_units (sourceLink w display) (orderedLink w display)
   have checked : (checkStmt printX.2).isSome = true := by decide
   obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp checked
   have agree : Agree printX.2.free scope importedScope := Agree.capture importedScope printX.2.free

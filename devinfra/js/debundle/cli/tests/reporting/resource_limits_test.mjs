@@ -50,7 +50,7 @@ async function checkMove(body, expected, stop) {
     return;
   }
   assert.equal(verdict.reference.end, "normal");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "result.mjs"]);
   assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);

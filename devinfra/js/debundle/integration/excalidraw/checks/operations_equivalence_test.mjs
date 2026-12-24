@@ -51,7 +51,6 @@ function exercise(count, main, expected) {
     "--equivalence-only",
     ...promises.flatMap((id) => ["--host-promise", id]),
     "--renames=on",
-    "--report-exchanges",
     "--spec-config",
     reduced,
     "--modules-root",
@@ -88,11 +87,6 @@ function exercise(count, main, expected) {
     assert.equal(result.status, 1);
     assert.match(verdict.reason, expected.reason);
     assert.equal(existsSync(output), false);
-    if (expected.exchange) {
-      console.log("First exchange", verdict.allOutcomesFailure?.exchangeInventory?.refusals?.[0]);
-      assert.equal(verdict.guarantee, "up-to-stop");
-      assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory.refusals[0], expected.exchange);
-    }
     return;
   }
   assert.equal(result.status, 0, verdict.reason);
@@ -101,7 +95,7 @@ function exercise(count, main, expected) {
     (verdict.hostPromises ?? []).filter((row) => !row.impliedBy).map((row) => row.id),
     promises
   );
-  assert.equal(verdict.guarantee, expected.guarantee);
+  assert.equal(verdict.guarantee, "all-outcomes");
   assert(!("reference" in verdict));
   assert(!("certificateStartup" in verdict));
   assert(existsSync(path.join(output, "main.js")));
@@ -115,16 +109,14 @@ function exercise(count, main, expected) {
   );
 }
 // Keep all bundle inputs. Vary only the requested placements.
-const browser = process.argv.includes("--browser");
-if (!browser) {
-  exercise(112, 0, { owners: 141, units: 1655, guarantee: "all-outcomes" });
+exercise(112, 0, { owners: 141, units: 1655 });
+if (!process.argv.includes("--browser")) {
   exercise(112, 251, { owners: 392, reason: /unit 23 uses import/ });
+  // The main layout moves statements past opaque calls, such as `Symbol.for`
+  // inside an esbuild module wrapper. Crossing those is not built.
+  exercise(112, 251, {
+    owners: 392,
+    reason: /^(resolved batch|operation \d+): Cannot prove that /,
+    promises: ["ecmascript", "import-meta-absent-env"],
+  });
 }
-// Jotai and Zustand read `import.meta.env`, which a page leaves undefined.
-// The split also reorders uses of built-ins, such as `Math.min` and `new Map`.
-exercise(112, 251, {
-  owners: 392,
-  units: 2816,
-  guarantee: "up-to-stop",
-  promises: ["ecmascript", "import-meta-absent-env"],
-});

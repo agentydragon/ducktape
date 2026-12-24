@@ -143,7 +143,7 @@ for (const [name, source, units, reason] of [
     "getter reads moved ahead of an effect",
     `${getters} log.push('before'); const { b, a } = source; console.log(log); export { a, b };`,
     [0, 1, 3],
-    /cannot exchange units 2 and 3/,
+    /statement 2 of entry\.mjs and statement 3 of entry\.mjs/,
   ],
   [
     "a destructured name moved away from its writer",

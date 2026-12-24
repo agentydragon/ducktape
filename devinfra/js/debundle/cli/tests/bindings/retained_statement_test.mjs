@@ -4,7 +4,15 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { movedLeaf, movedReadingEntry, certify, refuseAdvance, stageMove, strictRefusal } from "../../check_move.mjs";
+import {
+  movedLeaf,
+  movedReadingEntry,
+  certify,
+  refuseSchedule,
+  refuseStagedSchedule,
+  stageMove,
+  strictRefusal,
+} from "../../check_move.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
 // stay in place while a neighbouring unit moves.
@@ -130,7 +138,8 @@ test("refuse to move a reader before a lexical switch writes its input", () => {
     const snapshot = [value];
     export { snapshot };
   `;
-  const entry = refuseAdvance(source, [2], movedReadingEntry);
+  const { entry, operation, out } = stageMove(source, [2], movedReadingEntry);
+  refuseStagedSchedule([entry, operation, out]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
 });
 
@@ -174,7 +183,7 @@ for (const [name, source] of [
     'function mark(x) { mark.last = x; return x; } switch (1) { case 1: mark("switch"); } const c = mark(2); export { c, mark };',
   ],
 ]) {
-  test("refuse " + name, () => refuseAdvance(source, [2], movedReadingEntry));
+  test("refuse " + name, () => refuseSchedule(source, [2], movedReadingEntry));
 }
 
 // Direct eval reads cells that static lowering cannot see, so moving `a`

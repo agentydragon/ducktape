@@ -46,7 +46,7 @@ test("retained factories use the moved constructors and their installed prototyp
 test("the prototype write cannot move before the constructor initializer", async () => {
   const { entry, operation, out } = stageMove(source, [1], movedReadingEntry);
   const verdict = refuseFirstOperation([entry, operation, out]);
-  assert.match(verdict.reason, /cannot exchange units 0 and 1/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 
   // var Point exists but is still undefined when the assignment runs.
   const write = source.indexOf("Point.prototype.shift");

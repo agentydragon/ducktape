@@ -40,7 +40,8 @@ test("moving a constant preserves the base passed to the current URL constructor
   assert.deepEqual(observe(out), original);
 });
 
-for (const [unit, reader] of ["path-absolute", "absolute", "scheme-relative", "deferred", "relative"].entries()) {
+for (const [i, reader] of ["path-absolute", "absolute", "scheme-relative", "deferred", "relative"].entries()) {
+  const unit = i + 1;
   test(`refuse to relocate the ${reader} URL reader before publication`, () => {
     const operations = path.join(tmp, `${reader}.json`);
     const out = path.join(tmp, `refused-${reader}`);

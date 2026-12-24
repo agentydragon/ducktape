@@ -1,9 +1,0 @@
-[
-  {
-    "source": "entry.mjs",
-    "target": "size.mjs",
-    "units": [2],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["vendor.mjs", "size.mjs"] }
-  }
-]

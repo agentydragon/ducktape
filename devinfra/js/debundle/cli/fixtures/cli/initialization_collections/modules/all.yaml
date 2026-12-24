@@ -1,4 +1,0 @@
-members:
-  - name: all
-    selector: { binding: { name: all, kind: variable_declarator } }
-imports: [{ module: collections }]

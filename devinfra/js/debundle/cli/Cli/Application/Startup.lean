@@ -6,9 +6,7 @@ public import Cli.Reporting.Guarantee
 public import Checker.Deployment.Basic
 public import Checker.Deployment.Request
 public import Checker.Graph.Trace
-public import Checker.PreviewReceipt
 public import Checker.Deployment.Startup
-public import Checker.Startup.Transfer
 public import Checker.Graph
 public import Checker.FreshGlobal
 public import Checker.Move
@@ -20,7 +18,6 @@ public section
 open Debundle.Request Debundle.Checker
 
 open Lean (Json)
-open CoreJS.LinkedBehavior (Strength)
 
 namespace Debundle.Cli
 
@@ -108,7 +105,6 @@ structure ReportSink extends CheckContext where
   budgetMs : UInt32
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
-  reportExchanges : Bool
   /-- Machine-readable findings stream independently of the final stdout verdict. -/
   finding : String → Json → IO Unit := fun _ _ => pure ()
 
@@ -121,36 +117,10 @@ private def CheckContext.worldName (context : CheckContext) : String :=
 def CheckContext.normalStartup (context : CheckContext) : Json :=
   Json.mkObj [("world", .str context.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
-/-- Classify the saved route before admission. A placement level alone
-does not establish either a normal startup or an all-budget checkpoint. -/
-private def proofEvidence {ps p q} : MoveProof ps p q → String
-  | .ordered _ => "ordered-links"
-  | .certified _ | .behavioral (.machine _) | .behavioral (.conditional ..) => "checkpoint-family"
-  | .initial _ => "identity"
-  | .behavioral (.observation ..) => "observation"
-
-private def proofRoute {ps p q} : MoveProof ps p q → String
-  | .ordered _ => "ordered"
-  | .certified _ => "machine"
-  | .behavioral (.machine _) => "exchange-machine"
-  | .behavioral (.conditional ..) => "conditional-exchange"
-  | .behavioral (.observation ..) => "exchange-script"
-  | .initial _ => "initial"
-
-/-- AST-only clients need just the reference result. Retain the original
-probe links for the one remaining check at physical publication. -/
-structure StartupReport (context : CheckContext) {ps before after}
-    (proof : MoveProof ps before after) (claim : Prop) where
-  matched : context.goal.skipStartup = false → claim
-  forFiles : Thunk (Except String (PLift (context.goal.skipStartup = false →
-    MachineFamily.CheckedFor (CoreJS.HostPromise.Worlds ps) before after)))
-  preview : Thunk (Option (PreviewProof (CoreJS.HostPromise.Worlds ps) before after proof.strength))
-
-/-- Classify only a failed strict-source check. Source completion and
-world admission take precedence over the layout proof, as in strictSource. -/
+/-- Name what kept the original from certifying a normal startup. -/
 private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel) : String :=
   match run.ending with
-  | .normal => if run.certificate.isOk then "schedule-proof" else "world-admission"
+  | .normal => "world-admission"
   | .budget => "reference-timeout"
   | .threw .. => "source-throw"
   | .stopped stop .. | .drain stop =>
@@ -167,110 +137,49 @@ private def ReportSink.failStartup (sink : ReportSink) (blocker reason : String)
     ("blocker", .str blocker), ("reason", .str reason)])
   throw (IO.userError reason)
 
-private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
-    (proof : MoveProof ps before after)
-    (original : CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe [])
-    (run : ReferenceRun ps before display w referenceFuel)
-    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
-    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
-    IO (StartupReport sink.toCheckContext proof (StartupAt ps before after display w referenceFuel)) := do
-  let strength := proof.strength
-  let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof) (proofEvidence proof)
-  sink.report.set (some { report with
-    allOutcomesFailure := if sink.goal.skipStartup && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
-  sink.emitFinding "proof" (Json.mkObj [
-    ("guarantee", .str strength.label), ("route", .str (proofRoute proof))])
-  if preview : sink.goal.skipStartup then
-    return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩, Thunk.mk fun _ => do
-      let installed ← candidate.toOption
-      (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
-  -- A stopped execution is a startup failure at every proof strength.
-  -- Report the unsupported operation even when the layout is also too weak.
-  let ⟨completed, exactProof⟩ ← match run.strictSource strength with
-    | .error why => sink.failStartup (sourceBlocker run) why
-    | .ok result => pure result
-  -- A conditional exchange can run its prefix; bound that work too.
-  let installed ← IO.ofExcept candidate
-  let layout : CheckedSchedule ps before after := ⟨⟨original, installed⟩, proof⟩
-  let transfer ← withinBudget (α := Except (String × String)
-    (StartupReport sink.toCheckContext proof (StartupAt ps before after display w referenceFuel))) sink.budgetMs fun _ =>
-    let decision := layout.prepareStartup completed exactProof
-    match hit : decision.atReference with
-    | .error reason => Except.error ("startup-transfer", reason)
-    | .ok ⟨matched⟩ =>
-      Except.ok (show StartupReport sink.toCheckContext proof (StartupAt ps before after display w referenceFuel) from
-        ⟨fun _ => matched, Thunk.mk fun _ => do
-          let ⟨family⟩ ← decision.publicationFamily (by rw [hit]; rfl)
-          return ⟨fun _ => family⟩, Thunk.mk fun _ => none⟩)
-  match transfer with
-  | none => sink.failStartup "transfer-timeout" "startup transfer exceeded its wall-clock budget"
-  | some (.ok result) => return result
-  | some (.error (blocker, why)) => sink.failStartup blocker why
+/-- Strict publication needs a startup that ends normally. The comparison then
+carries it over to the split. -/
+abbrev GraphReport (context : CheckContext) (state : GraphState) : Prop :=
+  context.goal.skipStartup = false →
+    MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
 
-private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
-    (proof : MoveProof ps before after)
-    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
-    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
-    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
-    IO (StartupReport sink.toCheckContext proof (MatchedStartup ps before after display)) := do
-  let original ← IO.ofExcept link
-  if equiv : sink.goal = .equivalence then
-    sink.report.set (some {
-      strength := proof.strength, entry := before.entry,
-      route := proofRoute proof, evidence := proofEvidence proof, reference := none,
-      proved := levels.map fun (operation, strength, _) => { operation, strength, coverage := .unknown }
-      allOutcomesFailure := if sink.reportExchanges then allOutcomesFailure.map Thunk.get else none })
-    sink.emitFinding "proof" (Json.mkObj [
-      ("guarantee", .str proof.strength.label), ("route", .str (proofRoute proof))])
-    have skip : sink.goal.skipStartup = true := by rw [equiv]; rfl
-    return ⟨by simp [skip], Thunk.mk fun _ => .ok ⟨by simp [skip]⟩, Thunk.mk fun _ => do
-      let installed ← candidate.toOption
-      (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
-  let run ← ReferenceRun.bounded original sink.budgetMs ps (sink.deployment.world ps) display
-  let checked ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure
-  return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩
-
-/-- Run and retain the ordinary deployment source result in one pass. -/
-private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) (display : CoreJS.Display)
-    (proof : MoveProof ps before after)
-    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
-    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
-    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
-    IO (StartupReport sink.toCheckContext proof (MatchedStartup ps before after display) ×
-      Option (DeploymentSource ps before after display
-        ((CoreJS.HostPromise.premisesFor ps).startupWorld (sink.deployment.world ps)))) := do
-  let original ← IO.ofExcept link
-  let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
-  let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
-  return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩,
-    retained.deploymentSource? sink.goal.skipStartup checked.matched)
+/-- The original's completed run in the selected deployment. -/
+abbrev SourceRun (context : CheckContext) (state : GraphState) :=
+  ReferenceExecution state.promises state.installed state.startupDisplay
+    ((CoreJS.HostPromise.premisesFor state.promises).startupWorld (context.deployment.world state.promises)) referenceFuel
 
 /-- Tie the startup report to the state passed to the selector and output checks. -/
-abbrev GraphReport (context : CheckContext) (state : GraphState) :=
-  StartupReport context state.layout.proof
-    (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay)
-
 structure ReportedGraph (context : CheckContext) where
   val : GraphState
   property : GraphReport context val
-  source : Option (DeploymentSource val.promises val.installed val.layout.installed val.startupDisplay
-    ((CoreJS.HostPromise.premisesFor val.promises).startupWorld (context.deployment.world val.promises)))
+  source : Option (SourceRun context val)
 
-def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
-    IO (GraphReport sink.toCheckContext state × Option (DeploymentSource state.promises state.installed
-      state.layout.installed state.startupDisplay ((CoreJS.HostPromise.premisesFor state.promises).startupWorld
-      (sink.deployment.world state.promises)))) := do
-  match sink.deployment.startup? with
-  | none =>
-    let matched ← sink.check state.startupDisplay state.layout.proof
-      (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
-    return (matched, none)
-  | some _ =>
-    sink.checkForDeployment state.startupDisplay state.layout.proof
-      (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
+/-- Report what is proved about the accepted operations, and run the original
+once unless only the comparison was asked for. -/
+def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : ReportSink)
+    (accepted : List (Nat × Operation)) :
+    IO (PLift (GraphReport sink.toCheckContext state) × Option (SourceRun sink.toCheckContext state)) := do
+  let moved := movedOperations accepted
+  let report : Report := {
+    entry := state.installed.entry, promised := state.layout.promised
+    proved := moved.map fun (operation, _) => { operation, coverage := .unknown } }
+  sink.report.set (some report)
+  sink.emitFinding "proof" (Json.mkObj [("hostPromisesUsed", .bool state.layout.promised)])
+  if equivalence : sink.goal = .equivalence then
+    return (⟨by simp [GraphReport, equivalence, PublicationGoal.skipStartup]⟩, none)
+  let retained ← ReferenceRun.boundedWithExecution state.originalLink sink.budgetMs state.promises
+    (sink.deployment.world state.promises) state.startupDisplay
+  let run := retained.run
+  sink.report.set (some { report with
+    proved := moved.map fun (operation, moves) => { operation, coverage := coverageOf run state.unitIds moves }
+    reference := some (run.toJson state.locate sink.toCheckContext.worldName) })
+  if preview : sink.goal.skipStartup = true then
+    return (⟨by simp [GraphReport, preview]⟩, none)
+  match run.certificate with
+  | .error why => sink.failStartup (sourceBlocker run) why
+  | .ok ⟨completed⟩ =>
+    return (⟨fun _ => ⟨_, _, completed.transfer
+      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)⟩⟩, retained.startupExecution)
 
 end Debundle.Cli
 

@@ -5,12 +5,5 @@
     "units": [0],
     "importOrder": [],
     "imports": { "vendor.mjs": ["base.mjs"] }
-  },
-  {
-    "source": "vendor.mjs",
-    "target": "limit.mjs",
-    "units": [3],
-    "importOrder": [],
-    "imports": { "vendor.mjs": ["base.mjs", "limit.mjs"] }
   }
 ]

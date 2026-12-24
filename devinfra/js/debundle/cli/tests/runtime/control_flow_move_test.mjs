@@ -111,7 +111,7 @@ for (const [name, source, units, importOrder] of [
       imports: { "entry.mjs": ["worker.mjs"] },
     });
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(JSON.parse(run.stdout).reason, /cannot exchange units/);
+    assert.ok(JSON.parse(run.stdout).refusal.scheduleFailure, JSON.parse(run.stdout).reason);
     assert.equal(existsSync(out), false);
   });
 }

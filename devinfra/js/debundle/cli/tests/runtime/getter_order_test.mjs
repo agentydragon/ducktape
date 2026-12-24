@@ -35,7 +35,7 @@ test("advancing Promise.resolve over a borrowed Array method preserves the answe
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const expected = { answer: true, effects: ["length", "constructor"] };
@@ -45,9 +45,8 @@ test("advancing Promise.resolve over a borrowed Array method preserves the answe
   const refused = split(order.toReversed(), 1).verdict;
   assert.equal(refused.status, "rejected");
   assert.equal(refused.certificateStartup, undefined);
-  const { movedUnits, crossedUnits } = refused.refusal.scheduleFailure;
-  assert.ok(movedUnits.some((unit) => unit.candidate.module === "resolve.mjs"));
-  assert.ok(crossedUnits.some((unit) => unit.candidate.module === "length.mjs"));
+  const { units } = refused.refusal.scheduleFailure;
+  assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), order);
 
   // Preload the emitted resolve phase in a fresh graph. Node caches it, so
   // importing the unchanged entry runs each initializer exactly once.

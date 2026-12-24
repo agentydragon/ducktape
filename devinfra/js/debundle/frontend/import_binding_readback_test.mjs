@@ -70,7 +70,7 @@ const valid = stage(
 const { verdict, emitted } = valid.split(true);
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.guarantee, "all-outcomes");
-assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
 assert.equal(verdict.reference.end, "normal");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 assert.deepEqual(verdict.modules.toSorted(), ["count.mjs", "entry.mjs", "helper.mjs"]);

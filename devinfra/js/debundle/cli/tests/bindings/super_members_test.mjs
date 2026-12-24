@@ -75,7 +75,7 @@ test("refuse moving a super read ahead of the parent patch it observes", () => {
       " const seen = Derived.read(); export { seen };",
     [2, 3],
     ["entry.mjs"],
-    /cannot exchange units 1 and 2/
+    /entry exports resolve to different linked cells/
   );
 });
 
@@ -93,25 +93,6 @@ function moveFixture(name, operations, flags = []) {
     observed: observeModule(path.join(out, "consumer.mjs")),
   };
 }
-
-test("move a neighbour of an expression statement whose classes use super", () => {
-  const { modules, original, observed } = moveFixture(
-    "wrapped_classes",
-    [
-      {
-        source: "entry.mjs",
-        target: "label.mjs",
-        units: [2],
-        importOrder: [],
-        imports: { "entry.mjs": ["label.mjs"] },
-      },
-    ],
-    ["--placement-only"]
-  );
-  assert.deepEqual(modules, ["entry.mjs", "label.mjs"]);
-  assert.deepEqual(original, { output: "wrapped derived(base 6) true\n", exports: {} });
-  assert.deepEqual(observed, original);
-});
 
 test("move an expression statement whose classes use super with the binding it writes", () => {
   const { modules, original, observed } = moveFixture(

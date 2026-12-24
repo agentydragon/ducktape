@@ -45,27 +45,18 @@ function certified({ status, verdict }, expected = 0) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 
-// An inherited method lookup has no host-free proof, so only up-to-stop evidence can cross it.
+// The model does not run `Array.prototype.join`, so no declaration may pass a call that does.
 const hostFixture = fixture.replace('(events || "") + event;', '[events, event].join("");');
 const hostSource = path.join(tmp, "host/main.js");
 mkdirSync(path.dirname(hostSource), { recursive: true });
 writeFileSync(hostSource, hostFixture);
 
-// Here the global describe reads label, so a throw from join must find it uninitialized.
-const exposedSource = path.join(tmp, "exposed/main.js");
-mkdirSync(path.dirname(exposedSource), { recursive: true });
-writeFileSync(exposedSource, hostFixture.replace("  events = [", "  globalThis.describe = describe;\n  events = ["));
-
-// Moving text/describe hoists label past record("start"). Even a normal
-// reference run cannot upgrade this exchange from up-to-stop.
+// Moving text/describe hoists label past record("start").
 function refusedExchange({ status, verdict, out }) {
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /startup requires all-outcomes/);
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 }
@@ -335,7 +326,7 @@ members:
   // Entering through reg would call read in body before registration runs.
   const bad = split("reg-first", "reg", "body", "mid");
   assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
-  assert.match(bad.verdict.reason, /cannot exchange units 1 and 5/);
+  assert.ok(bad.verdict.refusal.scheduleFailure, bad.verdict.reason);
   assert.equal(existsSync(bad.out), false);
 });
 
@@ -391,7 +382,7 @@ source_matches:
     attempt("reversed-visits", ["root", "external"], ["helper", "root", "body"]),
   ]) {
     assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
-    assert.match(bad.verdict.reason, /cannot exchange units 2 and 3/);
+    assert.ok(bad.verdict.refusal.scheduleFailure, bad.verdict.reason);
     assert.equal(existsSync(bad.out), false);
   }
 });
@@ -508,30 +499,9 @@ chunk_imports: {main: [{module: right}]}
   }
 });
 
-test("the full authored layout is a preview as one batch", () => {
-  // Without the inherited lookup, the local call has an exact proof.
-  const local = run("authored-local", { flags: ["--equivalence-only"] });
-  assert.equal(local.status, 0, JSON.stringify(local.verdict));
-  const entry = hostSource;
-  const batch = run("authored", { entry });
-  refusedExchange(batch);
-  const { namedUnits } = batch.verdict.allOutcomesFailure;
-  assert.deepEqual(
-    namedUnits.map(({ source }) => hostFixture.slice(...source.range)),
-    ['record("start");', 'label = "area"']
-  );
-  // If record throws, nothing that survives can read label.
-  const unreachable = run("authored-equivalence", { entry, flags: ["--equivalence-only", "--report-exchanges"] });
-  assert.equal(unreachable.status, 0, JSON.stringify(unreachable.verdict));
-  assert.equal(unreachable.verdict.guarantee, "up-to-stop");
-  assert.equal(unreachable.verdict.agreement, "observable-runs");
-  assert.deepEqual(unreachable.verdict.allOutcomesFailure.namedUnits, namedUnits);
-  assert.deepEqual(observe(path.join(unreachable.out, "main.js")), observe(entry));
-  const exposed = run("authored-exposed", { entry: exposedSource, flags: ["--equivalence-only"] });
-  assert.equal(exposed.status, 1, JSON.stringify(exposed.verdict));
-  assert.equal(existsSync(exposed.out), false);
-  const flags = ["--placement-only"];
-  const { out, status, verdict } = run("authored-preview", { entry, flags });
+test("the full authored layout moves as one batch when the crossed call is modeled", () => {
+  const { out, status, verdict } = run("authored-preview", { flags: ["--placement-only"] });
+  refusedExchange(run("authored", { entry: hostSource }));
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
@@ -578,7 +548,6 @@ test("Window preview reports machine coverage for the staged declarations", () =
   const { status, verdict, out } = run("ordered-window-preview", { entry, flags });
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.previewMachineGuarantee, verdict.guarantee);
   assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(observe(path.join(out, "main.js")), observe(entry));
 
@@ -586,68 +555,24 @@ test("Window preview reports machine coverage for the staged declarations", () =
   const unused = run("ordered-window-unused", { entry, flags });
   assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
   assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
-  assert.equal(unused.verdict.previewMachineGuarantee, undefined);
   assert.equal(existsSync(unused.out), false);
 });
 
-test("Window replay certifies a local call and previews an inherited method lookup", () => {
+test("Window replay certifies a local call and refuses an inherited method lookup", () => {
   const deployment = path.join(tmp, "weak-window.json");
   const flags = ["--lower-all", "--deployment", deployment];
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
   refusedExchange(run("weak-window-strict", { entry: hostSource, flags }));
-
-  const preview = [...flags, "--placement-only"];
-  // The weaker placement still publishes a preview once the candidate completes in this Window.
-  const weak = run("weak-window-preview", { entry: hostSource, flags: preview });
-  assert.equal(weak.status, 0, JSON.stringify(weak.verdict));
-  assert.equal(weak.verdict.guarantee, "up-to-stop");
-  assert.equal(weak.verdict.certificateStartup, undefined);
-  assert.deepEqual(observe(path.join(weak.out, "main.js")), observe(hostSource));
 
   const local = run("local-window", { flags });
   certified(local);
   assert.deepEqual(observe(path.join(local.out, "main.js")), observe(source));
 
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
-  const unused = run("local-window-unused", { flags: preview });
+  const unused = run("local-window-unused", { flags: [...flags, "--placement-only"] });
   assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
-  assert.equal(unused.verdict.previewMachineGuarantee, undefined);
   assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
   assert.equal(existsSync(unused.out), false);
-});
-
-test("Window replay runs a weaker placement to completion before publishing it", () => {
-  const deployment = path.join(tmp, "replayed-window.json");
-  const entry = path.join(tmp, "replayed/main.js");
-  mkdirSync(path.dirname(entry), { recursive: true });
-  const preview = (name, body, { startup = {}, label = '"area"' } = {}) => {
-    writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup }));
-    writeFileSync(
-      entry,
-      fixture.replace('events = (events || "") + event;', body).replace('label = "area"', `label = ${label}`)
-    );
-    return run(name, { entry, flags: ["--lower-all", "--deployment", deployment, "--placement-only"] });
-  };
-  // A setter on Object.prototype could throw before label is initialized. The Window has no such setter.
-  const { status, verdict, out } = preview("replayed-setter", "events = {}; events.last = event;");
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(observe(path.join(out, "main.js")), observe(entry));
-
-  const refused = (name, body, reason, options) => {
-    const { status, verdict, out } = preview(name, body, options);
-    assert.equal(status, 1, JSON.stringify(verdict));
-    assert.match(verdict.reason, reason);
-    assert.equal(existsSync(out), false);
-  };
-  refused("replayed-throw", '[event].join(""); throw 1;', /did not certify normal completion.*threw/);
-  refused("replayed-stop", "hook(event);", /did not certify normal completion.*unsupported host reference hook/);
-  // Each layout would read the other's recorded time.
-  refused("replayed-order", "events = Date.now();", /cannot exchange units 3 and 4/, {
-    startup: { now: [1, 2] },
-    label: "Date.now()",
-  });
 });
 
 test("a string read implies Window presence, but an undefined read does not", () => {
@@ -773,7 +698,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     'let order = ""; export function mark(name) { order += name; return order; }'
   );
   writeFileSync(path.join(dir, "before.js"), 'import { mark } from "./events.js"; mark("before:");');
-  const providerSource = hostFixture.replace('record("start");', 'record(mark("start"));');
+  const providerSource = fixture.replace('record("start");', 'record(mark("start"));');
   writeFileSync(path.join(dir, "lib/input.js"), 'import { mark } from "../events.js";\n' + providerSource);
   const entry = path.join(dir, "main.js");
   const first = 'import "./before.js";';
@@ -801,6 +726,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     const result = spawnSync(
       process.env.DEBUNDLE,
       [
+        "--lower-all",
         ...flags,
         "--spec-config",
         spec,
@@ -829,7 +755,6 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   assert.deepEqual(original, { keys: ["describe", "events"], description: "area: 42", events: "before:start" });
   assert.deepEqual(observe(reversed), { ...original, events: "start" });
   const ordered = [before, providerOwner, provider];
-  refusedExchange(runChunk("ordered", ordered));
   const accepted = runChunk("ordered-preview", ordered, { flags: ["--placement-only"] });
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
   assert.equal(accepted.verdict.mode, "placement-only");
@@ -852,7 +777,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const swapped = runChunk("reordered-providers", [providerOwner, provider, before]);
   assert.equal(swapped.status, 1, JSON.stringify(swapped.verdict));
   assert.equal(swapped.verdict.status, "rejected");
-  assert.match(swapped.verdict.reason, /cannot exchange/);
+  assert.ok(swapped.verdict.refusal.scheduleFailure, swapped.verdict.reason);
   assert.equal(swapped.verdict.certificateStartup, undefined);
   assert.equal(existsSync(swapped.out), false);
 });
@@ -1061,15 +986,12 @@ chunk_imports: {main: [{module: piece}]}
 });
 
 // Entering the provider first used to trigger a second plan through copy.
-function refusedEarlyRead({ status, verdict, out }, units, imports) {
+function refusedEarlyRead({ status, verdict, out }, unit, imports) {
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /before its initialization \(TDZ\)/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   const failure = verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    failure.namedUnits.map(({ id }) => id),
-    units
-  );
+  assert.equal(failure.candidate.unit, unit);
   assert.deepEqual(verdict.batchCheck.request.imports, imports);
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
@@ -1269,7 +1191,7 @@ chunk_imports:
     );
     const complete = readFileSync(spec, "utf8");
     writeFileSync(spec, complete.replace(`{chunk: ${provider}, module: copy}, `, ""));
-    refusedEarlyRead(split(provider, "provider-early-" + provider), [4, 5], {
+    refusedEarlyRead(split(provider, "provider-early-" + provider), 5, {
       "data.mjs": [provider + "/copy.mjs"],
       "main.js": ["data.mjs", "main/a.mjs", "main/named.mjs", "main/end.mjs"],
     });
@@ -1440,7 +1362,7 @@ test("refuse a static field that would negate an uninitialized class binding", (
   const { status, verdict, out } = movePolicy("static-early-read", "!Before", [{ chunk: "main" }]);
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /before its initialization \(TDZ\)/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });
 
@@ -1533,9 +1455,9 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   ]);
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
-  const refused = trial(["--trial-only", ...row, exposedSource]);
+  const refused = trial(["--trial-only", ...row, hostSource]);
   assert.equal(refused.status, 1);
-  assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
+  assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure);
 });
 
 test("trial batches stream flushed proposal findings on stderr before completion", async () => {

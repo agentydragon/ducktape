@@ -1,15 +1,14 @@
 module
 
-public import EsmSplit.CoreJS.Modules.ProgramLink
-public import EsmSplit.CoreJS.StructuralRefusal
+public import Checker.Relational.Refusal
 
 public section
 
-/-! Locations and structural witnesses for a move's checked schedules. -/
+/-! Where the statements of a refused split are, before and after. -/
 
 namespace Debundle.Checker
 
-open CoreJS CoreJS.LinkedBehavior
+open CoreJS
 
 /-- A unit's module and zero-based position in one linked schedule. -/
 structure ScheduleLocation where
@@ -25,13 +24,6 @@ structure ScheduleUnit where
   source : ScheduleLocation
   candidate : ScheduleLocation
   deriving Repr, BEq
-
-def locateScheduleUnit (source candidate : Program) (before after : List LinkedUnit) (id : Nat) :
-    ScheduleUnit :=
-  let locate (program : Program) (units : List LinkedUnit) : ScheduleLocation :=
-    { module := ((program.modules.find? (·.body.any (·.1 == id))).map (·.name)).getD "no module"
-      position := units.findIdx? (·.id == id) }
-  { id, source := locate source before, candidate := locate candidate after }
 
 /-- One module on the first-visit route to a named unit. Positions count all
 candidate modules. Request indices count even imports outside these routes. -/
@@ -65,116 +57,30 @@ private def candidateVisits (candidate : Program) (entered evaluated owners : Li
       if parents.contains req.source then some (i, req.source) else none
     return { module := name, position, firstImporter, requests }
 
-/-- Each named unit's location, followed by both module evaluation orders. -/
-private def describeUnits (source candidate : List String) (units : List ScheduleUnit) : String :=
-  let moduleName (name : String) :=
-    if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
-  let position (location : ScheduleLocation) := (location.position.map toString).getD "absent"
-  let unit (u : ScheduleUnit) :=
-    let owner (location : ScheduleLocation) :=
-      if location.module == "no module" then location.module else moduleName location.module
-    s!"unit {u.id} in {owner u.source} at {position u.source}, then in {owner u.candidate} at {position u.candidate}"
-  let order (modules : List String) := ", ".intercalate (modules.map moduleName)
-  s!"{"; ".intercalate (units.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
-
-/-- The checked prefix (including the refused exchange) and the untested suffix. -/
-structure ExchangeInventory where
-  checked : Nat
-  refusals : Array (Nat × Nat)
-  untested : Array (Nat × Nat)
-  units : List ScheduleUnit
-
-/-- Why the exact check could not establish a layout that passed a weaker rule. -/
-structure AllOutcomesFailure where
-  reason : String
-  namedUnits : List ScheduleUnit
-  bindingConflict : Option ExactProjectedSwap.BindingConflict := none
-  exchangeInventory : Thunk (Option ExchangeInventory) := Thunk.mk fun _ => none
-
-/-- Preserve the original reason and locations. The optional inventory
-describes the saved stop; computing it cannot change the verdict. -/
-def AllOutcomesFailure.ofExchange (refusal : ExactProjectedSwap.ExchangeRefusal)
-    (locate : Nat → ScheduleUnit) (total : Thunk (Option Nat)) : AllOutcomesFailure :=
-  { reason := refusal.reason
-    bindingConflict := refusal.bindingConflict
-    namedUnits := refusal.units.eraseDups.map locate
-    exchangeInventory := Thunk.mk fun _ => do
-      let stop ← refusal.exchange
-      let untested ← stop.untested.get
-      let count ← total.get
-      guard (untested.size < count)
-      let ids := (stop.pair :: untested.toList).flatMap fun (a, b) => [a, b]
-      return { checked := count - untested.size, refusals := #[stop.pair], untested,
-               units := ids.eraseDups.map locate } }
-
-/-- A linked-schedule obligation and the units it would move across. -/
+/-- Why the checker could not show that the split starts up like the original,
+with the location of every statement the refusal names. -/
 structure ScheduleFailure where
-  obligation : String
-  bindingConflict : Option ExactProjectedSwap.BindingConflict := none
-  exactExchange : String
-  namedUnits : List ScheduleUnit
-  movedUnits : List ScheduleUnit
-  crossedUnits : List ScheduleUnit
+  refusal : Relational.Refusal
+  units : List ScheduleUnit
+  /-- How the split reaches the modules that hold those statements. -/
   candidateOrder : List CandidateVisit
-  regionWitness : Option RegionWitness := none
-  obligationCode : Option StructuralRefusalCode := none
-  scheduleDifference : Option LinkedScheduleDifference := none
-  deriving Repr, BEq
 
-/-- Share the indexed unit locations and the candidate's module walk between
-the refusal text and the structured evidence. -/
-def explainScheduleFailure (source candidate : Program) (before after : List LinkedUnit)
-    (ids : List Nat) (reason obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
-    (regionWitness : Option RegionWitness)
-    (scheduleDifference : Option LinkedScheduleDifference := none) : String × ScheduleFailure := Id.run do
-  let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
-    units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
-  let modules (program : Program) : Std.HashMap Nat String :=
-    program.modules.foldl (fun index module =>
-      module.body.foldl (fun index (id, _) => index.insert id module.name) index) {}
-  let sourcePositions := positions before
-  let candidatePositions := positions after
-  let sourceModules := modules source
-  let candidateModules := modules candidate
-  let unit (id : Nat) : ScheduleUnit := {
-    id,
-    source := {
-      module := (sourceModules[id]?).getD "no module",
-      position := sourcePositions[id]? },
-    candidate := {
-      module := (candidateModules[id]?).getD "no module",
-      position := candidatePositions[id]? } }
-  let witnessIds := regionWitness.toList.flatMap fun witness =>
-    [witness.subject.pivot] ++ (regionOwner? witness.subject.region).toList ++
-      witness.windowUnit?.toList.map (·.id)
-  let namedUnits := (ids ++ witnessIds).eraseDups.map unit
-  let (reason, candidateOrder) := if namedUnits.isEmpty then (reason, []) else
-    let (entered, evaluated) := candidate.visit (candidate.modules.length + 1) candidate.entry ([], [])
-    let message := if ids.isEmpty then reason else
-      s!"{reason} ({describeUnits source.evalOrder evaluated (ids.eraseDups.map unit)})"
-    (message, candidateVisits candidate entered evaluated (namedUnits.map (·.candidate.module)))
-  let scheduleIds := before.map (·.id)
-  let advances := scheduleIds.filter fun id =>
-    match sourcePositions[id]?, candidatePositions[id]? with
-    | some sourcePosition, some candidatePosition => candidatePosition < sourcePosition
-    | _, _ => false
-  let mut crossed := []
-  let mut minLaterAdvancer : Option Nat := none
-  for id in scheduleIds.reverse do
-    match sourcePositions[id]?, candidatePositions[id]? with
-    | some sourcePosition, some candidatePosition =>
-      if let some minCandidatePosition := minLaterAdvancer then
-        if minCandidatePosition < candidatePosition then crossed := id :: crossed
-      if candidatePosition < sourcePosition then
-        minLaterAdvancer := some <| match minLaterAdvancer with
-          | some position => min position candidatePosition
-          | none => candidatePosition
-    | _, _ => pure ()
-  return (reason, {
-    obligation, exactExchange, namedUnits, candidateOrder,
-    movedUnits := advances.map unit,
-    crossedUnits := crossed.map unit,
-    regionWitness, obligationCode, scheduleDifference })
+/-- Locate the statements that a refusal names in both programs. `range` gives a
+statement's place in its source file. -/
+def ScheduleFailure.locate (refusal : Relational.Refusal) (source candidate : Program)
+    (before after : List LinkedUnit) (range : Nat → Option (Nat × Nat)) : ScheduleFailure :=
+  let index (program : Program) (units : List LinkedUnit) :=
+    (units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) ({} : Std.HashMap Nat Nat),
+      program.modules.foldl (fun index module =>
+        module.body.foldl (fun index (id, _) => index.insert id module.name) index) ({} : Std.HashMap Nat String))
+  let (sourcePositions, sourceModules) := index source before
+  let (candidatePositions, candidateModules) := index candidate after
+  let units := refusal.units.map fun id =>
+    { id
+      source := { module := sourceModules.getD id "no module", position := sourcePositions[id]?, range := range id }
+      candidate := { module := candidateModules.getD id "no module", position := candidatePositions[id]? } }
+  let (entered, evaluated) := candidate.visit (candidate.modules.length + 1) candidate.entry ([], [])
+  { refusal, units, candidateOrder := candidateVisits candidate entered evaluated (units.map (·.candidate.module)) }
 
 end Debundle.Checker
 

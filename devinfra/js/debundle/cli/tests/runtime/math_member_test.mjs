@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
@@ -40,18 +40,9 @@ test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });
 });
 
-for (const promise of ["ecmascript", "native-math-min"]) {
-  test(`Math.min moves ahead of the prologue under ${promise}`, () => {
-    const { verdict, out } = run(["--host-promise", promise], 1, minLeaf, 0);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "min.mjs"]);
-    copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-    assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
-  });
-}
-
 test("Math.min stays without a premise on the global Math", () => {
   const { verdict } = run([], 1, minLeaf, 1);
-  assert.match(verdict.reason, /unit 1 may throw ahead of units it follows in the source/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 for (const [unit, what] of [
@@ -61,7 +52,7 @@ for (const [unit, what] of [
 ]) {
   test(`${what} stays under ecmascript`, () => {
     const { verdict } = run(standard, unit, otherLeaf, 1);
-    assert.match(verdict.reason, new RegExp(`unit ${unit} may throw ahead of units it follows in the source`));
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
 

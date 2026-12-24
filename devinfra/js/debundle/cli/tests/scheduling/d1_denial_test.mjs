@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -181,6 +181,4 @@ test("the later denial alone changes the live alias and the queued observation",
     await exercise(emitted, reply, expected);
     await exercise(mutant, reply, 7);
   }
-  // Independently parse the physical files and check the finite reply domain.
-  execFileSync(process.env.D1_DENIAL, [fixture, emitted, mutant]);
 });

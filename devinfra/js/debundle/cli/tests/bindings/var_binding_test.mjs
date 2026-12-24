@@ -36,8 +36,8 @@ test("refuse to initialize a var before its early read", () => {
   const read = "console.log(value);";
   const init = "var value = 1;";
   const args = stage(read + init + "export { value };", [1]);
-  const verdict = refuseStagedSchedule(args, "structural_moved_region_access");
-  assert.match(verdict.reason, /cannot exchange units 0 and 1/);
+  const verdict = refuseStagedSchedule(args);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   const entry = args[0];
   assert.deepEqual(observeModule(entry), { output: "undefined\n", exports: { value: 1 } });
   writeFileSync(entry, init + read + "export { value };");

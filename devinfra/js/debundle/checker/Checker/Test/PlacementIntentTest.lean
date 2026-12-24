@@ -51,14 +51,10 @@ private def wrongOwner : IO Unit := do
     let other := { intended with units := [0, 1] }
     let requested ← move graph intended
     let ops := [Operation.move other, .move intended]
-    let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
-    match run : applyKeepGoing step (graph, #[]) ops with
-    | ((substituted, levels), refused) =>
+    match run : applyKeepGoing (·.apply · []) graph ops with
+    | (substituted, refused) =>
       unless refused.map (·.operation) == [2] do
         throw (IO.userError "expected only the repeated target to be refused")
-      for state in [requested, substituted] do
-        unless state.layout.proof matches .ordered _ do
-          throw (IO.userError "control changed evaluation order")
       let verify := check graph.before [3]
       let _ ← IO.ofExcept (verify [intended] requested.checked.program)
       let files : ESTree.Files := .ofList [

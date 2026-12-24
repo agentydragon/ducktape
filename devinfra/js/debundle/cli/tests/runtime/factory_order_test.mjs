@@ -84,16 +84,9 @@ test("moving the wrapper or splitting both phases keeps the live lookup after th
 
 test("advancing the call across the getter observes the old method", () => {
   const { entry, operation, out } = stageMove(program(), [...definitions, 5], movedLeaf);
-  const refused = refuseStagedSchedule([entry, operation, out], "structural_initializer_may_throw_ahead");
-  const { movedUnits, crossedUnits } = refused.refusal.scheduleFailure;
-  assert.deepEqual(
-    movedUnits.map((unit) => unit.id),
-    [5]
-  );
-  assert.deepEqual(
-    crossedUnits.map((unit) => unit.id),
-    [4]
-  );
+  const refused = refuseStagedSchedule([entry, operation, out]);
+  const { units } = refused.refusal.scheduleFailure;
+  assert.deepEqual(units.map((unit) => unit.id).toSorted(), [4, 5]);
   const early = path.join(path.dirname(entry), "early.mjs");
   writeFileSync(early, program({ early: true }));
   assert.deepEqual(observeModule(early), { output: "", exports: { distinct: true, shared: true, result: 1 } });

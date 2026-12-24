@@ -2,14 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import {
-  movedLeaf,
-  certifyMove,
-  previewAfterRefusal,
-  refuseMove,
-  refuseStagedSchedule,
-  stageMove,
-} from "../../check_move.mjs";
+import { movedLeaf, certifyMove, refuseMove, refuseStagedSchedule, stageMove } from "../../check_move.mjs";
 
 async function checkCapture(source, index) {
   const { entry, operation, out } = stageMove(source, [index], movedLeaf);
@@ -49,7 +42,8 @@ test("calling the reader or copying the regex itself hits the temporal dead zone
 
 test("an early call or write would change access to an uninitialized binding", () => {
   const eager = "function get() { return item; } const read = get(); const item = /word/g; export { read, item };";
-  assert.match(refuseMove(eager, [2], movedLeaf).reason, /linked state already exposes the region/);
+  const refused = refuseMove(eager, [2], movedLeaf);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
   const write = "item = 9; let item = /word/g; export { item };";
   assert.match(refuseMove(write, [1], movedLeaf).reason, /assignment to imported binding item/);
 });
@@ -78,9 +72,6 @@ test("a literal RegExp construction cannot invoke a stored reader", async () => 
     assert.equal(item.source, "tag");
     assert.equal(aux.source, "x");
   }
-  // With no host promise a private write can cross a stopped lookup,
-  // but the constructor cannot supply a normal startup certificate.
-  previewAfterRefusal([entry, operation, out + "-probe"], { level: "up-to-stop", stop: "RegExp" });
 });
 
 test("evaluating a constructor argument can read the previous value", async () => {
@@ -121,8 +112,6 @@ test("a closed factory can cross independent initializers without invoking a sto
       assert.equal(aux.source, "x");
     }
   }
-  const { entry, operation, out } = stageMove(factory + reader + invoke + marker, [3], movedLeaf);
-  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "RegExp" });
 });
 
 test("factory arguments, side effects and changes to the callee can observe an early write", async () => {

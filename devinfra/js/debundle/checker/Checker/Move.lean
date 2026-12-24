@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.Modules.ModuleLocation
 public import EsmSplit.CoreJS.PrimitiveRhs
 public import EsmSplit.CoreJS.StatementSummary
-public import EsmSplit.CoreJS.Strength
 public import EsmSplit.Lower
 public import EsmSplit.ModulePath
 
@@ -23,7 +22,6 @@ ordinals, into a new module. `GraphState.apply` plans and checks each move.
 namespace Debundle.Checker
 
 open CoreJS
-open CoreJS.LinkedBehavior
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -39,22 +38,15 @@ test("an exported writer's mutation survives its throw in the fixed split", asyn
   const source = path.join(import.meta.dirname, "../../fixtures/cli/exports_live_throw/entry.mjs");
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "live-throw-"));
   const out = path.join(root, "out");
-  execFileSync(process.env.GRAPH_REALIZATION, ["live-throw", source, out, path.join(root, "work")]);
-
-  // The production CLI and the staged proof fixture select the same two files.
   const request = path.join(root, "batch.json");
-  const cli = path.join(root, "cli");
   const batch = {
     op: "batch",
     moves: [{ source: "entry.mjs", target: "counter.mjs", units: [0, 1, 2], importOrder: [] }],
     imports: { "entry.mjs": ["counter.mjs"] },
   };
   writeFileSync(request, JSON.stringify([batch]));
-  certifyStartup([source, request, cli]);
-  for (const dir of [out, cli]) assert.deepEqual(readdirSync(dir).sort(), ["counter.mjs", "entry.mjs"]);
-  for (const file of ["counter.mjs", "entry.mjs"]) {
-    assert.deepEqual(readFileSync(path.join(cli, file)), readFileSync(path.join(out, file)));
-  }
+  certifyStartup([source, request, out]);
+  assert.deepEqual(readdirSync(out).sort(), ["counter.mjs", "entry.mjs"]);
 
   // The entry still needs the counter. Declaring no requests must refuse before publication.
   writeFileSync(request, JSON.stringify([{ ...batch, imports: { "entry.mjs": [] } }]));

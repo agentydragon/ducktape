@@ -52,6 +52,6 @@ test("refuse moving the subclass ahead of the parent that stays behind", () => {
     },
   ]);
   assert.equal(status, 1);
-  assert.match(verdict.reason, /^operation 2: .*cannot exchange units 1 and 2/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });

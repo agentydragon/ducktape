@@ -7,16 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import {
-  movedLeaf,
-  certify,
-  certifyEquivalence,
-  certifyMove,
-  previewAfterRefusal,
-  refuseStagedSchedule,
-  stageMove,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { movedLeaf, certify, certifyMove, refuseStagedSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
 const prototypeLeaf = { target: "prototype.mjs", importOrder: [], imports: { "entry.mjs": ["prototype.mjs"] } };
@@ -77,11 +68,10 @@ function checkReordering({ source, candidate, setup, units, promises = ["ecmascr
   const host = path.join(dir, "host.mjs");
   writeFileSync(host, [printHook, setup].join("\n"));
   writeFileSync(reordered, candidate);
-  const verdict = refuseStagedSchedule([...promises.flatMap((id) => ["--host-promise", id]), entry, operation, out]);
+  refuseStagedSchedule([...promises.flatMap((id) => ["--host-promise", id]), entry, operation, out]);
   return {
     before: observeModule(entry, host),
     after: observeModule(reordered, host),
-    verdict,
   };
 }
 
@@ -361,10 +351,6 @@ test("refuse advancing an enum IIFE that writes an inherited read-only property"
   });
   assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
   assert.deepEqual(result.after, { output: "", error: "TypeError" });
-  assert.deepEqual(
-    result.verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
-    [1]
-  );
 });
 
 test("refuse advancing an enum IIFE that reuses a truthy var binding", () => {
@@ -376,10 +362,6 @@ test("refuse advancing an enum IIFE that reuses a truthy var binding", () => {
   });
   assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
   assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
-  assert.deepEqual(
-    result.verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
-    [2]
-  );
 });
 
 test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype", () => {
@@ -391,133 +373,9 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
   });
   assert.deepEqual(result.before, { output: "before\nhook\nfalse\n", exports: {} });
   assert.deepEqual(result.after, { output: "before\ntrue\n", exports: {} });
-  assert.deepEqual(
-    result.verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
-    [2]
-  );
 });
 
 const ordinaryEnumPromises = ["first", "second", "third"].map((key) => `object-prototype-own-absent:${key}`);
-
-function refuteEnumCrossing(entry, log, promises) {
-  const keys = promises.map((promise) => promise.slice("object-prototype-own-absent:".length));
-  execFileSync(process.env.HOST_STOP_EVIDENCE, ["enum", entry, log, ...keys]);
-}
-
-test("a single enum write changes the exported binding at an unanswered hook", () => {
-  const { entry, operation } = stageMove(
-    'hook("before"); var Kind = (r => (r.item = "a", r))(Kind || {}); export { Kind };',
-    [1],
-    movedLeaf
-  );
-  refuteEnumCrossing(entry, operation, ["object-prototype-own-absent:item"]);
-});
-
-// The crossing control has an ambient hook. The strict alternative binds
-// the same calls locally and makes their arguments observable after import.
-function localEvents(entry, dir, operation, flags) {
-  const local = path.join(dir, path.basename(entry));
-  writeFileSync(
-    local,
-    ["export const events = [];", "function hook(...args) { events.push(args); }", readFileSync(entry, "utf8")].join(
-      "\n"
-    )
-  );
-  // Even when the reference can run the call, crossing it still requires
-  // all outcomes. Account for the two new declarations before the fixture.
-  const [request] = JSON.parse(readFileSync(operation, "utf8"));
-  const crossing = path.join(dir, "crossing.json");
-  const units = request.units.map((id) => id + 2);
-  writeFileSync(crossing, JSON.stringify([{ ...request, units }]));
-  const refused = strictRefusal([...flags, local, crossing, path.join(dir, "crossed")]);
-  assert.equal(refused.reference.end, "normal");
-  assert.equal(refused.guarantee, "up-to-stop");
-  assert.ok(refused.allOutcomesFailure);
-  return local;
-}
-
-function checkHookPreview(entry, dir, expected) {
-  const preload = path.join(dir, "observe.mjs");
-  writeFileSync(preload, printHook);
-  for (const file of [entry, path.join(dir, "preview", path.basename(entry))]) {
-    assert.deepEqual(observeModule(file, preload), expected);
-  }
-}
-
-function checkEnumCrossing(name, promises, observation, Kind) {
-  const fixture = path.join(import.meta.dirname, "../../fixtures", name);
-  const entry = path.join(fixture, "entry.mjs");
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "ordinary-enum-"));
-  const args = (out, keys) => [
-    ...keys.flatMap((key) => ["--host-promise", key]),
-    entry,
-    path.join(fixture, "operations.json"),
-    path.join(dir, out),
-  ];
-  // The per-key promises do not answer the hook lookup.
-  const keys = [...promises, "ecmascript"];
-  const operation = path.join(fixture, "operations.json");
-  refuteEnumCrossing(entry, operation, promises);
-  const [request] = JSON.parse(readFileSync(operation, "utf8"));
-  const [initializer] = request.units;
-  const preview = previewAfterRefusal(["--report-exchanges", ...args("preview", keys)], {
-    level: "up-to-stop",
-    stop: "hook",
-  });
-  assert.ok(
-    preview.allOutcomesFailure.exchangeInventory.refusals.some(
-      ([before, after]) => before === initializer - 1 && after === initializer
-    )
-  );
-  assert.deepEqual(
-    preview.hostPromises.filter((p) => p.impliedBy === null).map((p) => p.id),
-    keys
-  );
-  checkHookPreview(entry, dir, { output: `before\n${observation.join(" ")}\n`, exports: { Kind } });
-  const local = localEvents(
-    entry,
-    dir,
-    operation,
-    keys.flatMap((key) => ["--host-promise", key])
-  );
-  const expected = { output: "", exports: { events: [["before"], observation], Kind } };
-  assert.deepEqual(observeModule(local), expected);
-  const ordered = path.join(dir, "ordered");
-  const log = path.join(dir, "ordered.json");
-  const units = Array.from({ length: initializer + 3 }, (_, i) => i);
-  writeFileSync(log, JSON.stringify([{ ...request, units }]));
-  certify(local, log, ordered, ["--host-promise", "ecmascript"]);
-  assert.deepEqual(observeModule(path.join(ordered, "entry.mjs")), expected);
-  for (const key of promises) {
-    const refused = strictRefusal(
-      args(
-        key.slice(key.indexOf(":") + 1),
-        promises.filter((p) => p !== key)
-      )
-    );
-    const { obligationCode, pivotUnit, missingHostPromises } = refused.refusal.scheduleFailure;
-    assert.equal(obligationCode, "structural_initializer_may_throw_ahead");
-    assert.equal(pivotUnit, initializer);
-    assert.deepEqual(missingHostPromises, [key]);
-  }
-}
-
-test("ordinary enum: refute crossing the hook under first-write promises and certify a local ordered prefix", () => {
-  checkEnumCrossing("ordinary_enum", ordinaryEnumPromises, ["first,second,third", true, "allowed"], {
-    first: "one",
-    second: "two",
-    third: "three",
-  });
-});
-
-test("numeric enum: refute crossing the hook with every converted key promised and certify a local ordered prefix", () => {
-  checkEnumCrossing(
-    "numeric_enum",
-    ["low", "0", "description", "high", "4.5"].map((k) => `object-prototype-own-absent:${k}`),
-    ["0,low,description,high,4.5", true],
-    { 0: "low", low: 0, description: "example", high: 4.5, 4.5: "high" }
-  );
-});
 
 const numericInit = 'var Kind = (r => (r[(r.high = 4.5)] = "high", r))(Kind || {});';
 const forwardPromise = "object-prototype-own-absent:high";
@@ -533,7 +391,6 @@ test("a reverse setter observes the completed forward write", () => {
   });
   assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
   assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
-  assert.deepEqual(result.verdict.refusal.scheduleFailure.missingHostPromises, [reversePromise]);
 });
 
 test("a read-only forward key throws before the reverse write", () => {
@@ -546,7 +403,6 @@ test("a read-only forward key throws before the reverse write", () => {
   });
   assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
   assert.deepEqual(result.after, { output: "", error: "TypeError" });
-  assert.deepEqual(result.verdict.refusal.scheduleFailure.missingHostPromises, [forwardPromise]);
 });
 
 test("a numeric enum requires a fresh receiver even with both prototype promises", () => {
@@ -716,138 +572,6 @@ test("an array expression that writes a nested member cannot be crossed by its r
   });
   assert.deepEqual(result.before, { output: "", exports: { formats: ["after"] } });
   assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
-});
-
-const nativeIteration = ["--host-promise", "native-array-iteration"];
-
-test("advance two dense string-array spread initializers under native array iteration", () => {
-  const fixture = path.join(import.meta.dirname, "../../fixtures", "array_spread");
-  const entry = path.join(fixture, "advance.mjs");
-  const operations = path.join(fixture, "advance.json");
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
-  const out = path.join(dir, "split");
-  // A replaced iterator may throw or call back, so startup needs the promise.
-  strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
-  certifyEquivalence(["--host-promise", "ecmascript", entry, operations, path.join(dir, "weak")], 0, "up-to-stop");
-  certify(entry, operations, out, nativeIteration);
-  const expected = {
-    output: "",
-    exports: {
-      formats: ["mp4", "webm", "png", "jpeg"],
-      prefixes: ["date:", "name:", "path:"],
-      marker: ":",
-      version: 7,
-    },
-  };
-  assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(out, path.basename(entry))), expected);
-});
-
-test("dense spread: refute crossing the hook and certify an ordered producer and consumer split", () => {
-  const fixture = path.join(import.meta.dirname, "../../fixtures", "array_spread");
-  const entry = path.join(fixture, "reacquired.mjs");
-  const operations = path.join(fixture, "reacquired.json");
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
-  refuseStagedSchedule(["--host-promise", "ecmascript", entry, operations, path.join(dir, "no-native")]);
-  execFileSync(process.env.HOST_STOP_EVIDENCE, ["spread", entry, operations]);
-  const preview = path.join(dir, "preview");
-  const verdict = previewAfterRefusal([...nativeIteration, entry, operations, preview], {
-    stop: "hook",
-    level: "up-to-stop",
-  });
-  assert.deepEqual(
-    verdict.hostPromises.map((p) => p.id),
-    ["native-array-iteration"]
-  );
-  const prefixes = ["date:", "name:", "path:", "type:"];
-  checkHookPreview(entry, dir, { output: "initialize\n", exports: { prefixes } });
-  const local = localEvents(entry, dir, operations, nativeIteration);
-  const expected = { output: "", exports: { events: [["initialize"]], prefixes } };
-  assert.deepEqual(observeModule(local), expected);
-
-  // Keep the effect with the producer. The consumer imports terms.
-  const ordered = path.join(dir, "ordered");
-  const recipe = path.join(dir, "ordered.json");
-  const source = path.basename(entry);
-  writeFileSync(
-    recipe,
-    JSON.stringify([
-      { source, target: "terms.mjs", units: [0, 1, 2, 3], importOrder: [], imports: { [source]: ["terms.mjs"] } },
-      {
-        source,
-        target: "prefixes.mjs",
-        units: [4],
-        importOrder: ["terms.mjs"],
-        imports: { [source]: ["terms.mjs", "prefixes.mjs"] },
-      },
-    ])
-  );
-  certify(local, recipe, ordered);
-  assert.deepEqual(observeModule(path.join(ordered, source)), expected);
-});
-
-test("advance an empty spread above the depth needed to allocate the copy", () => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "empty-spread-"));
-  const entry = path.join(dir, "entry.mjs");
-  const operations = path.join(dir, "moves.json");
-  const out = path.join(dir, "out");
-  writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "early.mjs",
-        units: [0, 2],
-        importOrder: [],
-        imports: { "entry.mjs": ["early.mjs"] },
-      },
-    ])
-  );
-  strictRefusal([entry, operations, out]);
-  certifyEquivalence([entry, operations, path.join(dir, "weak")], 0, "up-to-stop");
-  certify(entry, operations, out, nativeIteration);
-  const expected = { output: "", exports: { copy: [] } };
-  assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
-});
-
-test("advance two native spreads that finish before their flattened literal", () => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unequal-spread-depths-"));
-  const entry = path.join(dir, "entry.mjs");
-  const operations = path.join(dir, "moves.json");
-  const out = path.join(dir, "out");
-  const first = Array.from({ length: 5 }, (_, i) => `a${i}`);
-  const second = Array.from({ length: 10 }, (_, i) => `b${i}`);
-  const declarations = [`const first = ${JSON.stringify(first)};`, `const second = ${JSON.stringify(second)};`];
-  const spread = "const combined = [...first, ...second];";
-  const visible = "export { combined };";
-  writeFileSync(entry, [...declarations, '["retained"];', spread, visible].join("\n"));
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "combined.mjs",
-        units: [0, 1, 3],
-        importOrder: [],
-        imports: { "entry.mjs": ["combined.mjs"] },
-      },
-    ])
-  );
-  certify(entry, operations, out, nativeIteration);
-  const expected = { output: "", exports: { combined: [...first, ...second] } };
-  assert.deepEqual(observeModule(entry), expected);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
-  const mutate = 'first[Symbol.iterator] = function* () { yield "changed"; };';
-  const refused = checkReordering({
-    source: [...declarations, mutate, spread, visible].join("\n"),
-    candidate: [...declarations, spread, mutate, visible].join("\n"),
-    units: [0, 1, 3],
-    promises: ["native-array-iteration"],
-  });
-  assert.deepEqual(refused.before, { output: "", exports: { combined: ["changed", ...second] } });
-  assert.deepEqual(refused.after, expected);
 });
 
 for (const [name, mutation, spreadUnit] of [

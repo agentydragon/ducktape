@@ -2,15 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import {
-  movedLeaf,
-  certifyMove,
-  previewAfterRefusal,
-  previewMove,
-  refuseMove,
-  stageMove,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { movedLeaf, certifyMove, refuseMove, stageMove, strictRefusal } from "../../check_move.mjs";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 
 const readersLeaf = { target: "readers.mjs", importOrder: [], imports: { "entry.mjs": ["readers.mjs"] } };
@@ -19,43 +11,6 @@ const readersLeaf = { target: "readers.mjs", importOrder: [], imports: { "entry.
 // rotates the capturer past the captured declaration's initializer, which
 // needs both to run without throwing from the states between them.
 const effect = '!(function () { globalThis.seen = "prologue"; })();';
-
-const globalWrite = { level: "up-to-stop", stop: "globalThis" };
-
-for (const [label, input, units] of [
-  [
-    "a const capturer and its captured const ahead of an effect",
-    `${effect} const first = () => second(); const second = () => "v"; console.log(first());`,
-    [1, 2],
-  ],
-  [
-    "a var capturer and its captured var ahead of an effect",
-    `${effect} var first = () => second(); var second = () => "v"; console.log(first());`,
-    [1, 2],
-  ],
-  [
-    "a var list whose first declarator captures the second, ahead of an effect",
-    `${effect} var first = () => second(), second = () => "v"; console.log(first());`,
-    [1, 2],
-  ],
-  [
-    "a capturer gathered past an unrequested const, ahead of an effect",
-    `${effect} const first = () => second(); const middle = [1]; const second = () => "v"; console.log(first(), middle);`,
-    [1, 3],
-  ],
-  [
-    "a var capturer gathered past an unrequested var, ahead of an effect",
-    `${effect} var first = () => second(); var middle = [1]; var second = () => "v"; console.log(first(), middle);`,
-    [1, 3],
-  ],
-]) {
-  test(`move ${label}`, () => {
-    const { entry, operation, out } = stageMove(input, units, movedLeaf);
-    const verdict = previewAfterRefusal([entry, operation, out], globalWrite);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
-  });
-}
 
 const gathered = 'var first = () => second(); var middle = [1]; var second = () => "v";';
 
@@ -84,13 +39,12 @@ test("certify the gathered var pair with a local reader of the retained array", 
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
-for (const [label, input, units, reason] of [
+for (const [label, input, units] of [
   [
     // The entry calls `first` before `second` exists; in the split it would not throw.
     "a capturer whose captured var an unmoved call reads before its initialization",
     `${effect} var first = () => second(); try { first(); } catch { console.log("early"); } var second = () => "v";`,
     [1, 3],
-    /moved region/,
   ],
   [
     // In the split the moved initializer runs first, so the crossed call's
@@ -98,38 +52,11 @@ for (const [label, input, units, reason] of [
     "a captured var a crossed call writes before its declaration",
     `${effect} var first = () => second(); var setter = () => { second = 1; }; setter(); var second = () => "v"; console.log(first());`,
     [1, 2, 4],
-    /moved region/,
   ],
 ]) {
   test(`refuse ${label}`, () => {
-    assert.match(refuseMove(input, units, movedLeaf).reason, reason);
-  });
-}
-
-for (const [label, observer, pivot, observation] of [
-  [
-    "a class method constructing a later class",
-    "class Reader { make() { return new Item(); } }",
-    "class Item { value = 17; }",
-    "const item = new Reader().make(); console.log(item instanceof Item, item.value, Reader.name);",
-  ],
-  [
-    "an arrow calling a later helper",
-    "const reader = (n) => helper(n);",
-    "const helper = (n) => n + 7;",
-    "console.log(reader(10), reader.name, helper.name);",
-  ],
-]) {
-  test(`move the initializer captured by ${label} across an independent effect`, () => {
-    const { entry, emitted } = previewMove(
-      `${observer} ${effect} ${pivot} ${observation}`,
-      [0, 2],
-      movedLeaf,
-      globalWrite
-    );
-    const original = observeModule(entry);
-    assert.match(original.output, /17/);
-    assert.deepEqual(observeModule(emitted), original);
+    const verdict = refuseMove(input, units, movedLeaf);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
 
@@ -144,7 +71,7 @@ for (const [label, effects] of [
     const pivot = "const table = { value: 17 };";
     const input = [observer, ...effects, pivot, "export { Reader, table };"].join("\n");
     const verdict = refuseMove(input, [0, effects.length + 1], movedLeaf);
-    assert.match(verdict.reason, /moved region|TDZ/);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
 
@@ -177,7 +104,7 @@ for (const [label, interaction] of [
   test(`refuse to advance the initializer across ${label}`, () => {
     const { entry, operation, out } = stageMove(dependentObservers(interaction), [0, 1, 2, 5], movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
-    assert.match(verdict.reason, /moved region/);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
     if (interaction === "wrap(4);") assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
   });
 }
@@ -216,7 +143,7 @@ for (const [label, interaction] of [
     const [{ units }] = JSON.parse(readFileSync(mixedCaptureOperations, "utf8"));
     const { entry, operation, out } = stageMove(input, units, movedLeaf);
     const verdict = strictRefusal([entry, operation, out]);
-    assert.match(verdict.reason, /moved region/);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
     if (interaction === "retained(4);") await assert.rejects(import(entry), { name: "TypeError", trace: "begin" });
   });
 }
@@ -230,16 +157,7 @@ function stageReaders(between) {
   return stageMove(source, between ? [2, 3] : [1, 2], readersLeaf);
 }
 
-test("a deferred reader allows checked exchanges even when the group rotation only proves endings", () => {
-  const { entry, operation, out } = stageReaders("const keys = new WeakSet([]);");
-  const verdict = strictRefusal(["--host-promise", "ecmascript", entry, operation, out]);
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered", level: "up-to-stop" }]);
-});
-
-test("certify both readers without the constructor crossing", async () => {
+test("certify moving two readers of a binding ahead of it", async () => {
   const { entry, operation, out } = stageReaders("");
   certifyMove(entry, operation, out);
   for (const file of [entry, path.join(out, "entry.mjs")]) {

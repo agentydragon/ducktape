@@ -5,7 +5,6 @@ import Cli.Application.RunLog
 import Cli.Args
 import Cli.Reporting.Refusal
 import Cli.Reporting.Guarantee
-import Checker.Schedule.Report
 import Checker.Deployment.Request
 import Checker.FreshGlobal
 import Checker.Receipt
@@ -19,7 +18,6 @@ open Debundle.Request Debundle.Checker
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
-open CoreJS.LinkedBehavior (Strength)
 
 namespace Debundle.Cli
 
@@ -48,7 +46,7 @@ private def runOne (flagged : Flags) (args : List String)
     IO.eprintln event.compress
     (← IO.getStderr).flush
   if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
-      flagged.maxImportDepth.isSome || flagged.reportExchanges) then
+      flagged.maxImportDepth.isSome) then
     emitFinding "refusal" (Json.mkObj [("reason", .str
       "trials require --equivalence-only and an authored spec without publication or report flags")])
     emit (verdict "rejected" [("reason", .str
@@ -95,7 +93,7 @@ private def runOne (flagged : Flags) (args : List String)
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
       goal := flagged.goal,
-      reportExchanges := flagged.reportExchanges, deployment,
+      deployment,
       finding := emitFinding }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
@@ -125,24 +123,18 @@ private def runOne (flagged : Flags) (args : List String)
     let fields := fields ++ checked.fields keepGoing
     let fields := if args.head? == some "--spec-config" then
         fields ++ [("renameMembers", .bool (flagged.renames.getD false))] else fields
-    -- Each check relates its layout to the original, so the published output has the last one's strength.
     let fields := match ← reported.get with
       | none => fields
-      | some { strength, proved, reference, route, evidence, entry, startupBlocker, allOutcomesFailure } =>
-        let fields := fields ++ startupBlocker.toList.map fun b => ("startupBlocker", Json.str b)
-        fields ++ [("entry", .str entry), ("proofRoute", .str route), ("proofEvidence", .str evidence),
-          ("guarantee", .str strength.label), ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
-          reference.toList.map (fun r => ("reference", r)) ++ allOutcomesFailure.toList.map fun failure =>
-          ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
+      | some { proved, reference, entry, promised, startupBlocker } =>
+        fields ++ startupBlocker.toList.map (fun b => ("startupBlocker", Json.str b)) ++
+          [("entry", .str entry), ("guarantee", .str "all-outcomes"), ("hostPromisesUsed", .bool promised),
+            ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++ reference.toList.map (("reference", ·))
     return fields
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let level := done.preview.map (·.val)
-    let agreement := if (guarantees.goal == .equivalence) then
-        if level == some .allOutcomes then "all-budget-runs" else "observable-runs"
-      else if guarantees.goal.skipStartup then
-        if done.preview.isSome then "preview-observation" else "placement"
+    let agreement := if guarantees.goal.skipStartup then
+        if physical then "all-budget-runs" else "placement"
       else if physical then "all-budget-checkpoints" else "reference-checkpoint"
     let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name))),
       ("scope", .str scope), ("agreement", .str agreement),
@@ -151,8 +143,7 @@ private def runOne (flagged : Flags) (args : List String)
       fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
     let evidence := if strict : guarantees.goal.skipStartup = false then
         [("certificateStartup", (done.startup strict).val)]
-      else if (guarantees.goal == .equivalence) then []
-      else done.preview.toList.map fun receipt => ("previewMachineGuarantee", .str receipt.val.label)
+      else []
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     emit (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence)))
     return if refusedAny then 2 else 0
@@ -240,8 +231,8 @@ private def runOne (flagged : Flags) (args : List String)
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
         let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
-        return ⟨graph.val.checked.program, none, fun strict =>
-          ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
+        return ⟨graph.val.checked.program, nofun, fun strict =>
+          ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
@@ -283,7 +274,7 @@ private def decodeReplTry (json : Json) (snapshot : String) : Except String Repl
   return { id := .str id, spec, modules, manifest, chunks }
 
 private def replSettingsAllowed (flagged : Flags) : Bool :=
-  flagged.goal != .preview && !flagged.frameMap && !flagged.reportExchanges && !flagged.keepGoing &&
+  flagged.goal != .preview && !flagged.frameMap && !flagged.keepGoing &&
     flagged.deployment.isNone &&
     flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
     !flagged.allowCompilation && !flagged.emptyMap && flagged.maxImportDepth.isNone

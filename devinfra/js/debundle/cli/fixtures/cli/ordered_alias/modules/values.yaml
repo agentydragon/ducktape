@@ -1,6 +1,0 @@
-members:
-  - selector: { binding: { name: seed, kind: variable_declarator } }
-  - selector: { binding: { name: twin, kind: variable_declarator } }
-  - selector: { binding: { name: alias, kind: variable_declarator } }
-  - selector: { binding: { name: change, kind: function_declaration } }
-imports: []

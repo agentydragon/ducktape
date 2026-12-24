@@ -1,9 +1,0 @@
-[
-  {
-    "source": "entry.mjs",
-    "target": "kind.mjs",
-    "units": [2],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["kind.mjs"] }
-  }
-]

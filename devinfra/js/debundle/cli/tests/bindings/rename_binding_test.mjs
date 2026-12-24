@@ -114,7 +114,7 @@ test("moving and renaming an initializer preserves the first throw in another de
   writeFileSync(log, JSON.stringify([{ ...move, units: [0, 2] }, rename]));
   const bad = operations(entry, log, refused, flags);
   assert.equal(bad.status, 1, bad.stdout + bad.stderr);
-  assert.match(JSON.parse(bad.stdout).reason, /throw ahead|source order/);
+  assert.ok(JSON.parse(bad.stdout).refusal.scheduleFailure, JSON.parse(bad.stdout).reason);
   assert.equal(existsSync(refused), false);
 
   // The other deployment is also executable in CoreJS, but its source

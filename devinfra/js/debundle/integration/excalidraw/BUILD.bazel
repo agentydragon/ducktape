@@ -2,7 +2,6 @@ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
-load("//devinfra/js/debundle/cli:materialize.bzl", "lean_debundle")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library")
 
 package(default_testonly = True)
@@ -63,7 +62,6 @@ esbuild(
     splitting = True,
     target = ["es2022"],
     visibility = [
-        "//devinfra/js/debundle/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
     ],
@@ -121,74 +119,5 @@ run_binary(
     ],
     out_dirs = ["chunks"],
     tool = ":gen_inputs_bin",
-    visibility = [
-        "//devinfra/js/debundle/debug/guarantee_audit:__pkg__",
-        "//devinfra/js/debundle/integration/excalidraw/checks:__pkg__",
-    ],
-)
-
-_ACTIVE_CHUNKS = [
-    "main",
-    "editor",
-    "vendor/clsx_lib",
-    "vendor/roughjs_lib",
-    "build_environment",
-    "locale_en",
-    "locale_percentages",
-    "package_runtime",
-    "chunk-BLPUKQJE",
-]
-
-_OPERATIONS_HOST_PROMISES = [
-    "ecmascript",
-    "import-meta-absent-env",
-    "window-startup",
-    "typeof-require-undefined",
-    "typeof-undefined:DO_NOT_EXPORT_CRC",
-    "typeof-undefined:Buffer",
-    "window-property-undefined:EXCALIDRAW_EXPORT_SOURCE",
-    "typeof-undefined:global",
-    "typeof-undefined:define",
-    "typeof-undefined:__REACT_DEVTOOLS_GLOBAL_HOOK__",
-]
-
-_OPERATIONS_MODULES = glob(["spec/modules/**/*.yaml"])
-
-_OPERATIONS_VISIBILITY = ["//devinfra/js/debundle/integration/excalidraw/checks:__pkg__"]
-
-lean_debundle(
-    name = "operations_split",
-    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
-    deployment = "spec/deployment.json",
-    entry_path = "main.js",
-    host_promises = _OPERATIONS_HOST_PROMISES,
-    modules = _OPERATIONS_MODULES,
-    modules_root = "spec/modules",
-    rename_members = True,
-    report = "operations_report.json",
-    source_aliases = "js-files.txt",
-    source_tree = ":bundle",
-    spec_config = "config.yaml",
-    # Remove when the authored split passes the strict publication test.
-    tags = ["manual"],
-    visibility = _OPERATIONS_VISIBILITY,
-)
-
-# The browser comparison exercises the authored placement while the exact
-# checker and page model are extended to certify the full split.
-lean_debundle(
-    name = "operations_placement_preview",
-    testonly = True,
-    chunk_modules = {chunk: chunk + ".js" for chunk in _ACTIVE_CHUNKS},
-    entry_path = "main.js",
-    host_promises = _OPERATIONS_HOST_PROMISES,
-    modules = _OPERATIONS_MODULES,
-    modules_root = "spec/modules",
-    placement_only = True,
-    rename_members = True,
-    report = "operations_placement_preview.json",
-    source_aliases = "js-files.txt",
-    source_tree = ":bundle",
-    spec_config = "config.yaml",
-    visibility = _OPERATIONS_VISIBILITY,
+    visibility = ["//devinfra/js/debundle/integration/excalidraw/checks:__pkg__"],
 )

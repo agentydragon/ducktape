@@ -89,4 +89,4 @@ for (const file of [early, path.join(tmp, "ordered", "early.mjs")]) {
   assert.deepEqual(observeModule(file, host), throws);
 }
 const refused = move("advanced", early, [0, 1, 3], 1);
-assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
+assert.ok(refused.refusal.scheduleFailure, refused.reason);

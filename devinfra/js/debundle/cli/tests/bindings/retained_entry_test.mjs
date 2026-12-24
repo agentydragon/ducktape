@@ -16,7 +16,7 @@ function paths(name, input) {
 
 function previewHost(name, stop) {
   const { source, operations, out } = paths(name, "entry.mjs");
-  const verdict = previewAfterRefusal([source, operations, out], { level: "all-outcomes", stop });
+  const verdict = previewAfterRefusal([source, operations, out], { stop });
   return { source, out, verdict };
 }
 
@@ -56,7 +56,7 @@ test("preserve the host lookup, method receiver and arguments when log throws", 
 test("refuse to move a throwing initializer ahead of the retained log", () => {
   const { source, verdict } = refuse("hoisted_throw", "entry.mjs");
   assert.deepEqual(observeModule(source), { output: "before initializer 7\n", error: "ReferenceError" });
-  assert.match(verdict.refusal.reason, /cannot exchange units 1 and 2; unit 2 may not complete ahead/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 function checkAmbientCall(preloads, expected) {

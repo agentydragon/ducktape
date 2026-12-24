@@ -59,8 +59,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let basic := page base {}
   if (basic.observeRef (.property "window" slot) basic.init).isSome then
     throw (IO.userError "registry slot already belongs to the page")
-  let original ← IO.ofExcept graph.originalLink
-  let baseline := original.link.forWorld basic []
+  let baseline := graph.originalLink.forWorld basic []
   let schedule := unitsOf baseline.linked
   let stopped := machineTrace referenceFuel 0 schedule baseline.ready
   let report ← IO.ofExcept (graph.reportTrace schedule stopped)
@@ -75,7 +74,7 @@ def probe (base slot : String) (graph : GraphState) : IO Json := do
   let #[site] := sites.filter (·.unit == source.ordinal.toNat) | throw (IO.userError "expected one constructor site")
   let location := s!"{base}{source.module}:{site.line}:{site.column}"
   let w := world base slot location
-  let link := original.link.forWorld w []
+  let link := graph.originalLink.forWorld w []
   let units := unitsOf link.linked
   let .ok () ready := prepare link.ready | throw (IO.userError "could not initialize capture world")
   let count := setup + 1

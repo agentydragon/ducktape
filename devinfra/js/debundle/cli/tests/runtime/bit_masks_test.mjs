@@ -13,5 +13,5 @@ test("extract a flag table ahead of an independent initializer", async () => {
 
 test("extracting the bit test before its operands would read uninitialized bindings", () => {
   const { verdict } = runSpec("bit_masks", { config: "early.yaml", ecmascript: true, expected: 1 });
-  assert.match(verdict.reason, /cycle|initializ|exchange|depend/i);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

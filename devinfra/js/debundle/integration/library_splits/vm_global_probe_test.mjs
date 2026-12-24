@@ -185,7 +185,7 @@ for (const [name, units] of [
   } else {
     assert.equal(run.status, 1);
     assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }

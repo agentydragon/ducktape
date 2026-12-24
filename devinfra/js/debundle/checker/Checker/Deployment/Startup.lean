@@ -4,13 +4,11 @@ import Checker.ExecutionBudget
 public import Checker.Deployment.Basic
 public import Checker.Graph.Trace
 public import Checker.Reference
-public import Checker.Startup.Transfer
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.ShowVal
 public import EsmSplit.CoreJS.Equivalence.SyntaxMatch
 
 public section
-
 
 namespace Debundle.Checker
 
@@ -104,75 +102,21 @@ private def traceStopText : GraphTraceStop → String
   | .fuel => "evaluation fuel exhausted"
   | .violated promise => s!"violated {promise}"
 
-/-- A preview may retain the source alone. A strict report also checked the
-schedule at the same display and fuel, before draining the source jobs. -/
-structure DeploymentSource (ps : List HostPromise) (p q : Program) (d : Display) (w : World)
-    extends ReferenceExecution ps p d w referenceFuel where
-  checkpoint : Option (PLift (beforeJobs w d referenceFuel p = beforeJobs w d referenceFuel q)) := none
-
-/-- Only an ordinary selection supplies the equality of worlds needed to
-reuse the report's schedule. A sealed spread run cannot supply it. -/
-def ReferenceRunResult.deploymentSource? {p q ps base d} {link : CheckedLink p World.probe []}
-    (result : ReferenceRunResult link ps base d referenceFuel) (preview : Bool)
-    (checked : preview = false → StartupAt ps p q d (ReferenceRun.select link ps base).1 referenceFuel) :
-    Option (DeploymentSource ps p q d ((HostPromise.premisesFor ps).startupWorld base)) :=
-  match retained : result.startupExecution with
-  | none => none
-  | some execution =>
-    some ⟨execution, if strict : preview = false then
-      some ⟨by
-        rw [← result.ordinary (by simp [retained])]
-        exact (checked strict).checkpoint⟩
-    else none⟩
-
-/-- Establish the source's completed result for the installed candidate, in
-the same world and display and at the same budget. A family or ordered links
-transfer it directly. An observation proof equates normal endings at some
-budget, so the candidate must also complete at this one. -/
-def CheckedSchedule.completeCandidate (layout : CheckedSchedule ps p q) (hw : HostPromise.Worlds ps w)
-    (split : CheckedLink q w d) (stopText : LinkedUnit → GraphTraceStop → Except String String)
-    (completed : Machine.runProgram w d referenceFuel p = .ok () final) :
-    Except String (PLift (Machine.runProgram w d referenceFuel q = .ok () final)) :=
-  let transfer (same : beforeJobs w d referenceFuel p = beforeJobs w d referenceFuel q) :=
-    PLift.up ((MachineCheckpoint.transfer same).symm.trans completed)
-  match layout.proof with
-  | .behavioral (.observation _ same) =>
-    match traceStartup split referenceFuel with
-    | .normal _ _ ran => .ok ⟨by
-        have ended := (same.1 w hw d final).mp ⟨_, completed, nofun⟩
-        cases ended.unique ⟨_, ran, nofun⟩
-        exact ran⟩
-    | .stopped _ unit stop => do throw (← stopText unit stop)
-    | .drain stop => throw s!"candidate job drain did not complete normally: {traceStopText stop}"
-  | .ordered saved =>
-    match saved.before? layout.pair referenceFuel with
-    | some ⟨same⟩ => .ok (transfer (same w d))
-    | none => throw "cannot transfer startup: ordered layout has no machine proof"
-  | _ =>
-    match layout.checkedFor? with
-    | some ⟨family⟩ => .ok (transfer (family.before w hw d referenceFuel))
-    | none => throw "cannot transfer startup: unresolved entry exports"
-
 /-- Certify one fully lowered output in a particular deployment. The
 completed source and transfer must cover the same two installed programs.
-Check replay consumption, reinstallation and both sets of sites even when
-the report already transferred startup. -/
+Check replay consumption, reinstallation and both sets of sites as well. -/
 def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowDeployment)
-    (reused : Option (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
-      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := none)
-    (preview : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds state.promises)
-      state.installed state.layout.installed)) := none) :
+    (reused : Option (ReferenceExecution state.promises state.installed state.startupDisplay
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world) referenceFuel) := none) :
     Except String (DeploymentStartup state.promises deployment state.installed
       state.checked.program state.templates state.startupDisplay) := do
   if state.parts.any (·.standIn) then
     throw "deployment startup requires a fully lowered graph"
   let premises := HostPromise.premisesFor state.promises
   let world := premises.startupWorld deployment.world
-  let original ← state.originalLink
-  let link := original.link.forWorld world state.startupDisplay
-  let executionResult : Except String (DeploymentSource state.promises state.installed state.layout.installed
-      state.startupDisplay world) := match reused with
-    | some execution => .ok execution
+  let link := state.originalLink.forWorld world state.startupDisplay
+  let execution : ReferenceExecution state.promises state.installed state.startupDisplay world referenceFuel ← match reused with
+    | some execution => pure execution
     | none => do
       let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld deployment.world)
         link.ready state.promises
@@ -182,8 +126,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
         throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
       | .drain _ => throw "deployment job drain did not complete normally"
       | .normal units final completed =>
-        return { toReferenceExecution := ⟨evidence.admitted, units, final, completed⟩ }
-  let execution ← executionResult
+        pure ⟨evidence.admitted, units, final, completed⟩
   let originalSites ← collectionSites premises (unitsOf link.linked)
   checkConsumed deployment.replay execution.final.world.state
   match installed : LinkedInput.installTemplates state.checked.program state.templates with
@@ -191,20 +134,9 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
   | .ok candidate =>
     let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
       throw "published layout differs from the checked installed program"
-    let saved ← state.layout.link
-    let split := saved.forWorld world state.startupDisplay
-    let candidateSites ← collectionSites premises (unitsOf split.linked)
-    let ⟨final⟩ : PLift (Machine.runProgram world state.startupDisplay referenceFuel state.layout.installed =
-        .ok () execution.final) ← match execution.checkpoint, preview with
-      | some ⟨same⟩, _ => pure ⟨(MachineCheckpoint.transfer same).symm.trans execution.completed⟩
-      | none, some ⟨family⟩ => pure ⟨(MachineCheckpoint.transfer
-          (family.before world execution.admitted state.startupDisplay referenceFuel)).symm.trans execution.completed⟩
-      | none, none =>
-        CheckedSchedule.completeCandidate ⟨⟨original.link, saved⟩, state.layout.proof⟩ execution.admitted split
-          (fun unit stop => do
-            let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
-            return s!"candidate startup did not complete normally at {source.module}#{source.ordinal.toNat}: {traceStopText stop}")
-          execution.completed
+    let candidateSites ← collectionSites premises (unitsOf state.layout.link.linked)
+    have final := (state.layout.certified.runs execution.admitted state.startupDisplay referenceFuel).symm.trans
+      execution.completed
     let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
     let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
       let source ← state.locateUnitSource (GraphUnitId.ofNat id)
@@ -221,21 +153,19 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
 /-- Keep a wall-clock bound on deployment startup, including when the reference
 execution spends its fuel within a single deeply nested unit. -/
 def GraphState.boundedDeploymentStartup (s : GraphState) (d : WindowDeployment) (budgetMs : UInt32)
-    (reused : Option (DeploymentSource s.promises s.installed s.layout.installed s.startupDisplay
-      ((HostPromise.premisesFor s.promises).startupWorld d.world)) := none)
-    (preview : Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds s.promises)
-      s.installed s.layout.installed)) := none) :
+    (reused : Option (ReferenceExecution s.promises s.installed s.startupDisplay
+      ((HostPromise.premisesFor s.promises).startupWorld d.world) referenceFuel) := none) :
     IO (DeploymentStartup s.promises d s.installed
       s.checked.program s.templates s.startupDisplay) := do
-  match ← withinBudget budgetMs (fun _ => s.checkDeploymentStartup d reused preview) with
+  match ← withinBudget budgetMs (fun _ => s.checkDeploymentStartup d reused) with
   | some finished => IO.ofExcept finished
   | none => throw (IO.userError "deployment startup exceeded its wall-clock budget")
 
 /-- The successful production check used the installed layout, and the
 checked graph contributes no stand-in modules to readback. An individual
 declaration or function body can still delegate to the world. -/
-theorem GraphState.checkDeploymentStartup_fullLayout {state : GraphState} {deployment startup reused preview}
-    (accepted : state.checkDeploymentStartup deployment reused preview = .ok startup) :
+theorem GraphState.checkDeploymentStartup_fullLayout {state : GraphState} {deployment startup reused}
+    (accepted : state.checkDeploymentStartup deployment reused = .ok startup) :
     (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] ∧
       startup.candidate = state.layout.installed := by
   simp only [GraphState.checkDeploymentStartup, bind, Except.bind, pure, Except.pure] at accepted

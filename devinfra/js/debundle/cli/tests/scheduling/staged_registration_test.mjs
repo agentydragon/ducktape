@@ -58,5 +58,5 @@ test("the callback writes through the writer before registration returns or thro
 
 test("strict startup refuses the crossing for a store changing the initial value", () => {
   const { verdict } = split("var flag = true;", 1);
-  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

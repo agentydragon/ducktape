@@ -58,15 +58,8 @@ test("one successful startup misses a write moved ahead of callback registration
   const { out, verdict } = split("split", inOrder, 0);
   assert.equal(verdict.guarantee, "all-outcomes");
   const refused = split("refused", earlyWrite, 1);
-  const { movedUnits, crossedUnits } = refused.verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    movedUnits.map((unit) => unit.candidate.module),
-    ["advance.mjs"]
-  );
-  assert.deepEqual(
-    crossedUnits.map((unit) => unit.candidate.module),
-    ["register.mjs"]
-  );
+  const { units } = refused.verdict.refusal.scheduleFailure;
+  assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["advance.mjs", "register.mjs"].toSorted());
 
   // Run the refused order using the actual emitted workers. Only the entry's bare imports change.
   const mutant = path.join(tmp, "mutant");
@@ -98,15 +91,8 @@ test("reentry before let initialization throws through the same retained reader"
   const { out, verdict } = transform("tdz", "tdz.mjs", [move], 0);
   assert.equal(verdict.guarantee, "all-outcomes");
   const refused = transform("early", "tdz.mjs", [{ ...move, units: [1, 3], importOrder: [] }], 1);
-  const { movedUnits, crossedUnits } = refused.verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    movedUnits.map((unit) => unit.candidate.module),
-    ["reader.mjs"]
-  );
-  assert.deepEqual(
-    crossedUnits.map((unit) => unit.candidate.module),
-    ["tdz.mjs"]
-  );
+  const { units } = refused.verdict.refusal.scheduleFailure;
+  assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["reader.mjs", "tdz.mjs"].toSorted());
 
   // Advance only the let in the emitted worker. A later delivery alone misses the change.
   const mutant = path.join(tmp, "early-let");
@@ -150,14 +136,10 @@ test("two retained slots expose the middle write even when every callback return
   assert.equal(verdict.guarantee, "all-outcomes");
   const reversed = ["save-second.mjs", "save-first.mjs"];
   const refused = build("reversed", reversed, 1);
-  const { movedUnits, crossedUnits } = refused.verdict.refusal.scheduleFailure;
+  const { units } = refused.verdict.refusal.scheduleFailure;
   assert.deepEqual(
-    movedUnits.map((unit) => unit.candidate.module),
-    ["save-second.mjs"]
-  );
-  assert.deepEqual(
-    crossedUnits.map((unit) => unit.candidate.module),
-    ["save-first.mjs"]
+    units.map((unit) => unit.candidate.module).toSorted(),
+    ["save-second.mjs", "save-first.mjs"].toSorted()
   );
 
   async function start(tree, order) {

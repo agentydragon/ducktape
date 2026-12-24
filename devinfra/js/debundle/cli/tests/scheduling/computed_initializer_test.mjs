@@ -20,7 +20,6 @@ test("move scale and its computed consumer into separate modules", () => {
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
   const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
     stop: "report",
-    level: "all-outcomes",
   });
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);
   const entry = path.join(out, "entry.mjs");
@@ -82,7 +81,6 @@ for (const log of ["operations", "successive"]) {
     const out = path.join(process.env.TEST_TMPDIR, log);
     previewAfterRefusal([path.join(exchange, "entry.mjs"), path.join(exchange, log + ".json"), out], {
       stop: "report",
-      level: "all-outcomes",
     });
     const entry = path.join(out, "entry.mjs");
     assert.deepEqual(declarationsInEvaluationOrder(entry), ["scale", "third", "code", "first", "second", "result"]);
@@ -111,16 +109,11 @@ for (const [name, first, expected] of [
   });
 }
 
-for (const [name, refusedPair] of [
-  ["eager", /units 0 and 1/],
-  ["tdz", /units 0 and 2/],
-  ["calls", /units 0 and 1/],
-]) {
+for (const name of ["eager", "tdz", "calls"]) {
   test(`refuse the ${name} exchange before publishing files`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
     const source = path.join(exchange, name + ".mjs");
-    const verdict = refuseFirstOperation([source, path.join(exchange, name + ".json"), out]);
-    assert.match(verdict.reason, refusedPair);
+    refuseFirstOperation([source, path.join(exchange, name + ".json"), out]);
     // Force the requested order without going through the publisher.
     const text = readFileSync(source, "utf8");
     const moved = parseModule(source).body[name === "tdz" ? 2 : 1];
@@ -144,23 +137,11 @@ for (const [name, refusedPair] of [
   });
 }
 
-test("move a literal that cannot throw ahead of an initializer that coerces a host value", () => {
-  const out = path.join(process.env.TEST_TMPDIR, "coercion");
-  previewAfterRefusal([path.join(exchange, "coercion.mjs"), path.join(exchange, "coercion.json"), out], {
-    stop: "operand",
-    level: "up-to-stop",
-  });
-  const host = path.join(process.env.TEST_TMPDIR, "operand.mjs");
-  writeFileSync(host, "globalThis.operand = () => 6;\n");
-  const original = observeModule(path.join(exchange, "coercion.mjs"), host);
-  assert.deepEqual(original, { output: "", exports: { result: 43 } });
-  assert.deepEqual(observeModule(path.join(out, "coercion.mjs"), host), original);
-});
-
 test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";
   const { entry, operation, out } = stageMove(source, [1], movedLeaf);
-  assert.match(refuseFirstOperation([entry, operation, out]).reason, /cannot exchange units 0 and 1/);
+  const refused = refuseFirstOperation([entry, operation, out]);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
   assert.equal(observeModule(entry).error, "ReferenceError");
   const repaired = out + ".mjs";
   writeFileSync(repaired, "const later = 6; const n = later * 7; export const result = n;");

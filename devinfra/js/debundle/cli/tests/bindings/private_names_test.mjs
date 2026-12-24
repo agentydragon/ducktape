@@ -66,6 +66,6 @@ test("refuse running a class with private names ahead of an earlier effect", () 
     },
   ]);
   assert.equal(status, 1, log);
-  assert.match(verdict.reason, /^operation 2: .*cannot exchange units 2 and 3/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });

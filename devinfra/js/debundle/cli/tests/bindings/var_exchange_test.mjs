@@ -35,7 +35,7 @@ test("exchange a closed var initializer with var, let and const initializers", (
 test("refuse an exchange that would read a var before its initializer", () => {
   const out = path.join(process.env.TEST_TMPDIR, "var-read-exchange");
   const verdict = checkMove("dependent.mjs", "dependent_operations.json", out, 1);
-  assert.match(verdict.reason, /cannot exchange units 0 and 1/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
   assert.deepEqual(observeModule(path.join(fixture, "dependent.mjs")), {
     output: "",

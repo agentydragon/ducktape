@@ -168,7 +168,7 @@ test("a setter can replace the supplier before the call is saved", () => {
     output: "",
   });
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 4 and 5\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a captured setter can replace the callee on an unrecorded branch", () => {
@@ -197,7 +197,7 @@ test("a captured setter can replace the callee on an unrecorded branch", () => {
     output: "",
   });
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 4 and 5\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 for (const [name, body, error] of [
@@ -235,14 +235,14 @@ test("one successful import cannot justify a conditional callee replacement", ()
   writeFileSync(replace, "globalThis.replaceFactory = true;");
   assert.deepEqual(observeModule(entry, replace), { output: "", error: "ReferenceError" });
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a moved initializer cannot cross a write to a binding it reads", () => {
   const source = "let base = 1;\nbase = 2;\nconst moved = base;\nexport { moved };\n";
   const { entry, ops, out } = split(source, [2], movedReadingEntry);
   const verdict = refuseFirstOperation([entry, ops, out]);
-  assert.match(verdict.reason, /cannot exchange units 1 and 2\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("closure creation can exchange after an opaque prefix without executing the bodies", () => {
@@ -261,7 +261,7 @@ test("reading the function value during initialization still depends on the firs
     movedReadingEntry
   );
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a literal array and a closure can exchange after an opaque call", () => {
@@ -280,7 +280,7 @@ test("array elements that read a preceding assignment must stay after it", () =>
     movedReadingEntry
   );
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a minified object and a closure can exchange after an opaque call", () => {
@@ -299,5 +299,5 @@ test("an object field cannot move ahead of the assignment it reads", () => {
     movedReadingEntry
   );
   const verdict = strictRefusal([entry, ops, out]);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2\b/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

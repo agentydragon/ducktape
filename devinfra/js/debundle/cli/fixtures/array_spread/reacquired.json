@@ -1,9 +1,0 @@
-[
-  {
-    "source": "reacquired.mjs",
-    "target": "prefixes.mjs",
-    "units": [1, 2],
-    "importOrder": [],
-    "imports": { "reacquired.mjs": ["prefixes.mjs"] }
-  }
-]
