@@ -40,10 +40,6 @@ ts_library(
     name = "cache_probe",
     srcs = ["cache_probe.ts"],
     tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/history_service/api/history:history_service_pb",
-    ],
 )
 
 vite_script(

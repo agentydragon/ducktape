@@ -1,4 +1,4 @@
-"""Real Go app processes and an external HTTP gate holding browser replay bytes."""
+"""Real Go app processes and an external HTTP gate holding the frames a browser follows History with."""
 
 import asyncio
 import json
@@ -40,7 +40,7 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.history_service.client import HistoryServiceClient
+from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -457,10 +457,10 @@ async def oidc_provider(
 
 
 class BrowserProxy:
-    """Forward real app HTTP bytes; hold selected Electric chunks at the test's delivery fence."""
+    """Forward real app HTTP bytes; hold FollowSession frames past the test's delivery fence."""
 
-    def __init__(self, client: httpx.AsyncClient, history: HistoryServiceClient, gate: ReplayGate | None) -> None:
-        self.client, self.history, self.gate = client, history, gate
+    def __init__(self, client: httpx.AsyncClient, gate: ReplayGate | None) -> None:
+        self.client, self.gate = client, gate
         self.trace_path = undeclared_outputs_dir() / f"browser-proxy-{uuid4().hex}.jsonl"
 
     def _record(self, request_id: str, path: str, phase: str, status: int | None = None) -> None:
@@ -540,16 +540,16 @@ class BrowserProxy:
             streaming = response.headers.get("content-type", "").startswith(
                 ("text/event-stream", "application/connect+json", "application/connect+proto")
             )
-            selected = self.gate is not None and path.endswith("/sync/entities")
+            selected = self.gate is not None and path.endswith("/HistoryService/FollowSession")
             started = False
             if streaming and not selected:
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
                 started = True
-            async for chunk in response.aiter_raw() if streaming else _whole_body(response):
+            chunks = response.aiter_raw() if streaming else _whole_body(response)
+            async for chunk in _envelopes(chunks) if selected else chunks:
                 if selected:
                     assert self.gate is not None
-                    summary = await self.history.get_session_summary(path.split("/")[2])
-                    cursor = summary.folded_through
+                    cursor = _covered_through(chunk)
                     if cursor > self.gate.after_cursor and await self.gate.hold(cursor) is ReplayAction.DISCONNECT:
                         if not started:
                             await send({"type": "http.response.start", "status": 503, "headers": []})
@@ -562,6 +562,26 @@ class BrowserProxy:
             if not started:
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+
+async def _envelopes(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """Regroup a Connect stream's bytes into its enveloped messages: a flags byte, a 4-byte length, the message."""
+    buffer = bytearray()
+    async for chunk in chunks:
+        buffer.extend(chunk)
+        while len(buffer) >= 5 and len(buffer) >= 5 + (length := int.from_bytes(buffer[1:5])):
+            yield bytes(buffer[: 5 + length])
+            del buffer[: 5 + length]
+    assert not buffer, f"Connect stream ended inside an envelope: {bytes(buffer[:5])!r}"
+
+
+def _covered_through(envelope: bytes) -> int:
+    """The cursor a FollowSession envelope brings the browser through; zero for the end of the stream."""
+    end_of_stream = 0x02
+    if envelope[0] & end_of_stream:
+        return 0
+    assert envelope[0] == 0, f"compressed FollowSession envelope: {envelope[:5]!r}"
+    return history_service_pb2.FollowSessionResponse.FromString(envelope[5:]).through_cursor
 
 
 async def _disconnected(receive: Receive) -> None:
@@ -695,7 +715,7 @@ async def app_process(
                 if browser_login or app.gate is not None:
                     async with (
                         httpx.AsyncClient(base_url=app.url, timeout=65) as upstream,
-                        serve_app_in_loop(BrowserProxy(upstream, history.reader, app.gate)) as proxy,
+                        serve_app_in_loop(BrowserProxy(upstream, app.gate)) as proxy,
                     ):
                         app.url = proxy
                         yield app
