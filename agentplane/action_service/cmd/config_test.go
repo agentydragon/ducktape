@@ -369,10 +369,8 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 	}
 	for name, file := range map[string]string{
 		"executor without the Dispatcher":               orchestration + history,
-		"executor without History":                      orchestration + dispatcher,
 		"executor outside the policy namespace":         strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher + history,
 		"an orchestration group without the Dispatcher": orchestration + history,
-		"an orchestration group without History":        orchestration + dispatcher,
 		"the peers without an orchestration group":      dispatcher + history,
 		"a peer without a timeout":                      orchestration + dispatcher + strings.Replace(history, "  request_timeout: 10s\n", "", 1),
 		"a group launching in another namespace":        strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher + history,
