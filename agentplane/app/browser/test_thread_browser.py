@@ -386,10 +386,12 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     assert max(abs(error) for error in remembered) <= 2, remembered
 
 
+def cache_probe() -> Path:
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
+
+
 async def install_cache_probe(page: Page) -> None:
-    await page.add_init_script(
-        path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/bundled/cache_probe.js"
-    )
+    await page.add_init_script(path=cache_probe())
 
 
 async def wait_until_cached(page: Page, thread: str, through: int) -> None:
@@ -1811,6 +1813,9 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         # from Dispatcher.
         await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
         await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_have_count(1)
+        # The reload shows the thread from the Events this browser saved, up to the held admission.
+        await page.add_script_tag(path=cache_probe())
+        await wait_until_cached(page, str(thread.id), admission.cursor - 1)
 
         # Reload reads the durable Dispatch while History replay is still held.
         async with page.expect_response(DISPATCHER + "GetDispatch") as checked:
