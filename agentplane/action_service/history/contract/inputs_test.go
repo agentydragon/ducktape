@@ -20,12 +20,10 @@ func TestHistoryInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 		t.Fatalf("history group = %q", GroupHistory)
 	}
 	actions := inputs.HistoryActions()
-	if got, want := slices.Sorted(maps.Keys(actions)), []string{"get_session_summary", "list_session_turns", "read_session_events", "read_turns", "wait_for_turn"}; !reflect.DeepEqual(got, want) {
+	if got, want := slices.Sorted(maps.Keys(actions)), []string{"get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history actions = %v, want %v", got, want)
 	}
 	executortest.AssertProperties(t, inputs.GetSessionSummary.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
-	executortest.AssertProperties(t, inputs.ReadTurns.Definition().InputSchema,
-		[]string{"count", "page_cursor", "session_id"}, []string{"count", "session_id"})
 	executortest.AssertProperties(t, inputs.WaitForTurn.Definition().InputSchema,
 		[]string{"after_cursor", "session_id", "wait_seconds"}, []string{"session_id", "wait_seconds"})
 	executortest.AssertProperties(t, inputs.ReadSessionEvents.Definition().InputSchema,

@@ -1,4 +1,4 @@
-package sessionclient
+package history
 
 import (
 	"context"

@@ -3,7 +3,6 @@ package history_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -224,76 +223,6 @@ func TestHistoryReadRefusesArgumentsThatAreNotOneHistoryRequest(t *testing.T) {
 	}
 }
 
-func TestReadTurnsReturnsPartialTurnsAndSanitizedHistoryError(t *testing.T) {
-	const historyTail = uint64(1003)
-	backend := &serviceexectest.RecordingBackend{T: t}
-	backend.ReadEvents = func(request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
-		if request.GetAfterCursor() == 1000 {
-			return nil, status.Error(codes.Unavailable, "private history detail")
-		}
-		response := &historypb.ReadSessionEventsResponse{LastCursor: historyTail}
-		for cursor := request.GetAfterCursor() + 1; cursor <= historyTail && uint32(len(response.Entries)) < request.GetLimit(); cursor++ {
-			var observation *eventpb.Event
-			switch cursor {
-			case 1:
-				observation = &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "first-turn"}}}
-			case 2:
-				observation = &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
-					TurnId: "first-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED,
-				}}}
-			case 3:
-				observation = &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "partial-turn"}}}
-			case historyTail:
-				observation = &eventpb.Event{Observation: &eventpb.Event_TurnCompleted{TurnCompleted: &eventpb.TurnCompleted{
-					TurnId: "partial-turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED,
-				}}}
-			default:
-				observation = &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
-					ItemId: fmt.Sprintf("tool-%d", cursor), Kind: eventpb.ItemKind_ITEM_KIND_TOOL_CALL, ToolName: "exec",
-				}}}
-			}
-			response.Entries = append(response.Entries, &eventlogpb.EventEntry{Cursor: cursor, Event: observation})
-		}
-		return response, nil
-	}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
-	turnRequest := requestFor(historycontract.ActionReadTurns, map[string]any{"session_id": serviceexectest.SessionID, "count": 2})
-	turnRequest.Action.Group = historycontract.GroupHistory
-	outcome, err := executor.Attempt(t.Context(), turnRequest)
-	if err != nil || outcome.State != store.ExecutionSucceeded {
-		t.Fatalf("outcome=%+v error=%v", outcome, err)
-	}
-	var result struct {
-		Turns []struct {
-			TurnID    string `json:"turn_id"`
-			ToolCalls []struct {
-				Name string `json:"name"`
-			} `json:"tool_calls"`
-			Status *string `json:"status"`
-		} `json:"turns"`
-		ThroughCursor string `json:"through_cursor"`
-		NextCursor    string `json:"next_cursor"`
-		Error         struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(outcome.Result, &result); err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Turns) != 2 || result.Turns[0].TurnID != "first-turn" || result.Turns[0].Status == nil ||
-		*result.Turns[0].Status != eventpb.TurnStatus_TURN_STATUS_COMPLETED.String() {
-		t.Fatalf("completed turn facts = %+v", result.Turns)
-	}
-	if result.Turns[1].TurnID != "partial-turn" || result.Turns[1].Status != nil || len(result.Turns[1].ToolCalls) != 997 {
-		t.Fatalf("partial turn facts were lost or finalized: id=%q status=%v tool_calls=%d", result.Turns[1].TurnID, result.Turns[1].Status, len(result.Turns[1].ToolCalls))
-	}
-	if result.ThroughCursor != "1000" || result.NextCursor == "" || result.Error.Code != codes.Unavailable.String() ||
-		result.Error.Message != "service unavailable" {
-		t.Fatalf("partial History page = %+v", result)
-	}
-}
-
 func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
 		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
@@ -392,7 +321,7 @@ func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := slices.Sorted(maps.Keys(executor.Actions()))
-	if want := []string{"get_session_summary", "list_session_turns", "read_session_events", "read_turns", "wait_for_turn"}; !slices.Equal(got, want) {
+	if want := []string{"get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {

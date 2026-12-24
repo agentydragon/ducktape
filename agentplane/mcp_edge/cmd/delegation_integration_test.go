@@ -62,7 +62,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			settings["action_groups"] = map[string]any{
 				"environments": group("EXECUTOR_KIND_ENVIRONMENTS", "Environments", "list", "get"),
 				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
-				"history":      group("EXECUTOR_KIND_HISTORY", "History", "read_turns", "wait_for_turn"),
+				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns", "wait_for_turn"),
 			}
 			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
 			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
@@ -85,7 +85,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	}
 	for _, name := range []string{
 		"sessions__submit_input", "sessions__get_session", "sessions__get_dispatch",
-		"sessions__cancel_input", "sessions__interrupt_turn", "history__read_turns", "history__wait_for_turn",
+		"sessions__cancel_input", "sessions__interrupt_turn", "history__list_session_turns", "history__wait_for_turn",
 	} {
 		if toolListed(catalog.Tools, name) {
 			t.Fatalf("ungranted tool %q in %v", name, toolNames(catalog.Tools))

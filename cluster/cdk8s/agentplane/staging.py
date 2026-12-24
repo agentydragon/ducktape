@@ -193,7 +193,7 @@ _CALLER_ACTIONS = {
         "submit_input",
     ],
     "threads": ["read_thread", "read_message", "post_message", "edit_message"],
-    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+    "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
 }
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 

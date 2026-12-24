@@ -56,7 +56,6 @@ COMPACT_SCOPED_READS = {
     "tana.list_tags": ("Product workspace and linked workspaces",),
     "sessions.get_session": (EXAMPLE_SESSION,),
     "sessions.list_sessions": ("Up to 20 Sessions",),
-    "history.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
     "history.list_session_turns": (EXAMPLE_SESSION, "Up to 20 turns before turn turn-9"),
     "history.wait_for_turn": (EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"),
     "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),

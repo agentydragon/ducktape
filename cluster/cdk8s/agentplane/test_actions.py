@@ -286,8 +286,8 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
     assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
         "get_session_summary",
+        "list_session_turns",
         "read_session_events",
-        "read_turns",
         "wait_for_turn",
     }
     dispatcher = runner_gateway.sessions_service(namespace)
