@@ -188,3 +188,25 @@ test("both factories escape the same computed-key record and arrays", async () =
   first.last.push(31);
   assert.deepEqual(second.last, [29, 31]);
 });
+
+test("a record crosses three empty collections under a second host promise", async () => {
+  const { importOutput } = runSpec("initialization_collections", {
+    ecmascript: true,
+    flags: ["--host-promise", "typeof-require-undefined"],
+    preview: { level: "up-to-stop" },
+  });
+  const { first, second, third, record } = await importOutput();
+  assert.ok(first instanceof WeakMap);
+  assert.deepEqual([[...second], [...third], record], [[], [], { size: 2 }]);
+});
+
+for (const [entry, reads] of [
+  ["shadowed.mjs", ({ first }) => first.seen],
+  ["adder.mjs", ({ seen }) => seen],
+]) {
+  test("an empty collection in " + entry + " reads the later record", async () => {
+    const { entry: source, verdict } = runSpec("initialization_collections", { ecmascript: true, entry, expected: 1 });
+    assert.equal(reads(await import(source)), undefined);
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  });
+}

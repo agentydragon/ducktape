@@ -205,7 +205,7 @@ across these consumers:
 - <a id="stage-e"></a> **E · Exchanges.** Follow the [checker migration](#checker-structure).
   The [preview receipt](../checker/Checker/PreviewReceipt.lean)
   reports `previewMachineGuarantee` for the physically checked pair at
-  the strength proved, including the [WeakMap](../checker/Checker/WeakMapMachine.lean)
+  the strength proved, including the [collection](../checker/Checker/Machine/Collection.lean)
   and [unresolved import](../checker/Checker/Projected/Stop.lean) observations.
   Each accepted exchange now carries machine evidence. The recursive
   evaluator and its proof and test dependencies have been removed.
