@@ -17,7 +17,7 @@ open CoreJS CoreJS.LinkedBehavior
 /-- Each step proves its exact exhaustion threshold and post-state in
 the state produced by the previous step, regardless of syntax. -/
 private def basic? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
-  MachinePrefix.ordinary? nativeSpread s u <|> MachineStringAppendPlacement.retained? s u <|>
+  MachinePrefix.formRow? nativeSpread s u <|> MachineStringAppendPlacement.retained? s u <|>
     ArithmeticPlacement.row? s u <|> DenseDecision.record? s u
 
 def sequence {s : State World.probe} {id : Nat} {env : Env} {a e : Expr} {v : Val}
@@ -66,6 +66,7 @@ private def additional? (ps : List HostPromise) (s : State World.probe) (u : Lin
 
 def step? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
+  if let some b := Footprint.budget? ps s u then return b
   if let some b := row? nativeSpread s u then
     return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
   if let some b := additional? [] s u then

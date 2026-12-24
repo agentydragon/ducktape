@@ -430,6 +430,11 @@ alone could miss.
   middle call and callback access. Audit `machine_region_exchange_axioms_test`,
   `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
   and `checker_machine_footprint_axioms_test`.
+- [Budgets from summaries](ALGORITHM.md#promised-answers): run
+  `checker_machine_footprint_budget_test` for the exact threshold and state, the
+  promise flag, and refusal of a throw, an uninitialized read, a getter, a
+  setter, a replaced built-in and a spread without permission. `record_prefix_test`
+  checks a partial cut. Audit `checker_machine_footprint_axioms_test`.
 - [Statement footprints](ALGORITHM.md#statement-footprints): run
   `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
   host call, a constant may pass a local read or call. Writes that meet may

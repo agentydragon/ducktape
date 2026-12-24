@@ -2587,6 +2587,12 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Budgets](#promised-answers) for completed prefixes now come from summaries
+first. The rules by statement form in `MachinePrefix.formRow?` and
+[Statement](../checker/Checker/Machine/Statement.lean) remain only as a fallback.
+A prefix now also passes a statement such as `if (flag) Math.PI;`, or a local
+call that reads a promised built-in, which had no rule.
+
 A refusal used to name the adjacent pair where the last proof stopped. That
 pair depends on how the remaining units line up, so either unit can be
 incidental. [`hostOrderConflict?`](../checker/Checker/Schedule/Capture.lean)
@@ -3427,6 +3433,9 @@ supplies its exact failure threshold and successor state. The prefix uses
 the maximum threshold because each statement starts with the same fuel.
 Matching thresholds and complete stores give agreement at every fuel.
 The common lift restores the unchanged suffix and checks the link boundary.
+[`Footprint.budget?`](../checker/Checker/Machine/Footprint/Budget.lean) reads
+this row off the statement's [summary](#statement-footprints) and comes first.
+The rules by statement form serve only statements without a summary.
 A record, array, lexical read, arithmetic initializer or
 [host-free statement](../checker/Checker/Machine/HostFree.lean)
 needs no rule for the syntax of its neighbors.
@@ -3712,6 +3721,18 @@ object, such as `Error`, and a method inherited from `Function.prototype`.
 
 A flag records whether a result used a promise. A result that did not holds
 in every world.
+
+**Budgets.** [`budget?`](../checker/Checker/Machine/Footprint/Budget.lean) turns
+a summary into a row for [composition](#composition-of-exact-rows). The state is
+known exactly there, so every need except a host answer already holds. The
+statement must complete normally; a throw has a summary but no budget. The flag
+is set exactly when the summary needs a promised answer.
+
+The limit on promises also holds here. A budget starts and ends in a linked
+state, where the host has not run. A statement that could reach the host has no
+such end state, so the prefix stops there and no later row of it can use a
+promise. A summary never iterates a spread; that remains a separate permission
+of the caller. `checker_machine_footprint_budget_test` checks both.
 
 Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/)
 and [promised reads](fixtures/cli/captures_promised_reads/),

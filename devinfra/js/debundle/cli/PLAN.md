@@ -51,10 +51,12 @@ the displaced code in the same PR.
    checks on the active slices only with a checked suffix. Keep supplied
    positions in their submitted order. A single untrusted cursor covers
    them and the indexed insertion runs. Ordered moves need no script.
-2. **Row laws.** [`sharedRow?`](../checker/Checker/Machine/Prefix.lean) supplies
-   unconditional budgets. [Statement](../checker/Checker/Machine/Statement.lean)
-   selects exact rows for [composition](../checker/Checker/Machine/Compose.lean),
-   completion and observation.
+2. **Row laws.** [Summaries](ALGORITHM.md#statement-footprints) supply budgets
+   for any statement the interpreter follows. The rules by statement form in
+   [Prefix](../checker/Checker/Machine/Prefix.lean) and
+   [Statement](../checker/Checker/Machine/Statement.lean) are the fallback; delete
+   each one that summaries cover. [Composition](../checker/Checker/Machine/Compose.lean),
+   completion and observation use the resulting rows.
    Keep host assumptions, array permissions and certified lexical writers
    explicit. Resolve reads again after different writes. Share the prefix
    only with the [linked and first-tick checks](ALGORITHM.md#composition-of-exact-rows).
