@@ -9,34 +9,24 @@ clock in the frame that ends it: Claude's `result` `duration_ms`, Codex's `turn/
 `turn.durationMs`. That span holds the model call and the proxies on its path. The ceiling is on the
 difference, the runner's and the app's share, since the model's leg alone varies by seconds.
 
-**The open.** The reads the `sessions/electric/` client makes before it can show that answer, through the app's
-sync proxy (`agentplane/app/internal/electricproxy/electric.go`), each stage timed from sending its first request to
-reading its last body:
+**The open.** The reads the browser's `sessions/history_sync/` client makes before it can show that answer,
+through the app's plain proxy to History, each stage timed from sending its request to reading its last frame:
 
-- `scope`: the unary `HistoryService.ReadThreadEntities` call, which returns the projection epoch every shape request names.
-- `entity_shape`: the thread's entity shape, opened from now; Electric creates it here, or finds it.
-- `tail`: the tail, view-state and pending-command subsets of that shape, sent together as the
-  browser sends them before it shows the thread.
-- `body_shape`: the text field's chunk shape, opened from now.
-- `body`: one subset of it naming the answer's `(owner_id, generation)`.
+- `listing`: `HistoryService.ListSessionTurns`, from which the browser picks where to start.
+- `follow`: `HistoryService.FollowSession` from there, with the browser's kinds and body budgets, until
+  `caught_up`. The thread holds one turn, so the browser follows it from the Session's start.
 
-Electric's browser client may fold a shape's creation into its first subset; this test opens each
-shape on its own, so creating a shape and reading from it land in different stages. The thread is
-opened twice: cold, when nothing has opened its shapes yet, and warm, straight after, when both
-exist. Every request crosses the network from the test's host, and the cold `tail` also carries the
-connections its concurrent subsets open.
+The follow's size on the wire is recorded beside its time.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
 from uuid import UUID
 
 import httpx
@@ -47,13 +37,12 @@ from pydantic import BaseModel, Field
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.connect import rpc
-from agentplane.app.testing.models import SUBSET_ROW_LIMIT, SubsetRequest
+from agentplane.app.testing.connect_stream import data_frames, rpc_stream
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.testing.protojson import thread_entity_from_record
 from agentplane.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
 from agentplane.native.codex import wire as codex_wire
-from agentplane.proto import event_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -64,9 +53,6 @@ pytest_plugins = ("agentplane.system_tests.app_fixtures",)
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
-# An Electric row as the proxy relays it: every value its column's text form, or null.
-Row = dict[str, Any]
-
 PING = "Say exactly the word PING and nothing else. Do not use any tool."
 # The target for what agentplane adds to the harness's own turn: the runner's journal, the app's
 # ingest and stream, and the trip to the test's host. A small fixed cost, whatever the turn's length.
@@ -74,29 +60,66 @@ ADDED_SECONDS = 0.5
 
 
 class Stage(StrEnum):
-    SCOPE = "scope"
-    ENTITY_SHAPE = "entity_shape"
-    TAIL = "tail"
-    BODY_SHAPE = "body_shape"
-    BODY = "body"
+    LISTING = "listing"
+    FOLLOW = "follow"
 
 
 # Regression gates, not targets: each sits about an order of magnitude above what its stage should
 # cost, so a breach names a stage that broke rather than a slow network. A developer host has seen
-# the app's first byte in about 0.1 s, so a second is a lookup gone wrong; the subsets are bounded,
-# indexed reads Electric runs in PostgreSQL. Creating a shape writes to Electric's network volume,
-# and the slow opens reported on staging spent ~20 s per request upstream of the app; five seconds
-# catches a return to that. A warm shape is a lookup.
-COLD_CEILINGS = {Stage.SCOPE: 1.0, Stage.ENTITY_SHAPE: 5.0, Stage.TAIL: 2.0, Stage.BODY_SHAPE: 5.0, Stage.BODY: 2.0}
-WARM_CEILINGS = COLD_CEILINGS | {Stage.ENTITY_SHAPE: 1.0, Stage.BODY_SHAPE: 1.0}
+# the app's first byte in about 0.1 s, so a second is a lookup gone wrong: the listing is one indexed
+# read of the Session's turns, and the follow a bounded read of one turn's Events.
+CEILINGS = {Stage.LISTING: 1.0, Stage.FOLLOW: 2.0}
 
-# The subsets `EpochWindow` in electric/window.ts loads before it shows a thread, in the forms the
-# proxy admits; the tail is its `PAGE`.
-NEWEST_FIRST = "entity_index DESC"
-TAIL = SubsetRequest(order_by=NEWEST_FIRST, limit=30)
-VIEW_STATE = SubsetRequest(where="entity_kind = 'view_state'", order_by=NEWEST_FIRST, limit=1)
-PENDING_COMMANDS = SubsetRequest(
-    where="entity_kind = 'command' AND pending = true", order_by=NEWEST_FIRST, limit=SUBSET_ROW_LIMIT
+# What the browser asks History for, as `opening`, `VIEW_KINDS` and `viewFilter` in
+# app/frontend/sessions/history_sync/{window,view}.ts form it. Keep them in step.
+LISTED_TURNS = 20
+VIEW_KINDS = [
+    history_service_pb2.EVENT_KIND_HARNESS_STARTED,
+    history_service_pb2.EVENT_KIND_HARNESS_EXITED,
+    history_service_pb2.EVENT_KIND_HARNESS_LOST,
+    history_service_pb2.EVENT_KIND_COMMAND_ADMITTED,
+    history_service_pb2.EVENT_KIND_COMMAND_FAILED,
+    history_service_pb2.EVENT_KIND_COMMAND_NOOP,
+    history_service_pb2.EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED,
+    history_service_pb2.EVENT_KIND_TURN_STARTED,
+    history_service_pb2.EVENT_KIND_TURN_COMPLETED,
+    history_service_pb2.EVENT_KIND_ITEM_STARTED,
+    history_service_pb2.EVENT_KIND_TEXT_DELTA,
+    history_service_pb2.EVENT_KIND_TOOL_ARGUMENTS_DELTA,
+    history_service_pb2.EVENT_KIND_TOOL_ARGUMENTS,
+    history_service_pb2.EVENT_KIND_TOOL_OUTPUT_DELTA,
+    history_service_pb2.EVENT_KIND_ITEM_COMPLETED,
+    history_service_pb2.EVENT_KIND_MODEL_CHANGED,
+    history_service_pb2.EVENT_KIND_CONVERSATION_RECONCILED,
+    history_service_pb2.EVENT_KIND_REASONING_EFFORT_CHANGED,
+    history_service_pb2.EVENT_KIND_SETUP_STARTED,
+    history_service_pb2.EVENT_KIND_SETUP_OUTPUT,
+    history_service_pb2.EVENT_KIND_SETUP_FINISHED,
+    history_service_pb2.EVENT_KIND_SETUP_INTERRUPTED,
+    history_service_pb2.EVENT_KIND_HARNESS_LAUNCH_FAILED,
+]
+KIB = 1024
+VIEW = history_service_pb2.ViewFilter(
+    skip_superseded_deltas=True,
+    bodies=[
+        history_service_pb2.BodyBudget(
+            field=history_service_pb2.BODY_FIELD_TEXT,
+            item_kinds=[event_pb2.ITEM_KIND_REASONING],
+            max_bytes=512,
+            prefix_bytes=512,
+        ),
+        history_service_pb2.BodyBudget(
+            field=history_service_pb2.BODY_FIELD_TEXT, max_bytes=64 * KIB, prefix_bytes=64 * KIB
+        ),
+        history_service_pb2.BodyBudget(
+            field=history_service_pb2.BODY_FIELD_TOOL_ARGUMENTS, max_bytes=2 * KIB, prefix_bytes=2 * KIB
+        ),
+        history_service_pb2.BodyBudget(field=history_service_pb2.BODY_FIELD_TOOL_OUTPUT, max_bytes=0, prefix_bytes=0),
+        history_service_pb2.BodyBudget(
+            field=history_service_pb2.BODY_FIELD_INPUT, max_bytes=16 * KIB, prefix_bytes=16 * KIB
+        ),
+    ],
+    window_context=True,
 )
 
 
@@ -106,35 +129,15 @@ class Timings(BaseModel):
     thread_id: UUID
     turn_seconds: float = Field(description="From the app admitting the PING input to its TurnCompleted arriving.")
     harness_seconds: float = Field(description="The same turn as the harness reports it on its own clock.")
-    cold: dict[Stage, float] = Field(description="Each stage of the thread's first open.")
-    warm: dict[Stage, float] = Field(description="Each stage of the same open, repeated at once.")
+    open: dict[Stage, float] = Field(description="Each stage of opening the thread.")
+    follow_bytes: int = Field(description="What the follow read off the wire, as the test's HTTP client received it.")
 
 
 @dataclass(frozen=True)
 class ThreadOpen:
     seconds: dict[Stage, float]
+    follow_bytes: int
     answers: list[str]
-
-
-@dataclass(frozen=True)
-class _Shape:
-    """A shape the proxy opened from now, and the handle and offset its subsets name."""
-
-    http: httpx.AsyncClient
-    path: str
-    params: dict[str, str]
-
-    async def subset(self, request: SubsetRequest) -> list[Row]:
-        response = await self.http.post(self.path, params=self.params, json=request.model_dump(exclude_none=True))
-        assert response.status_code == httpx.codes.OK, f"{request}: {response.status_code} {response.text}"
-        return [message["value"] for message in response.json()["data"] if "value" in message]
-
-
-async def _open_shape(http: httpx.AsyncClient, path: str, projection_epoch: str) -> _Shape:
-    response = await http.get(path, params={"projection_epoch": projection_epoch, "offset": "now"})
-    response.raise_for_status()
-    handle, offset = response.headers["electric-handle"], response.headers["electric-offset"]
-    return _Shape(http, path, {"projection_epoch": projection_epoch, "handle": handle, "offset": offset})
 
 
 @contextmanager
@@ -167,72 +170,52 @@ def _harness_seconds(harness: session_pb2.Harness, native: list[str]) -> float:
     return milliseconds / 1000
 
 
-def _answers(tail: list[Row]) -> list[history_service_pb2.ThreadPayloadReference]:
-    """The assistant-text bodies the tail names: what the browser mounts to show the answer."""
-    references = []
-    for row in tail:
-        entity = thread_entity_from_record(row)
-        if (
-            entity.WhichOneof("entity") == "item"
-            and entity.item.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT
-            and entity.item.HasField("text_ref")
-        ):
-            references.append(entity.item.text_ref)
-    return references
-
-
-def _bodies(references: list[history_service_pb2.ThreadPayloadReference]) -> SubsetRequest:
-    """One read naming every body, as `bodySubset` in electric/subsets.ts forms it."""
-    return SubsetRequest(
-        where=" OR ".join(
-            f"(owner_id = ${2 * n - 1} AND generation = ${2 * n})" for n in range(1, len(references) + 1)
-        ),
-        params={
-            key: value
-            for n, reference in enumerate(references, 1)
-            for key, value in ((str(2 * n - 1), reference.owner_id), (str(2 * n), str(reference.generation)))
-        },
-    )
-
-
-def _body(chunks: list[Row], reference: history_service_pb2.ThreadPayloadReference) -> str:
-    """The body as far as its reference spans it, which is what the browser renders."""
-    texts = {
-        int(chunk["chunk_index"]): chunk["text"]
-        for chunk in chunks
-        if chunk["owner_id"] == reference.owner_id and int(chunk["generation"]) == reference.generation
+def _answers(entries: list[event_log_pb2.EventEntry]) -> list[str]:
+    """The assistant texts the followed Events complete: what the browser shows as the answer."""
+    assistant = {
+        entry.event.item_started.item_id
+        for entry in entries
+        if entry.event.WhichOneof("observation") == "item_started"
+        and entry.event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT
     }
-    return "".join(texts[index] for index in range(reference.chunk_count))
+    return [
+        entry.event.item_completed.text
+        for entry in entries
+        if entry.event.WhichOneof("observation") == "item_completed" and entry.event.item_completed.item_id in assistant
+    ]
 
 
 async def _open_thread(http: httpx.AsyncClient, thread_id: UUID) -> ThreadOpen:
     seconds: dict[Stage, float] = {}
-    sync = f"/threads/{thread_id}/sync"
-    with _timed(seconds, Stage.SCOPE):
+    with _timed(seconds, Stage.LISTING):
         response = await rpc(
             http,
             "history",
-            "ReadThreadEntities",
-            history_service_pb2.ReadThreadEntitiesRequest(
-                session_id=str(thread_id), range=history_service_pb2.EntityRange(limit=1)
-            ),
+            "ListSessionTurns",
+            history_service_pb2.ListSessionTurnsRequest(session_id=str(thread_id), limit=LISTED_TURNS),
         )
         response.raise_for_status()
-        scope = ParseDict(response.json(), history_service_pb2.ReadThreadEntitiesResponse())
-        assert scope.projection_epoch
-    with _timed(seconds, Stage.ENTITY_SHAPE):
-        entities = await _open_shape(http, f"{sync}/entities", scope.projection_epoch)
-    with _timed(seconds, Stage.TAIL):
-        tail, _, _ = await asyncio.gather(
-            entities.subset(TAIL), entities.subset(VIEW_STATE), entities.subset(PENDING_COMMANDS)
-        )
-    answers = _answers(tail)
-    assert answers, f"the tail names no assistant text: {tail}"
-    with _timed(seconds, Stage.BODY_SHAPE):
-        chunks = await _open_shape(http, f"{sync}/chunks/text", scope.projection_epoch)
-    with _timed(seconds, Stage.BODY):
-        rows = await chunks.subset(_bodies(answers))
-    return ThreadOpen(seconds=seconds, answers=[_body(rows, reference) for reference in answers])
+        listing = ParseDict(response.json(), history_service_pb2.ListSessionTurnsResponse())
+    # A listing short of its limit holds the Session's first turn, so the browser follows from the start.
+    assert len(listing.turns) < LISTED_TURNS, listing
+    entries: list[event_log_pb2.EventEntry] = []
+    request = history_service_pb2.FollowSessionRequest(
+        session_id=str(thread_id), after_cursor=0, kinds=VIEW_KINDS, follow=False, view=VIEW
+    )
+    with _timed(seconds, Stage.FOLLOW):
+        async with rpc_stream(http, "history", "FollowSession", request, binary=True) as stream:
+            stream.raise_for_status()
+            async for data in data_frames(stream):
+                frame = history_service_pb2.FollowSessionResponse.FromString(data)
+                match frame.WhichOneof("frame"):
+                    case "entries":
+                        entries.extend(frame.entries.entries)
+                    case "context":
+                        entries.extend(frame.context.entries)
+            follow_bytes = stream.num_bytes_downloaded
+    return ThreadOpen(
+        seconds=seconds, follow_bytes=follow_bytes, answers=_answers(sorted(entries, key=lambda entry: entry.cursor))
+    )
 
 
 async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
@@ -254,8 +237,7 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
     async with httpx.AsyncClient(
         base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=REQUEST_SECONDS
     ) as http:
-        cold = await _open_thread(http, agent.thread_id)
-        warm = await _open_thread(http, agent.thread_id)
+        opened = await _open_thread(http, agent.thread_id)
 
     timings = Timings(
         harness=session_pb2.Harness.Name(harness),
@@ -263,14 +245,13 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
         thread_id=agent.thread_id,
         turn_seconds=turn_seconds,
         harness_seconds=harness_seconds,
-        cold=cold.seconds,
-        warm=warm.seconds,
+        open=opened.seconds,
+        follow_bytes=opened.follow_bytes,
     )
     (undeclared_outputs_dir() / f"thread_latency-{timings.harness}.json").write_text(timings.model_dump_json(indent=2))
 
-    # Each open read the answer back, so no stage was fast by returning nothing.
-    for opened in (cold, warm):
-        assert any("PING" in answer for answer in opened.answers), opened.answers
+    # The open read the answer back, so no stage was fast by returning nothing.
+    assert any("PING" in answer for answer in opened.answers), opened.answers
     added = turn_seconds - harness_seconds
     breaches = (
         [f"turn {turn_seconds:.3f}s, harness {harness_seconds:.3f}s: added {added:.3f}s, ceiling {ADDED_SECONDS}s"]
@@ -278,10 +259,9 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
         else []
     )
     breaches += [
-        f"{label} {stage} {seconds:.3f}s, ceiling {ceilings[stage]}s"
-        for label, opened, ceilings in (("cold", cold, COLD_CEILINGS), ("warm", warm, WARM_CEILINGS))
+        f"{stage} {seconds:.3f}s, ceiling {CEILINGS[stage]}s"
         for stage, seconds in opened.seconds.items()
-        if seconds >= ceilings[stage]
+        if seconds >= CEILINGS[stage]
     ]
     assert not breaches, f"{'; '.join(breaches)}\n{timings.model_dump_json()}"
 
