@@ -1,4 +1,5 @@
 import { binaryClient } from "../transport/connect";
+import { followFrames, type FrameHandlers } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { getSession } from "./session_client";
 import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
@@ -81,4 +82,44 @@ export async function publish(
   } else {
     await threads.postThreadMessage({ threadId, idempotencyKey, body });
   }
+}
+
+// Seed the requested window on every connection. A checkpoint commits all
+// subsequent edits and the participant state together, including revocation.
+export function followMessages(
+  id: string,
+  limit: number,
+  handlers: FrameHandlers<{ thread: Thread; messages: Message[] }>
+): () => void {
+  return followFrames(
+    async (signal, deliver) => {
+      const initial = await threads.readThread({ threadId: id, limit: 50 }, { signal });
+      if (!initial.thread) throw new Error("Thread missing");
+      const rows = initial.messages;
+      while (rows.length < limit && (rows.at(-1)?.position ?? 1n) > 1n) {
+        const older = await threads.readThread(
+          { threadId: id, limit: 50, cursor: { case: "beforePosition", value: rows.at(-1)!.position } },
+          { signal }
+        );
+        if (!older.messages.length) break;
+        rows.push(...older.messages);
+      }
+      const window = new Map(rows.map((m) => [m.position, m]));
+      const first = rows.at(-1)?.position ?? 1n;
+      for await (const frame of threads.watchThread(
+        { threadId: id, afterChange: initial.thread.lastChange, includeThread: true },
+        { signal }
+      )) {
+        if (frame.message && frame.message.position >= first) window.set(frame.message.position, frame.message);
+        if (frame.thread) {
+          if (frame.thread.threadId !== id) throw new Error("Thread changed");
+          await deliver({
+            thread: frame.thread,
+            messages: [...window.values()].sort((a, b) => Number(a.position - b.position)),
+          });
+        }
+      }
+    },
+    { ...handlers, initialFrameTimeoutMs: 20000 }
+  );
 }

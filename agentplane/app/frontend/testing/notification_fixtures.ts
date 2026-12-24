@@ -310,7 +310,8 @@ function acceptedStatus(): MessageInitShape<typeof SubscriptionSchema> {
   };
 }
 
-type NotificationFixtureFlag = "notificationStatusUnavailable" | "notificationStreamDropped" | "notificationExtraEntry";
+type NotificationFixtureFlag =
+  "authoredThreads" | "notificationStatusUnavailable" | "notificationStreamDropped" | "notificationExtraEntry";
 
 /** Dispatcher routes and their outage/retry state for notification fixtures. */
 export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => boolean): Route[] {
@@ -353,6 +354,24 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
       );
     }),
     rpcRoute(SessionDispatcher.method.watchSubscriptions, (input, signal) => {
+      if (hasFlag("authoredThreads"))
+        return rpcWatch(
+          [
+            {
+              frame: {
+                case: "upsert" as const,
+                value: {
+                  source: { provider: { case: "threads" as const, value: { threadId: "demo" } } },
+                  accepted: true,
+                },
+              },
+            },
+            create(SessionDispatcher.method.watchSubscriptions.output, {
+              frame: { case: "caughtUp" as const, value: {} },
+            }),
+          ],
+          signal
+        );
       const frames = dispatcherSubscriptionFrames(input.sessionId);
       if (frames === undefined) return noMailbox("No mailbox");
       // Every fixture row has a version, so a resumed watch has caught up.

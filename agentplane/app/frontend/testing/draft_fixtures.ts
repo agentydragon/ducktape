@@ -2,6 +2,7 @@ import { timestampFromDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { AppService, type DraftAttachment } from "../../app_service_pb";
 import type { RpcRoute } from "./connect_fetch";
+import { rpcWatch } from "./network";
 import { rpcRoute } from "./fetch_mock";
 
 const visualDrafts = new Map<string, Map<string, { revisionId: string; text: string; updatedAt: Timestamp }>>();
@@ -19,6 +20,7 @@ function draftTarget(attachment: DraftAttachment | undefined) {
 }
 
 export const draftRoutes: RpcRoute[] = [
+  rpcRoute(AppService.method.watchDraftChanges, (_, signal) => rpcWatch([{}], signal)),
   rpcRoute(AppService.method.listDraftThreads, () => ({
     accountKey: visualDraftAccount,
     threadIds: [...visualDrafts]

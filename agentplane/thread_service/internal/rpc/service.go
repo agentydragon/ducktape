@@ -203,6 +203,7 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 	defer lease.Stop()
 	poll := time.NewTicker(s.Poll)
 	defer poll.Stop()
+	var checkpoint *pb.Thread
 	cursor := r.AfterChange
 	for {
 		if err := auth.RevalidateStream(ctx); err != nil {
@@ -225,6 +226,12 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 			default:
 				continue
 			}
+		}
+		if r.IncludeThread && (checkpoint == nil || checkpoint.LastChange != page.Thread.LastChange || checkpoint.Revoked != page.Thread.Revoked) {
+			if err := streaming.SendWithin(ctx, s.Timeout, stream.Send, &pb.WatchThreadResponse{Thread: page.Thread}); err != nil {
+				return err
+			}
+			checkpoint = page.Thread
 		}
 		select {
 		case <-lease.C:

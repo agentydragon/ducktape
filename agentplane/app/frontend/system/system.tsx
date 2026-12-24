@@ -1,12 +1,11 @@
 import { Badge, Box, Code, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { type JSX, type ReactNode, useEffect, useId, useState } from "react";
+import { type JSX, type ReactNode, useId } from "react";
 
-import { displayableError } from "../transport/client";
 import { followMigrations, type MigrationsBackend } from "../transport/migrations_client";
 import { useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
-import { getJournalStats, getSystemStatus, type CheckedComponentStatus } from "./system_status_client";
+import { followJournal, followHealth, type CheckedComponentStatus } from "./system_status_client";
 import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app_service_pb";
 import type { BackgroundMigration, BackgroundPause, WatchMigrationsResponse } from "../../../proto/migrations_pb";
 import { TimeAgo } from "../ui/time_ago";
@@ -18,29 +17,9 @@ const REFRESH_SECONDS = 15;
 /** Whether each service the app depends on answers a health check, as the app itself sees it. */
 export function SystemStatus(): JSX.Element {
   const journal = useJournalStats();
-  const [components, setComponents] = useState<CheckedComponentStatus[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function refresh(): Promise<void> {
-      try {
-        const next = await getSystemStatus();
-        if (cancelled) return;
-        setComponents(next);
-        setError(null);
-      } catch (reason) {
-        if (!cancelled) setError(displayableError(reason));
-      }
-    }
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_SECONDS * 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
-
+  const { value: components, connection } = useWatchValue(followHealth);
+  useStreamStatus("Health checks", connection);
+  const error = connection.phase === "reconnecting" ? (connection.lastError ?? "Disconnected") : null;
   return (
     <Stack gap="lg">
       <TopbarTitle>
@@ -58,6 +37,7 @@ export function SystemStatus(): JSX.Element {
         {error !== null && (
           <Text c="red" size="sm" role="alert">
             Could not read the system status: {error}
+            {components && " · Last seen"}
           </Text>
         )}
         {components === null ? (
@@ -67,7 +47,7 @@ export function SystemStatus(): JSX.Element {
             </Text>
           )
         ) : (
-          <Table className="agentplane-system-status-table">
+          <Table opacity={connection.phase === "live" ? 1 : 0.6} className="agentplane-system-status-table">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Component</Table.Th>
@@ -177,31 +157,12 @@ function bytes(n: bigint | undefined): string {
 
 type JournalRead = { stats: GetJournalStatsResponse | undefined; error: string | undefined };
 function useJournalStats(): JournalRead {
-  const [stats, setStats] = useState<GetJournalStatsResponse>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    let cancelled = false;
-    let timer: number;
-    async function refresh() {
-      try {
-        const next = await getJournalStats();
-        if (!cancelled) {
-          setStats(next);
-          setError(undefined);
-        }
-      } catch (reason) {
-        if (!cancelled) setError(displayableError(reason));
-      } finally {
-        if (!cancelled) timer = window.setTimeout(() => void refresh(), 60_000);
-      }
-    }
-    void refresh();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, []);
-  return { stats, error };
+  const { value, connection } = useWatchValue(followJournal);
+  useStreamStatus("Journal storage", connection);
+  return {
+    stats: value ?? undefined,
+    error: connection.phase === "reconnecting" ? (connection.lastError ?? "Disconnected") : undefined,
+  };
 }
 
 function JournalStorage({
@@ -221,6 +182,7 @@ function JournalStorage({
       {error !== undefined && (
         <Text size="sm" c="red" role="alert">
           Could not refresh journal storage: {error}
+          {stats && " · Last seen"}
         </Text>
       )}
       {stats === undefined ? (

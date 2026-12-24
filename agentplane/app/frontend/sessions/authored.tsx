@@ -4,6 +4,9 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../../thread_service/api/threads/threads_pb";
+import { followConnect } from "../transport/connect";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
@@ -22,6 +25,7 @@ import {
   attachments,
   currentAttachment,
   deliveryStopped,
+  followMessages,
   listThreads,
   pendingThread,
   publish,
@@ -30,18 +34,6 @@ import {
   setupThread,
   threadPath,
 } from "./authored_client";
-
-function usePollFailure(name: string, failure: string) {
-  const [connection, setConnection] = useState<StreamConnection | null>(null);
-  useEffect(() => {
-    if (!failure) {
-      setConnection(null);
-      return;
-    }
-    setConnection({ phase: "reconnecting", since: Date.now(), attempt: 1, lastError: failure });
-  }, [failure]);
-  useOptionalStreamStatus(name, connection);
-}
 
 interface ThreadAttachment {
   id?: string;
@@ -153,41 +145,66 @@ export function AuthoredRoute(): JSX.Element {
 }
 
 function useDelivery(id: string, session: string) {
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
   const [delivery, setDelivery] = useState<string>();
-  const [stale, setStale] = useState(false);
-  usePollFailure("Thread delivery", stale ? "Subscription unavailable" : "");
+  const [caughtUp, setCaughtUp] = useState(false);
+  useOptionalStreamStatus("Thread delivery", connection);
   useEffect(() => {
     if (!session) return;
-    let live = true;
-    let timer: number;
-    async function poll() {
-      try {
-        const subscription = (await attachments(session)).find((s) => attachedID(s) === id);
-        if (!subscription) throw new Error("No subscription");
-        const delivery = deliveryStopped(subscription)
-          ? "Delivery stopped"
-          : subscription.accepted === false
-            ? "Subscription declined"
-            : subscription.accepted
-              ? ""
-              : "Waiting for notifications";
-        if (live) {
-          sessionStorage.setItem("agentplane:authored:session:" + id, session);
-          setDelivery(delivery);
-          setStale(false);
-        }
-      } catch {
-        if (live) setStale(true);
+    let expiry: number | undefined;
+    let current: MailboxSubscription | undefined;
+    let ready = false;
+    function publish() {
+      window.clearTimeout(expiry);
+      if (!current) {
+        setDelivery(undefined);
+        return;
       }
-      if (live) timer = window.setTimeout(() => void poll(), 4000);
+      sessionStorage.setItem("agentplane:authored:session:" + id, session);
+      const stopped = deliveryStopped(current);
+      setDelivery(
+        stopped
+          ? "Delivery stopped"
+          : current.accepted === false
+            ? "Subscription declined"
+            : current.accepted
+              ? ""
+              : "Waiting for notifications"
+      );
+      if (!stopped && current.expiresAt)
+        expiry = window.setTimeout(
+          publish,
+          Math.min(2147483647, Number(current.expiresAt.seconds) * 1000 - Date.now())
+        );
     }
-    void poll();
+    const stop = followConnect(
+      (options) => sessionDispatcherClient.watchSubscriptions({ sessionId: session }, options),
+      {
+        onOpen: () => {
+          current = undefined;
+          ready = false;
+          setCaughtUp(false);
+          window.clearTimeout(expiry);
+        },
+        onConnection: setConnection,
+        onFrame: ({ frame }) => {
+          if (frame.case === "upsert" && attachedID(frame.value) === id) {
+            current = frame.value;
+            if (ready) publish();
+          } else if (frame.case === "caughtUp") {
+            ready = true;
+            publish();
+            setCaughtUp(true);
+          }
+        },
+      }
+    );
     return () => {
-      live = false;
-      window.clearTimeout(timer);
+      stop();
+      window.clearTimeout(expiry);
     };
-  }, [id, session]);
-  return { delivery, stale };
+  }, [session, id]);
+  return { delivery, stale: !caughtUp || connection?.phase !== "live" };
 }
 
 function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
@@ -204,9 +221,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const [thread, setThread] = useState<Thread>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [limit, setLimit] = useState(50);
-  const [readError, setReadError] = useState("");
-  usePollFailure("Thread messages", readError);
-  const [refresh, setRefresh] = useState(0);
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useOptionalStreamStatus("Thread messages", connection);
+  const readError =
+    connection?.phase === "reconnecting"
+      ? (connection.lastError ?? "Thread unavailable")
+      : thread && connection?.phase !== "live"
+        ? "Reconnecting…"
+        : "";
   const [editBody, setEditBody] = useState("");
   const [edit, setEdit] = useState<Message | null>(null);
   const [prior, setPrior] = useState<Message | null>(null);
@@ -233,34 +255,15 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
 
   useEffect(() => {
     if (!ready) return;
-    let live = true;
-    let timer: number;
-    async function poll() {
-      try {
-        const result = await readThread(id);
-        const page = result.messages;
-        // Replace the visible window together, including edits to older messages.
-        while (page.length < limit && page.length > 0 && page.length % 50 === 0) {
-          const older = await readThread(id, page.at(-1)?.position);
-          if (!older.messages.length) break;
-          page.push(...older.messages);
-        }
-        if (live) {
-          setThread(result.thread);
-          setMessages(page.reverse());
-          setReadError("");
-        }
-      } catch (e) {
-        if (live) setReadError(displayableError(e));
-      }
-      if (live) timer = window.setTimeout(() => void poll(), 3000);
-    }
-    void poll();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [id, ready, refresh, limit]);
+    setConnection({ phase: "connecting", since: Date.now() });
+    return followMessages(id, limit, {
+      onConnection: setConnection,
+      onFrame: ({ thread, messages }) => {
+        setThread(thread);
+        setMessages(messages);
+      },
+    });
+  }, [id, limit, ready]);
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";
@@ -279,7 +282,6 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
       } else {
         await drafts.post((revisionId, text) => publish(id, revisionId, text, null));
       }
-      setRefresh((n) => n + 1);
     } catch (e) {
       setError(displayableError(e));
     } finally {

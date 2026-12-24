@@ -23,6 +23,8 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
 	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
+	const drafts = apppb.AppService_WatchDraftChanges_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+drafts, connect.NewServerStreamHandler(drafts, h.watchDrafts), true)
 	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 }
@@ -57,6 +59,44 @@ func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.Wat
 		case <-h.drainDone:
 			return nil
 		case <-updates:
+		}
+	}
+}
+
+func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[apppb.WatchDraftChangesRequest], stream *connect.ServerStream[apppb.WatchDraftChangesResponse]) error {
+	op, err := verifiedOperator(ctx)
+	if err != nil {
+		return httpapi.ConnectError(err)
+	}
+	key := threadstore.DraftAccountKey(op)
+	if a := request.Msg.GetAttachment(); a != nil {
+		scope, _, err := h.draftScope(ctx, a)
+		if err != nil {
+			return httpapi.ConnectError(err)
+		}
+		key = threadstore.DraftKey(scope)
+	}
+	if h.updates == nil {
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft changes unavailable"))
+	}
+	changes, stop, err := h.updates.SubscribeKey(threadstore.DraftChannel, key)
+	if err != nil {
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft changes unavailable"))
+	}
+	defer stop()
+	for {
+		if !h.updates.Connected() {
+			return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft listener disconnected"))
+		}
+		if err := stream.Send(&apppb.WatchDraftChangesResponse{}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.drainDone:
+			return nil
+		case <-changes:
 		}
 	}
 }

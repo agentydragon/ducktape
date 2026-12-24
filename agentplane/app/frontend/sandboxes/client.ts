@@ -6,8 +6,6 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../identities/client";
 import type { Identity } from "../../../proto/identity_pb";
 import {
-  type GetEnvironmentResourcesResponse,
-  type EnvironmentResourceSummary,
   type Volume,
   type CreateVolumeRequest,
   type CreateEnvironmentRequest,
@@ -21,33 +19,6 @@ export type { RuntimeAssignment };
 
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
-
-export async function getEnvironmentResources(
-  target: EnvironmentRef,
-  signal: AbortSignal
-): Promise<GetEnvironmentResourcesResponse> {
-  const result = await environments.getEnvironmentResources({ environmentUid: target.uid }, { signal });
-  if (result.environmentUid !== target.uid) {
-    throw new Error("EnvironmentService returned mismatched resource readings");
-  }
-  return result;
-}
-
-export async function getResourceSummaries(
-  targets: EnvironmentRef[],
-  signal: AbortSignal
-): Promise<EnvironmentResourceSummary[]> {
-  const result: EnvironmentResourceSummary[] = [];
-  for (let offset = 0; offset < targets.length; offset += 100) {
-    const batch = targets.slice(offset, offset + 100);
-    const { items } = await environments.batchGetEnvironmentResourceSummaries(
-      { environmentUids: batch.map(({ uid }) => uid) },
-      { signal }
-    );
-    result.push(...items);
-  }
-  return result;
-}
 
 export async function getRuntimeDiagnostics(target: EnvironmentRef): Promise<EnvironmentRuntimeStatus> {
   if (!target.uid) throw new Error("An Environment UID is required");

@@ -21,6 +21,8 @@ and retain the highest revision. For incremental reads with `after_change`, adva
 returned change, not the head of a partially read log. Pages default to 20 and cap at 100.
 Watchers poll the durable log at the configured interval when caught up, rechecking admission
 and membership each page. The lease bounds idle streams across releases.
+With `include_thread`, the service also sends a Thread checkpoint after initial catch-up and
+after changes, including revocation without a message. Browser access is operator-only.
 
 ## Session delivery
 
