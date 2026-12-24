@@ -1,6 +1,7 @@
 module
 
 public import Checker.Display.Move
+public import Checker.Display.Writer
 public import Checker.Graph.Trace
 public import Checker.CheckpointSelection
 public import Checker.PublicIdentity

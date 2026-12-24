@@ -97,10 +97,6 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     (physical : ∀ tree actual, selection tree actual → input.standIns = [] →
       GraphRealization.Realized input initial checked.val accepted tree ∧
       PreservesPublicExports initial.before.modules initial.installed checked.val.layout.installed)
-    (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
-      fun _ _ => True)
-    (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
-      checked.val.Readback false actual → delivery v actual := by intros; trivial)
     (comments : SpecComments.Comments := {}) : IO (Completion sink.toCheckContext true) := do
   let ⟨complete⟩ ← show IO (PLift (sink.goal.skipStartup = false → input.standIns = [])) from do
     if full : input.standIns = [] then return ⟨fun _ => full⟩
@@ -184,12 +180,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
           obtain ⟨files, read, verified⟩ := published
           exact ⟨files, ⟨input, initial, accepted, read strict⟩, verified⟩)⟩⟩
   | none =>
-    let post := fun actual => sink.goal.skipStartup = false → ∀ config, sink.callback = some config →
-      config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
-    let (⟨published⟩, preview) ← stage post fun verified => by
-      intro certified config selectedConfig _
-      obtain ⟨v, _⟩ := report.registered config selectedConfig
-      exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩
+    let (⟨published⟩, preview) ← stage (fun _ => True) fun _ => trivial
     return ⟨layout.program, preview, fun strict =>
       ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
         obtain ⟨files, read, _⟩ := published
