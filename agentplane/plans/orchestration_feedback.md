@@ -107,7 +107,11 @@ same-Identity worker and a reply. Without hints about messaging, it should use i
 both directions. Check that the operator sees no approval requests for those exchanges and
 that each recipient can distinguish the agent messages from operator instructions.
 
-## 2026-12-23 · Open: an auto-approved worker launch gives no recovery guidance
+## 2026-12-23 · Open: auto-approved worker creation fails in the caller's own Environment
+
+**Expected.** A public-coder agent should be able to start a worker as itself in its
+own running Environment without operator intervention. Check the launch preset and
+Dispatcher grants together with the Action approval rule.
 
 **Observed.** An orchestrator followed the [delegation guide](../action_service/docs/agents/session_delegation.md)
 to start GPT-6.3 Astra in its own running Environment. The Environment advertised both harnesses
@@ -125,11 +129,25 @@ separate worktree under the workspace root.
    succeeded. `sessions__submit_input` under `caller_identity` then queued the task.
    `sessions__get_session` showed the command ID as the active turn.
 
-**Expected.** Explain that Action approval does not grant Dispatcher access. The
+**Diagnosis.** In Tempo, filter `Dispatcher CreateSession` by the worker's `session.id`
+between 10:09 and 10:13 UTC on December 23. All three failed RPCs returned
+`PERMISSION_DENIED: caller may not bind a Session to this sandbox`. The second and fourth
+requests had identical arguments. Only the service-profile request reached the sampler.
+
+All three decisions recorded the same binding. Its `basic` rule auto-approved the
+Action under `caller_identity`. The [Dispatcher placement check](https://github.com/agentydragon/ducktape/blob/26fe78c254c27a0e58b610c4494e19f8c31a783f/agentplane/controlplane/session_dispatcher/dispatcher/api.go#L276-L285)
+requires both `bind_session` on the Environment and `session_access.create` on the
+execution Identity. The same error covers either missing grant. None of the 19 PolicySets
+in the decision evidence supplied either permission in the [staging configuration](https://github.com/agentydragon/ducktape/blob/26fe78c254c27a0e58b610c4494e19f8c31a783f/cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml).
+An Identity has implicit read and control over its own Sessions, which explains why
+submitting input worked after creation.
+
+**Why the agent couldn't tell.** The
 [error mapping](../action_service/internal/serviceexec/result.go) combines authentication
 and permission failures, so the refusal alone does not identify a missing grant.
 
-**How to verify.** In an Environment where only the operator-reviewed profile can launch,
-the orchestrator should discover that path after the first refusal, confirm the original
-Session is absent and request approval without changing models or harnesses. Confirm that
-exactly one worker starts and consumes the task.
+**How to verify a fix.** Start a fresh public-coder Environment with the normal preset.
+Using `caller_identity`, create one worker in that Environment and submit its first task.
+Verify that exactly one worker starts and consumes the task without an approval prompt.
+Check that an unrelated Environment and a different execution Identity remain inaccessible
+without separate grants.
