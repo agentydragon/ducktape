@@ -135,7 +135,7 @@ private def supplied? {ps : List HostPromise} {ready : State World.probe} {owner
 def classAlias? (ready : State World.probe) (pre : List LinkedUnit) (owner call save : LinkedUnit) :
     Option (Rotation [] ready (pre ++ [owner,call,save]) (pre ++ [owner,save,call])) := do
   let init ← class? [] ready owner
-  supplied? init pre (← insert? (fun peers => acrossSharedReads? [] init.next peers save) pre [call])
+  supplied? init pre (← insert? (fun peers => (summarized? [] init.next peers save).map (·.across)) pre [call])
 
 /-- Only the last supplier before the peers can supply the bindings a row reads. -/
 private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
@@ -146,7 +146,7 @@ private def suppliedReads? (work : Prepared p q) (ps : List HostPromise) (ready 
   | owner :: rev => do
     let init ← declaration? work ps ready owner
     let h ← supplied? init rev.reverse
-      (← insert? (fun peers => acrossSharedReads? ps init.next peers row) rev.reverse peers)
+      (← insert? (fun peers => (summarized? ps init.next peers row).map (·.across)) rev.reverse peers)
     return by
       have same := congrArg List.reverse split
       simp only [List.reverse_reverse, List.reverse_cons] at same

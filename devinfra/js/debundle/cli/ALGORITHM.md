@@ -2589,7 +2589,8 @@ A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private
 state. That call may even pass a read of a built-in that no promise fixes. The
-result is then `up-to-stop`, not `all-outcomes`. The older rules remain for
+result is then `up-to-stop`, not `all-outcomes`. It replaces the two older rules
+for declarations that read outer bindings. The other older rules remain for
 rows it refuses, such as a read of a promised built-in or a statement without
 a summary.
 
@@ -3107,11 +3108,9 @@ that mentions the cell must fit the frame and is refused. So is a cell
 reachable through the heap or a queued job. Object literals and `typeof`
 that mention a protected binding are not analyzed yet.
 
-`acrossSharedReads?` in [Crossing](../checker/Checker/Host/Crossing.lean)
-applies this to any declaration whose own step finishes in the reached state.
-The bindings its initializer reads are the protected cells. The kind only
-matters to that step, through its write law. The
-[controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
+The [general rule](#ahead-of-host-calls) applies this to every summarized row.
+The bindings the row needs from the set the calls can reach are the protected
+cells. The [controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
 orders for each refusal and check that they differ.
 
 For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
@@ -3212,20 +3211,14 @@ Every outgoing edge starts in one of those rows, so the resulting
 `Access` proof also covers the full store. A closure in a visible row
 can still expose a binding outside the proposal and defeat the check.
 
-The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
-operand and execution budget, then checks that region zero and the
-peers' regions contain every peer capture and are closed under heap
-and binding edges. `peerIndex_eq` identifies the indexed regions with
-the frame predicate. The declaration changes only its own region outside
-this set, so the next declaration can reuse the proof. Delaying another
-action invalidates it.
-
-If the peers capture bindings elsewhere, the allocation rule can
-instead use the larger set of regions reachable from those captures.
+The frame is the set of regions reachable from the peers' captures,
+including region zero and the peers' own regions.
 It checks each initializer's reads, destination and required host promises
 at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
-new row holds a function that captures other bindings.
+new row holds a function that captures other bindings. The next
+declaration can therefore reuse the frame. Delaying another action
+invalidates it.
 
 The observation scan checks the initializer, the destination's write
 permission and the whole peer frame before it publishes a binding.

@@ -79,8 +79,8 @@ public def main : IO Unit := do
   if (Compose.compareScript? ready unsafeWork.left unsafeWork.right unsafePlan.get).isSome then
     throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
   -- Both orders throw the same error, but at different bounds.
-  if (checkLinkedMove [] unsafePair true).toOption.any (·.proof.strength == .allOutcomes) then
-    throw (IO.userError "schedule checker hid the six-tick TDZ discrepancy")
+  unless (checkLinkedMove [] unsafePair true).toOption.any (·.proof.strength == .upToStop) do
+    throw (IO.userError "wrong strength across the six-tick TDZ discrepancy")
 
   let reversePair ← IO.ofExcept (checkProbePair q p)
   let .exchanged _ none reverseVerdict@(.machine reverse) ← IO.ofExcept (checkLinkedMove [] reversePair true)
@@ -92,6 +92,7 @@ public def main : IO Unit := do
   let unsafeReverse ← IO.ofExcept (checkProbePair unsafeQ unsafeP)
   let unsafeRevWork := MachineFamily.prepare unsafeReverse (OrderedMachine.scheduleRows unsafeReverse)
   let revTDZ := some [0, 1]
-  if (checkLinkedMove [] unsafeReverse true).toOption.any (·.proof.strength == .allOutcomes) ||
-      (Compose.compareScript? ready unsafeRevWork.left unsafeRevWork.right revTDZ).isSome then
+  unless (checkLinkedMove [] unsafeReverse true).toOption.any (·.proof.strength == .upToStop) do
+    throw (IO.userError "wrong strength across the rightward six-tick TDZ discrepancy")
+  if (Compose.compareScript? ready unsafeRevWork.left unsafeRevWork.right revTDZ).isSome then
     throw (IO.userError "hid the rightward six-tick TDZ discrepancy")
