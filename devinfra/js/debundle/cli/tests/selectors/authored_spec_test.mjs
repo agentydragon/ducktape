@@ -385,7 +385,7 @@ source_matches:
     attempt("reversed-visits", ["root", "external"], ["helper", "root", "body"]),
   ]) {
     assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
-    assert.match(bad.verdict.reason, /cannot exchange units 2 and 3; unit 4 may throw/);
+    assert.match(bad.verdict.reason, /cannot exchange units 2 and 3/);
     assert.equal(existsSync(bad.out), false);
   }
 });

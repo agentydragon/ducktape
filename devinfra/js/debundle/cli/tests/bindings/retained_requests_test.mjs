@@ -83,10 +83,10 @@ for (const [name, options] of [
     const { scheduleFailure } = verdict.refusal;
     assert.deepEqual(
       scheduleFailure.namedUnits.map(({ id }) => id),
-      [0, 1],
+      [2, 3],
       JSON.stringify(verdict.refusal)
     );
-    assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "table.mjs").firstImporter, "alias.mjs");
+    assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "alias.mjs").firstImporter, "entry.mjs");
     const entry = (failure) => failure.candidateOrder.find((row) => row.module === "entry.mjs");
     assert.deepEqual(entry(scheduleFailure).requests, [
       { index: 0, module: "key.mjs" },

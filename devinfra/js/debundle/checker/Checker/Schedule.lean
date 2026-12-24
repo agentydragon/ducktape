@@ -139,8 +139,8 @@ def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 /-- The first advancing unit and the first outstanding source unit it crosses
 for which neither is a possible pivot (`runsAhead`, or an expression whose
 value the checker derives without reading a cell). The pivot
-proof can also move all crossed units in the reverse direction. This filter
-only nominates pivots. The linked checker verifies their frames and completions. -/
+proof can also move all crossed units in the reverse direction. This syntactic
+test only explains a refusal; it never prevents a proof attempt. -/
 private def throwingAdvance? (promises : List HostPromise) (ready : State World.probe)
     (source candidate : List LinkedUnit) : Option (Nat × Option Nat) := Id.run do
   let ahead := fun u => runsAhead promises u || MachineClosedExpression.declares promises ready u
@@ -245,7 +245,28 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   let attempt := exactRule promises pair rows allowInitializerSwap prepared cuts boundary
   match attempt with
   | .ok checked => return checked
-  | .error refusal => do
+  | .error failed => do
+    -- Even an unreachable suffix belongs to the submitted permutation.
+    -- A terminal observation cannot waive scope or inventory checks.
+    let mut refusal := failed
+    let mut stopped := none
+    if allowed : allowInitializerSwap = true then
+      if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
+        if let (.ok saved, some cuts) := (boundary.get, cuts.get) then
+          match HostRotation.batch? work.get promises cuts with
+          | .ok ⟨same⟩ =>
+            let firstFailure := Thunk.mk fun _ =>
+              AllOutcomesFailure.ofExchange failed (locateScheduleUnit source candidate before after)
+                (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
+            return .exchanged allowed (some firstFailure)
+              (.observation saved.down.exported same work.get ⟨compact⟩)
+          | .error stuck =>
+            -- This comparison can pass pairs that stop the exact one.
+            -- Report the pair neither could pass.
+            if stuck.exchange.isSome then
+              refusal := stuck
+              stopped := stuck.exchange
+    -- Every proof has failed. The rest explains why.
     let exact := refusal.reason
     -- Names the units in each refusal's schedules (a diagnostic suffix only).
     let located (ids : List Nat) (why obligation exactExchange : String)
@@ -258,35 +279,31 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         why obligation exactExchange obligationCode regionWitness scheduleDifference
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
-      throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
-    if let some (id, crossed) := throwingAdvance? promises pair.before.ready before after then
+      throw (located refusal.units exact exact failed.reason (scheduleDifference := refusal.scheduleDifference))
+    if let some (id, first) := throwingAdvance? promises pair.before.ready before after then
+      -- Only blame a possible throw for the pair that stopped the proof.
+      let blocked := stopped.map (·.pair)
+      let some crossed := (match blocked with
+          | none => some first
+          | some (earlier, later) => if id == later then some (some earlier) else none)
+        | throw (located refusal.units exact exact failed.reason)
       let missing := ((before.find? (·.id == id)).bind fun u =>
         (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
       let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
-      throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
+      throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation failed.reason
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
     if !work.get.sameOrder && changed.get.isSome then
-      throw (located refusal.units exact exact exact)
-    let firstFailure : Thunk AllOutcomesFailure := Thunk.mk fun _ =>
-      AllOutcomesFailure.ofExchange refusal (locateScheduleUnit source candidate before after)
-        (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
-    -- Even an unreachable suffix belongs to the submitted permutation.
-    -- A terminal observation cannot waive scope or inventory checks.
-    if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
-      if let .ok saved := boundary.get then
-        if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
-          return .exchanged allowed (some firstFailure)
-            (.observation saved.down.exported same work.get ⟨compact⟩)
+      throw (located refusal.units exact exact failed.reason)
     if !exportsMatchFrom pair.before pair.after then
       if let .ok a := EntryExports.resolve source.entry pair.before.linked then
         if let .ok b := EntryExports.resolve candidate.entry pair.after.linked then
           let why := EntryExports.mismatch a b
-          throw (located refusal.units s!"{exact}; {why}" why exact)
+          throw (located refusal.units s!"{exact}; {why}" why failed.reason)
     if refusal.bindingConflict.isSome then
-      throw (located refusal.units exact exact exact)
+      throw (located refusal.units exact exact failed.reason)
     let pivot := pivotFailure promises pair.before.ready incoming before after
-    throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
+    throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason failed.reason
       (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
       (StructuralRefusal.linkedScheduleDifference? pivot))
 

@@ -93,9 +93,9 @@ private def check (blocked : Bool) : IO Unit := do
   let weak := [(entry, ["key.mjs", "alias.mjs"])]
   let exactRows := [(entry, ["table.mjs", "key.mjs", "alias.mjs"])]
   if blocked then
-    for (rows, ids) in [(weak, [0, 1]), (exactRows, [2, 3])] do
+    for rows in [weak, exactRows] do
       let .error why := s.apply (.batch moves rows) [] | throw (IO.userError "accepted a blocked exchange")
-      unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some ids do throw (IO.userError why.reason)
+      unless (why.scheduleFailure.map fun f => f.namedUnits.map (·.id)) == some [2, 3] do throw (IO.userError why.reason)
   else
     weakWinner s moves
     let weakState ← IO.ofExcept ((s.apply (.batch moves weak) []).mapError (·.reason))

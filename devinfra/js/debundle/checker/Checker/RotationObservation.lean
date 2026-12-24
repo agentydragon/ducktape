@@ -64,10 +64,10 @@ theorem scheduleSame {pair : CheckedProbePair p q} {count n : Nat}
 /-- All rotation laws cover active rows. Restore the common suffix and
 transfer the budget to the installed programs at this single boundary. -/
 def finish? (work : Prepared p q) (ps : List HostPromise)
-    (proof : Option (Rotation ps work.pair.before.ready work.left work.right)) :
-    Option (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
+    (proof : Except ExactProjectedSwap.ExchangeRefusal (Rotation ps work.pair.before.ready work.left work.right)) :
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (Equivalent .upToStop (HostPromise.Worlds ps) p q)) := do
   let ⟨ticks,⟨runs⟩⟩ ← proof
-  let ⟨sched⟩ ← work.suffix.get.toOption
+  let ⟨sched⟩ ← work.suffix.get.mapError fun reason => {reason}
   return ⟨by
     apply equivalentAt (k := ticks)
     intro w hw d n enough
@@ -194,17 +194,19 @@ private def continueAt (held : Std.HashSet Nat) (work : Prepared p q) (ps : List
 shared state; an actual terminal pair instead compares visible exits. -/
 def reordered? (work : Prepared p q) (ps : List HostPromise)
     (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right)
-    (frame : ∀ s xs ys, Option (Rotation ps s xs ys)) :
-    Option (Rotation ps work.pair.before.ready work.left work.right) := do
-  let (l,r) ← Compose.align (fun held => continueAt held work ps cuts.left)
+    (frame : ∀ s xs ys, Except ExactProjectedSwap.ExchangeRefusal (Rotation ps s xs ys)) :
+    Except ExactProjectedSwap.ExchangeRefusal (Rotation ps work.pair.before.ready work.left work.right) := do
+  let some (l,r) := Compose.align (fun held => continueAt held work ps cuts.left)
     (fun held => continueAt held work ps cuts.right) (·.pending) (·.pending)
     (fun xs => (terminal? xs).isSome) {} (work.left.length+1)
-  let close : Option ((bound : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n+2 →
+    | throw ("the two orders leave different units unproved" : ExactProjectedSwap.ExchangeRefusal)
+  let close : Except ExactProjectedSwap.ExchangeRefusal ((bound : Nat) × PLift (∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n+2 →
       SameAt (Machine.runUnits (n+2) l.pending (linkState w d l.next))
         (Machine.runUnits (n+2) r.pending (linkState w d r.next)))) := do
     if let some ⟨exit⟩ := compareTerminal? l.next r.next l.pending r.pending then
       return ⟨4, ⟨fun w _ d n => exit w d (n+2)⟩⟩
-    let ⟨same⟩ ← StateMatch.probe l.next r.next
+    let some ⟨same⟩ := StateMatch.probe l.next r.next
+      | throw ("the two orders reach different states before their unproved units" : ExactProjectedSwap.ExchangeRefusal)
     let ⟨cost,⟨proof⟩⟩ ← frame l.next l.pending r.pending
     return ⟨cost,⟨by rw [← same]; exact proof⟩⟩
   let ⟨bound,⟨same⟩⟩ ← close

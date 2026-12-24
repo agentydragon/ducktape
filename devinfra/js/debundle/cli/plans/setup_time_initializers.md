@@ -29,11 +29,11 @@ Pivot checks already take host promises; `ecmascript` already covers `Math.PI`, 
 
 ## Diagnosing the refusal
 
-When the exact check fails and initializer swaps are allowed,
+When every proof fails and initializer swaps are allowed,
 [`throwingAdvance?`](../../checker/Checker/Schedule.lean) looks for a possible pivot.
 The advancing unit can qualify itself, or the checker can consider moving
 each crossed unit in the reverse direction. [`runsAhead`](../../EsmSplit/CoreJS/RunAhead.lean)
-defines which units qualify. Passing this filter still leaves the proof obligations below.
+defines which units qualify. This only explains a refusal; it does not skip a proof.
 
 - Original proof (retired): `checkLinkedSchedules` → `checkRuns` → `checkMove`. A pivot needs `PivotLocal` (writes only region `id + 1`: `localPivotOk`, `checkedLocal?`) plus completion (`rowQuiet`, `checkedInit_noThrow`, `pureDecl_noThrow`, `completionChecked_sound`). `Expr.allocOnly` ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) has no `call`, `new` or `get`.
 - `Preserves` = `NormalEquivalent ∧ ThrowEquivalent` ([`ThrowEquivalent.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/ThrowEquivalent.lean)); `unknown` is unconstrained. A pivot ending `unknown` ahead of a crossed unit that throws loses that throw, so every pivot must complete normally in every admitted world.

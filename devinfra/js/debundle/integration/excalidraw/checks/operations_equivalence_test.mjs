@@ -144,6 +144,6 @@ if (!process.argv.includes("--browser")) {
   exercise(112, 251, {
     keepLocationSensitive: true,
     owners: 336,
-    reason: /may throw ahead of units it follows in the source/,
+    reason: /cannot exchange units/,
   });
 }

@@ -99,10 +99,9 @@ test("an earlier consumer chooses the cycle entry before the facade reaches its 
     "two_module",
     "indirect-reversed",
     viaResult(["a.mjs", "b.mjs"]),
-    /cannot exchange units 2 and 3/
+    /cannot exchange units 2 and 4/
   );
-  // The exact exchange and the throw check need different units. Locate
-  // both effects in the source and in the candidate's reversed schedule.
+  // Locate both effects in the source and in the candidate's reversed schedule.
   const { candidateOrder, namedUnits, pivotUnit } = scheduleFailure;
   assert.equal(pivotUnit, 4);
   const source = readFileSync(path.join(fixtures, "two_module", "entry.mjs"), "utf8");

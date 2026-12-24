@@ -199,7 +199,7 @@ private def batch (source : String) (ids : List Nat) (expected : Bool)
   let plan ← IO.ofExcept ((graph.inspectBatch [] moves [("entry.mjs",["worker.mjs"])] .checked).mapError (·.reason))
   let work := MachineFamily.prepare plan.pair (OrderedMachine.scheduleRows plan.pair)
   let cuts := Compose.scanPair [] work.pair.before.ready work.left work.right false
-  if (cuts.bind (HostRotation.batch? work [])).isSome != expected then
+  if (cuts.bind fun c => (HostRotation.batch? work [] c).toOption).isSome != expected then
     throw (IO.userError s!"unexpected machine batch verdict for {source}")
 
 /-- Region 2 has a cell but no heap row. Only the cell or a handoff to

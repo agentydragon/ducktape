@@ -1762,9 +1762,11 @@ can omit the field.
 
 When the linked schedule checker refuses, `scheduleFailure` retains its
 `obligation`, any named `movedUnits` and `crossedUnits` with source and
-candidate module positions (zero based), and the exact exchange refusal. An advancing initializer refused by the schedule
-prefilter carries `obligationCode: structural_initializer_may_throw_ahead` and
-the initializer's linked unit ID in `pivotUnit`. For a recognized ordinary enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
+candidate module positions (zero based), and the exact exchange refusal. The
+`reason` names the pair that stopped the last comparison tried, which can be a
+later pair than the exact one. If that pair's later unit may throw, the refusal
+carries `obligationCode: structural_initializer_may_throw_ahead` and the
+unit's linked ID in `pivotUnit`. For a recognized ordinary enum, `missingHostPromises` lists the missing prototype-key premises for its fresh-allocation rule. The linked cell and crossed-window checks still apply. A `regionWitness` records the protected region, its declaring `unit` when the
 region belongs to one, and the `pivotUnit` that would move. Its `subject`
 identifies the pivot's allocation and known bindings, or the specific binding
 the pivot reads. Binding addresses carry their region and index. A
