@@ -696,8 +696,10 @@ For record allocation, `machine_nested_array_axioms_test` audits
 `MachineNestedArray.prepareOn?` for deferred publication and
 `prepareOn?_indexed` for equality with direct binding lookup. In
 `machine_literal_budget_test`, `indexedPublication` reverses two bindings
-for the same name. Compare the nested allocation with the machine, then
-reject the wrong region after a scope change and a frozen cell in the original scope.
+for the same name. Compare the nested allocation with the machine,
+including an operand read directly and under negation. Reject an
+uninitialized operand, a read outside the private regions, the wrong
+destination after a scope change and a frozen cell in the original scope.
 Audit `MachineObject.writesRun`,
 `check?`, `publication?` and `budget?` in `machine_literal_budget_axioms_test`.
 Run `machine_literal_budget_test` to compare the full state and fuel

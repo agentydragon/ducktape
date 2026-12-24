@@ -212,7 +212,8 @@ def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ kee
   rfl
 
 mutual
-def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
+def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env)
+    (lookup : MachineProjection.Lookup env) (away : r ≠ 0 ∧ keep r)
     (s : State World.probe) (reg : s.region = r) :
     (e : Expr) → Option ((v : Val) × ReplayOn keep r s (.expr env e) (.val v))
   | .func f => do
@@ -222,7 +223,7 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
       return ⟨v,closure away reg made inside⟩
     | _ => none
   | .arr es => do
-    let ⟨vs,args⟩ ← elements? keep r env away s reg es
+    let ⟨vs,args⟩ ← elements? keep r env lookup away s reg es
     match made : alloc (arrayObject vs) args.next with
     | .ok a u =>
       let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none
@@ -238,7 +239,7 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
     match made : alloc { proto := some objectProto, props := [] } s with
     | .ok a u =>
       let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none
-      let fields ← fields? keep r env away a ((alloc_region made).trans reg) u inside ps
+      let fields ← fields? keep r env lookup away a ((alloc_region made).trans reg) u inside ps
       return ⟨.obj a,record away reg made fields⟩
     | _ => none
   | e => do
@@ -246,53 +247,48 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
       let read : MachinePathArray.Input keep s env e :=
         ⟨x.cost,x.value,fun t _ => x.run t env⟩
       return ⟨x.value,leaf reg read⟩
-    let some read := MachinePathArray.input? keep s env e | none
+    let some read := MachinePathArray.input? keep s env e lookup | none
     return ⟨read.value,leaf reg read⟩
 termination_by e => sizeOf e
 
-def elements? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
+def elements? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env)
+    (lookup : MachineProjection.Lookup env) (away : r ≠ 0 ∧ keep r)
     (s : State World.probe) (reg : s.region = r) :
     (es : List Expr) → Option ((vs : List Val) × ReplayOn keep r s (.args env es) (.vals vs))
   | [] => some ⟨[],nil reg⟩
   | e :: es => do
     let .isTrue plain := (inferInstance : Decidable (e.argument.1 = false)) | none
-    let ⟨v,head⟩ ← element? keep r env away s reg e
-    let ⟨vs,tail⟩ ← elements? keep r env away head.next head.inside es
+    let ⟨v,head⟩ ← element? keep r env lookup away s reg e
+    let ⟨vs,tail⟩ ← elements? keep r env lookup away head.next head.inside es
     return ⟨v :: vs,cons plain head tail⟩
 termination_by es => sizeOf es
 
-def fields? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (away : r ≠ 0 ∧ keep r)
+def fields? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env)
+    (lookup : MachineProjection.Lookup env) (away : r ≠ 0 ∧ keep r)
     (a : Addr) (own : a.region = r) (s : State World.probe) (reg : s.region = r) :
     (ps : List PropDef) → Option (ReplayOn keep r s (.props env a ps) .unit)
   | [] => some (empty reg)
   | .init (.str text) e :: ps => do
     let some ⟨key,decoded⟩ := text.toString?.attach | none
-    let ⟨v,rhs⟩ ← element? keep r env away s reg e
+    let ⟨v,rhs⟩ ← element? keep r env lookup away s reg e
     match made : createData a (.str key) v rhs.next with
     | .ok () mid =>
       let .isTrue inside := (inferInstance : Decidable (mid.region = r)) | none
-      let tail ← fields? keep r env away a own mid inside ps
+      let tail ← fields? keep r env lookup away a own mid inside ps
       return field away own decoded rhs made tail
     | _ => none
   | _ => none
 termination_by ps => sizeOf ps
 end
 
-/-- The linked scope fixes the first binding for each name. Its current
-value and write permission still come from the reached store. -/
-private def destination (env : Env) (x : Name) :
-    Option {i : ScopeIndex // i.vars = env.vars} → {a : Option Addr // a = env.vars.lookup x}
-  | none => ⟨env.vars.lookup x,rfl⟩
-  | some ⟨i,vars⟩ => ⟨i.map[x]?,by rw [i.exact, vars]⟩
-
 /-- Resolve the binding and its write permission on the reached state.
 The assignment can wait until the caller has discharged its frame checks. -/
 private def preparePublication? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
     (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve)
-    (target : {a : Option Addr // a = env.vars.lookup x}) :
+    (lookup : MachineProjection.Lookup env) :
     Option (Unit → PlanOn keep s (id,.decl kind x e,env)) := do
-    let ⟨dest,hit⟩ ← target.val.attach
-    have bound := target.property.symm.trans hit
+    let ⟨dest,hit⟩ ← (lookup.val x).attach
+    have bound := (lookup.property x).symm.trans hit
     let .isTrue own := (inferInstance : Decidable (dest.region = id+1)) | none
     guard (s.cellAt dest).isSome
     let ⟨_,written⟩ ← MachineObject.publish? tree.next kind env x dest v bound
@@ -329,28 +325,33 @@ private def preparePublication? {keep : Nat → Prop} {id reserve : Nat} {s : St
 def publish? {keep : Nat → Prop} {id reserve : Nat} {s : State World.probe} {e : Expr} {v : Val} (kind : DeclKind) (x : Name)
     (tree : ReplayOn keep (id+1) {s with region := id+1} (.expr env e) (.val v) reserve) :
     Option (PlanOn keep s (id,.decl kind x e,env)) := do
-    return (← preparePublication? kind x tree (destination env x none)) ()
+    return (← preparePublication? kind x tree (MachineProjection.direct env)) ()
 
-def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
-    (scope : Option {i : ScopeIndex // i.vars = u.env.vars} := none) : Option (Unit → PlanOn keep s u) :=
+private def prepareWith? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
+    (lookup : MachineProjection.Lookup u.env) : Option (Unit → PlanOn keep s u) :=
   match u with
   | (id,.decl kind x e,env) => do
     let .isTrue diff := (inferInstance : Decidable (keep (id+1))) | none
-    let some ⟨_,tree⟩ := element? keep (id+1) env ⟨Nat.succ_ne_zero _,diff⟩
+    let some ⟨_,tree⟩ := element? keep (id+1) env lookup ⟨Nat.succ_ne_zero _,diff⟩
       {s with region := id+1} rfl e | none
-    preparePublication? kind x tree (destination env x scope)
+    preparePublication? kind x tree lookup
   | _ => none
+
+/-- Resolve operands and the destination in the same linked scope. Each
+read still uses the cell value at its own point in the allocation tree. -/
+def prepareOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
+    (scope : Option {i : ScopeIndex // i.vars = u.env.vars} := none) : Option (Unit → PlanOn keep s u) :=
+  prepareWith? keep s u (match scope with
+    | none => MachineProjection.direct u.env
+    | some ⟨i,vars⟩ => ⟨fun x => i.map[x]?,fun x => (i.exact x).trans (by rw [vars])⟩)
 
 /-- Indexing changes neither refusal nor the complete deferred plan. -/
 theorem prepareOn?_indexed (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit)
     (scope : {i : ScopeIndex // i.vars = u.env.vars}) :
     prepareOn? keep s u (some scope) = prepareOn? keep s u := by
-  obtain ⟨id,stmt,env⟩ := u
-  cases stmt <;> try rfl
-  rename_i kind x e
-  have same : destination env x (some scope) = destination env x none :=
-    Subtype.ext (destination env x (some scope)).property
-  simp only [prepareOn?, same]
+  have unique (a b : MachineProjection.Lookup u.env) : a = b :=
+    Subtype.ext (funext fun x => (a.property x).trans (b.property x).symm)
+  exact congrArg (prepareWith? keep s u) (unique _ _)
 
 def planOn? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (u : LinkedUnit) : Option (PlanOn keep s u) := do
   return (← prepareOn? keep s u) ()

@@ -3125,8 +3125,12 @@ The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.l
 across both successful and delayed rows. `ScopeIndex.of` checks each
 row's ordered bindings before reusing the map. A different scope rebuilds
 it, and the first binding wins when a name occurs twice. The index supplies
-only the destination address. The allocation planner still checks the
-region, cell and write permission at the reached state.
+the destination address and the addresses of variable operands, including
+those nested inside arrays, record values and arithmetic. The
+[operand check](../checker/Checker/Machine/Projection.lean) reads each cell
+from the state reached at that point. It still requires an initialized
+value and a private region. The planner checks write permission at
+publication. Property paths and closure creation keep their own lookups.
 [`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
 the indexed lookup returns the same deferred plan or refusal as list lookup.
 
@@ -3146,6 +3150,14 @@ measured 202 and 275 ms in publication preparation.
 [Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
 reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
 These exclusive times omit initializer evaluation and the final assignment.
+
+A [paired check](https://app.buildbuddy.io/invocation/f34a46aa-5556-455d-aeaa-0956beb5f98c)
+prepared 1,200 arrays containing a record whose inner array reads a variable
+and its negation. With 7,000 earlier bindings, direct lookup took 36 ms
+for initialized inputs and 12 ms for refusals on an uninitialized cell.
+Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
+This comparison excludes initial index construction. With four earlier
+bindings the two versions took about the same time.
 
 If allocation planning fails, `localWindow?` can use the same proposed
 envelope for a declaration with a separate local execution proof, such

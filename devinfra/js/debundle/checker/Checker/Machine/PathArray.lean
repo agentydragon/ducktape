@@ -64,9 +64,10 @@ structure Input (keep : Nat → Prop) (s : State World.probe) (env : Env) (e : E
   value : Val
   read : ∀ {w} (t : State w), PreservedOn keep s t → Reads t env e cost value
 
-def input? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (e : Expr) :
+def input? (keep : Nat → Prop) [DecidablePred keep] (s : State World.probe) (env : Env) (e : Expr)
+    (lookup : Lookup env := MachineProjection.direct env) :
     Option (Input keep s env e) := do
-  let operand ← derive? (fun a => keep a.region) [] s env e
+  let operand ← derive? (fun a => keep a.region) [] s env e lookup
   let .isTrue safe := (inferInstance : Decidable (∀ a ∈ operand.cells, keep a.region)) | none
   return ⟨operand.cost, operand.value, fun _ h =>
     operand.derivation.replay (by simp [StableIntrinsic.Worlds]) (fun a mem => h.cells a (safe a mem)) h.heap⟩

@@ -63,18 +63,23 @@ private def record (ps : List PropDef) (batched : Bool) (ticks : Nat) : IO Unit 
 module bound the same name in the opposite order. A cached address gives
 no permission to write a frozen cell. -/
 private def indexedPublication : IO Unit := do
-  let e := Expr.arr [.obj [.init (.str "items") (.arr [.num 1, .num 2])]]
-  let p := Program.single [.decl .var "saved" e, .decl .var "other" .null]
-  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
+  let e := Expr.arr [.obj [.init (.str "items") (.arr [.var "other", .unary .neg (.var "other")])]]
+  let p := Program.single [.decl .var "saved" e, .decl .const "other" (.num 7)]
+  let .ok linked initial := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
   let [u, _] := unitsOf linked | throw (IO.userError "schedule")
   let some a := u.env.vars.lookup "saved" | throw (IO.userError "saved")
   let some b := u.env.vars.lookup "other" | throw (IO.userError "other")
   let row (first second : Addr) : LinkedUnit :=
-    (u.id, u.stmt, {u.env with vars := [("saved",first),("saved",second)]})
+    (u.id, u.stmt, {u.env with vars := [("saved",first),("saved",second),("other",b)]})
   let good := row a b
   let bad := row b a
   let previous := ScopeIndex.of bad.env.vars none
   let current := ScopeIndex.of good.env.vars (some previous.val)
+  if (MachineNestedArray.prepareOn? (fun _ => True) initial good (some current)).isSome then
+    throw (IO.userError "indexed read of an uninitialized operand")
+  let ready := initial.assign b (.num 7)
+  if (MachineNestedArray.prepareOn? (fun r => r ≠ b.region) ready good (some current)).isSome then
+    throw (IO.userError "indexed read outside the private regions")
   let some finish := MachineNestedArray.prepareOn? (fun _ => True) ready good (some current)
     | throw (IO.userError "indexed nested allocation refused")
   let plan := finish ()
