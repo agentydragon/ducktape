@@ -137,6 +137,14 @@ public def main : IO Unit := do
   check "promised read" .withPromise [min, one] [1, 0] [.ecmascript]
   check "read without a promise" .memory [min, one] [1, 0]
   check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
+  -- The page can change `Object.prototype` before startup. No promise covers its own properties.
+  let own (key : String) := Expr.get (.get (.prim (.globalRef "Object") []) (.str "prototype")) (.str (.text key))
+  check "two reads of a realm object" .order [const "first" (own "valueOf"), const "second" (own "toString")] [1, 0] [.ecmascript]
+  -- The moved statement needs more fuel than the call spends before it reads the realm object.
+  let sum (n : Nat) := (List.range n).foldl (fun e _ => .binary .add (.num 1) e) (.num 1)
+  check "low fuel beside a long call" .equal [const "start" (host [sum 20]), run (sum 4)] [1, 0] [.ecmascript]
+  check "low fuel past a read of a realm object" .steps [const "start" (host [own "valueOf", sum 20]), run (sum 4)] [1, 0]
+    [.ecmascript]
   -- Shapes from real refusals, with invented names. Most need a later stage.
   -- The enum needs a promise that `Object.prototype` has no `On`.
   let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
