@@ -31,8 +31,6 @@ const DECISIONS: CollectionConfig<Decision, DecisionRemoval> = {
   removal: { key: (removed) => removed.eventId },
 };
 
-const NO_SNAPSHOT_CHUNKS = (chunk: never): readonly Decision[] => chunk;
-
 function reasonOf(decision: Decision): string {
   return decisionOutcome(decision) === "allow"
     ? [decision.policy, decision.substituted ? "credential substituted" : null].filter((part) => part).join(" · ")
@@ -234,7 +232,7 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   connection: StreamConnection;
 } {
   const follow = useMemo(
-    () => (handlers: CollectionWatchHandlers<CollectionFrame<Decision, never, DecisionRemoval>>) =>
+    () => (handlers: CollectionWatchHandlers<CollectionFrame<Decision, DecisionRemoval>>) =>
       followConnect(
         (options) => egress.watchDecisions({ filter: { scope: { case: "identityUid", value: uid } } }, options),
         {
@@ -275,7 +273,7 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
       ),
     [uid]
   );
-  const { items, connection } = useWatchCollection(DECISIONS, follow, NO_SNAPSHOT_CHUNKS, true);
+  const { items, connection } = useWatchCollection(DECISIONS, follow, true);
   const decisions = useMemo(
     () =>
       items === null

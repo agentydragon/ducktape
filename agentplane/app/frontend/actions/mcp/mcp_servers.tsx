@@ -10,14 +10,12 @@ import {
   McpLifecycle,
   McpUnavailableReason,
   type ActionGroup,
-  type ActionGroupChunk,
 } from "../../../../action_service/api/contracts/action_service_pb";
 import { ExecutorKind } from "../../../../action_service/api/contracts/executor_kind_pb";
 import {
   McpLinkageStatus,
   McpRefreshAction,
   type McpServerLinkage,
-  type McpServerLinkageChunk,
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { followMcpActionGroups } from "../client";
 import { mcpLifecycleLabel, mcpUnavailableReasonLabel } from "../presentation";
@@ -52,11 +50,7 @@ const LINKAGES: CollectionConfig<McpServerLinkage, never> = {
   key: (linkage) => linkage.serverId,
 };
 
-const linkageChunk = (chunk: McpServerLinkageChunk): McpServerLinkage[] => chunk.linkages;
-
 const GROUPS: CollectionConfig<ActionGroup, never> = { kind: "ActionGroup", key: (group) => group.key };
-
-const groupChunk = (chunk: ActionGroupChunk): ActionGroup[] => chunk.actionGroups;
 
 // /action-groups returns every configured group, sandbox-kind included; this page only cares
 // about mcp-kind ones. Go catalog config validation requires every mcp-kind group whose config
@@ -195,8 +189,8 @@ function HealthDetail({ health }: { health: McpHealth }): JSX.Element | null {
 }
 
 export function McpServers(): JSX.Element {
-  const linkages = useWatchCollection(LINKAGES, followMcpLinkages, linkageChunk);
-  const health = useWatchCollection(GROUPS, followMcpActionGroups, groupChunk);
+  const linkages = useWatchCollection(LINKAGES, followMcpLinkages);
+  const health = useWatchCollection(GROUPS, followMcpActionGroups);
   const [busy, setBusy] = useState<{ serverId: string; operation: "link" | "disconnect" } | null>(null);
   const [error, setError] = useState<string | null>(null);
 

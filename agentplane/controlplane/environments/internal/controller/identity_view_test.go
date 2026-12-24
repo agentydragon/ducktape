@@ -144,7 +144,9 @@ func (v *controllableView) setStale(stale bool) {
 	for name, uid := range v.identities {
 		identities = append(identities, policyIdentity(name, uid))
 	}
-	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}}
+	for _, identity := range identities {
+		v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: identity}}
+	}
 	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
 	v.waitUntil(func(s identitycache.Snapshot) bool { _, _, err := s.Lookup(""); return err == nil })
 }

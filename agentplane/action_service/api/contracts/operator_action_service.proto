@@ -327,20 +327,15 @@ message WatchMcpServersRequest {}
 
 // Exactly one field is set.
 message WatchMcpServersResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    // CLEANUP(added 2026-12-24): Remove, with readers' handling of it, once staging's Action Service opens watches
-    // with upserts.
-    McpServerLinkageChunk snapshot = 1;
     google.protobuf.Empty caught_up = 2;
     McpServerLinkage upsert = 3;
     // Planned renewal: reconnect with fresh authorization. A successful stream ends with it; bare EOF is a failure.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 4;
   }
-}
-
-message McpServerLinkageChunk {
-  repeated McpServerLinkage linkages = 1;
 }
 
 message StartMcpServerLinkageRequest {

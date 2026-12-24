@@ -30,7 +30,7 @@ class _Chunks(httpx.AsyncByteStream):
 
 async def test_connect_stream_frames_requests_data_and_end_errors() -> None:
     requests: list[httpx.Request] = []
-    data = {"snapshot": {"environments": [{"uid": "test"}]}}
+    data = {"upsert": {"uid": "test"}}
 
     async def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -69,7 +69,7 @@ async def test_connect_stream_frames_requests_data_and_end_errors() -> None:
 
 async def test_connect_stream_rejects_eof_without_end_frame() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, stream=_Chunks(_frame({"snapshot": {}})))
+        return httpx.Response(200, stream=_Chunks(_frame({"caughtUp": {}})))
 
     async with (
         httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://app.test") as client,

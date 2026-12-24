@@ -86,7 +86,7 @@ here or in the owning service's `testing/`.
   component’s own server loop. `WaitServing` probes health over the test client connection.
   `RegisterHealthProbe` and `HealthCalls` exercise unary Check and streaming Watch through real interceptors.
   `Wait` observes an independent exit and `Stop` requests cancellation first.
-- [`grpcstream`](grpcstream/): read a watch snapshot through `caught_up`, check the next
+- [`grpcstream`](grpcstream/): read a watch's opening upserts through `caught_up`, check the next
   upsert or frame, and require a clean end or a specific gRPC status. `Gateway` checks HTTP status and reads
   one protobuf result per line through the HTTP facade.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller

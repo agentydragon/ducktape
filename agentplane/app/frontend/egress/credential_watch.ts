@@ -1,7 +1,6 @@
 import { egress } from "../transport/egress_client";
 import { useMemo } from "react";
 
-import { type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
 import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import {
   useWatchCollection,
@@ -12,7 +11,7 @@ import {
 import { followConnect } from "../transport/connect";
 
 type CredentialIdentity = Pick<Credential, "name" | "uid">;
-type CredentialFrame = CollectionFrame<Credential, CredentialSnapshot, CredentialIdentity>;
+type CredentialFrame = CollectionFrame<Credential, CredentialIdentity>;
 
 const CREDENTIALS: CollectionConfig<Credential, CredentialIdentity> = {
   kind: "Credential",
@@ -30,11 +29,9 @@ function followCredentials(handlers: CollectionWatchHandlers<CredentialFrame>): 
   });
 }
 
-const credentialItems = (chunk: CredentialSnapshot): readonly Credential[] => chunk.credentials;
-
 /** Public metadata is independent of the policy resources and may be unavailable. */
 export function useCredentialMetadata(): ReadonlyMap<string, Credential> | null {
-  const { items } = useWatchCollection(CREDENTIALS, followCredentials, credentialItems, true);
+  const { items } = useWatchCollection(CREDENTIALS, followCredentials, true);
   return useMemo(
     () => (items === null ? null : new Map(items.map((credential) => [credential.name, credential] as const))),
     [items]

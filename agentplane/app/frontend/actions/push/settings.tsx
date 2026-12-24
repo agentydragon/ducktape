@@ -1,8 +1,4 @@
-import {
-  WebPushService,
-  type PushSubscription,
-  type PushSubscriptionChunk,
-} from "../../../../action_service/api/web_push/web_push_service_pb";
+import { WebPushService, type PushSubscription } from "../../../../action_service/api/web_push/web_push_service_pb";
 import { Button, Code, Group, Paper, Stack, Switch, Text } from "@mantine/core";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";
@@ -40,9 +36,7 @@ const DEVICES: CollectionConfig<PushSubscription, string> = {
   removal: { key: (endpoint) => endpoint },
 };
 
-function followDevices(
-  handlers: CollectionWatchHandlers<CollectionFrame<PushSubscription, PushSubscriptionChunk, string>>
-): () => void {
+function followDevices(handlers: CollectionWatchHandlers<CollectionFrame<PushSubscription, string>>): () => void {
   return followConnect((options) => pushService.watchPushSubscriptions({}, options), {
     ...handlers,
     onFrame: ({ frame }) => {
@@ -51,10 +45,8 @@ function followDevices(
   });
 }
 
-const deviceChunk = (chunk: PushSubscriptionChunk): PushSubscription[] => chunk.pushSubscriptions;
-
 export function PushSettings(): JSX.Element {
-  const { items: devices, connection, reset: setDevices } = useWatchCollection(DEVICES, followDevices, deviceChunk);
+  const { items: devices, connection, reset: setDevices } = useWatchCollection(DEVICES, followDevices);
   const [key, setKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

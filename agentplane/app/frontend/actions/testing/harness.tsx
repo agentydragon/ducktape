@@ -249,25 +249,24 @@ export async function mount(node: ReactNode): Promise<HTMLDivElement> {
 
 export async function sendActionRequests(value: readonly ActionRequest[]): Promise<void> {
   await requestWatch.snapshot((watch) => {
-    watch.send(
-      create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [...value] } } })
-    );
+    for (const request of value)
+      watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: request } }));
     watch.send(create(WatchActionRequestsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }
 
 export async function sendActionGroups(value: readonly ActionGroup[]): Promise<void> {
   await groupWatch.snapshot((watch) => {
-    watch.send(
-      create(WatchActionGroupsResponseSchema, { frame: { case: "snapshot", value: { actionGroups: [...value] } } })
-    );
+    for (const group of value)
+      watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "upsert", value: group } }));
     watch.send(create(WatchActionGroupsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }
 
 export async function sendMcpLinkages(value: readonly McpServerLinkage[]): Promise<void> {
   await linkageWatch.snapshot((watch) => {
-    watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "snapshot", value: { linkages: [...value] } } }));
+    for (const linkage of value)
+      watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "upsert", value: linkage } }));
     watch.send(create(WatchMcpServersResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
 }

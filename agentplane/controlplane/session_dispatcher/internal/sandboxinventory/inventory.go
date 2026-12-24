@@ -104,16 +104,6 @@ func (i *Inventory) follow(ctx context.Context) (bool, error) {
 	synced := false
 	err := i.environments.Follow(ctx, func(frame *environmentpb.WatchEnvironmentsResponse) error {
 		switch frame := frame.GetFrame().(type) {
-		case *environmentpb.WatchEnvironmentsResponse_Snapshot:
-			if synced {
-				return errors.New("WatchEnvironments sent a snapshot chunk after its snapshot completed")
-			}
-			for _, environment := range frame.Snapshot.GetEnvironments() {
-				if err := check(environment); err != nil {
-					return err
-				}
-				pending[environment.GetUid()] = environment
-			}
 		case *environmentpb.WatchEnvironmentsResponse_CaughtUp:
 			if synced {
 				// A checkpoint: upserts and removals since the first caught_up already reached the inventory.

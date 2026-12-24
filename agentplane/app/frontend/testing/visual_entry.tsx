@@ -86,7 +86,6 @@ import { ConnectionService } from "../../../mcp_edge/api/connection/connection_s
 import {
   EnvironmentService,
   RuntimeAdmission,
-  VolumeChunkSchema,
   VolumeSchema,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
@@ -321,45 +320,43 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable";
-const retainedVolumes = create(VolumeChunkSchema, {
-  volumes: [
-    {
-      request: {
-        uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-        purpose: "Workspace",
-        storageClass: "hdd",
-        capacityBytes: 107374182400n,
-        layout: "DirectoryTree",
-      },
-      claimUid: "claim-1",
-      backingState: "Bound",
+const retainedVolumes = [
+  {
+    request: {
+      uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+      purpose: "Workspace",
+      storageClass: "hdd",
+      capacityBytes: 107374182400n,
+      layout: "DirectoryTree",
     },
-    {
-      request: {
-        uid: "de124a9d-f271-4533-a721-b15667023ab2",
-        purpose: "HarnessStore",
-        storageClass: "ssd",
-        capacityBytes: 10737418240n,
-        layout: "DirectoryTree",
-      },
-      claimUid: "claim-2",
-      backingState: "Bound",
-      environmentName: "ready-sandbox",
-      environmentUid: "ready-sandbox-uid",
+    claimUid: "claim-1",
+    backingState: "Bound",
+  },
+  {
+    request: {
+      uid: "de124a9d-f271-4533-a721-b15667023ab2",
+      purpose: "HarnessStore",
+      storageClass: "ssd",
+      capacityBytes: 10737418240n,
+      layout: "DirectoryTree",
     },
-    {
-      request: {
-        uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
-        purpose: "HarnessStore",
-        storageClass: "ssd",
-        capacityBytes: 10737418240n,
-        layout: "RawDiskImage",
-      },
-      claimUid: "claim-3",
-      backingState: "Bound",
+    claimUid: "claim-2",
+    backingState: "Bound",
+    environmentName: "ready-sandbox",
+    environmentUid: "ready-sandbox-uid",
+  },
+  {
+    request: {
+      uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
+      purpose: "HarnessStore",
+      storageClass: "ssd",
+      capacityBytes: 10737418240n,
+      layout: "RawDiskImage",
     },
-  ],
-}).volumes;
+    claimUid: "claim-3",
+    backingState: "Bound",
+  },
+].map((volume) => create(VolumeSchema, volume));
 
 const flags = new Set<Flag>();
 
@@ -578,7 +575,7 @@ registerRoutes(
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
-      [{ frame: { case: "snapshot", value: { volumes: [...retainedVolumes] } } }, caughtUp],
+      [...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
       () => {
         const current = new Set(retainedVolumes.map((v) => v.request!.uid));
         const removed = [...previous]
@@ -609,21 +606,17 @@ registerRoutes(
       [
         {
           frame: {
-            case: "snapshot" as const,
+            case: "upsert" as const,
             value: {
-              assignments: [
-                {
-                  environmentUid: "runtime-ready-sandbox-uid",
-                  environmentName: "ready-sandbox",
-                  generation: 12n,
-                  incarnationUid: "runtime-ready-sandbox-pod",
-                  host: "10.42.0.18",
-                  port: 7443,
-                  expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
-                  admission: RuntimeAdmission.SERVING,
-                  acceptedBootId: "runtime-boot-12",
-                },
-              ],
+              environmentUid: "runtime-ready-sandbox-uid",
+              environmentName: "ready-sandbox",
+              generation: 12n,
+              incarnationUid: "runtime-ready-sandbox-pod",
+              host: "10.42.0.18",
+              port: 7443,
+              expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+              admission: RuntimeAdmission.SERVING,
+              acceptedBootId: "runtime-boot-12",
             },
           },
         },
@@ -641,7 +634,7 @@ registerRoutes(
     return liveRpcWatch(
       ActionService.method.watchActionRequests,
       [
-        { frame: { case: "snapshot" as const, value: { actionRequests: [...pendingActions(flags, previewAction)] } } },
+        ...pendingActions(flags, previewAction).map((value) => ({ frame: { case: "upsert" as const, value } })),
         caughtUp,
       ],
       () => pendingActions(flags, previewAction).map((value) => ({ frame: { case: "upsert" as const, value } })),
@@ -651,7 +644,7 @@ registerRoutes(
   rpcRoute(ActionService.method.watchActionGroups, (_input, signal) => {
     return liveRpcWatch(
       ActionService.method.watchActionGroups,
-      [{ frame: { case: "snapshot" as const, value: { actionGroups: [...actionGroups(flags)] } } }, caughtUp],
+      [...actionGroups(flags).map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
       () => actionGroups(flags).map((value) => ({ frame: { case: "upsert" as const, value } })),
       signal
     );
@@ -659,7 +652,7 @@ registerRoutes(
   rpcRoute(OperatorActionService.method.watchMcpServers, (_input, signal) => {
     return liveRpcWatch(
       OperatorActionService.method.watchMcpServers,
-      [{ frame: { case: "snapshot" as const, value: { linkages: [...mcpLinkages(flags)] } } }, caughtUp],
+      [...mcpLinkages(flags).map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
       () =>
         mcpLinkages(flags)
           .filter((linkage) => linkage.serverId === "example_docs")
@@ -928,7 +921,7 @@ registerRoutes(
     );
   }),
   rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
-    const snapshot = [{ frame: { case: "snapshot" as const, value: { environments: [...SANDBOXES] } } }, caughtUp];
+    const opening = [...SANDBOXES.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp];
     let previous = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
     const updates = () => {
       const current = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
@@ -940,7 +933,7 @@ registerRoutes(
     };
     return liveRpcWatch(
       EnvironmentService.method.watchEnvironments,
-      snapshot,
+      opening,
       updates,
       signal,
       flags.has("inventoryStreamDropped") || flags.has("watchStale")
@@ -991,7 +984,7 @@ registerRoutes(
             });
     return rpcWatch(
       [
-        create(WatchPolicyBindingsResponseSchema, { frame: { case: "snapshot", value: { bindings } } }),
+        ...bindings.map((value) => create(WatchPolicyBindingsResponseSchema, { frame: { case: "upsert", value } })),
         create(WatchPolicyBindingsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
@@ -1003,7 +996,7 @@ registerRoutes(
     }
     return rpcWatch(
       [
-        create(WatchIdentitiesResponseSchema, { frame: { case: "snapshot", value: { identities } } }),
+        ...identities.map((value) => create(WatchIdentitiesResponseSchema, { frame: { case: "upsert", value } })),
         create(WatchIdentitiesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal
@@ -1013,7 +1006,7 @@ registerRoutes(
   rpcRoute(PolicyService.method.watchPolicySets, (_input, signal) =>
     rpcWatch(
       [
-        create(WatchPolicySetsResponseSchema, { frame: { case: "snapshot", value: { policySets: POLICY_SETS } } }),
+        ...POLICY_SETS.map((value) => create(WatchPolicySetsResponseSchema, { frame: { case: "upsert", value } })),
         create(WatchPolicySetsResponseSchema, { frame: { case: "caughtUp", value: {} } }),
       ],
       signal

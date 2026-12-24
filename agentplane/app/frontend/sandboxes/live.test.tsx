@@ -48,7 +48,7 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
   );
   expect(container.textContent).toBe("waiting");
   await act(async () => {
-    served[0]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("box", "old")] } } });
+    for (const value of [testSandbox("box", "old")]) served[0]?.send({ frame: { case: "upsert", value } });
   });
   expect(container.textContent).toBe("waiting");
   await act(async () => {
@@ -83,7 +83,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
     </SandboxesLiveProvider>
   );
   await act(async () => {
-    watches[0]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("old", "u1")] } } });
+    for (const value of [testSandbox("old", "u1")]) watches[0]?.send({ frame: { case: "upsert", value } });
     watches[0]?.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toBe("old:u1");
@@ -95,7 +95,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   });
   expect(watches).toHaveLength(2);
   await act(async () => {
-    watches[1]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("partial", "u2")] } } });
+    for (const value of [testSandbox("partial", "u2")]) watches[1]?.send({ frame: { case: "upsert", value } });
     watches[1]?.send({ frame: { case: "upsert", value: testSandbox("partial-upsert", "u3") } });
   });
   expect(container.textContent).toBe("old:u1");
@@ -107,7 +107,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   });
   expect(watches).toHaveLength(3);
   await act(async () => {
-    watches[2]?.send({ frame: { case: "snapshot", value: { environments: [testSandbox("new", "u4")] } } });
+    for (const value of [testSandbox("new", "u4")]) watches[2]?.send({ frame: { case: "upsert", value } });
   });
   expect(container.textContent).toBe("old:u1");
   await act(async () => {

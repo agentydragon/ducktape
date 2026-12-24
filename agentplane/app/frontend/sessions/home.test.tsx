@@ -50,7 +50,7 @@ async function render() {
     watch.send({ frame: { case: "status", value: {} } });
   });
   const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    watch.send({ frame: { case: "snapshot", value: { environments: [SANDBOX] } } });
+    for (const value of [SANDBOX]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const threadWatches = threadListWatchRoutes(() => THREADS);

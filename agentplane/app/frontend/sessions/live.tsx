@@ -48,7 +48,6 @@ export type ThreadsSnapshot = {
 const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
 const EMPTY_HISTORICAL_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
 const NOOP_SET_HISTORICAL_OVERRIDES: Dispatch<SetStateAction<Map<string, boolean>>> = () => undefined;
-const NO_SNAPSHOT_CHUNKS = (chunk: never): readonly ThreadMetadata[] => chunk;
 
 export const THREAD_PAGE = 50;
 const SEARCH_PAUSE_MS = 300;
@@ -368,7 +367,7 @@ export function useThreadsLive(
     const stopMetadata = followThreadMetadata({
       onOpen: () => metadataWatch.beginSnapshot(),
       onFrame: (frame) => {
-        metadataWatch.apply(frame.frame, NO_SNAPSHOT_CHUNKS);
+        metadataWatch.apply(frame.frame);
         if (frame.frame.case !== "caughtUp") return;
         updatesConnected = frame.updatesConnected;
         metadata = metadataWatch.snapshotByKey();

@@ -65,11 +65,12 @@ func viewed(name, uid string) *policypb.Identity {
 	return &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: uid}}
 }
 
-func snapshotOf(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
-	return []*policypb.WatchIdentitiesResponse{
-		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}},
-		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
+func openingOf(identities ...*policypb.Identity) []*policypb.WatchIdentitiesResponse {
+	frames := make([]*policypb.WatchIdentitiesResponse, 0, len(identities)+1)
+	for _, identity := range identities {
+		frames = append(frames, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: identity}})
 	}
+	return append(frames, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
 }
 
 func sendFrames(session chan *policypb.WatchIdentitiesResponse, frames ...*policypb.WatchIdentitiesResponse) {
@@ -102,7 +103,7 @@ func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 	}
 
 	first := agent
-	sendFrames(session, snapshotOf(viewed(first.Name, first.UID))...)
+	sendFrames(session, openingOf(viewed(first.Name, first.UID))...)
 	f.eventually("the snapshot to grant", func() bool {
 		return f.health.Available() && slices.Equal(grantedBindings(f.index.Grants(first)), []string{"test-identity-grant"})
 	})
@@ -129,7 +130,7 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	view, fake := startView(t, 0)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, snapshotOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
 	f.eventually("the first sync", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	close(session)
@@ -145,7 +146,7 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 		t.Errorf("a watch outage lost the last observation: %v", grantedBindings(got))
 	}
 
-	sendFrames(fake.open(), snapshotOf()...)
+	sendFrames(fake.open(), openingOf()...)
 	f.eventually("the resynced view to observe the deletion", func() bool {
 		return f.health.Available() && !f.index.KnowsIdentity(agent) && len(f.index.KnownGrants(agent)) == 0
 	})
@@ -158,7 +159,7 @@ func TestRapidIdentityUpdatesLeaveTheIndexAtTheFinalView(t *testing.T) {
 	view, fake := startView(t, time.Minute)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, snapshotOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
 	f.eventually("the first grant", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	const successors = 200
@@ -184,7 +185,7 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 	view, fake := startView(t, 100*time.Millisecond)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, snapshotOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
 	f.eventually("the first sync", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	close(session) // No frame follows and no replacement session opens until the view is stale.
@@ -196,7 +197,7 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 		t.Errorf("a stale view granted %v", grantedBindings(got))
 	}
 
-	sendFrames(fake.open(), snapshotOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(fake.open(), openingOf(viewed(agent.Name, agent.UID))...)
 	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 }
 

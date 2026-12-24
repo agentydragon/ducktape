@@ -43,7 +43,7 @@ function subscriptions(initial: MessageInitShape<typeof PushSubscriptionSchema>[
   const watches = rpcWatchRoute(WebPushService.method.watchPushSubscriptions, (watch) => {
     // A reconnect test controls the replacement snapshot itself.
     if (watches.served.length > 1) return;
-    watch.send({ frame: { case: "snapshot", value: { pushSubscriptions: initial } } });
+    for (const value of initial) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   return watches;

@@ -28,7 +28,6 @@ import {
   Verdict,
   type ActionGroup,
   type ActionRequest,
-  type ActionRequestChunk,
 } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { decideActionById, followActionRequests, getAction, listActionGroups } from "./client";
@@ -129,8 +128,6 @@ const PENDING: CollectionConfig<ActionRequest, ActionRequest> = {
   supersedes: (held, incoming) => incoming.version >= held.version,
 };
 
-const pendingChunk = (chunk: ActionRequestChunk): ActionRequest[] => chunk.actionRequests;
-
 function newestFirst(left: ActionRequest, right: ActionRequest): number {
   return Date.parse(timestampText(right.createdAt) ?? "") - Date.parse(timestampText(left.createdAt) ?? "");
 }
@@ -174,7 +171,7 @@ export function useActionRequests(enabled = true): {
   );
 
   const follow = useCallback(
-    (handlers: CollectionWatchHandlers<CollectionFrame<ActionRequest, ActionRequestChunk, ActionRequest>>) =>
+    (handlers: CollectionWatchHandlers<CollectionFrame<ActionRequest, ActionRequest>>) =>
       followActionRequests({
         ...handlers,
         onFrame: ({ frame }) => {
@@ -189,7 +186,7 @@ export function useActionRequests(enabled = true): {
       }),
     [rememberRequests]
   );
-  const watch = useWatchCollection(PENDING, enabled ? follow : null, pendingChunk);
+  const watch = useWatchCollection(PENDING, enabled ? follow : null);
   useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
   const requests = useMemo(() => [...(watch.items ?? [])].sort(newestFirst), [watch.items]);
 

@@ -75,9 +75,6 @@ function responseConnection(connection: Connection | undefined): Connection {
 
 export function validateConnectionWatchFrame(frame: WatchConnectionsResponse): WatchConnectionsResponse {
   switch (frame.frame.case) {
-    case "snapshot":
-      frame.frame.value.connections.forEach(validateConnection);
-      break;
     case "upsert":
       validateConnection(frame.frame.value);
       break;

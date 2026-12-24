@@ -66,10 +66,7 @@ it("waits for both snapshots, fences removals, and clears stale data on subject 
 
   await act(async () => {
     bindings[0].send({
-      frame: {
-        case: "snapshot",
-        value: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
-      },
+      frame: { case: "upsert", value: { identity: { namespace: "policies", name: "grant", uid: "old" } } },
     });
     bindings[0].send({ frame: { case: "caughtUp", value: {} } });
     sets[0].send({ frame: { case: "caughtUp", value: {} } });
@@ -107,16 +104,13 @@ it.each<BindingSelector>([
   expect(request.selector).toEqual(selector);
 });
 
-it("follows identities from a completed snapshot and fences removals by UID", async () => {
+it("follows identities from a caught-up opening and fences removals by UID", async () => {
   const {
     identities: [identities],
   } = await mount(<Identities />);
   await act(async () => {
     identities.send({
-      frame: {
-        case: "snapshot",
-        value: { identities: [{ identity: { namespace: "policies", name: "agent", uid: "old" } }] },
-      },
+      frame: { case: "upsert", value: { identity: { namespace: "policies", name: "agent", uid: "old" } } },
     });
     await vi.advanceTimersByTimeAsync(0);
   });
