@@ -734,9 +734,11 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await page.reload()
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_have_count(1)
         assert not any(url.endswith("/ReadSessionEvents") for url in urls())
+        # History's reads and follows share the ingress's HTTP/2 connection. A follow's own entry
+        # appears only once its stream ends.
         assert await page.evaluate(
             """() => performance.getEntriesByType('resource').some(
-                entry => entry.name.endsWith('/FollowSession') && entry.nextHopProtocol === 'h2')"""
+                entry => entry.name.endsWith('/ListSessionTurns') && entry.nextHopProtocol === 'h2')"""
         )
         await page.screenshot(path=undeclared_outputs_dir() / "projected-thread-reloaded.png")
         await expect_projected_cursor(page, source.entries[-1].cursor)
@@ -1965,25 +1967,20 @@ async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
     requests = recording_requests(page)
 
     async def refuse(route: Route) -> None:
+        # As a Connect server refuses a server stream: no message, and the error ending the stream.
+        error = json.dumps({"error": {"code": "invalid_argument", "message": "test stream refused"}}).encode()
         await route.fulfill(
-            status=400,
-            content_type="application/json",
-            body='{"code":"invalid_argument","message":"test stream refused"}',
+            status=200, content_type="application/connect+proto", body=b"\x02" + len(error).to_bytes(4) + error
         )
 
-    def following(status: int) -> Callable[[Response], bool]:
-        return lambda response: response.url.endswith("/FollowSession") and response.status == status
-
     await route_once(page, HISTORY + "FollowSession", refuse)
+    # Dropping the connection ends the live stream; the window's next stream is the one refused.
+    await thread_browser.ingress.drop_connections()
+    failed = page.get_by_role("status").filter(has_text="History sync failed")
+    await expect(failed).to_contain_text("test stream refused")
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    await expect_pending_message_bubble(page, command.submit_input.text)
     # No click recovers it: the window follows again, by itself, from the cursor it had read through.
-    async with page.expect_response(following(200)):
-        # Dropping the connection ends the live stream; the window's next stream is the one refused.
-        async with page.expect_response(following(400)):
-            await thread_browser.ingress.drop_connections()
-        failed = page.get_by_role("status").filter(has_text="History sync failed")
-        await expect(failed).to_contain_text("test stream refused")
-        await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-        await expect_pending_message_bubble(page, command.submit_input.text)
     await expect(failed).to_have_count(0)
     assert {following.after_cursor for following in follows(requests)} == {through}
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
