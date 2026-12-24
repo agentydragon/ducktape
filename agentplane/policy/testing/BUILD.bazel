@@ -38,7 +38,6 @@ py_library(
         "//agentplane/testing:certificate_crd",
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
-        "//devinfra/testing:undeclared_outputs",
         "//util:net",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",

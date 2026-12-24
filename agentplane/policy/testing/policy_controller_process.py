@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator, Callable, Mapping, Set
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from uuid import uuid4
 
 import grpc
 from google.protobuf import duration_pb2, json_format
@@ -43,9 +42,8 @@ from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.policy.testing.policy_client import PolicyClient
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.testing.certificate_crd import install_certificate_crd
-from agentplane.testing.go_process import HttpReadiness, go_process
+from agentplane.testing.go_process import HttpReadiness, SupervisedGoProcess, supervised_go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import listen_tcp
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -75,6 +73,8 @@ class PolicyController:
     environments_database_url: str | None
     environment_ca: CertificateAuthority | None
     environments: rpc.EnvironmentServiceStub | None
+    # Replaced whenever it exits, as its Deployment would: losing its Lease to a stalled API server ends the process.
+    process: SupervisedGoProcess
     _peers: Mapping[str, peertls_config_pb2.PolicyServicePeer]
 
     def peer(self, client_uri: str) -> peertls_config_pb2.PolicyServicePeer:
@@ -298,18 +298,19 @@ async def policy_controller(
         )
         config = directory / "policy-controller.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
-        async with go_process(
+        async with supervised_go_process(
             _BINARY,
             env={CONFIG_FILE_ENV: str(config), DATABASE_URL_ENV: database_url}
             | ({"KUBECONFIG": str(kubeconfig)} if kubeconfig is not None else {}),
-            stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
+            log_name="policy-controller",
             readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
             grace_s=_GRACE_SECONDS,
             pass_fds=(probe.socket.fileno(), grpc_listener.socket.fileno()),
-        ):
+        ) as process:
             yield PolicyController(
                 namespace=policy_namespace,
                 environments=None,
+                process=process,
                 environment_ca=environments[0].ca if environments else None,
                 environments_database_url=environments[1] if environments is not None else None,
                 _peers={
