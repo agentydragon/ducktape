@@ -1340,6 +1340,7 @@ flowchart LR
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     AUTHORED_THREAD_DRAFTS[Unscheduled: recover unsent messages in authored Threads]
+    AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
@@ -1531,6 +1532,19 @@ Thread preserves the message in progress.
 **Exit:** In a browser, type different messages in two Threads, switch between them and reload.
 Each composer restores its own text. A failed send leaves the draft available to retry.
 If the author keeps typing while a send is pending, success clears only the submitted revision.
+
+### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
+
+**Operator note, 2026-12-24; unscheduled.** "i suspect WatchThread might eventually need a more
+sophisticated streaming thing ... later we might want streaming like we do in history rpcs." Today
+the browser reads its window with `ReadThread` (newest pages of 50, up to its limit), then calls
+`WatchThread` after that read's `last_change`. Every later edit in the Thread arrives, and the
+browser drops those outside its window. Design one stream that opens with the requested window,
+then sends its changes, as `FollowSession`'s view does ([thread view sync](../docs/thread_view_sync.md)),
+and place it under [Watch or Follow](../docs/grpc_services.md#watch-and-follow-rpcs).
+
+**Exit:** Opening a Thread with many messages reads only its window, over one stream. A reconnect
+resumes without reading the window again.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
 

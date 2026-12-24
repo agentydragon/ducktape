@@ -130,6 +130,9 @@ message WatchThingsResponse {
   starts fresh. A malformed token, or one from another scope or filter, fails `INVALID_ARGUMENT`.
   Without a token, every connection starts fresh.
 
+`WatchThread` is the exception for now. Its starting state would be every message of the Thread,
+so its client reads a window with `ReadThread` and watches after that read's `last_change`.
+
 A watch of one object sends the object's complete current value in each message, the first one its
 value when the stream opens. The server may skip intermediate values; a reconnect starts with the
 current value.
