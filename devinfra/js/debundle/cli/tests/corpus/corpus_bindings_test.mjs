@@ -496,7 +496,7 @@ test("moving the startup caller would expose an uninitialized import to the writ
 
 for (const entry of ["entry.mjs", "spread.mjs"]) {
   test(`a copy can cross a call that reads its source after another effect in ${entry}`, async () => {
-    const split = runSpec("bindings_shared_read", { entry });
+    const split = runSpec("bindings_shared_read", { entry, ecmascript: true, preview: { level: "up-to-stop" } });
     const { source } = await split.importOutput("main/pair.mjs");
     const api = await split.importOutput();
     assert.equal(api.copy, source);
