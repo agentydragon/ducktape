@@ -175,17 +175,17 @@ async def test_retained_volume_lifecycle_over_binary_connect(
 ) -> None:
     prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
 
-    def check_binary(response: Response) -> None:
+    def check_binary(response: Response, content_type: str = "application/proto") -> None:
         assert response.ok, response.status
         assert response.request.method == "POST"
-        assert response.request.headers["content-type"] == "application/proto"
-        assert response.headers["content-type"] == "application/proto"
+        assert response.request.headers["content-type"] == content_type
+        assert response.headers["content-type"] == content_type
 
     async with browser_app as (app, ingress):
         await app.login(page)
-        async with page.expect_response(prefix + "ListVolumes") as listing:
+        async with page.expect_response(prefix + "WatchVolumes") as watching:
             await page.goto(f"{ingress.url}/#/sandboxes")
-        check_binary(await listing.value)
+        check_binary(await watching.value, "application/connect+proto")
         await page.get_by_text("Create a retained volume", exact=True).click()
         await page.get_by_label("Storage class", exact=True).fill("test-storage")
         async with page.expect_response(prefix + "CreateVolume") as creating:

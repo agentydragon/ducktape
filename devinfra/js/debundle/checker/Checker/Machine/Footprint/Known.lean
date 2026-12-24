@@ -2,7 +2,7 @@ module
 
 public import Checker.IsolatedInitializer
 public import Checker.Machine.Exchange
-public import Checker.Machine.Footprint.Summary
+public import Checker.Machine.Footprint.Trace
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
@@ -196,17 +196,18 @@ def Known.extend {pre : List LinkedUnit} (k : Known ready pre) : (us : List Link
   | [] => (List.append_nil pre).symm ▸ k
   | u :: us => List.append_assoc pre [u] us ▸ (k.step u).extend us
 
-/-- Exchange two statements after a prefix that may have called the host.
-Both must complete, have known inputs and not meet. An opaque statement has
-no summary, so neither side of the exchange can consult the host. -/
-def Known.exchange? (k : Known ready pre) (a b : LinkedUnit) :
+/-- Compare two lists after a prefix that may have called the host. Every
+row that runs needs a summary, so no compared row can consult the host. The
+second order reuses each summary from the first whose needs are unchanged. -/
+def Known.compare? (k : Known ready pre) (us vs : List LinkedUnit) (reorder : List Row → List Row)
+    (same : ∀ rows, rows.map (·.unit) = us → (reorder rows).map (·.unit) = vs) :
     Option (PLift (∀ w (t : State w), Reaches ready pre t → ∀ fuel,
-      Machine.runUnits fuel [a, b] t = Machine.runUnits fuel [b, a] t)) := do
-  let x ← summary? k.state a
-  let y ← summary? k.state b
-  if ok : (x.throws = false ∧ y.throws = false) ∧ x.Independent y ∧ x.needs.all k.holds = true ∧
-      y.needs.all k.holds = true then
-    return ⟨fun _ _ reached fuel => x.commute y ok.1 ok.2.1 (k.agree ok.2.2.1 reached) (k.agree ok.2.2.2 reached) fuel⟩
+      Machine.runUnits fuel us t = Machine.runUnits fuel vs t)) := do
+  let ⟨x, rows, kept⟩ ← trace? k.state us
+  let ⟨y, _, _⟩ ← traceRows? k.state (reorder rows)
+  let ⟨needs, equal⟩ ← x.same? y
+  if held : needs.all k.holds = true then
+    return ⟨fun w t reached fuel => (equal w t (k.agree held reached) fuel).trans (by rw [same rows kept])⟩
   else none
 
 end Debundle.Checker.Footprint

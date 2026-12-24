@@ -797,6 +797,35 @@ it("reports suspended Runtime diagnostics without a read or wake request", async
   expect(resume).not.toHaveBeenCalled();
 });
 
+it.each(["environment", "incarnation", "observation", "boot"])(
+  "rejects a diagnostic watch frame with invalid %s evidence",
+  async (field) => {
+    await render({
+      runtimeDiagnostics: async (uid) => {
+        const frame = runtimeDiagnosticsFixture(uid, { environmentRuntimeBootId: "unverified-boot" });
+        switch (field) {
+          case "environment":
+            frame.environmentUid = "other";
+            break;
+          case "incarnation":
+            frame.incarnationUid = "";
+            break;
+          case "observation":
+            frame.observedAt = undefined;
+            break;
+          case "boot":
+            frame.status!.environmentRuntimeBootId = "";
+            break;
+        }
+        return frame;
+      },
+    });
+    await act(async () => tab("Status").click());
+    await vi.waitFor(() => expect(container.textContent).toContain("incomplete or mismatched Runtime evidence"));
+    expect(container.textContent).not.toContain("unverified-boot");
+  }
+);
+
 it("reports backend Runtime diagnostics failures as unavailable", async () => {
   await render({
     runtimeDiagnostics: async () => {

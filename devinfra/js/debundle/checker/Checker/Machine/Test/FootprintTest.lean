@@ -28,14 +28,14 @@ private def linkUnits (body : List Stmt) : IO (State World.probe × List LinkedU
     | throw (IO.userError "link failed")
   return (ready, unitsOf linked)
 
-/-- Decide the last two statements after the ones before them. -/
-private def decide (body : List Stmt) : IO Verdict := do
+/-- Compare the last `n` statements with their reversal, after the ones before them. -/
+private def decide (n : Nat) (body : List Stmt) : IO Verdict := do
   let (ready, units) ← linkUnits body
-  let pre := units.take (units.length-2)
-  let [a, b] := units.drop (units.length-2) | throw (IO.userError "expected two final statements")
-  let k := (Footprint.Known.start ready).extend pre
-  if (k.exchange? a b).isSome then return .swap
-  return if [a, b].all fun u => (Footprint.summary? k.state u).isSome then .keep else .opaque
+  let window := units.drop (units.length-n)
+  let k := (Footprint.Known.start ready).extend (units.take (units.length-n))
+  if (k.compare? window window.reverse List.reverse fun rows same => by rw [List.map_reverse, same]).isSome then
+    return .swap
+  return if window.all fun u => (Footprint.summary? k.state u).isSome then .keep else .opaque
 
 /-- The summary of the last statement from the exactly known state. -/
 private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) := do
@@ -45,14 +45,15 @@ private def lastSummary (body : List Stmt) : IO (Option (Option (Nat × Bool))) 
   return some ((Footprint.summary? k.state u).map fun x => (x.threshold, x.throws))
 
 public def main : IO Unit := do
-  let check (name : String) (expected : Verdict) (body : List Stmt) := do
-    let got ← decide body
+  let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) := do
+    let got ← decide window body
     unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
   let start := const "start" (host)
   let box := const "box" (record 1)
   let label := const "label" (.str "ready")
   let counter := Stmt.decl .let_ "calls" (.num 0)
   let assign (n : Float) := Stmt.expr (.assign (.var "calls") (.num n))
+  let put (n : Float) := Stmt.expr (.assign (.member (.var "box") (.str "v")) (.num n))
   let count := const "count" (arrow [] [assign 1, .ret (.num 7)])
   let twice := const "twice" (arrow ["x"] [.ret (.binary .add (.var "x") (.var "x"))])
   -- Both statements follow the host call and use only what it cannot reach.
@@ -63,9 +64,21 @@ public def main : IO Unit := do
   check "local call" .swap [start, twice, const "picked" (call "twice" [.num 21]), label]
   check "two local calls" .swap [start, twice, const "a" (call "twice" [.num 1]), const "b" (call "twice" [.num 2])]
   check "writer beside a literal" .swap [start, counter, count, const "a" (call "count"), label]
-  -- A meeting of the two footprints, in either direction.
+  check "own property write beside a literal" .swap [start, box, put 2, label]
+  check "class beside a literal" .swap [start, .decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
+    [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)]), label]
+  check "completed reads" .swap [start, box, .expr (.var "box"), .expr (.var "box")]
+  -- The two footprints meet, but both orders leave the same state.
+  check "two writes of one value" .swap [start, counter, assign 1, assign 1]
+  check "two calls that write one value" .swap [start, counter, count, const "a" (call "count"), const "b" (call "count")]
+  check "overwritten value" .swap [start, counter, assign 1, assign 2, assign 1] (window := 3)
+  check "three allocations" .swap [start, box, const "other" (record 2), label] (window := 3)
+  -- The two orders end differently.
   check "two writes of one binding" .keep [start, counter, assign 1, assign 2]
-  check "two calls that write one binding" .keep [start, counter, count, const "a" (call "count"), const "b" (call "count")]
+  check "two writes of one property" .keep [start, box, put 2, put 3]
+  check "property read by its neighbor" .keep [start, box, put 2, const "seen" (read "box")]
+  check "property of an object handed to the host" .keep [box, const "start" (host [.var "box"]), put 2, label]
+  check "last value differs" .keep [start, counter, assign 1, assign 2, assign 3] (window := 3)
   -- Reading an uninitialized binding throws an error object of the realm.
   check "binding read by its neighbor" .opaque [start, const "a" (.num 1), const "b" (.var "a")]
   check "write captured by a call" .keep [start, counter, count, const "a" (call "count"),

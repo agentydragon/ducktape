@@ -369,11 +369,12 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
-The browser uses binary Connect to watch, list, create and delete retained volumes.
-List reads follow the volume UID cursor through all pages. Mutations never retry over JSON.
-The new Sandbox form fetches retained volumes automatically on open and after volume creation.
-Workspace and harness store pickers share the inventory. A failed read offers a retry without
-blocking launches using template defaults. The Volumes page (/volumes) watches all retained volumes,
+The browser uses binary Connect to watch, create and delete retained volumes. Mutations never
+retry over JSON. Both launch pickers share a watch. An unavailable selection stays visible
+and blocks launch until it becomes available again or the operator changes it. During reconnect,
+the last choices stay visible but cannot be selected. Template defaults need no inventory.
+
+The Volumes page (/volumes) watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
