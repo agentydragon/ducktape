@@ -68,6 +68,7 @@ direct tool as `<group>__<action>`:
 | `sessions/change_reasoning_effort` | `sessions__change_reasoning_effort` |
 | `history/get_session_summary`      | `history__get_session_summary`      |
 | `history/read_session_events`      | `history__read_session_events`      |
+| `history/list_session_turns`       | `history__list_session_turns`       |
 | `history/read_turns`               | `history__read_turns`               |
 | `history/wait_for_turn`            | `history__wait_for_turn`            |
 
@@ -98,6 +99,10 @@ calls, and each fails on its own when that service does not have the Session.
 `history__read_turns` returns `sessionclient.ReadTurns`' compact retained turns, cursor coverage,
 gaps, continuation cursor and sanitized History error. Incomplete turns remain unfinished when a
 read stops early. These cursors are continuation hints scoped to a Session and carry no authority.
+`history__read_session_events` and `history__list_session_turns` take History's
+`ReadSessionEventsRequest` and `ListSessionTurnsRequest` in ProtoJSON with proto field names, and
+return its responses: selections, kinds and view filters are History's
+([History Service](../../history_service/README.md#read-and-follow-one-session)).
 `history__wait_for_turn` follows retained History until the first turn completion after its
 `after_cursor`, the requested wait ends, or this Action’s remaining execution budget does. An
 elapsed wait succeeds with the cursor reached so a later read can continue from there.
