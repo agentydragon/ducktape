@@ -1,7 +1,7 @@
 module
 
 import Std.Data.HashSet.Lemmas
-public import Checker.Host.Allocation
+public import Checker.Host.Footprint
 import Checker.Host.Completion
 import Checker.Machine.BaseClass
 import Checker.Machine.ClosedExpression
@@ -433,7 +433,9 @@ private def privateStep? (ps : List HostPromise)
     exact move⟩
 
 /-- A delayed action stays in the residual word. A later action can
-advance only if it commutes with the entire word at the reached state. -/
+advance only if it commutes with the entire word at the reached state. A
+caller that has already compared footprints with its own envelope passes
+`tryAllocation := false`. -/
 def commute? (work : Prepared p q) (ps : List HostPromise)
     (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
     (scopes : Thunk (Option (PeerRoots pending)) := Thunk.mk fun _ => PeerRoots.ofList? pending)
@@ -441,6 +443,8 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
     (declaration : Thunk (Option (MachineCollection.Declaration ps s row)) :=
       Thunk.mk fun _ => declaration? work ps s row) :
     Option (Across ps s pending row) := do
+  if tryAllocation then
+    if let some h := summarized? ps s pending row scopes then return h.across
   let single : (xs : List LinkedUnit) → Option (Across ps s xs row)
     | [call] => acrossCall? ps call s row (Thunk.mk fun _ =>
         let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps row) ps

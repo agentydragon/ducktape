@@ -4130,6 +4130,7 @@ lean_library(
         ":checker_machine_fresh_enum",
         ":checker_machine_nested_array",
         ":checker_machine_null_receiver",
+        ":checker_machine_unreached",
         "//devinfra/js/debundle:corejs_host_write_filter",
         "//devinfra/js/debundle:corejs_reachability",
     ],
@@ -4137,6 +4138,22 @@ lean_library(
         ":checker_host_rotation",
         ":checker_machine_path_array",
         ":checker_projected_stop",
+    ],
+)
+
+lean_library(
+    name = "checker_host_footprint",
+    testonly = False,
+    srcs = ["Checker/Host/Footprint.lean"],
+    module_system = True,
+    private_deps = [
+        ":checker_host_preservation",
+        ":checker_machine_lexical_read",
+        "//devinfra/js/debundle:corejs_reachability",
+    ],
+    deps = [
+        ":checker_host_allocation",
+        ":checker_machine_footprint_summary",
     ],
 )
 
@@ -4153,6 +4170,31 @@ lean_library(
         ":checker_machine_factory",
         ":checker_machine_nested_array",
     ],
+)
+
+# After an opaque statement, regions that it cannot reach are unchanged.
+lean_library(
+    name = "checker_machine_unreached",
+    testonly = False,
+    srcs = ["Checker/Machine/Unreached.lean"],
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    deps = [
+        ":checker_isolated_initializer",
+        ":checker_machine_scope_check",
+        "//devinfra/js/debundle:corejs_machine_call_isolation",
+        "//devinfra/js/debundle:corejs_reachability",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_unreached_axioms_test",
+    modules = ["Checker.Machine.Unreached"],
+    required_theorems = [
+        "Debundle.Checker.MachineUnreached.Covers.frame",
+        "Debundle.Checker.MachineUnreached.Covers.kept",
+    ],
+    deps = [":checker_machine_unreached"],
 )
 
 lean_library(
@@ -4205,7 +4247,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_host_write_filter",
     ],
     deps = [
-        ":checker_host_allocation",
+        ":checker_host_footprint",
         ":checker_machine_collection",
         ":checker_machine_schedule",
     ],
@@ -4239,6 +4281,8 @@ lean_proof_test(
     name = "rotation_observation_axioms_test",
     modules = ["Checker.RotationObservation"],
     required_theorems = [
+        "Debundle.Checker.HostRotation.Completes.ahead?",
+        "Debundle.Checker.HostRotation.summarized?",
         "Debundle.Checker.HostRotation.acrossSharedReads?",
         "Debundle.Checker.HostRotation.PeerRoots.extend?",
         "Debundle.Checker.HostRotation.PeerRoots.resume",
