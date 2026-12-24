@@ -88,57 +88,71 @@ def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option EST
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
   if ESTreeUnits.isMetadata node then none else some owner
 
-/-- Reconstruct the prefix from the graph's split nodes independently of
-the selector index. Imports and export lists retain their original ordinals. -/
-private def prefixStart (hits : List Matched) (hit : Matched) : Nat :=
-  hits.foldl (fun start previous =>
-    if previous.target.throughLeading && previous.ordinal < hit.ordinal then
-      max start (previous.ordinal + 1)
-    else start) 0
+/-- Per-receipt source-order facts reused across placement, ownership, and
+residual checks. -/
+structure PrefixIndex where
+  nodes : Array ESTree.TopLevel
+  ordered : Bool
+  starts : Std.HashMap Nat Nat
+  exactOwners : Std.HashMap Nat String
+  directClaims : List Nat
 
-private def throughOrdered (hits : List Matched) : Bool :=
+/-- Build the source-order facts once per receipt. Duplicate through endpoints
+remain unordered, and the first exact point claim keeps the old precedence. -/
+def prefixIndex (input : GraphInput) (file : String) (direct : List Pin)
+    (index : Std.HashMap String (List Nat)) (hits : List Matched) : PrefixIndex := Id.run do
   let endpoints := (hits.filterMap fun hit =>
     if hit.target.throughLeading then some hit.ordinal else none).mergeSort (· ≤ ·)
-  (endpoints.zip (endpoints.drop 1)).all fun (left, right) => left < right
-
-private def exactOwnerAt (direct : List Pin) (index : Std.HashMap String (List Nat))
-    (hits : List Matched) (ordinal : Nat) : Option String :=
-  match hits.find? (fun hit => !hit.target.throughLeading && hit.ordinal == ordinal) with
-  | some hit => some hit.target.owner
-  | none => (direct.find? fun pin => index.getD pin.binding [] == [ordinal]).map Pin.owner
+  let directClaims := direct.flatMap fun pin => index.getD pin.binding []
+  if endpoints.isEmpty then return ⟨#[], true, {}, {}, directClaims⟩
+  let ordered := (endpoints.zip (endpoints.drop 1)).all fun (left, right) => left < right
+  let mut starts : Std.HashMap Nat Nat := {}
+  let mut previous := 0
+  for endpoint in endpoints do
+    unless starts.contains endpoint do starts := starts.insert endpoint previous
+    previous := endpoint + 1
+  let mut exactOwners : Std.HashMap Nat String := {}
+  for hit in hits do
+    unless hit.target.throughLeading || exactOwners.contains hit.ordinal do
+      exactOwners := exactOwners.insert hit.ordinal hit.target.owner
+  for pin in direct do
+    if let [ordinal] := index.getD pin.binding [] then
+      unless exactOwners.contains ordinal do
+        exactOwners := exactOwners.insert ordinal pin.owner
+  return ⟨sourceNodes input file, ordered, starts, exactOwners, directClaims⟩
 
 /-- Reconstruct each through span from graph split nodes and exact executable
 claims. Metadata stays unowned, and later spans preserve exact source owners. -/
-def prefixRows (input : GraphInput) (file : String) (direct : List Pin)
-    (index : Std.HashMap String (List Nat)) (hits : List Matched) (hit : Matched) :
-    List (Nat × Option String) :=
-  let nodes := sourceNodes input file
-  let start := prefixStart hits hit
+def prefixRows (prefixes : PrefixIndex) (hit : Matched) : List (Nat × Option String) :=
+  let start := prefixes.starts.getD hit.ordinal 0
   (List.range (hit.ordinal + 1 - start)).map fun offset => Id.run do
     let i := start + offset
-    let nodeOwner := nodes[i]?.bind (prefixOwner hit.target.owner)
+    let nodeOwner := prefixes.nodes[i]?.bind (prefixOwner hit.target.owner)
     let owner :=
       if start > 0 && nodeOwner.isSome then
-        (exactOwnerAt direct index hits i).orElse fun _ => nodeOwner
+        prefixes.exactOwners[i]?.orElse fun _ => nodeOwner
       else nodeOwner
     return (i, owner)
 
-private def prefixUnits (input : GraphInput) (file : String) (direct : List Pin)
-    (index : Std.HashMap String (List Nat)) (hits : List Matched) (hit : Matched) : List Nat :=
-  (prefixRows input file direct index hits hit).filterMap fun (i, owner) =>
+private def prefixUnits (prefixes : PrefixIndex) (hit : Matched) : List Nat :=
+  (prefixRows prefixes hit).filterMap fun (i, owner) =>
     if owner == some hit.target.owner then some i else none
 
-def placed (input : GraphInput) (chunk : ChunkPlacement) (modules : Array SelectorCandidates.ModuleSpec)
-    (hits : List Matched) (hit : Matched) : Bool :=
+def placedAt (prefixes : PrefixIndex) (chunk : ChunkPlacement) (hit : Matched) : Bool :=
   (if hit.target.throughLeading then
-    let direct := pins modules
-    let index := declarations input chunk.file
-    throughOrdered hits &&
-      (prefixRows input chunk.file direct index hits hit).all fun expected => row chunk expected.1 == some expected
+    prefixes.ordered &&
+      (prefixRows prefixes hit).all fun expected => row chunk expected.1 == some expected
    else hitOwner chunk hit) &&
     match hit.target.names with
     | none => true
     | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
+
+def placedAll (prefixes : PrefixIndex) (chunk : ChunkPlacement) (hits : List Matched) : Bool :=
+  hits.all (placedAt prefixes chunk)
+
+def placed (input : GraphInput) (chunk : ChunkPlacement) (modules : Array SelectorCandidates.ModuleSpec)
+    (hits : List Matched) (hit : Matched) : Bool :=
+  placedAt (prefixIndex input chunk.file (pins modules) (declarations input chunk.file) hits) chunk hit
 
 def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
   if hit.target.throughLeading then (prefixOwner hit.target.owner node).isSome else
@@ -155,18 +169,22 @@ def graphSource (input : GraphInput) (file : String) : Option String :=
 
 /-- Use the graph's split ordinals and the original decisions, before exclusions
 or retries. A packed declaration may contain both claimed and unclaimed units. -/
+def claimedWith (prefixes : PrefixIndex) (hits : List Matched) : Std.HashSet Nat :=
+  Std.HashSet.ofList ((hits.flatMap fun hit =>
+    if hit.target.throughLeading then prefixUnits prefixes hit else [hit.ordinal]) ++
+    prefixes.directClaims)
+
 def claimed (input : GraphInput) (file : String) (index : Std.HashMap String (List Nat))
     (direct : List Pin) (hits : List Matched) : Std.HashSet Nat :=
-  Std.HashSet.ofList ((hits.flatMap fun hit =>
-    if hit.target.throughLeading then prefixUnits input file direct index hits hit else [hit.ordinal]) ++
-    direct.flatMap fun pin => index.getD pin.binding [])
+  claimedWith (prefixIndex input file direct index hits) hits
 
 /-- Expand only from named selectors that already resolved. A private function
 belongs to an enabled owner once every other unit reading it belongs to that
 owner. A shared, exported, reassigned or multiply declared helper stays out.
 Self-recursion is harmless; mutually dependent unclaimed groups stay put. -/
 private def addHelpers (files : GraphInput) (file : String) (specs : Array SelectorCandidates.ModuleSpec)
-    (hits : List Matched) (index : Std.HashMap String (List Nat)) (taken : Std.HashSet Nat) :
+    (hits : List Matched) (index : Std.HashMap String (List Nat)) (prefixes : PrefixIndex)
+    (taken : Std.HashSet Nat) :
     Option SelectorCandidates.ExtraPins := Id.run do
   unless specs.any (·.spec.privateHelpers) do return none
   let some (source, _, _) := files.files.find? (·.1.name == file) | return none
@@ -176,7 +194,7 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
     if let [i] := index.getD pin.binding [] then owned := owned.insert i pin.owner
   for h in hits do
     if h.target.throughLeading then
-      for i in prefixUnits files file direct index hits h do owned := owned.insert i h.target.owner
+      for i in prefixUnits prefixes h do owned := owned.insert i h.target.owner
     else if h.binding.isSome then owned := owned.insert h.ordinal h.target.owner
   let mut readers : Std.HashMap String (List Nat) := {}
   let mut blocked : Std.HashSet String := {}
@@ -267,7 +285,10 @@ private def originalStage (files : GraphInput) (file : String) (input : Selector
 def originalClaims (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Std.HashSet Nat) := do
   let result ← originalStage files file input
-  return claimed files file (declarations files file) (pins result.1.1) result.1.2.2.hits
+  let index := declarations files file
+  let direct := pins result.1.1
+  let hits := result.1.2.2.hits
+  return claimedWith (prefixIndex files file direct index hits) hits
 
 def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Stage × {v // originalClaims files file input = .ok v}) := do
@@ -279,13 +300,14 @@ def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidat
   let receipt := base.val.1.2.2
   let prepared := base.val.2
   let index := declarations files file
-  let taken := claimed files file index (pins authored) receipt.hits
+  let prefixes := prefixIndex files file (pins authored) index receipt.hits
+  let taken := claimedWith prefixes receipt.hits
   let saved : {v // originalClaims files file input = .ok v} :=
     ⟨taken, by
       unfold originalClaims
       rw [base.property]
       rfl⟩
-  let some extra := addHelpers files file authored receipt.hits index taken |
+  let some extra := addHelpers files file authored receipt.hits index prefixes taken |
     return ((authored, placement, receipt), saved)
   let modules := SelectorCandidates.withPins authored extra
   let (expanded, finalReceipt) ← resolvePrepared prepared extra
@@ -302,6 +324,11 @@ def executable (input : GraphInput) (file : String) : List Nat :=
 def unclaimed (input : GraphInput) (file : String) (index : Std.HashMap String (List Nat))
     (direct : List Pin) (hits : List Matched) : List Nat :=
   let taken := claimed input file index direct hits
+  (executable input file).filter fun i => !taken.contains i
+
+def unclaimedWith (input : GraphInput) (file : String) (prefixes : PrefixIndex)
+    (hits : List Matched) : List Nat :=
+  let taken := claimedWith prefixes hits
   (executable input file).filter fun i => !taken.contains i
 
 def routed (chunk : ChunkPlacement) (catchall : Option String) (i : Nat) : Bool :=
@@ -338,12 +365,12 @@ private theorem mem_placedMembers {chunk : ChunkPlacement} {i : Nat} {binding re
 
 /-- Exact membership supplies both inclusion checks. Only the owner and the
 source witness need to be checked separately for each selector. -/
-private theorem inclusions {input : GraphInput} {chunk : ChunkPlacement} {index : Std.HashMap String (List Nat)}
-    {direct : List Pin} {modules : Array SelectorCandidates.ModuleSpec} {hits : List Matched}
+private theorem inclusions {chunk : ChunkPlacement} {index : Std.HashMap String (List Nat)}
+    {direct : List Pin} {prefixes : PrefixIndex} {hits : List Matched}
     (owners : direct.all (pinOwner chunk index) = true)
-    (rows : hits.all (placed input chunk modules hits) = true)
+    (rows : placedAll prefixes chunk hits = true)
     (members : (placedMembers chunk).Perm (requestedMembers index direct hits)) :
-    direct.all (atRow chunk index) = true ∧ hits.all (placed input chunk modules hits) = true := by
+    direct.all (atRow chunk index) = true ∧ placedAll prefixes chunk hits = true := by
   have present {i binding readable} (h : ⟨i, binding, readable⟩ ∈ requestedMembers index direct hits) :
       (names chunk i).contains (binding, readable) = true := by
     simpa using mem_placedMembers.mp (members.mem_iff.mpr h)
@@ -386,15 +413,18 @@ structure Checked (input : GraphInput) where
   chunk : ChunkPlacement
   modules : Array SelectorCandidates.ModuleSpec
   receipt : Receipt
+  prefixes : PrefixIndex
+  prefixIndexed : prefixes = prefixIndex input chunk.file (pins modules)
+    (declarations input chunk.file) receipt.hits
   origin : receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file
   complete : receipt.hits.map (·.target) = targets modules
-  structural : receipt.hits.all (placed input chunk modules receipt.hits) = true
+  structural : placedAll prefixes chunk receipt.hits = true
   observed : receipt.hits.all (witnessed input chunk.file) = true
   index : Std.HashMap String (List Nat)
   indexed : index = declarations input chunk.file
   checked : (pins modules).all (atRow chunk index) = true
   remaining : List Nat
-  computed : remaining = unclaimed input chunk.file index (pins modules) receipt.hits
+  computed : remaining = unclaimedWith input chunk.file prefixes receipt.hits
   assigned : remaining.all (routed chunk receipt.mode.catchall) = true
   members : (placedMembers chunk).Perm (requestedMembers index (pins modules) receipt.hits)
 
@@ -408,11 +438,12 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
   let hits := receipt.hits
   let index := declarations input chunk.file
   let direct := pins modules
+  let prefixes := prefixIndex input chunk.file direct index hits
   if h : direct.all (pinOwner chunk index) = true then
     if complete : hits.map (·.target) = targets modules then
-      if placedAll : hits.all (placed input chunk modules hits) = true then
+      if placedAll : placedAll prefixes chunk hits = true then
         if observed : hits.all (witnessed input chunk.file) = true then
-          let remaining := unclaimed input chunk.file index direct hits
+          let remaining := unclaimedWith input chunk.file prefixes hits
           if let i :: _ := remaining then
             let unsupported := fun (kind : String) =>
               s!"{chunk.chunk}: {kind} is unsupported for unclaimed executable unit {i}; claim all units or use inline_in_entry"
@@ -423,8 +454,8 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
           if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
             let ⟨members⟩ ← checkMembers chunk index direct hits
             have valid := inclusions h placedAll members
-            return ⟨chunk, modules, receipt, origin, complete, valid.2, observed, index, rfl, valid.1,
-              remaining, rfl, assigned, members⟩
+            return ⟨chunk, modules, receipt, prefixes, rfl, origin, complete, placedAll, observed,
+              index, rfl, valid.1, remaining, rfl, assigned, members⟩
           let some i := remaining.find? (fun i => !routed chunk receipt.mode.catchall i)
             | throw s!"{chunk.chunk}: invalid unclaimed unit"
           let target := receipt.mode.catchall.getD "the entry"
@@ -466,18 +497,16 @@ variable {input : GraphInput}
 
 theorem Checked.remaining_iff (source : Checked input) {i : Nat} :
     i ∈ source.remaining ↔ i ∈ executable input source.chunk.file ∧
-      (claimed input source.chunk.file (declarations input source.chunk.file) (pins source.modules)
-        source.receipt.hits).contains i = false := by
-  rw [source.computed, source.indexed]
-  simp [unclaimed]
+      (claimedWith source.prefixes source.receipt.hits).contains i = false := by
+  rw [source.computed]
+  simp [unclaimedWith]
 
 /-- Before exclusions or retries, every unclaimed executable unit has the
 configured catchall owner or stays in the entry (`none`), with no alias.
 Explicit claims are covered by `binding` and `matched` even on the catchall. -/
 theorem Checked.residual (source : Checked input) {i : Nat}
     (slot : i ∈ executable input source.chunk.file)
-    (free : (claimed input source.chunk.file (declarations input source.chunk.file) (pins source.modules)
-      source.receipt.hits).contains i = false) :
+    (free : (claimedWith source.prefixes source.receipt.hits).contains i = false) :
     i ∈ source.remaining ∧ row source.chunk i = some (i, source.receipt.mode.catchall) ∧
       names source.chunk i = [] := by
   have mem := source.remaining_iff.mpr ⟨slot, free⟩
@@ -489,19 +518,21 @@ theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted 
       placed input source.chunk source.modules source.receipt.hits hit = true := by
   rw [← source.complete] at wanted
   obtain ⟨hit, mem, eq⟩ := List.mem_map.mp wanted
-  exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
+  have placedHit : placedAt source.prefixes source.chunk hit = true :=
+    List.all_eq_true.mp (by simpa [placedAll] using source.structural) hit mem
+  exact ⟨hit, mem, eq, by
+    rw [source.prefixIndexed] at placedHit
+    simpa [placed] using placedHit⟩
 
 /-- Every split ordinal through the endpoint keeps its identity. Module
 metadata stays unowned and each executable row belongs to the startup owner. -/
 theorem Checked.prefixRow (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits)
     (through : hit.target.throughLeading = true) {i : Nat} {owner : Option String}
-    (expected : (i, owner) ∈ prefixRows input source.chunk.file (pins source.modules)
-      (declarations input source.chunk.file)
-      source.receipt.hits hit) :
+    (expected : (i, owner) ∈ prefixRows source.prefixes hit) :
     row source.chunk i = some (i, owner) := by
-  have ok := List.all_eq_true.mp source.structural hit mem
-  simp only [placed, through, ite_true, Bool.and_eq_true] at ok
-  simpa only [beq_iff_eq] using List.all_eq_true.mp ok.1.2 _ expected
+  have placedHit := List.all_eq_true.mp (by simpa [placedAll] using source.structural) hit mem
+  simp only [placedAt, through, ite_true, Bool.and_eq_true] at placedHit
+  simpa only [beq_iff_eq] using List.all_eq_true.mp placedHit.1.2 _ expected
 
 theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits) :
     ∃ node, sourceNode input source.chunk.file hit.ordinal = some node ∧ witnesses hit node = true := by
@@ -525,7 +556,7 @@ theorem Checked.anonymousStatement (source : Checked input) {target : MatchTarge
   cases binding : hit.binding with
   | some _ => simp [witnesses, same, unnamed, ordinary, binding] at valid
   | none =>
-    exact ⟨hit, mem, same, binding, by simpa [placed, hitOwner, same, unnamed, ordinary] using owned,
+    exact ⟨hit, mem, same, binding, by simpa [placed, placedAt, hitOwner, same, unnamed, ordinary] using owned,
       node, found, by simpa [witnesses, same, unnamed, ordinary, binding] using valid⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
