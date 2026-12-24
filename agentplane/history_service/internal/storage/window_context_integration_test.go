@@ -89,6 +89,23 @@ func TestWindowContextCarriesTheStateAViewNeedsAtItsStart(t *testing.T) {
 	assertDeltaPage(t, "in a turn naming its model", modelTurn.Entries, modelTurn.Cuts, []uint64{2, 3, 15, 18, 20, 21})
 }
 
+func TestWindowContextLeavesOutItemsAReconciliationEnded(t *testing.T) {
+	store := testStore(t)
+	sessionID := opened(t, store)
+	appendEntries(t, store, sessionID,
+		modelTurnStarted(1, "open-turn", "test-model-a"),
+		// An interrupted sampling leaves this item without a completion; the reconciliation reports it.
+		reasoningStarted(2, "interrupted-item"), textDelta(3, "interrupted-item", "a"),
+		reconciled(4, "interrupted-item"),
+		reasoningStarted(5, "running-item"), textDelta(6, "running-item", "b"),
+	)
+	view := &historypb.ViewFilter{WindowContext: true}
+	before := readContext(t, store, sessionID, nil, view, 3)
+	assertDeltaPage(t, "before the reconciliation", before.Entries, before.Cuts, []uint64{1, 2, 3})
+	after := readContext(t, store, sessionID, nil, view, 6)
+	assertDeltaPage(t, "after the reconciliation", after.Entries, after.Cuts, []uint64{1, 5, 6})
+}
+
 func TestPageReadsCarryTheStateAndDependenciesTheirEntriesNeed(t *testing.T) {
 	store := testStore(t)
 	sessionID := opened(t, store)

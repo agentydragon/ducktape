@@ -68,10 +68,11 @@ func TestWindowContextCarriesItsOwnDependencies(t *testing.T) {
 	appendEntries(t, store, sessionID,
 		itemStarted(1, "old-item"), itemCompleted(2, "old-item"),
 		modelTurnStarted(3, "open-turn", ""),
-		itemStarted(4, "running-item"),
-		// A reconciliation naming the running item names an older one too.
-		reconciled(5, "running-item", "old-item"),
+		itemStarted(4, "followed-item"),
+		// A reconciliation naming the followed item names an older one too.
+		reconciled(5, "followed-item", "old-item"),
 	)
-	page := readContext(t, store, sessionID, nil, &historypb.ViewFilter{WindowContext: true}, 5)
-	assertDeltaPage(t, "window context", page.Entries, page.Cuts, []uint64{1, 3, 4, 5})
+	view := &historypb.ViewFilter{WindowContext: true, FollowItems: []*historypb.FollowedItem{{ItemId: "followed-item", HeldThroughCursor: 4}}}
+	page := readContext(t, store, sessionID, nil, view, 5)
+	assertDeltaPage(t, "window context", page.Entries, page.Cuts, []uint64{1, 3, 5})
 }
