@@ -1,9 +1,10 @@
 # Rugged coding experiments, December 23, 2026
 
 **Running log.** Times below are local to Rugged (PST). The goal is to
-minimize time to a working, independently checked change across several
-OpenCode turns. Start with at least 64k usable context, aim for 128k,
-and measure how much of the previous turn the server actually reuses.
+choose a strong coding model that can finish verified edits over several
+OpenCode turns. Rank by coding ability, usable context and throughput.
+Measure response latency and prefix reuse at depth. Aim for 128k or
+more usable context. Power is a test control and secondary observation.
 See [Rugged local LLMs](../../rugged_local_llm.md) for the installed
 profiles and previous qualification runs.
 
@@ -252,8 +253,76 @@ during the holds and stayed at 19 W during both balanced blocks.
 Temperature at the 95th percentile reached 83–85 °C during the holds and
 79 °C on balanced. The downloads continued throughout.
 
-**Keep balanced as the default.** On b13676 performance saved 12.6 s
-(8%) at an extra 328 J (7%) per block. The build change on balanced
-saved 25.2 s (14%) and 814 J (15%). The performance hold remains useful
-for latency-sensitive work on AC. These four blocks do not separate the
-effects of changing power limits, clock preferences and run order.
+**Use performance on AC for maximum throughput.** On b13676 the hold
+raised median decode from 14.18 to 15.94 tok/s and saved 12.6 s (8%)
+per block. The build change alone saved 25.2 s (14%) on balanced.
+These four blocks do not separate the effects of changing power limits,
+clock preferences and run order. Use the same profile for both sides
+of each comparison and retest finalists under a performance hold.
+
+## 16:33–16:36 · Why a new user request can lose the cache
+
+The 9B GGUF wraps assistant messages from the current user turn in
+`<think>` tags. With reasoning disabled these blocks are empty. When a
+new user request arrives, the template omits the blocks from the previous
+turn. OpenCode can send identical history and still lose cache reuse
+starting at the first changed token. The hybrid model can also rewind to
+a saved checkpoint before that token.
+
+Replay requests 3–6 from the successful installed 9B session, preserving
+the recorded tools and messages. Request 5 is the first after
+`--continue`. Replay again with the same extra 12,288-word color list
+(seed 159) inside an earlier test-file tool response. Limit generation
+to eight tokens per request. Compare the embedded template and an edit
+that keeps the blocks when thinking is explicitly off. Both runs used
+b13676, batch 512, balanced, 19 W MMIO and 27 W MSR. Each cell represents
+one replay of request 5.
+
+| History  | Template | Prompt | Reused |    New |    TTFT |    PSYS |
+| -------- | -------- | -----: | -----: | -----: | ------: | ------: |
+| Original | Embedded |  4,303 |  2,354 |  1,949 |  6.86 s |   199 J |
+| Original | Edited   |  4,319 |  4,002 |    317 |  1.76 s |    50 J |
+| Longer   | Embedded | 16,597 |  2,354 | 14,243 | 45.90 s | 1,337 J |
+| Longer   | Edited   | 16,613 | 16,296 |    317 |  2.21 s |    66 J |
+
+In the embedded template, replace the condition
+`loop.index0 > ns.last_query_index` with
+`loop.index0 > ns.last_query_index or (enable_thinking is defined and not enable_thinking)`.
+Use `--chat-template-file` for this model only. The first long input still
+took 43–44 s with either template. The saving comes on the next user
+request. The edited history costs 16 additional tokens here. Check live
+tool calls and verified edits before adopting this change.
+
+## 16:36–16:43 · Reversed Vulkan pair
+
+Repeat the 15:50 paired recipe in the opposite order, installed build
+first. Every sample again showed balanced with MMIO at 19 W and MSR at
+27 W. The relative prefill gain survived the order reversal.
+
+| Vulkan | Fresh 16,370 TTFT |      Decode | +259 TTFT | +643 TTFT | Eight requests |    PSYS |
+| ------ | ----------------: | ----------: | --------: | --------: | -------------: | ------: |
+| b12977 |          105.54 s | 13.40 tok/s |    3.53 s |    7.71 s |        225.8 s | 6,613 J |
+| b13676 |           47.30 s | 13.42 tok/s |    1.67 s |    2.94 s |        150.1 s | 4,310 J |
+
+Across both pairs, the first 16k token arrived in 47–50 s on b13676
+and 100–106 s on b12977. The eight-request totals above include both
+4k probes. On the fresh 16k request alone b13676 consumed 1,632 J
+versus 3,413 J. Reuse counts matched the first pair exactly.
+
+## 16:43–16:51 · SYCL at depth and a completed 9B retry
+
+SYCL FP16 on the Arc GPU reached the first token in 33.54 s on the
+16,370-token prompt, then 1.37 and 2.10 s on the two follow-ups. Decode
+ran at 13.44, 13.66 and 13.54 tok/s. Power stayed balanced at 19 W MMIO
+and 27 W MSR. This trial used 65,536 positions and batch 1024. The
+preceding Vulkan runs used 139,264 positions and batch 512. Match
+these settings before attributing the difference to the backend.
+
+The corrected repetition guard allowed Qwen3.5 9B on Vulkan b13676
+(batch 512) to finish both coding tasks. It passed all eight checks
+but took 328 s and 23 requests. It repeatedly edited the CLI error
+message and ran the same invalid input, ultimately making six edits
+and 12 shell calls across the session. Faster prefill alone did little
+for time to a correct change here. Prefer a model that can reach the
+same result in fewer steps. Keep the 129 s installed result and this
+one as individual outcomes, not an engine ranking.
