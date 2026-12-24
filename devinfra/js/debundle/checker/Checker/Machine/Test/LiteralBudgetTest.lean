@@ -1,7 +1,10 @@
 module
 
 import Checker.Machine.LiteralBudget
+import Checker.Machine.LiteralObject
+import Checker.Machine.NestedArray
 import Checker.Machine.Object
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
@@ -26,7 +29,26 @@ private def boundary (e : Expr) (expected : Nat) : IO Unit := do
     if (MachineLiteralBudget.check? ready (u.id, .decl .var "saved" (.arr [bad]), u.env)).isSome then
       throw (IO.userError "treated a binding read as a literal")
 
+/-- Compare the complete plan with ordinary execution, including property
+order, descriptors, allocation addresses and the published binding. -/
+private def record (ps : List PropDef) (batched : Bool) (ticks : Nat) : IO Unit := do
+  let p := Program.single [.decl .var "saved" (.obj ps)]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
+  let [u] := unitsOf linked | throw (IO.userError "schedule")
+  unless (MachineLiteralObject.check? ready {} ps).isSome == batched do
+    throw (IO.userError "unexpected literal field classification")
+  let some plan := MachineNestedArray.planOn? (fun _ => True) ready u
+    | throw (IO.userError "missing record plan")
+  unless plan.ticks == ticks do throw (IO.userError "changed the nested record budget")
+  let .ok () done := Machine.runUnits ticks [u] ready | throw (IO.userError "record did not complete")
+  unless (StateMatch.probe done plan.next).isSome do throw (IO.userError "record differs from machine execution")
+
 public def main : IO Unit := do
+  record [] true 7
+  record [.init (.str "z") (.unary .not (.num 0)), .init (.str "2") (.str "two"),
+    .init (.str "a") .null] true 27
+  record [.init (.str "x") (.num 1), .init (.str "y") (.num 2), .init (.str "x") (.num 3)] false 25
+  record [.init (.str "inner") (.obj [.init (.str "n") (.num 4)])] false 21
   boundary (.regexp ⟨"tag", ""⟩) 4
   boundary (.arr [.num 0, .unary .neg (.num 1)]) 16
   boundary (.obj [.init (.str "north") (.unary .not (.num 0)), .init (.str "label") (.str "mask")]) 20
