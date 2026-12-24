@@ -204,7 +204,8 @@ private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} 
     have := (held _ mem).1
     simp [Point.asks] at this⟩
 
-private theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
+/-- The reached state agrees with the probe state at every covered point. -/
+theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true) {w : World}
     (hw : Domain ps (k.uses needs) w) {d : Display} {fuel : Nat} {t : State w}
     (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) :
     ∃ σ, Agree σ needs k.state t ∧ Answered needs t := by
