@@ -356,22 +356,29 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
       let mut rows := checked.modules.toList.flatMap fun module =>
         module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
           let [unit] := checked.index.getD member.binding.name [] | none
+          guard (chunk.origin.taken.contains unit)
           some (Json.mkObj [
             ("chunk", .str chunk.spec.chunk),
+            ("file", .str chunk.file),
             ("owner", .str (module.canonicalPath.getD module.path)),
             ("kind", .str "member"),
             ("selectorIndex", Lean.toJson index),
             ("unit", Lean.toJson unit),
             ("binding", .str member.binding.name),
+            ("name", Lean.toJson (member.name.getD member.binding.name)),
           ])
-      rows := rows ++ checked.receipt.hits.map fun hit => Json.mkObj [
-        ("chunk", .str chunk.spec.chunk),
-        ("owner", .str hit.target.owner),
-        ("kind", .str "source_match"),
-        ("selectorIndex", Lean.toJson hit.target.selectorIndex),
-        ("unit", Lean.toJson hit.ordinal),
-        ("binding", Lean.toJson hit.binding),
-      ]
+      rows := rows ++ checked.receipt.hits.filterMap fun hit => do
+        guard (chunk.origin.taken.contains hit.ordinal)
+        some (Json.mkObj [
+          ("chunk", .str chunk.spec.chunk),
+          ("file", .str chunk.file),
+          ("owner", .str hit.target.owner),
+          ("kind", .str "source_match"),
+          ("selectorIndex", Lean.toJson hit.target.selectorIndex),
+          ("unit", Lean.toJson hit.ordinal),
+          ("binding", Lean.toJson hit.binding),
+          ("name", Lean.toJson (hit.target.names.map Prod.snd)),
+        ])
       return rows
     selectorSelection.set (some (.arr rows.toArray))
     return none

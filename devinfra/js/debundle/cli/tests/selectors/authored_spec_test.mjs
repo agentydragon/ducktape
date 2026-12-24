@@ -1474,7 +1474,18 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
     )
   );
   assert.ok(selectedRows[0].selection.some(({ binding }) => binding === "area"));
-  assert.ok(selectedRows[1].selection.every(({ owner, binding }) => owner === "geometry/size" && binding === "width"));
+  assert.deepEqual(selectedRows[1].selection, [
+    {
+      chunk: "main",
+      file: "main.js",
+      owner: "geometry/size",
+      kind: "member",
+      selectorIndex: 0,
+      unit: 0,
+      binding: "width",
+      name: "boardWidth",
+    },
+  ]);
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
   const refused = trial(["--trial-only", ...row, hostSource]);
@@ -1507,4 +1518,140 @@ test("trial layouts start from the original live imports after a refused write",
   const mixed = trial(["--trial-batch", batch, entry]);
   assert.equal(mixed.status, 1, mixed.stdout);
   assert.deepEqual(mixed.stdout.trim().split("\n").map(JSON.parse), singles);
+});
+
+test("selector batches retain per-chunk bindings and anonymous claim units", () => {
+  const root = path.join(tmp, "selector-batch-identities");
+  const modules = path.join(root, "modules");
+  const entry = path.join(root, "entry.mjs");
+  const side = path.join(root, "side.mjs");
+  const alternateSide = path.join(root, "side2.mjs");
+  const spec = path.join(root, "config.yaml");
+  const batch = path.join(root, "batch.json");
+  mkdirSync(path.join(modules, "main"), { recursive: true });
+  mkdirSync(path.join(modules, "side"), { recursive: true });
+  writeFileSync(entry, 'import "./side.mjs";\nimport "./side2.mjs";\nconst first = 1, second = 2;\n');
+  writeFileSync(side, "const first = 3;\nconsole.log(first);\n");
+  writeFileSync(alternateSide, "const first = 3;\nconsole.log(first);\n");
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\nside.mjs\nside2.mjs\n");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main, side: side}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}, side: {kind: inline_in_entry}}
+import_order: {main: [pair], side: [effect]}
+chunk_imports: {main: [{module: pair}], side: [{module: effect}]}
+`
+  );
+  writeFileSync(
+    path.join(modules, "main", "pair.yaml"),
+    `imports: []
+source_matches:
+  - match: "const first = 1, second = 2;"
+    bindings: [first, second]
+`
+  );
+  writeFileSync(
+    path.join(modules, "side", "effect.yaml"),
+    `imports: []
+source_matches:
+  - match: "const first = 3;"
+    bindings: [first]
+  - match: "console.log(first);"
+    claim_statement: true
+`
+  );
+  const row = [
+    "--spec-config",
+    spec,
+    "--modules-root",
+    modules,
+    "--chunk",
+    "main=entry.mjs",
+    "--chunk",
+    "side=side.mjs",
+  ];
+  const alternateRow = [...row];
+  alternateRow[alternateRow.indexOf("side=side.mjs")] = "side=side2.mjs";
+  writeFileSync(batch, JSON.stringify([row, alternateRow]));
+
+  const selected = trial(["--selector-batch", batch, entry]);
+  assert.equal(selected.status, 0, selected.stdout);
+  const verdicts = selected.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(verdicts.length, 2);
+  const expected = (sideFile) => [
+    {
+      chunk: "main",
+      file: "entry.mjs",
+      owner: "pair",
+      kind: "source_match",
+      selectorIndex: 0,
+      unit: 2,
+      binding: "first",
+      name: "first",
+    },
+    {
+      chunk: "main",
+      file: "entry.mjs",
+      owner: "pair",
+      kind: "source_match",
+      selectorIndex: 0,
+      unit: 3,
+      binding: "second",
+      name: "second",
+    },
+    {
+      chunk: "side",
+      file: sideFile,
+      owner: "effect",
+      kind: "source_match",
+      selectorIndex: 0,
+      unit: 0,
+      binding: "first",
+      name: "first",
+    },
+    {
+      chunk: "side",
+      file: sideFile,
+      owner: "effect",
+      kind: "source_match",
+      selectorIndex: 1,
+      unit: 1,
+      binding: null,
+      name: null,
+    },
+  ];
+  assert.deepEqual(verdicts[0].selection, expected("side.mjs"));
+  assert.deepEqual(verdicts[1].selection, expected("side2.mjs"));
+});
+
+test("selector batches do not report private helper units as selector indices", () => {
+  const root = path.join(import.meta.dirname, "../../fixtures/cli/bindings_private");
+  const batch = path.join(tmp, "selector-batch-private-helpers.json");
+  const row = [
+    "--spec-config",
+    path.join(root, "config.yaml"),
+    "--modules-root",
+    path.join(root, "modules"),
+    "--chunk",
+    "main=entry.mjs",
+  ];
+  writeFileSync(batch, JSON.stringify([row]));
+
+  const selected = trial(["--selector-batch", batch, path.join(root, "entry.mjs")]);
+  assert.equal(selected.status, 0, selected.stdout);
+  const [{ selection }] = selected.stdout.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(selection, [
+    {
+      chunk: "main",
+      file: "entry.mjs",
+      owner: "api",
+      kind: "source_match",
+      selectorIndex: 0,
+      unit: 4,
+      binding: "run",
+      name: "run",
+    },
+  ]);
 });

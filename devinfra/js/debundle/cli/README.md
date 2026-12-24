@@ -200,11 +200,13 @@ For selector edits, use the same arguments and JSON with
 patterns and overlapping claims before planning. Each successful row also
 contains a `selection` array with one record for each resolved selector
 target: `chunk`, `owner`, `kind` (`member` or `source_match`), `selectorIndex`,
-`unit`, and `binding` (null for an anonymous statement claim). Compare these records across rows to see which
-units and bindings each owner actually claims. The index is the selector's
-position in its owner's authored selector list. A successful row can still
-fail scheduling, linking, renaming or publication. Use the full command with
-an output directory for a file verdict.
+`file`, `unit`, `binding`, and readable `name` (null for an anonymous
+statement claim). Only claimed units appear; private helper units do not.
+Compare these records across rows to see which units and bindings each owner
+actually claims. `selectorIndex` is zero-based within the corresponding
+selector list. A successful row can still fail scheduling, linking, renaming
+or publication. Use the full command with an output directory for a file
+verdict.
 
 ### Placement preview
 
