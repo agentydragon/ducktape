@@ -2150,6 +2150,8 @@ For a declaration that captures the method, Debundle also checks its order in
 both linked schedules. Inert declarations, literal initializers and closure
 creation cannot change the method. For any other crossing, the schedule must
 check without stable host reads: a call or write through an alias may replace it.
+A refusal reports the step that failed. It names the method only if that step
+involves a unit that reads it.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
 
 When startup installs a stable host property read, it declines a write to

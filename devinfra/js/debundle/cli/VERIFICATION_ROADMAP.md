@@ -698,6 +698,8 @@ For the schedule capture-index refactor, run `property_read_test` in the
 checker package. Its independent-read, aliased-store and entry-output cases
 exercise capture matching, receiver aliases and the union of source/target
 capture IDs used by `Schedule.captureConflicts`.
+`stable_member_read_test` checks that a refusal names a method only when
+the failed exchange involves one of its readers.
 
 For operand proofs run `operations_machine_projection_axioms_test`,
 `arithmetic_frame_axioms_test` and `reached_call_guard_axioms_test`.
