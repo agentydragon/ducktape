@@ -257,19 +257,19 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
 the entry and its dependencies before it receives the first proposal. -/
 def prepareAuthoredInput (path : System.FilePath) (name : String)
     (promises : List CoreJS.HostPromise) (profile : CoreJS.HostProfile)
-    (renameMembers : Bool) (hostModules : List String := []) (emptyMap := false)
+    (renameMembers : Bool) (hostModules : List String := []) (baseUrl : Option String := none) (emptyMap := false)
     (standIns := false) (collectConstructorOffsets := false) :
     IO (List String → IO TrialInput) := do
   let root := path.parent.getD "."
   let parsed ← timedStage "parse" fun _ => loadModule path
-    (collectConstructorOffsets := collectConstructorOffsets) (identifierSpans := renameMembers)
+    (collectConstructorOffsets := collectConstructorOffsets) (identifierSpans := renameMembers) (baseUrl := baseUrl)
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-      (CoreJS.HostPromise.importMetaAbsentKeys promises) hostModules emptyMap collectConstructorOffsets profile
+      (CoreJS.HostPromise.importMetaAbsentKeys promises) hostModules baseUrl emptyMap collectConstructorOffsets profile
     let files := { files with repeatSelections := true }
     let input : TrialInput := {
       parsed, files, byFile := indexSources files, promises, name
@@ -282,7 +282,8 @@ def prepareAuthoredInput (path : System.FilePath) (name : String)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
-def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String) (emptyMap : Bool) (path out work : System.FilePath)
+def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String) (baseUrl : Option String)
+    (emptyMap : Bool) (path out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
@@ -298,7 +299,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String)
   let prepare ← show IO (List String → IO TrialInput) from do
     if let some input := cached then return fun _ => pure input
     let load ← prepareAuthoredInput path name promises guarantees.deployment.profile
-      renameMembers hostModules emptyMap standIns guarantees.frameMap.isSome
+      renameMembers hostModules baseUrl emptyMap standIns guarantees.frameMap.isSome
     return fun boundSources => do
       let input ← load boundSources
       if let some cache := trial then cache.set (some input)

@@ -56,7 +56,7 @@ def usage : String :=
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
-    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --browser-empty-import-map, " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --base-url /PATH/, --browser-empty-import-map, " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N and --reference-budget-ms N"
@@ -94,13 +94,15 @@ structure Flags where
   emptyMap : Bool := false
   /-- `--host-module SPECIFIER`: imports the host answers without a file of the graph (`Checker.discover`). -/
   hostModules : List String := []
+  /-- `--base-url /PATH/`: the absolute URL path of the entry's directory (`Checker.discover`). -/
+  baseUrl : Option String := none
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
   maxImportDepth : Option Nat := none
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--host-module SPECIFIER` (repeatable),
+`--host-module SPECIFIER` (repeatable), `--base-url /PATH/`,
 `--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
@@ -122,6 +124,10 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
     if (CoreJS.ModuleInput.hostModule? specifier).isNone then throw s!"expected a bare or node: module specifier, got {specifier}"
     if acc.hostModules.contains specifier then throw s!"duplicate --host-module {specifier}"
     flags { acc with hostModules := acc.hostModules ++ [specifier] } rest
+  | "--base-url" :: url :: rest => do
+    unless url.startsWith "/" && url.endsWith "/" do throw s!"expected --base-url to start and end with /, got {url}"
+    if acc.baseUrl.isSome then throw "--base-url can be specified only once"
+    flags { acc with baseUrl := some url } rest
   | "--reference-string-compilation" :: rest => do
     if acc.allowCompilation then throw "--reference-string-compilation can be specified only once"
     flags { acc with allowCompilation := true } rest
