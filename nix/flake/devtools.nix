@@ -19,8 +19,8 @@ let
       valgrind
       ;
     bazelDiff = ducktapePkgs.bazel-diff;
-    # Optional Debundle profiling runs on the outer BuildBuddy VM, never in
-    # the RBE action container. perf permissions are checked by the workflow.
+    # Profiling runs on the outer BuildBuddy VM, never in the RBE action
+    # container.
     inherit (pkgs.linuxPackages) perf;
     inherit llvmAddr2line;
   };

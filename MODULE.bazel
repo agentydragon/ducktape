@@ -469,7 +469,6 @@ register_toolchains("@buildbuddy_toolchain//:ubuntu_cc_toolchain")
 
 # Rust rules
 bazel_dep(name = "rules_rust", version = "0.75.0")
-bazel_dep(name = "rules_rust_prost", version = "0.75.0")
 
 # — rust toolchains —
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
@@ -533,12 +532,6 @@ crate.annotation(
     crate = "smallvec",
     crate_features = ["serde"],
     deps = ["@crates//:serde"],
-)
-crate.annotation(
-    crate = "swc_ecma_transforms_base",
-    patch_args = ["-p1"],
-    patches = ["//third_party/swc_ecma_transforms_base:resolver_ts_ident_type.patch"],
-    version = "52.0.1",
 )
 
 # OpenEXR's two-architecture SIMD dispatcher expands cfg tokens in HashMap
