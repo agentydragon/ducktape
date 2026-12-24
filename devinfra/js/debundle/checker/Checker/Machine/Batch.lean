@@ -42,10 +42,11 @@ private def laws (work : MachineFamily.Prepared p q) (ps : List HostPromise) (s 
 
 def batch? (work : MachineFamily.Prepared p q) (ps : List HostPromise)
     (cuts : Compose.Cuts ps work.pair.before.ready work.left work.right) :
-    Option (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) p q)) :=
   finish? work ps (reordered? work ps cuts fun s xs ys => do
-    let slots ← Schedule.inventory? xs ys
-    (JointDecision.close (laws work ps s) [] xs ys slots).toOption)
+    let some slots := Schedule.inventory? xs ys
+      | throw ("invalid residual occurrences" : ExactProjectedSwap.ExchangeRefusal)
+    JointDecision.close (laws work ps s) [] xs ys slots)
 
 end Debundle.Checker.HostRotation
 end

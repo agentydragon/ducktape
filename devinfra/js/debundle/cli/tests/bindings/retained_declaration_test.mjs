@@ -133,9 +133,9 @@ test("the throwing initializer crosses a different unit from the failed exact ex
   const { scheduleFailure } = refuseMove(source, [2, 3], movedLeaf).refusal;
   assert.match(scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
   assert.equal(scheduleFailure.pivotUnit, 3);
-  assert.match(scheduleFailure.obligation, /unit 3 may throw ahead.*including unit 0/);
-  const crossed = scheduleFailure.namedUnits.find(({ id }) => id === 0);
-  assert.equal(source.slice(...crossed.source.range), "Object.freeze({});");
+  assert.match(scheduleFailure.obligation, /unit 3 may throw ahead.*including unit 1/);
+  const crossed = scheduleFailure.namedUnits.find(({ id }) => id === 1);
+  assert.equal(source.slice(...crossed.source.range), "box = Object.freeze({ n: 4 })");
 });
 
 test("refuse an effect moved ahead of a retained declaration's effect", () => {

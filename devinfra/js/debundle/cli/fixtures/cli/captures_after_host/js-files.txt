@@ -3,3 +3,5 @@ call.mjs
 write.mjs
 shared.mjs
 exposed.mjs
+computed.mjs
+computed_exposed.mjs

@@ -130,6 +130,8 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     shared: ["box", "borrower", "label"],
     early: ["label", "start", "box"],
     exposed: ["label", "box"],
+    computed: ["box", "next", "start"],
+    computed_exposed: ["box", "next", "borrower"],
   }[config].map((name) => name + ".yaml");
   return runSpec("captures_after_host", {
     equivalence,
@@ -187,6 +189,20 @@ for (const [name, source, config] of [
     }
   });
 }
+
+test("arithmetic on a local property advances past a host call", async () => {
+  const { importOutput } = afterHost("computed", "computed", { equivalence: "up-to-stop" });
+  globalThis.host = () => 5;
+  try {
+    assert.deepEqual({ ...(await importOutput("computed.mjs")) }, { start: 5, next: 2 });
+  } finally {
+    delete globalThis.host;
+  }
+});
+
+test("arithmetic cannot advance past a host call that received its operand", () => {
+  refusedAfterHost("computed_exposed", "computed_exposed");
+});
 
 test("a constant cannot advance past a host call that received its reader", () => {
   refusedAfterHost("exposed", "exposed");

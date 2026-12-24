@@ -2602,6 +2602,13 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[`checkUnder`](../checker/Checker/Schedule.lean) tries every comparison before
+it looks at syntax. `throwingAdvance?` used to refuse a schedule when no unit
+of a crossing looked safe to run early, even if
+[`HostRotation.batch?`](../checker/Checker/Machine/Batch.lean) could prove it.
+It now only explains a refusal. `batch?` returns the pair it stopped at, and
+the refusal reports that pair.
+
 [Symbols](#unknown-values) replace `linkedAt?`, which swapped two copies or
 literal allocations by their syntax. `LinkedExchange.stepAt?` now tries only
 composed summaries and the private reset. The replaced rule also stopped at
