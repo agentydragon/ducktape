@@ -222,10 +222,14 @@ kind, counted from the row and block cursor indexes in the listing's snapshot.
 
 `ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects:
 after `after_cursor` (no selection reads from the beginning), the newest entries below
-`before_cursor`, or up to 20 turns by ID. A selected turn covers its listed range, widened back to the
+`before_cursor`, up to 20 turns by ID, or up to 32 items by ID. A selected turn covers its listed range, widened back to the
 earliest `HarnessUserMessageConfirmed` naming it after the previous `TurnStarted`, since a Sampler
 confirms inputs before it starts their turn. Touching turn ranges merge; cursors between selected
-turns are outside the page, so `removed` and `settlements` omit them. `kinds` filters inside the
+turns are outside the page, so `removed` and `settlements` omit them. A selected item covers its
+`ItemStarted` through its first `ItemCompleted`, or the tail while it has none, plus the later
+`ConversationReconciled` entries that name it; other items' entries in that span are left out. No
+index holds item IDs, so History finds each item's start by reading `ItemStarted` entries back from
+the tail. `ItemIds.after_cursor` continues an item page cut at its limit. `kinds` filters inside the
 window.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
@@ -239,13 +243,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                                                                                                                            |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn.                                                                                     |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                       |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or more than 20. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                  |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                           |
+| Status              | Cause                                                                                                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item.                                                                                                                          |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                    |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, or an empty item ID. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                               |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                        |
 
 ## Session writer and execution Sandbox
 
