@@ -128,6 +128,8 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 ## Other work
 
+- **Order-independent class selectors (deferred).** `ANYTHING;` already skips unrelated members while matching named methods in source order. Revisit [#27566](https://github.com/agentydragon/ducktape/pull/27566) if a selector needs to recognize a class across versions that reorder methods. Preserve the input order when emitting the class: `Object.getOwnPropertyNames` can expose method order.
+
 - **Deferred async functions and methods.** An async function body whose `await`s are all top-level statements (`await e;`, `x = await e;` for a local `x`, `const x = await e;`) runs to its first `await` and leaves the continuation as a Promise reaction; the continuation does not run yet. Other `await`s, async methods and async arrows with expression bodies stay deferred until the general suspension design. Stack and callable-source inspection need their own later contract.
 
 - **Lean formatter and optional linter.** Evaluate [`lean-fmt`](https://github.com/jcreinhold/lean-fmt), pinned to the project's Lean toolchain ([`lean-toolchain`](lean-toolchain); `v4.36.0` has matching releases). As of 2026-11-21, nixpkgs code search finds no package and our pinned nixpkgs lacks `pkgs/by-name/le/lean-fmt/package.nix`; package it through the shared Nix tool environment if still absent. Check idempotence and compile the formatted corpus before adding pre-commit hooks; land the reformat separately from proof changes. Assess lint rules individually. Keep compilation and axiom audits in Bazel/CI. Existing hooks already check trailing whitespace and final newlines.
