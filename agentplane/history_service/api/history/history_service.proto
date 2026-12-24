@@ -762,13 +762,24 @@ message WatchSessionSummariesResponse {
     google.protobuf.Empty reconnect_required = 2;
     // Only for a request with `recorded_after`.
     SessionRecorded session_recorded = 3;
+    // CLEANUP(added 2026-12-24): remove snapshot and removed_session_id, and their readers, once
+    //   staging pins a History image that sends upserts, caught_up and removed instead.
     // For selected mode, an authoritative snapshot followed by changed summaries and removals.
     BatchGetSessionSummariesResponse snapshot = 4;
-    SessionSummary summary = 5;
+    // In selected mode, a selected Session's current summary.
+    SessionSummary upsert = 5;
     string removed_session_id = 6;
     SessionSummaryUpdate summary_update = 7;
+    // In selected mode, the stream has sent every selected summary current so far. May repeat.
+    google.protobuf.Empty caught_up = 8;
+    // In selected mode, a selected Session that History no longer has.
+    SessionSummaryRemoval removed = 9;
   }
   // A successful stream ends with reconnect_required; bare EOF is a failure.
+}
+
+message SessionSummaryRemoval {
+  string session_id = 1;
 }
 
 // A Session the History Service recorded, on the runner's first push of it.
