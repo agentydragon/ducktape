@@ -314,7 +314,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
       | .ok value => do
         match decodeReplTry value snapshot with
         | .error why =>
-          let id := (value.getObjVal? "id").toOption.getD Json.null
+          let id := (value.getObjValAs? String "id").toOption.map Json.str |>.getD Json.null
           pure <| replResult id snapshot "error" [("reason", .str why)]
         | .ok request => executeReplTry replFlags entry snapshot cache request
     IO.println response.compress

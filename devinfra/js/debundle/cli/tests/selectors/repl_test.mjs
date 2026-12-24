@@ -62,7 +62,7 @@ async function startSession(t, flags = [], sessionEntry = entry) {
     const result = await receive();
     assert.equal(result.event, "result");
     assert.equal(result.snapshot, snapshot);
-    if (typeof row !== "string") assert.equal(result.id, row.id);
+    if (typeof row !== "string") assert.equal(result.id, typeof row.id === "string" ? row.id : null);
     assert.equal(result.status, status, JSON.stringify(result));
     if (status === "error") {
       assert.equal(typeof result.reason, "string");
@@ -105,6 +105,7 @@ test(
     await first.send("{", "error");
     await first.send({ ...request, id: "unknown", op: "publish" }, "error");
     await first.send({ ...request, id: "malformed", chunks: 1 }, "error");
+    await first.send({ ...request, id: 7 }, "error");
     await first.send({ ...request, id: "override", entry: path.join(root, "provider.mjs") }, "error");
 
     writeFileSync(spec, readFileSync(path.join(root, "whole.yaml")));
