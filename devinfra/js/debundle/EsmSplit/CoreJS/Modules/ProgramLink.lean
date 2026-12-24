@@ -495,33 +495,38 @@ theorem initFunction_unhoisted {u : LinkedUnit} (h : u.stmt.unhoisted = true) :
   | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
   | _ => simp_all [Stmt.unhoisted, initFunction]
 
-/-- Cache the scope of the last hoist. Intervening rows need no name lookup
-and leave the cache intact. The next hoist checks its own ordered bindings. -/
+/-- Hoisting visits statement identities in order, so it can alternate
+between modules. A module's own bindings precede its imports, making
+the first address a cheap key for finding a previous index. The key
+is only a hint. `ScopeIndex.of` checks the entire ordered scope before
+reuse, even for arbitrary linked units that share the first address. -/
 def initFunctionsIndexed (us : List LinkedUnit) : M W Unit :=
-  go none us
+  go {} us
 where
-  go (prev : Option ScopeIndex) : List LinkedUnit → M W Unit
+  go (scopes : Std.HashMap (Option Addr) ScopeIndex) : List LinkedUnit → M W Unit
     | [] => pure ()
     | u :: rest =>
-      if u.stmt.unhoisted then go prev rest
+      if u.stmt.unhoisted then go scopes rest
       else do
-        let ⟨index, _⟩ := ScopeIndex.of u.env.vars prev
+        let key := u.env.vars.head?.map Prod.snd
+        let ⟨index, _⟩ := ScopeIndex.of u.env.vars scopes[key]?
         initFunctionIndexedBy index u
-        go (some index) rest
+        go (scopes.insert key index) rest
 
-private theorem initFunctionsIndexed_go (prev : Option ScopeIndex) :
-    ∀ us : List LinkedUnit, initFunctionsIndexed.go (W := W) prev us = initFunctions us
+private theorem initFunctionsIndexed_go (scopes : Std.HashMap (Option Addr) ScopeIndex) :
+    ∀ us : List LinkedUnit, initFunctionsIndexed.go (W := W) scopes us = initFunctions us
   | [] => rfl
   | u :: rest => by
     cases h : u.stmt.unhoisted with
     | true => simp [initFunctionsIndexed.go, h, initFunctions, initFunction_unhoisted h, initFunctionsIndexed_go]
     | false =>
-      simp [initFunctionsIndexed.go, h, initFunctions,
-        initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars prev).2, initFunctionsIndexed_go]
+      let key := u.env.vars.head?.map Prod.snd
+      simp [initFunctionsIndexed.go, h, initFunctions, key,
+        initFunctionIndexedBy_eq (ScopeIndex.of u.env.vars scopes[key]?).2, initFunctionsIndexed_go]
 
 @[csimp] theorem initFunctions_eq_indexed : @initFunctions = @initFunctionsIndexed := by
   funext W us
-  exact (initFunctionsIndexed_go none us).symm
+  exact (initFunctionsIndexed_go {} us).symm
 
 def strictlyAscending : List Nat → Bool
   | a :: b :: rest => a < b && strictlyAscending (b :: rest)

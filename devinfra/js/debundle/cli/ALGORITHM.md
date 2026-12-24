@@ -410,6 +410,23 @@ lexicals, heap identities and regions in the actual linked start states.
 Keep [bare requests](tests/bindings/retained_entry_test.mjs) in their required slots
 when the last user moves. Reachability alone loses their order.
 
+The [linker](../EsmSplit/CoreJS/Modules/ProgramLink.lean) installs hoisted
+functions in statement identity order. Consecutive hoists can alternate
+between the entry and generated modules. During one link, keep scope
+indices by the first binding address. A module's own declarations come
+before its imports. Two scopes can still share a key, so `ScopeIndex.of`
+checks the complete ordered bindings before reuse. An empty scope has
+its own key. The cache stores addresses only. Each hoist still allocates
+its function and writes its binding in the current state.
+
+In an [ordered split](https://app.buildbuddy.io/invocation/d98abbb3-37f8-4939-8a54-754a9c89a8f4)
+of 6,144 entry statements, 768 moved functions shared one owner. Keeping
+only the last scope index took 130 ms in the execute phase when the moved
+hoists were grouped together and 888 ms when they alternated with retained
+hoists. With 768 owners the same cases took 328 and 990 ms.
+[Profiling the alternating case](https://app.buildbuddy.io/invocation/7ddb25a2-adc8-4fd2-a5ac-743b796f7219)
+attributed 826 and 735 ms respectively to linking the candidate.
+
 **Align.** Map each full row to a distinct occurrence ID (unit, phase,
 substep). Check that `A,B` permute the same IDs. Choose one common row
 per ID. Compare each actual list to those rows **in its own order**

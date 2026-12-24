@@ -37,6 +37,14 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   For hoist indexing, `corejs_cell_footprint_axioms_test` audits
+   `CoreJS.initFunctions_eq_indexed` for every list of linked units.
+   [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
+   returns to the first module after a hoist in another module. Check
+   both captures, including a redirected call. Two opaque providers
+   share the first binding address but disagree on later bindings.
+   Compare the complete state at the missing destination, including
+   the earlier write and the allocation before failure.
    The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
    ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
