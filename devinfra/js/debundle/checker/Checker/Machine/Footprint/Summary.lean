@@ -63,9 +63,9 @@ private def work := 5000
 
 private def active (s : State World.probe) (u : LinkedUnit) : State World.probe := { s with region := u.id+1 }
 
-private def attempt? (s : State World.probe) (u : LinkedUnit) (fuel : Nat) :
+private def attempt? (answers : Answers) (s : State World.probe) (u : LinkedUnit) (fuel : Nat) :
     Option (Symbolic (active s u) (fun w _ => (Machine.execStmt fuel u.env u.stmt : M w Flow))) :=
-  (statement? fuel u.env u.stmt (active s u)).run' (work + fuel)
+  (statement? answers fuel u.env u.stmt (active s u)).run' (work + fuel)
 
 /-- Bisect between a bound that exhausts and one that does not. This only
 proposes a boundary, so it can run the probe itself; `summary?` checks both
@@ -82,13 +82,18 @@ private def boundary (exhausts : Nat → Bool) : Nat → Nat → Nat → Nat
 last one admits literals with thousands of elements. -/
 private def bounds := [16, 64, 256, 1024, 4096, 16384, 65536]
 
-private def last? (s : State World.probe) (u : LinkedUnit) : (low : Nat) → List Nat → Option Nat
+/-- The probe, with the assumed answers. It only helps to propose a bound. -/
+private def answering (answers : Answers) : World :=
+  { World.probe with hostRef := fun ref st => (answers ref).map (·, st) }
+
+private def last? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : (low : Nat) → List Nat → Option Nat
   | _, [] => none
   | low, high :: more => do
-    let (ran, left) ← (statement? high u.env u.stmt (active s u)).run (work + high)
-    if ran.outcome matches .fuel then last? s u high more
+    let (ran, left) ← (statement? answers high u.env u.stmt (active s u)).run (work + high)
+    if ran.outcome matches .fuel then last? answers s u high more
     else
-      let exhausts n := (Machine.execStmt n u.env u.stmt : M World.probe Flow) (active s u) matches .fuel
+      let exhausts n := (Machine.execStmt n u.env u.stmt : M (answering answers) Flow)
+        (linkState _ s.display (active s u)) matches .fuel
       -- Without a nested call the bound is the number of steps taken.
       let steps := work + high - left
       return if exhausts steps && !exhausts (steps+1) then steps else boundary exhausts 16 low high
@@ -110,11 +115,12 @@ private theorem at_boundary {α : Type} {w : World} {run : Nat → Res w α} {k 
     · exact h.symm.trans done
 
 /-- Follow a statement from `s` and keep what it reads and writes. `s` need
-not be the state it later runs from: only `needs` has to agree there. -/
-def summary? (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
-  let k ← last? s u 0 bounds
-  let short ← attempt? s u k
-  let done ← attempt? s u (k+1)
+not be the state it later runs from: only `needs` has to agree there, and the
+host has to give the answers used. -/
+def summary? (answers : Answers) (s : State World.probe) (u : LinkedUnit) : Option (Summary s u) := do
+  let k ← last? answers s u 0 bounds
+  let short ← attempt? answers s u k
+  let done ← attempt? answers s u (k+1)
   let ⟨exit, ended⟩ : { e : Except Val Flow // done.outcome = (match e with | .ok f => .ok f | .error v => .throw v) } ←
     match h : done.outcome with
     | .ok f => some ⟨.ok f, h⟩

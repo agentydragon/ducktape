@@ -238,3 +238,34 @@ test("a refusal names the reordered built-in reads, not a unit in between", () =
 test("a constant cannot advance past a host call that received its reader", () => {
   refusedAfterHost("exposed", "exposed");
 });
+
+const assuming = ["--host-promise", "ecmascript"];
+
+test("a counter advances past local calls that read promised built-ins", async () => {
+  const modules = ["counter.yaml", "reads.yaml"];
+  const { entry, importOutput, verdict } = runSpec("captures_promised_reads", {
+    equivalence: "all-outcomes",
+    flags: assuming,
+    modules,
+  });
+  assert.ok(verdict.hostPromises.some((row) => row.id === "ecmascript"));
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { angle: Math.PI / 2, least: Math.min, first: 1, calls: 1 });
+  }
+  runSpec("captures_promised_reads", { equivalence: "all-outcomes", modules, expected: 1 });
+});
+
+for (const source of ["direct", "alias", "computed", "called", "callback"]) {
+  test(`a promised read of Math.min cannot pass its replacement in ${source}.mjs`, () => {
+    const suffix = source === "alias" ? "_alias" : "";
+    const { verdict } = runSpec("captures_promised_reads", {
+      equivalence: "all-outcomes",
+      flags: assuming,
+      entry: source + ".mjs",
+      config: `early${suffix}.yaml`,
+      modules: ["choice.yaml", `replacement${suffix}.yaml`],
+      expected: 1,
+    });
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+  });
+}

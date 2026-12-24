@@ -149,8 +149,8 @@ structure Row where
   unit : LinkedUnit
   last : Option ((s : State World.probe) × Summary s unit) := none
 
-private def Row.at? (r : Row) (s : State World.probe) : Option (Summary s r.unit) :=
-  (do (← r.last).2.move? s) <|> summary? s r.unit
+private def Row.at? (answers : Answers) (r : Row) (s : State World.probe) : Option (Summary s r.unit) :=
+  (do (← r.last).2.move? s) <|> summary? answers s r.unit
 
 /-- A composed summary, and its rows with the summaries it used. -/
 structure Traced (s : State World.probe) (us : List LinkedUnit) where
@@ -159,19 +159,19 @@ structure Traced (s : State World.probe) (us : List LinkedUnit) where
   units : rows.map (·.unit) = us
 
 /-- Rows behind a throw never run, but still need a summary here. -/
-def traceRows? (s : State World.probe) (rows : List Row) : Option (Traced s (rows.map (·.unit))) :=
+def traceRows? (answers : Answers) (s : State World.probe) (rows : List Row) : Option (Traced s (rows.map (·.unit))) :=
   go (.nil s) [] rfl rows
 where
   go {pre : List LinkedUnit} (x : Trace s pre) (done : List Row) (same : done.map (·.unit) = pre) :
       (rows : List Row) → Option (Traced s (pre ++ rows.map (·.unit)))
     | [] => some ⟨(List.append_nil pre).symm ▸ x, done, by simpa using same⟩
     | r :: rows => do
-      let y ← r.at? x.next
+      let y ← r.at? answers x.next
       let all ← go (x.append y) (done ++ [⟨r.unit, some ⟨_, y⟩⟩]) (by simp [same]) rows
       return List.append_assoc pre [r.unit] _ ▸ all
 
-def trace? (s : State World.probe) (us : List LinkedUnit) : Option (Traced s us) := do
-  let all ← traceRows? s (us.map (⟨·, none⟩))
+def trace? (answers : Answers) (s : State World.probe) (us : List LinkedUnit) : Option (Traced s us) := do
+  let all ← traceRows? answers s (us.map (⟨·, none⟩))
   return (show (us.map fun u => (⟨u, none⟩ : Row)).map (·.unit) = us by simp [Function.comp_def]) ▸ all
 
 /-! ## Comparison -/

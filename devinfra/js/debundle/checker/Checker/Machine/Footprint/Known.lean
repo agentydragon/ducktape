@@ -161,6 +161,9 @@ its first state only where the state is known exactly. -/
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
   if k.linked.isSome then needs.all (·.promised ps) else needs.all fun p => !p.asks && k.holds p
 
+/-- The answers a promise justifies at this point. -/
+def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promised? ps else fun _ => none
+
 /-- Whether results that rely on `needs` depend on the promises. -/
 @[expose] def Known.uses (k : Known ps ready pre) (needs : List Point) : Bool := k.used || needs.any (·.asks)
 
@@ -391,11 +394,11 @@ private def Known.keep (k : Known ps ready pre) (u : LinkedUnit) : Known ps read
 which the statement can then no longer inspect, so its needs stay the same
 and one more attempt is enough. -/
 private def Known.advance? (k : Known ps ready pre) (u : LinkedUnit) : Option (Known ps ready (pre ++ [u])) := do
-  let x ← summary? k.state u
+  let x ← summary? k.answers k.state u
   if ok : k.covers x.needs = true ∧ x.throws = false then return k.advance x ok.1 ok.2
   else
     let k ← k.cover? x.needs
-    let x ← summary? k.state u
+    let x ← summary? k.answers k.state u
     if ok : k.covers x.needs = true ∧ x.throws = false then return k.advance x ok.1 ok.2 else none
 
 def Known.step (k : Known ps ready pre) (u : LinkedUnit) : Known ps ready (pre ++ [u]) :=
@@ -406,10 +409,10 @@ def Known.extend {pre : List LinkedUnit} (k : Known ps ready pre) : (us : List L
   | u :: us => List.append_assoc pre [u] us ▸ (k.step u).extend us
 
 /-- The second order reuses each summary from the first whose needs are unchanged. -/
-private def sameOrders? (s : State World.probe) (us vs : List LinkedUnit) (reorder : List Row → List Row)
+private def sameOrders? (answers : Answers) (s : State World.probe) (us vs : List LinkedUnit) (reorder : List Row → List Row)
     (same : ∀ rows, rows.map (·.unit) = us → (reorder rows).map (·.unit) = vs) : Option (Same s us vs) := do
-  let ⟨x, rows, kept⟩ ← trace? s us
-  let ⟨y, _, _⟩ ← traceRows? s (reorder rows)
+  let ⟨x, rows, kept⟩ ← trace? answers s us
+  let ⟨y, _, _⟩ ← traceRows? answers s (reorder rows)
   return same rows kept ▸ (← x.same? y)
 
 private theorem Known.equal (k : Known ps ready pre) {us vs : List LinkedUnit} (x : Same k.state us vs)
@@ -426,11 +429,11 @@ def Known.compare? (k : Known ps ready pre) (us vs : List LinkedUnit) (reorder :
     (same : ∀ rows, rows.map (·.unit) = us → (reorder rows).map (·.unit) = vs) :
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ t : State w, Reaches ready pre t → ∀ fuel,
       Machine.runUnits fuel us t = Machine.runUnits fuel vs t)) := do
-  let x ← sameOrders? k.state us vs reorder same
+  let x ← sameOrders? k.answers k.state us vs reorder same
   if held : k.covers x.needs = true then return ⟨k.uses x.needs, ⟨k.equal x held⟩⟩
   else
     let k ← k.cover? x.needs
-    let x ← sameOrders? k.state us vs reorder same
+    let x ← sameOrders? k.answers k.state us vs reorder same
     if held : k.covers x.needs = true then return ⟨k.uses x.needs, ⟨k.equal x held⟩⟩ else none
 
 end Debundle.Checker.Footprint

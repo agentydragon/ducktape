@@ -1,6 +1,7 @@
 module
 
 public import Checker.Machine.Footprint.Classes
+public import Checker.Machine.Footprint.HostRead
 import EsmSplit.CoreJS.Machine.MachineCall
 
 public section
@@ -8,9 +9,10 @@ public section
 /-! The footprint of a machine run, found by following `Machine.run`.
 
 Each transition is blind to the state, one of the store operations of
-`Footprint.Run`, or one of the operations of `Footprint.Symbolic` that pass a
-symbol on. Any other transition gives no footprint, so every operation that
-could consult the host or inspect a symbol is refused, whatever statement or
+`Footprint.Run`, a host read of `Footprint.HostRead` with an answer to assume,
+or one of the operations of `Footprint.Symbolic` that pass a symbol on. Any
+other transition gives no footprint, so every operation that could consult the
+host in another way or inspect a symbol is refused, whatever statement or
 function body it appears in. -/
 
 namespace Debundle.Checker.Footprint
@@ -246,6 +248,13 @@ private def enterLiteral? (n : Nat) (c : Control) (s : State World.probe) :
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | _ => failure
 
+/-- [[Get]] on an own data property, or on a host object. -/
+private def get? (answers : Answers) (n : Nat) (base key : Val) :
+    Search (Symbolic s (fun w _ => (getProp (Machine.call n) base key : M w Val))) :=
+  match base with
+  | .host name => do (← getHost? answers n name key).lift?
+  | base => getOwn? n base key
+
 private def enter? (n : Nat) (c : Control) (s : State World.probe) :
     Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
   match c with
@@ -263,7 +272,7 @@ private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind
       (← defineMethod? env _ _ key false kind f own).then_ fun _ _ => blind_pure _
   else failure
 
-private def resumeLiteral? (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resumeLiteral? (answers : Answers) (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
@@ -315,7 +324,7 @@ private def resumeLiteral? (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s :
     | .assignPut _ (.prop base key), .val v => do
       return (← done? (.val v) (← setOwn? n base key v)).cast fun _ _ _ _ => rfl
     | .assignOpTarget env op rhs, .ref (.prop base key) => do
-      return (← (← getOwn? n base key).run.then_
+      return (← (← get? answers n base key).run.then_
         (g := fun w old => (pure (.expr env rhs, [.assignOpRhs env (.prop base key) op old]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .assignOpRhs _ (.prop base key) op old, .val y =>
@@ -337,13 +346,15 @@ private def resumeLiteral? (n : Nat) (eval : Evals n) (r : Ret) (f : Frame) (s :
           done? (.val v) (← writeLiteral? env x v)).cast fun _ _ _ _ => rfl
       else failure
     | .methodKey env base args, .val key => do
-      return (← (← getOwn? n base key).run.then_
+      return (← (← get? answers n base key).run.then_
         (g := fun w callee => (pure (.args env args, [.callArgs callee base]) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
     | .chainGet env tail value, .val key => do
-      return (← (← getOwn? n value key).run.then_
+      return (← (← get? answers n value key).run.then_
         (g := fun w v => (pure (.chain env tail v value false, []) : M w Next)) fun _ _ => blind_pure _).cast
         fun _ _ _ _ => rfl
+    | .primArgs p, .vals vs => do
+      return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
     | _, _ => failure
 
 private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Search (Symbolic s (fun w σ =>
@@ -354,7 +365,7 @@ private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Sear
 
 /-- Resume with literal data. Bindings, fields and the results of calls may
 still be symbols. -/
-private def resumeClosed? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) :=
   match f, r with
   | .callArgs callee this, .vals vs => do
@@ -364,11 +375,11 @@ private def resumeClosed? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) 
       (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
       fun _ _ _ _ _ => rfl
   | .getKey base, .val key => do
-    return (giveOpen (← getOwn? n base key)).cast fun _ _ _ _ _ => rfl
-  | f, r => do (← resumeLiteral? n eval r f s).lift?
+    return (giveOpen (← get? answers n base key)).cast fun _ _ _ _ _ => rfl
+  | f, r => do (← resumeLiteral? answers n eval r f s).lift?
 
 /-- The resumptions that pass a symbol on. Every other one takes literal data. -/
-private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
+private def resume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : State World.probe) :
     Search (Symbolic s (fun w σ => resume (Machine.hooks w n) (fill σ r) (fill σ f))) :=
   match f, r with
   | .exprStmt, .val _ => return (Symbolic.ret (.ret (.flow .normal), [])).cast fun _ _ _ _ _ => rfl
@@ -401,7 +412,7 @@ private def resume? (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : F
     else failure
   | f, r =>
     if plain : closed f = true ∧ closed r = true then do
-      let ran ← resumeClosed? n call eval r f s
+      let ran ← resumeClosed? answers n call eval r f s
       return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
     else failure
 
@@ -430,9 +441,9 @@ private def finish {m : ∀ w, Valuation → M w Next} (k : List Frame) (a : Sym
 private theorem fill_evaluates {c : Control} (h : evaluates c = true) (σ : Valuation) : fill σ c = c := by
   cases c <;> first | rfl | cases h
 
-private def step? (n : Nat) (call : Calls n) (eval : Evals n) (s : State World.probe) :
+private def step? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (s : State World.probe) :
     (c : Config) → Search (Symbolic s (fun w σ => Machine.step (Machine.hooks w n) (fill σ c)))
-  | (.ret r, f :: k) => do return (finish k (← resume? n call eval r f s)).cast fun _ _ _ _ _ => rfl
+  | (.ret r, f :: k) => do return (finish k (← resume? answers n call eval r f s)).cast fun _ _ _ _ _ => rfl
   | (.raise v, f :: k) =>
     if plain : closed f = true then do
       return (finish k (← (← unwind? n v f s).lift?)).cast fun _ σ _ _ _ => by
@@ -475,7 +486,7 @@ private theorem stop_fill {c : Config} (h : (c.stop? (W := World.probe)).isNone)
 
 mutual
 
-private def call? : (n : Nat) → Calls n
+private def call? (answers : Answers) : (n : Nat) → Calls n
   | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
   | n+1, s, .obj a, this, args => do
     tick
@@ -487,7 +498,7 @@ private def call? : (n : Nat) → Calls n
         if ok : ordinary f then
           let body ← (← (← enterFunction? (s := s) f closed this args).lift?).bind (g := fun w _ env =>
               ((Machine.run n (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult : M w Val)) fun env => do
-            let ran ← run? n (.stmts env f.body, []) _
+            let ran ← run? answers n (.stmts env f.body, []) _
             (← ran.then_ fun r _ => blind_flow r).then_ fun r _ => blind_result r
           return ⟨merge [.object a] body.reads, body.edits, body.outcome, fun w σ t region agree => by
             have here := agree.object (a := a) (mem_merge.mpr (.inl (by simp)))
@@ -501,7 +512,7 @@ private def call? : (n : Nat) → Calls n
       | _, _ => failure
   | _+1, _, _, _, _ => failure
 
-private def run? : (n : Nat) → (c : Config) → (s : State World.probe) →
+private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State World.probe) →
     Search (Symbolic s (fun w σ => (Machine.run n (fill σ c) : M w Ret)))
   | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
   | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
@@ -509,18 +520,18 @@ private def run? : (n : Nat) → (c : Config) → (s : State World.probe) →
   | n+1, c, s => do
     tick
     if go : (c.stop? (W := World.probe)).isNone then
-      let next ← (← step? n (call? n) (fun s env e => do
-        return (← (← run? n (.expr env e, []) s).then_ fun r _ => blind_val r).run) s c).bind
-          (g := fun w _ c => (Machine.run n c : M w Ret)) fun c => run? n c _
+      let next ← (← step? answers n (call? answers n) (fun s env e => do
+        return (← (← run? answers n (.expr env e, []) s).then_ fun r _ => blind_val r).run) s c).bind
+          (g := fun w _ c => (Machine.run n c : M w Ret)) fun c => run? answers n c _
       return next.cast fun w σ _ _ _ => by rw [run_step (finished_none (stop_fill go σ))]
     else failure
 
 end
 
 /-- The footprint of one statement at one fuel bound. -/
-def statement? (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
+def statement? (answers : Answers) (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
     Search (Symbolic s (fun w _ => (Machine.execStmt fuel env stmt : M w Flow))) := do
-  (← run? fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
+  (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
 
 end Debundle.Checker.Footprint
 end
