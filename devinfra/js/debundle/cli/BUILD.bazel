@@ -1614,7 +1614,10 @@ js_test(
 
 js_test(
     name = "repl_test",
-    data = ["//devinfra/js/debundle"] + glob(["fixtures/cli/bindings_class_relay/**"]),
+    data = ["//devinfra/js/debundle"] + glob([
+        "fixtures/cli/bindings_class_relay/**",
+        "fixtures/cli/captures_after_host/**",
+    ]),
     entry_point = "tests/selectors/repl_test.mjs",
     env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
 )
