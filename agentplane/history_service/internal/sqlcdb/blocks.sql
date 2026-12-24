@@ -71,17 +71,18 @@ CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes FROM session_event_block 
 
 -- name: CountKindsInRanges :many
 -- Retained entries by kind within each [lo, hi] cursor range, keyed by lo. A kind's blocks never
--- overlap, so the block straddling lo is the last one of that kind starting before it.
-SELECT r.lo::bigint AS first_cursor,k.kind::integer AS kind,count(*)::bigint AS entries
+-- overlap, so the block straddling lo is the last one of that kind starting before it. A block
+-- inside the range counts whole; only the blocks straddling lo or hi are unnested.
+SELECT r.lo::bigint AS first_cursor,k.kind::integer AS kind,sum(b.entries)::bigint AS entries
 FROM (SELECT unnest(sqlc.arg(firsts)::bigint[]) AS lo,unnest(sqlc.arg(lasts)::bigint[]) AS hi) AS r
 CROSS JOIN (SELECT unnest(sqlc.arg(kinds)::integer[]) AS kind) AS k
-CROSS JOIN LATERAL ((SELECT cursors FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
+CROSS JOIN LATERAL ((SELECT (SELECT count(*) FROM unnest(cursors) c WHERE c BETWEEN r.lo AND r.hi) AS entries
+                FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.first_cursor<r.lo ORDER BY first_cursor DESC LIMIT 1)
             UNION ALL
-            (SELECT cursors FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
+            (SELECT CASE WHEN last_cursor<=r.hi THEN cardinality(cursors)::bigint ELSE (SELECT count(*) FROM unnest(cursors) c WHERE c<=r.hi) END
+                FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.first_cursor>=r.lo AND session_event_block.first_cursor<=r.hi)) AS b
-CROSS JOIN LATERAL (SELECT unnest(b.cursors) AS cursor) AS c
-WHERE c.cursor BETWEEN r.lo AND r.hi
 GROUP BY r.lo,k.kind
 UNION ALL
 SELECT r.lo::bigint,e.kind::integer,count(*)::bigint
