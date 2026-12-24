@@ -13,16 +13,12 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
   sandbox_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: agentplane
-  rpc:
-    listen_address: ":8082"
-    tls: {cert_file: /tmp/server-cert, key_file: /tmp/server-key}
-    spiffe: {ca_file: /tmp/ca}
   service_delegation:
     actors: [{spiffe_id: "spiffe://agentplane/actions"}]
     methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]
 `
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+base))
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +33,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, baseSettings+settings))
-			if _, err := LoadConfig(); err == nil {
+			if _, err := LoadControlPlaneConfig(testDatabaseURL); err == nil {
 				t.Fatal("invalid EnvironmentService delegation was accepted")
 			}
 		})

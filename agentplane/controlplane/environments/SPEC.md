@@ -24,7 +24,7 @@ dependency: a configured wake executor reserves its own automatic-wake budget be
 `WakeEnvironment`. The [Dispatcher wake manager](../session_dispatcher/dispatcher/wake/manager.go) reserves
 that budget and sends the RPC; Environments authorizes the requester and applies the guarded update.
 
-The embedded listener uses `spiffe://agentplane/session-dispatcher`; configured per-method service roles,
+The Sessions listener serves it with `spiffe://agentplane/session-dispatcher`; configured per-method service roles,
 workload Identity resolution, typed delegation and handler authorization retain their existing
 semantics. Enabling it never grants additional Runtime control authority. Readiness and gRPC health
 require the bound local listener, healthy, synchronized policy watches and, when serving rows, a round trip on
@@ -40,9 +40,7 @@ service SVID allowlists and typed service delegation. `template_writers` lists t
 (`test_egress.py`), so no projected-token cleanup remains here.
 
 Omitting `environment_service` retains the controller-only process and existing readiness behavior.
-Deployment configuration enables the listener only after the accepting image is pinned; caller
-configuration changes follow the running receiver. The Sessions binary does not register EnvironmentService;
-restoring it for rollback requires its accepting image before callers are retargeted.
+Caller configuration changes follow the running receiver.
 
 ## Live Runtime diagnostics
 

@@ -153,7 +153,7 @@ in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/re
 on `:8081`, and claims Sandbox rows for reconciliation.
 
 In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the controller.
-`AGENTPLANE_ENVIRONMENTS_DATABASE_URL` points at the Sessions database. Embedded startup
+Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
 The `sandbox_record` rows are the

@@ -198,7 +198,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     }
     assert controller_settings.runner_security.HasField("mtls")
     assert receiver.shared_listener_only
-    assert not receiver.HasField("rpc")
     assert not any(
         doc["kind"] == "Service" and doc["metadata"]["name"] == sandbox_controller.NAME for doc in staging_manifests
     )
@@ -444,8 +443,6 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-workload")["spec"]
     assert certificate["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
     assert {v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v} == {certificate["secretName"]}
-    container = one(pod["containers"])
-    assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
     assert controller_settings.lifecycle_gateway_target == gateway.authority

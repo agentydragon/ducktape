@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings))
-	c, err := LoadConfig()
+	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		t.Fatal(err)
 	}
 	if got := catalog.Models.Harnesses; len(got) != 1 || len(got["HARNESS_CLAUDE"]) != 1 || got["HARNESS_CLAUDE"][0] != "model-a" {
-		t.Fatalf("LoadConfig returned noncanonical harness catalog: %#v", got)
+		t.Fatalf("LoadControlPlaneConfig returned noncanonical harness catalog: %#v", got)
 	}
 
 	sandboxUID := types.UID("00000000-0000-4000-8000-00000000000c")

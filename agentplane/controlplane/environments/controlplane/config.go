@@ -16,14 +16,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
-	// databaseURLEnv is the runtime Secret input holding the Environments database's URL.
-	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
-)
+const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 
-// Config is the settings file (config.proto) with its bind-address defaults applied, plus the database URL, which a
-// Secret supplies through the environment.
+// Config is the settings file (config.proto) with its bind-address defaults applied, plus the URL of the Sessions
+// database, which holds the Environment records.
 type Config struct {
 	settings    *environmentsconfig.Settings
 	databaseURL string
@@ -46,20 +42,8 @@ func (c *Config) SharePolicy(peer identitycache.Peer, namespace string, view *Po
 // EnvironmentAPI is the management and lifecycle surface of the control plane.
 type EnvironmentAPI = serving.API
 
-// LoadConfig reads the Environments settings and database secret.
-func LoadConfig() (Config, error) {
-	return loadConfig(os.Getenv(databaseURLEnv))
-}
-
-// LoadControlPlaneConfig accepts the duplicate Secret from older charts only if it agrees.
+// LoadControlPlaneConfig reads the Environments settings, which keep their records in the Sessions database.
 func LoadControlPlaneConfig(sessions string) (Config, error) {
-	if raw, ok := os.LookupEnv(databaseURLEnv); ok && raw != sessions {
-		return Config{}, fmt.Errorf("legacy %s must match the Sessions database", databaseURLEnv)
-	}
-	return loadConfig(sessions)
-}
-
-func loadConfig(raw string) (Config, error) {
 	path := os.Getenv(configFileEnv)
 	if strings.TrimSpace(path) == "" {
 		return Config{}, fmt.Errorf("%s is required", configFileEnv)
@@ -74,7 +58,7 @@ func loadConfig(raw string) (Config, error) {
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
 	}
-	c := Config{settings: settings, databaseURL: raw}
+	c := Config{settings: settings, databaseURL: sessions}
 	if err := validateConfig(c); err != nil {
 		return Config{}, err
 	}
@@ -85,7 +69,7 @@ func loadConfig(raw string) (Config, error) {
 func validateConfig(c Config) error {
 	s := c.settings
 	if c.databaseURL == "" {
-		return fmt.Errorf("record_store needs %s", databaseURLEnv)
+		return errors.New("record_store needs the Sessions database URL")
 	}
 	if err := serving.Validate(s.GetEnvironmentService()); err != nil {
 		return fmt.Errorf("environment_service: %w", err)
@@ -122,14 +106,11 @@ func identityClaimsOwner(
 	return sandboxclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
 
-// ValidateControlPlane prevents starting a second controller without its management
-// listener or for a different set of workloads than the Dispatcher.
+// ValidateControlPlane prevents starting a second controller without environment_service
+// or for a different set of workloads than the Dispatcher.
 func (c Config) ValidateControlPlane(namespace string) error {
 	if c.settings.EnvironmentService == nil {
 		return errors.New("Environments needs environment_service")
-	}
-	if !c.settings.GetEnvironmentService().GetSharedListenerOnly() {
-		return errors.New("Environments requires shared_listener_only")
 	}
 	if c.settings.GetNamespace() != namespace {
 		return errors.New("Environments namespace must match sandbox_namespace")

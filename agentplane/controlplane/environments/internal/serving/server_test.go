@@ -25,7 +25,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -70,6 +69,7 @@ const (
 
 type replica struct {
 	server   *Server
+	address  string
 	cancel   context.CancelFunc
 	done     chan error
 	stopOnce sync.Once
@@ -149,7 +149,6 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		Rpc:                      rpcListener(serverCertificate, ca.RootFile),
 		PolicyNamespace:          proto.String(servingTestNamespace),
 		ServiceReaders:           []string{peertls.CentralSamplerURI},
 		ServiceOperators:         []string{peertls.ActionsURI},
@@ -181,7 +180,10 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
-		r := &replica{server: server, cancel: cancel, done: make(chan error, 1), stopped: make(chan struct{})}
+		r := &replica{
+			server: server, address: serveAPI(t, server, serverCertificate, ca.RootFile),
+			cancel: cancel, done: make(chan error, 1), stopped: make(chan struct{}),
+		}
 		go func() { r.done <- manager.Start(ctx) }()
 		return r
 	}
@@ -216,19 +218,19 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bearerConnection := grpcserver.NewClient(t, first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
+	bearerConnection := grpcserver.NewClient(t, first.address, grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 	bearerClient := environmentpb.NewEnvironmentServiceClient(bearerConnection)
 	bearerCtx := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+bearerToken)
 	if _, err := bearerClient.ListEnvironments(bearerCtx, &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer admitted: %v", err)
 	}
 
-	firstClient, firstConnection := environmentClient(t, ca, first.server)
-	secondClient, secondConnection := environmentClient(t, ca, second.server)
+	firstClient, firstConnection := environmentClient(t, ca, first.address)
+	secondClient, secondConnection := environmentClient(t, ca, second.address)
 	t.Cleanup(func() { _ = firstConnection.Close() })
 	t.Cleanup(func() { _ = secondConnection.Close() })
-	assertRuntimeProxyAuthorization(t, ca, first.server)
-	assertRuntimeProxyAuthorization(t, ca, second.server)
+	assertRuntimeProxyAuthorization(t, ca, first.server, first.address)
+	assertRuntimeProxyAuthorization(t, ca, second.server, second.address)
 	target := &identitypb.EnvironmentTarget{Namespace: servingTestNamespace, Name: sandboxName, Uid: string(sandbox.UID)}
 	request := resumeRequest(target, initialGeneration)
 
@@ -286,7 +288,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("stale resume token = %v, %v", stale, err)
 	}
 
-	wrongServiceClient := clientFor(t, ca, first.server, peertls.SessionsURI)
+	wrongServiceClient := clientFor(t, ca, first.address, peertls.SessionsURI)
 	callCtx, cancel = callContext(t)
 	wrongService, err := wrongServiceClient.ResumeEnvironment(callCtx, request)
 	cancel()
@@ -304,7 +306,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("denied requests changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
 
-	delegatedClient, delegatedConnection := delegatedEnvironmentClient(t, ca, second.server, policyIdentity)
+	delegatedClient, delegatedConnection := delegatedEnvironmentClient(t, ca, second.address, policyIdentity)
 	t.Cleanup(func() { _ = delegatedConnection.Close() })
 	delegatedRequest := resumeRequest(target, initialGeneration+1)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
@@ -335,7 +337,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("revoked delegated grant changed wake generation to %d", sandbox.Spec.WakeGeneration)
 	}
 
-	watchClient := clientFor(t, ca, first.server, peertls.CentralSamplerURI)
+	watchClient := clientFor(t, ca, first.address, peertls.CentralSamplerURI)
 	watchCtx, watchCancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(watchCancel)
 	watch, err := watchClient.WatchEnvironments(watchCtx, &environmentpb.WatchEnvironmentsRequest{})
@@ -495,11 +497,12 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		Rpc:                      rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
+		PolicyNamespace:          proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	address := serveAPI(t, server, serverCertificate, ca.RootFile)
 
 	probeListener := listenertest.Loopback(t)
 	probeAddress := probeListener.Addr().String()
@@ -561,8 +564,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		t.Fatalf("liveness probe while Identity snapshot is withheld = %d, %v; want 200", code, err)
 	}
 
-	eventually.Eventually(t, "the EnvironmentService listener to start", func() bool { return server.Address() != "" })
-	connection := clientConnection(t, ca, server, workload.URI)
+	connection := clientConnection(t, ca, address, workload.URI)
 	t.Cleanup(func() { _ = connection.Close() })
 	client := environmentpb.NewEnvironmentServiceClient(connection)
 	target := &identitypb.EnvironmentTarget{
@@ -625,34 +627,34 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	}
 }
 
-func environmentClient(t *testing.T, ca *peertlstesting.CA, server *Server) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
+func environmentClient(t *testing.T, ca *peertlstesting.CA, address string) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	connection := clientConnection(t, ca, server, peertls.ActionsURI)
+	connection := clientConnection(t, ca, address, peertls.ActionsURI)
 	return environmentpb.NewEnvironmentServiceClient(connection), connection
 }
 
-func clientFor(t *testing.T, ca *peertlstesting.CA, server *Server, serviceID string) environmentpb.EnvironmentServiceClient {
+func clientFor(t *testing.T, ca *peertlstesting.CA, address string, serviceID string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	connection := clientConnection(t, ca, server, serviceID)
+	connection := clientConnection(t, ca, address, serviceID)
 	t.Cleanup(func() { _ = connection.Close() })
 	return environmentpb.NewEnvironmentServiceClient(connection)
 }
 
-func clientConnection(t *testing.T, ca *peertlstesting.CA, server *Server, serviceID string) *grpc.ClientConn {
+func clientConnection(t *testing.T, ca *peertlstesting.CA, address string, serviceID string) *grpc.ClientConn {
 	t.Helper()
 	files := ca.Issue(t, serviceID)
 	tlsConfig, err := files.ClientTLSConfig(peertls.SandboxControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection, err := grpc.NewClient(server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+	connection, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return connection
 }
 
-func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server *Server) {
+func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server *Server, address string) {
 	t.Helper()
 	if err := server.Check(nil); err != nil {
 		t.Fatalf("EnvironmentService is not ready without a connected Runtime: %v", err)
@@ -663,7 +665,7 @@ func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server
 	}
 	connections := make(map[string]*grpc.ClientConn, len(callers))
 	for _, caller := range callers {
-		connections[caller] = clientConnection(t, ca, server, caller)
+		connections[caller] = clientConnection(t, ca, address, caller)
 		connection := connections[caller]
 		t.Cleanup(func() { _ = connection.Close() })
 	}
@@ -703,7 +705,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 func delegatedEnvironmentClient(
 	t *testing.T,
 	ca *peertlstesting.CA,
-	server *Server,
+	address string,
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
@@ -715,7 +717,7 @@ func delegatedEnvironmentClient(
 			ExecutionId: "00000000-0000-4000-8000-000000000002",
 		}},
 	}
-	connection, err := workloadgrpc.DialDelegated(server.Address(), 10*time.Second, transport, workloadgrpc.ClientInterceptors{
+	connection, err := workloadgrpc.DialDelegated(address, 10*time.Second, transport, workloadgrpc.ClientInterceptors{
 		Unary: func(ctx context.Context, method string, request, response any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 			delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 			if err != nil {
@@ -800,13 +802,30 @@ func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 	}
 }
 
-// rpcListener serves the EnvironmentService RPC port on loopback with certificate's SVID, admitting SVIDs from root.
-func rpcListener(certificate peertls.Config, root string) *listenerconfig.Listener {
-	return &listenerconfig.Listener{
-		ListenAddress: proto.String("127.0.0.1:0"),
-		Tls:           &listenerconfig.TLS{CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile)},
-		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(root)},
+// serveAPI hosts server's API as the Sessions listener does, on loopback with certificate's SVID, admitting SVIDs from
+// root. The Dispatcher's readiness gate opens at once.
+func serveAPI(t *testing.T, server *Server, certificate peertls.Config, root string) string {
+	t.Helper()
+	files := peertls.Config{CertFile: certificate.CertFile, KeyFile: certificate.KeyFile, CAFile: root}
+	tlsConfig, err := files.WorkloadServerTLSConfigWithServices(peertls.SandboxControllerURI, true)
+	if err != nil {
+		t.Fatal(err)
 	}
+	transport, err := peertls.ServerCredentials(tlsConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := server.API()
+	methods := auth.HealthMethods()
+	if err := api.AddMethods(methods); err != nil {
+		t.Fatal(err)
+	}
+	grpcServer := grpc.NewServer(append(methods.ServerOptions(0), api.WatchOption(), grpc.Creds(transport))...)
+	api.Register(grpcServer)
+	health, dispatcherReady := api.SharedHealth()
+	grpc_health_v1.RegisterHealthServer(grpcServer, health)
+	dispatcherReady()
+	return grpcserver.Serve(t, grpcServer)
 }
 
 func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
@@ -824,7 +843,7 @@ func TestSharedAPIRejectsOverlappingAdmissionRules(t *testing.T) {
 	}
 }
 
-func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
+func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 	kube := kubeapiserver.StartForTest(t)
 	policy := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
@@ -832,7 +851,7 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 		SandboxOwnershipDuration: &durationpb.Duration{Seconds: 120},
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
-		SharedListenerOnly:       proto.Bool(true), PolicyNamespace: proto.String(servingTestNamespace),
+		PolicyNamespace:          proto.String(servingTestNamespace),
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(peertlstesting.NewCA(t).Issue(t, peertls.RuntimeProxyURI)),
 			Readers:           []string{peertls.AppURI},
@@ -883,9 +902,6 @@ func TestSharedListenerRunsWithoutSecondSocket(t *testing.T) {
 	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
 	server.policyHealth.RecordSuccess("policysets")
 	wait(grpc_health_v1.HealthCheckResponse_SERVING)
-	if address := server.Address(); address != "" {
-		t.Fatalf("unexpected compatibility listener: %s", address)
-	}
 	cancel()
 	select {
 	case err := <-done:
