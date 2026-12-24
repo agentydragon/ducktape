@@ -89,10 +89,11 @@ def class? (ps : List HostPromise) (s : State World.probe) :
     if ok : LinkedBehavior.inRegion (id+1) env x ∧ ms.all MachineRegion.simpleStatic then
       let ⟨operands⟩ ← MachineClassMembers.operands? stable ms
       let b ← MachineDeclaration.baseClassFor? _ stable s (id,.decl k x (.cls label self ctor ms),env)
-      return ⟨b.threshold,b.next,fun w hw => MachineRegion.declaration
-        (MachineRegion.Operand.baseClassWith label self ctor (operands w hw _ _) ok.2)
-        (fun _ hit => inRegion_owns ok.1 hit) k,fun w hw d n enough =>
-          (b.run n w hw d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+      return ⟨⟨b.threshold,b.next,fun w hw d n enough =>
+          (b.run n w hw d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩,
+        fun w hw => MachineRegion.declaration
+          (MachineRegion.Operand.baseClassWith label self ctor (operands w hw _ _) ok.2)
+          (fun _ hit => inRegion_owns ok.1 hit) k⟩
     else none
   | _ => none
 
@@ -103,15 +104,15 @@ def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State Wo
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
   if let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first then
     if let some budget := MachinePrefix.ordinary? false ready first then
-      return ⟨budget.threshold,budget.next,fun w _ => loc w,fun w _ d n enough =>
-        (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩
+      return ⟨⟨budget.threshold,budget.next,fun w _ d n enough =>
+        (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩,fun w _ => loc w⟩
   -- Only laws that rely on the host need the write-filtered premises.
   let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps first) ps
   let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
     MachineCollection.publish? kept ready (MachineFreeze.check? kept) first <|>
     MachineCollection.publish? kept ready (MachineDivision.check? kept) first <|>
     MachineCollection.publish? kept ready (MachineSymbol.check? kept) first
-  return ⟨h.ticks,h.next,fun w hw => h.localStep w (admit w hw),fun w hw => h.step w (admit w hw)⟩
+  return ⟨⟨h.ticks,h.next,fun w hw => h.step w (admit w hw)⟩,fun w hw => h.localStep w (admit w hw)⟩
 
 def peerRegion (peers : List LinkedUnit) (r : Nat) : Bool :=
   r == 0 || peers.any (fun u => u.id+1 == r)

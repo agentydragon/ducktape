@@ -48,16 +48,19 @@ end CollectionKind
 
 namespace HostPromise
 
+/-- The collection constructor that `promises` keep as the value of the ambient `binding`. -/
+def collection? (promises : List HostPromise) (binding : String) :
+    Option ((k : CollectionKind) ×' (binding = k.global ∧ unreplacedCollection k ∈ closure promises)) :=
+  CollectionKind.all.findSome? fun k =>
+    if h : binding = k.global ∧ unreplacedCollection k ∈ closure promises then some ⟨k, h⟩ else none
+
 /-- The collection kind `e` constructs, if `e` is `new X()` for a collection
 constructor whose binding `promises` keep unreplaced. -/
-def newCollection? (promises : List HostPromise) (e : Expr) :
-    Option ((k : CollectionKind) ×' (e = k.newExpr ∧ unreplacedCollection k ∈ closure promises)) :=
-  match e with
-  | .new (.prim (.globalRef b) []) [] =>
-    CollectionKind.all.findSome? fun k =>
-      if h : b = k.global ∧ unreplacedCollection k ∈ closure promises then
-        some ⟨k, by rw [h.1]; rfl, h.2⟩
-      else none
+def newCollection? (promises : List HostPromise) : (e : Expr) →
+    Option ((k : CollectionKind) ×' (e = k.newExpr ∧ unreplacedCollection k ∈ closure promises))
+  | .new (.prim (.globalRef b) []) [] => do
+    let ⟨k, same, mem⟩ ← collection? promises b
+    return ⟨k, by rw [same]; rfl, mem⟩
   | _ => none
 
 end HostPromise

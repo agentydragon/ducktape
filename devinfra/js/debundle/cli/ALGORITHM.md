@@ -1707,7 +1707,7 @@ drain uses the source run at the receipt bound.
 
 The [WeakMap control](../checker/Checker/Test/ExplicitBatchOrderTest.lean) checks two
 different inputs. Requesting `key` then `alias` runs the key initializer
-before the table. The [machine proof](../checker/Checker/WeakMapMachine.lean)
+before the table. The [machine proof](../checker/Checker/Machine/Collection.lean)
 gives `upToStop` under `[.ecmascript]` for that installed pair, without
 requiring equal exhaustion at every small bound. This is preview only.
 Listing `table` first instead gives the exact order and normal startup.
@@ -2035,15 +2035,25 @@ matching method promise and reject a shadowed receiver and a write
 through an alias. No call of the saved method is assumed safe.
 
 For [empty collection constructors](../checker/Checker/Machine/Collection.lean),
-check that the effective promises preserve the global constructor.
-The seven expression transitions include GetValue, the empty argument
-list and construction with the resolved constructor as newTarget.
-Only then allocate and check publication of the resulting object. In
+check that the effective promises include the global binding; other
+promises do not matter. Construct uses the resolved constructor as
+newTarget, after ArgumentListEvaluation. With no iterable, `null` or
+`undefined`, the constructor reads nothing but that binding, so it may
+cross another row's writes. A fresh `[]` makes it read the adder and
+acquire an array iterator. Check both on the reached heap. That proves
+normal completion at the current checkpoint, but not a crossing.
+Then allocate and check publication of the resulting object: a lexical
+declaration initializes its cell, while `var` needs a live writable one. In
 `{ pointers: new Map(), center: null, distance: null }` the outer record
 already exists during construction. Resume the remaining property
 definitions on the store containing the first property write.
 The [collection tests](tests/runtime/intrinsic_collection_test.mjs) exercise all four
-constructors and reject missing promises and iterable arguments.
+constructors and reject missing promises and iterable arguments. The
+[completion test](../checker/Checker/Machine/Test/CollectionTest.lean) varies
+the declaration, promise list, heap and destination cell. The
+[initialization fixtures](tests/corpus/corpus_initialization_test.mjs) read such
+collections ahead of an opaque prologue and refuse a
+shadowed constructor and a replaced adder that read the moved record.
 [The certificate test](../checker/Checker/Reached/Test/FieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
@@ -3291,8 +3301,8 @@ a list of positions cannot recover a missing proof. Recheck
 At `upToStop`, the
 [unresolved import check](../checker/Checker/Projected/Stop.lean) compares observations
 at the first unsupported request even if the stopped bindings differ. Under
-the ECMAScript promise, the [WeakMap check](../checker/Checker/WeakMapMachine.lean)
-certifies one constructor step at 24 ticks and above. It can follow
+the ECMAScript promise, the [collection check](../checker/Checker/Machine/Collection.lean)
+certifies one constructor step at every budget above its computed cost. It can follow
 a shared prefix and cross multiple declarations. The traversal compares
 the two resulting states before resuming the common suffix. Neither proof supplies a deployment checkpoint. A script alone
 leaves the field absent.

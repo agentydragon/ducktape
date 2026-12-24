@@ -2883,9 +2883,11 @@ lean_library(
     srcs = ["Checker/Machine/Collection.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_construction",
         ":checker_machine_object",
         ":checker_machine_region",
         "//devinfra/js/debundle:corejs_allocation_shape",
+        "//devinfra/js/debundle:corejs_dense_array_spread",
         "//devinfra/js/debundle:corejs_machine_argument_frame",
         "//devinfra/js/debundle:corejs_machine_stable_intrinsic",
     ],
@@ -2898,8 +2900,20 @@ lean_proof_test(
         "Debundle.Checker.MachineCollection.evaluates",
         "Debundle.Checker.MachineCollection.operand",
         "Debundle.Checker.MachineCollection.check?",
+        "Debundle.Checker.MachineCollection.complete?",
     ],
     deps = [":checker_machine_collection"],
+)
+
+executable_test(
+    name = "checker_machine_collection_test",
+    src = "Checker/Machine/Test/CollectionTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_graph",
+        ":checker_machine_collection",
+        "//devinfra/js/debundle/native_js:input",
+    ],
 )
 
 lean_library(
@@ -4340,11 +4354,11 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_host_preservation",
+        ":checker_machine_collection",
         ":checker_machine_compose",
         ":checker_machine_derived",
         ":checker_machine_factory",
         ":checker_machine_nested_array",
-        ":checker_weak_map_machine",
     ],
 )
 
@@ -10261,34 +10275,6 @@ executable_test(
         ":checker_projected_suffix",
         ":checker_scalar_frames",
     ],
-)
-
-lean_library(
-    name = "checker_weak_map_machine",
-    testonly = False,
-    srcs = ["Checker/WeakMapMachine.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_call_boundary",
-        ":checker_machine_segments",
-        "//devinfra/js/debundle:corejs_dense_array_spread",
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_machine_argument_frame",
-        "//devinfra/js/debundle:corejs_suspending_equivalence",
-    ],
-)
-
-lean_proof_test(
-    name = "weak_map_machine_axioms_test",
-    modules = ["Checker.WeakMapMachine"],
-    required_theorems = [
-        "CoreJS.Machine.Suspending.Equivalent.of_offset",
-        "CoreJS.Machine.Suspending.runUnits_le",
-        "CoreJS.Machine.Suspending.run_eq_of_units",
-        "Debundle.Checker.MachineExchange.Ordered.runs",
-        "Debundle.Checker.WeakMapMachine.row?",
-    ],
-    deps = [":checker_weak_map_machine"],
 )
 
 executable_test(

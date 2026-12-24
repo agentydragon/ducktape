@@ -91,12 +91,12 @@ def check? (ps : List HostPromise) (s : State World.probe) (env : Env) :
     if mem : .intrinsic .unreplacedSymbol ∈ HostPromise.closure ps then
       match made : alloc { proto := none, props := [] } s with
       | .ok a t =>
-        return ⟨11,.symbol (.fresh a),t,
-          fun _ hw _ => operand (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem),by
+        return ⟨⟨11,.symbol (.fresh a),t,by
           intro w hw d
           have linked := wi_alloc (display := d) w { proto := none, props := [] } s
           rw [made,transportResult] at linked
-          exact evaluates (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem) linked⟩
+          exact evaluates (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem) linked⟩,
+          fun _ hw _ => operand (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem)⟩
       | _ => none
     else none
   | .callMethod (.prim (.globalRef name) []) (.str key) [.str text] => do
@@ -104,10 +104,10 @@ def check? (ps : List HostPromise) (s : State World.probe) (env : Env) :
       let ⟨direct⟩ ← StableIntrinsic.unreplacedSymbol.directRead?
       return by
         obtain ⟨rfl,rfl,mem⟩ := h
-        exact ⟨13,.symbol (.registered text),s,
-          fun _ hw _ => registry (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem) direct,
+        exact ⟨⟨13,.symbol (.registered text),s,
           fun _ hw _ => Evaluates.registry (d := .unreplacedSymbol) (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem)
-            direct rfl text⟩
+            direct rfl text⟩,
+          fun _ hw _ => registry (HostPromise.closure_worlds hw (.intrinsic .unreplacedSymbol) mem) direct⟩
     else none
   | _ => none
 

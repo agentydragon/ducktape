@@ -47,9 +47,9 @@ def check? (ps : List HostPromise) (s : State World.probe) (env : Env) :
   | .binary .div lhs (.num num) => do
     let ⟨d,mem,shape⟩ ← StableIntrinsic.selectValue? (HostPromise.intrinsics ps) (.binary .div lhs (.num num))
     let hit := shape.result
-    return ⟨hit.cost,hit.value,s,
-      fun _ hw _ => operand shape (HostPromise.intrinsics_worlds hw d mem) rfl,
-      fun w hw display => hit.read (HostPromise.intrinsics_worlds hw d mem) (linkState w display s) env⟩
+    return ⟨⟨hit.cost,hit.value,s,
+      fun w hw display => hit.read (HostPromise.intrinsics_worlds hw d mem) (linkState w display s) env⟩,
+      fun _ hw _ => operand shape (HostPromise.intrinsics_worlds hw d mem) rfl⟩
   | _ => none
 
 end Debundle.Checker.MachineDivision
