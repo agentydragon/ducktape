@@ -17,6 +17,7 @@ go_library(
         "//agentplane/egress/internal/history",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/internal/rules",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/policy/reader",

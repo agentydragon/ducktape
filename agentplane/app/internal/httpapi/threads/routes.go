@@ -7,6 +7,7 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -29,20 +30,20 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 }
 
-func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
+func (h *Handler) subscribeThreadMetadata(ctx context.Context) (<-chan struct{}, func(), error) {
 	if h.updates == nil {
 		return nil, nil, status.Error(codes.Unavailable, "Thread metadata updates are unavailable")
 	}
 	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
 	if err != nil {
-		return nil, nil, status.Error(codes.Internal, "subscribe to Thread metadata updates")
+		return nil, nil, rpcerror.Withhold(ctx, codes.Internal, "subscribe to Thread metadata updates", err)
 	}
 	return updates, unsubscribe, nil
 }
 
 func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
 	// Subscribe before the first invalidation so changes during the refresh wake the client.
-	updates, unsubscribe, err := h.subscribeThreadMetadata()
+	updates, unsubscribe, err := h.subscribeThreadMetadata(ctx)
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
@@ -81,7 +82,7 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 	}
 	changes, stop, err := h.updates.SubscribeKey(threadstore.DraftChannel, key)
 	if err != nil {
-		return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft changes unavailable"))
+		return httpapi.ConnectError(rpcerror.Withhold(ctx, codes.Unavailable, "Draft changes unavailable", err))
 	}
 	defer stop()
 	for {

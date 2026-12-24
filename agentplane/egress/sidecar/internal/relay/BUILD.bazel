@@ -20,6 +20,7 @@ go_library(
         "//agentplane/egress/internal/duplex",
         "//agentplane/egress/internal/identity",
         "//agentplane/egress/sidecar:config_go_proto",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/net/httpconnect",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",

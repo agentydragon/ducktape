@@ -10,6 +10,7 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -202,7 +203,7 @@ func (s *Server) Admit(ctx context.Context, admit func(*Authorization) error) er
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := s.validateLocked(authorization); err != nil {
-		return status.Error(codes.Unavailable, "Environment Runtime control call does not match the current incarnation")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "Environment Runtime control call does not match the current incarnation", err)
 	}
 	return admit(authorization)
 }

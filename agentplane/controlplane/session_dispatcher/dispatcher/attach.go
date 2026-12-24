@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"google.golang.org/grpc/codes"
@@ -58,7 +59,7 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 	} else {
 		identity, found, err := s.executionIdentity(ctx, current)
 		if err != nil {
-			return zero, status.Error(codes.Unavailable, "destination Identity unavailable")
+			return zero, rpcerror.Withhold(ctx, codes.Unavailable, "destination Identity unavailable", err)
 		}
 		if !store.Privileged(caller) || !found || !store.SameIdentity(identity, row.ExecutionIdentity) {
 			return zero, status.Error(codes.FailedPrecondition, "destination execution Identity changed")

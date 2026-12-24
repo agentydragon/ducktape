@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -77,7 +78,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 		return nil, status.Error(codes.AlreadyExists, "volume UID already used")
 	}
 	if err != nil {
-		return nil, status.Error(codes.Internal, "recording volume failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "recording volume failed", err)
 	}
 	if _, err := volumebacking.Provision(ctx, s.records, s.objects, s.objects, s.namespace, v); err != nil {
 		if errors.Is(err, recordstore.ErrVolumeConflict) {
@@ -105,7 +106,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		return nil, status.Error(codes.NotFound, "volume not found")
 	}
 	if err != nil {
-		return nil, status.Error(codes.Internal, "reading volume failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "reading volume failed", err)
 	}
 	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), StorageClass: v.StorageClass, CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
 	out.EnvironmentUid, out.EnvironmentName, out.Deleting, err = s.records.VolumeReservation(ctx, id)
@@ -113,7 +114,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		return nil, status.Error(codes.NotFound, "volume not found")
 	}
 	if err != nil {
-		return nil, status.Error(codes.Internal, "reading volume reservation failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "reading volume reservation failed", err)
 	}
 	if pin != nil {
 		if pin.Namespace != s.namespace {
@@ -142,7 +143,7 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 	const page = 32
 	ids, err := s.records.VolumeIDs(ctx, after, page+1)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "listing volumes failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "listing volumes failed", err)
 	}
 	out := new(pb.ListVolumesResponse)
 	if len(ids) > page {
@@ -175,12 +176,12 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		return &emptypb.Empty{}, nil
 	}
 	if err != nil {
-		return nil, status.Error(codes.Internal, "reading volume failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "reading volume failed", err)
 	}
 	if pin == nil {
 		started, err := s.records.ClaimProvisioningStarted(ctx, id)
 		if err != nil {
-			return nil, status.Error(codes.Internal, "checking PVC allocation failed")
+			return nil, rpcerror.Withhold(ctx, codes.Internal, "checking PVC allocation failed", err)
 		}
 		if !started {
 			return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
@@ -190,7 +191,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 			return nil, status.Error(codes.Unavailable, "PVC allocation is still in progress; retry deletion")
 		}
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, "PVC allocation recovery unconfirmed; retry deletion")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "PVC allocation recovery unconfirmed; retry deletion", err)
 		}
 	}
 	if pin.Namespace != s.namespace {
@@ -213,7 +214,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	}
 	state, err := volumebacking.CheckClaim(ctx, s.objects, *pin)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "PVC state unconfirmed")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "PVC state unconfirmed", err)
 	}
 	switch state {
 	case volumebacking.Replaced:
@@ -247,7 +248,7 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		}
 	}
 	if err := s.records.RetireVolume(ctx, id); err != nil {
-		return nil, status.Error(codes.Internal, "retiring volume failed")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "retiring volume failed", err)
 	}
 	return &emptypb.Empty{}, nil
 }

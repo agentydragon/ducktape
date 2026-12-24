@@ -34,6 +34,7 @@ go_library(
         "//agentplane/controlplane/environments/templatespec",
         "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/requester",

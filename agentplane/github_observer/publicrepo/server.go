@@ -5,6 +5,7 @@ import (
 	"regexp"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -30,7 +31,7 @@ func (s *Server) GetRepositoryVisibility(ctx context.Context, repo *readspb.Repo
 	}
 	public, err := s.Visibility.IsPublic(ctx, repo.Owner, repo.Name)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "cannot confirm GitHub visibility")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot confirm GitHub visibility", err)
 	}
 	return &readspb.RepositoryVisibility{Public: public}, nil
 }

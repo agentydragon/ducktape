@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -225,7 +226,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 		return status.Error(codes.Unavailable, "message grants are unavailable")
 	}
 	if err := s.PolicyReady(); err != nil {
-		return status.Error(codes.Unavailable, "message grants are unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "message grants are unavailable", err)
 	}
 	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
 	if !ok {
@@ -237,7 +238,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	}
 	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
 	if err != nil {
-		return status.Error(codes.Unavailable, "sandbox environment unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "sandbox environment unavailable", err)
 	}
 	if !found || snapshot.UID != session.SandboxUID || environment.GetUid() != session.SandboxUID {
 		return store.ErrNotFound
@@ -273,7 +274,7 @@ func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream
 	// Subscribe before reading so a commit cannot fall between the read and subscription.
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.MailboxNotifyChannel, request.GetSessionId())
 	if err != nil {
-		return status.Error(codes.Unavailable, "mailbox watch listener unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "mailbox watch listener unavailable", err)
 	}
 	defer unsubscribe()
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)
@@ -372,12 +373,12 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 	// Subscribe before reading so a commit cannot fall between the read and subscription.
 	mailboxChanged, unsubscribeMailbox, err := s.Hub.SubscribeKey(store.MailboxNotifyChannel, request.GetSessionId())
 	if err != nil {
-		return status.Error(codes.Unavailable, "mailbox watch listener unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "mailbox watch listener unavailable", err)
 	}
 	defer unsubscribeMailbox()
 	commandChanged, unsubscribeCommand, err := s.Hub.SubscribeKey(store.NotifyChannel, request.GetSessionId())
 	if err != nil {
-		return status.Error(codes.Unavailable, "mailbox watch listener unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "mailbox watch listener unavailable", err)
 	}
 	defer unsubscribeCommand()
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)

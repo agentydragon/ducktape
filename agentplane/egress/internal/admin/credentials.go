@@ -7,6 +7,7 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/rules"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
@@ -57,7 +58,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 			}
 			item, err := rules.CredentialOf(credential)
 			if err != nil {
-				return status.Error(codes.Internal, "credential metadata invalid")
+				return rpcerror.Withhold(ctx, codes.Internal, "credential metadata invalid", err)
 			}
 			next[item.Name] = item
 			snapshot = append(snapshot, item)

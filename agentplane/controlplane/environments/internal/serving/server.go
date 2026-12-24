@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
@@ -406,7 +407,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	key := client.ObjectKey{Namespace: a.namespace, Name: f.EnvironmentName}
 	sb, err := a.records.Get(ctx, key)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "cannot read lifecycle attempt")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
 	route := sb.Status.RuntimeAssignment
 	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
@@ -438,7 +439,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	}
 	owned, err := a.records.CheckController(ctx, sb, f.Holder)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "cannot verify Sandbox owner")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot verify Sandbox owner", err)
 	}
 	if !owned {
 		return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")

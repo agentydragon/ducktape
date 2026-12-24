@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -195,7 +196,7 @@ func (f *routeForwarder) forward(_ any, workload grpc.ServerStream) error {
 		var err error
 		token, err = readToken(f.tokenFile)
 		if err != nil {
-			return status.Errorf(codes.Unavailable, "egress sidecar has no token at %s", f.tokenFile)
+			return rpcerror.Withhold(workload.Context(), codes.Unavailable, fmt.Sprintf("egress sidecar has no token at %s", f.tokenFile), err)
 		}
 	}
 	incoming, _ := metadata.FromIncomingContext(workload.Context())

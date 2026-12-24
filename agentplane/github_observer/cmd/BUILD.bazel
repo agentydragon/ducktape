@@ -33,6 +33,7 @@ go_library(
         "//agentplane/github_observer/migrations",
         "//agentplane/github_observer/publicrepo",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

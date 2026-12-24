@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -208,7 +209,7 @@ func managementError(ctx context.Context, err error) error {
 }
 
 // identityName supplies a routing hint only. Access rechecks the live UID before writing.
-func (s *Service) identityName(uid string) (string, error) {
+func (s *Service) identityName(ctx context.Context, uid string) (string, error) {
 	catalog, ok := s.identities.(interface {
 		LookupUID(string) (auth.Identity, bool, error)
 	})
@@ -217,7 +218,7 @@ func (s *Service) identityName(uid string) (string, error) {
 	}
 	identity, found, err := catalog.LookupUID(uid)
 	if err != nil {
-		return "", status.Error(codes.Unavailable, "identity catalog unavailable")
+		return "", rpcerror.Withhold(ctx, codes.Unavailable, "identity catalog unavailable", err)
 	}
 	if found {
 		return identity.Name, nil
