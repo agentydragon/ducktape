@@ -27,7 +27,7 @@ directly and sends lifecycle calls through Environments.
 
 ## Settings
 
-The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The reconnect delay applies to watch retries. Assignment freshness and Runtime heartbeat liveness have independent deadlines. A conflicting or regressing generation rejects the entire refresh without extending freshness. Each process keeps generation floors for removed UIDs until restart.
+The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The assignment watch and each Runtime observation reconnect with jittered exponential backoff from 100 ms up to `max_reconnect_delay`, reset by a complete assignment snapshot or by a Runtime that authenticated. Assignment freshness and Runtime heartbeat liveness have independent deadlines. A conflicting or regressing generation rejects the entire refresh without extending freshness. Each process keeps generation floors for removed UIDs until restart.
 
 ```yaml
 rpc:
@@ -51,7 +51,7 @@ runner_security:
     ca_file: /run/agentplane/workload-trust/ca.crt
 metrics_bind_address: ":8080"
 health_probe_bind_address: ":8081"
-reconnect_delay: 5s
+max_reconnect_delay: 5s
 assignment_timeout: 30s
 runtime_heartbeat_timeout: 30s
 ```

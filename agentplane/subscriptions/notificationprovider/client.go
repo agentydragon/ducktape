@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -46,26 +47,19 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 		return err
 	}
 	m.ready.Record(ctx, 0, m.labels)
-	for ctx.Err() == nil {
-		err := c.watch(ctx, provider, timeout, prepare, m)
-		if ctx.Err() == nil {
-			m.disconnects.Add(ctx, 1, m.labels)
+	return streaming.FollowSnapshots(ctx, func(stream context.Context) (bool, error) {
+		return c.watch(stream, provider, timeout, prepare, m)
+	}, func(err error) {
+		m.disconnects.Add(ctx, 1, m.labels)
+		if !errors.Is(err, io.EOF) {
+			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error", err)
 		}
-		if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
-			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error_type", fmt.Sprintf("%T", err))
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-	return ctx.Err()
+	})
 }
 
-func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) error {
+// watch follows one stream. caughtUp reports whether it delivered a complete snapshot.
+func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) (caughtUp bool, err error) {
 	var workers sync.WaitGroup
-	caughtUp := false
 	defer workers.Wait()
 	// A cancelled worker can take time to drain. The snapshot is no longer
 	// current as soon as the stream ends, even while that work is outstanding.
@@ -80,7 +74,7 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 	defer cancel()
 	stream, err := c.Dispatcher.WatchProviderSubscriptions(ctx, &pb.WatchProviderSubscriptionsRequest{Provider: provider})
 	if err != nil {
-		return err
+		return false, err
 	}
 	frames := make(chan *pb.WatchProviderSubscriptionsResponse)
 	failed := make(chan error, 1)
@@ -151,9 +145,9 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return caughtUp, ctx.Err()
 		case err := <-failed:
-			return err
+			return caughtUp, err
 		case r := <-completed:
 			id := r.watch.SubscriptionId
 			delete(running, id)

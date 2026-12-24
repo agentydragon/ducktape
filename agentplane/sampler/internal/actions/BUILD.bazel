@@ -14,6 +14,7 @@ go_library(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/canonicaluuid",
         "//agentplane/grpc/rpcdeadline",
+        "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",

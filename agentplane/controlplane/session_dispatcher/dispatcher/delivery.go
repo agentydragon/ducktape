@@ -21,6 +21,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/sethvargo/go-retry"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -585,25 +586,14 @@ func sessionMaterializationFromDelivery(state dispatcherpb.DeliveryState) dispat
 }
 
 func (w *DeliveryWorker) retryStorage(ctx context.Context, fn func() error) {
-	delay := 500 * time.Millisecond
-	for ctx.Err() == nil {
-		if err := fn(); err == nil {
-			return
-		} else {
+	backoff := retry.WithCappedDuration(30*time.Second, retry.NewExponential(500*time.Millisecond))
+	_ = retry.Do(ctx, backoff, func(context.Context) error {
+		if err := fn(); err != nil {
 			w.Logger.Warn("dispatcher settlement unavailable; retrying", "error", err)
+			return retry.RetryableError(err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-		if delay < 30*time.Second {
-			delay *= 2
-			if delay > 30*time.Second {
-				delay = 30 * time.Second
-			}
-		}
-	}
+		return nil
+	})
 }
 
 func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatch, sandbox SandboxSnapshot, owner store.SessionOwner, session *store.Session) bool {

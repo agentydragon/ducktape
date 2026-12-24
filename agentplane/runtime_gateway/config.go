@@ -9,14 +9,14 @@ import (
 )
 
 const (
-	defaultReconnectDelay    = 5 * time.Second
+	defaultMaxReconnectDelay = 5 * time.Second
 	defaultAssignmentTimeout = 30 * time.Second
 )
 
 type settings struct {
 	environmentsTLS         *peertls.ClientTLS
 	runnerSecurity          peertls.Security
-	reconnectDelay          time.Duration
+	maxReconnectDelay       time.Duration
 	assignmentTimeout       time.Duration
 	runtimeHeartbeatTimeout time.Duration
 }
@@ -39,9 +39,9 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	if runnerSecurity.Mode != peertls.MutualTLS {
 		return settings{}, fmt.Errorf("runner_security must use mutual TLS for authenticated observations")
 	}
-	interval := defaultReconnectDelay
-	if config.ReconnectDelay != nil {
-		interval = config.ReconnectDelay.AsDuration()
+	interval := defaultMaxReconnectDelay
+	if config.MaxReconnectDelay != nil {
+		interval = config.MaxReconnectDelay.AsDuration()
 	}
 	timeout := defaultAssignmentTimeout
 	if config.AssignmentTimeout != nil {
@@ -55,10 +55,10 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 		return settings{}, fmt.Errorf("runtime_heartbeat_timeout must be positive")
 	}
 	if interval <= 0 || timeout <= 0 || interval >= timeout {
-		return settings{}, fmt.Errorf("runtime_gateway requires reconnect_delay < assignment_timeout and both must be positive")
+		return settings{}, fmt.Errorf("runtime_gateway requires max_reconnect_delay < assignment_timeout and both must be positive")
 	}
 	return settings{
 		environmentsTLS: environmentsTLS, runnerSecurity: runnerSecurity,
-		reconnectDelay: interval, assignmentTimeout: timeout, runtimeHeartbeatTimeout: heartbeat,
+		maxReconnectDelay: interval, assignmentTimeout: timeout, runtimeHeartbeatTimeout: heartbeat,
 	}, nil
 }

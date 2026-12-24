@@ -33,7 +33,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	}
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
 		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		AssignmentTimeout: 5 * time.Second, LivenessTimeout: 5 * time.Second, ReconnectDelay: 50 * time.Millisecond,
+		AssignmentTimeout: 5 * time.Second, LivenessTimeout: 5 * time.Second, MaxReconnectDelay: 50 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	go func() {
 		defer close(followDone)
 		index := 0
-		_ = observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+		_, _ = observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
 			if index < len(frames) {
 				frame := frames[index]
 				index++
@@ -107,8 +107,8 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	}
 	cancel()
 	// The gateway retains the last complete inventory on an interrupted refresh.
-	if err := observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); err != io.EOF {
-		t.Fatal(err)
+	if synced, err := observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); synced || err != io.EOF {
+		t.Fatalf("interrupted refresh: synced=%t, error %v", synced, err)
 	}
 	if _, err := observer.admit(uid, "", false); err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 	f := newSandboxFixture(t)
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
 		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, ReconnectDelay: time.Second,
+		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, MaxReconnectDelay: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{{EnvironmentUid: "environment-a", Generation: 1}}}}},
 	}
 	index := 0
-	err = observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
 		if index < len(frames) {
 			frame := frames[index]
 			index++
@@ -154,8 +154,9 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 		}
 		return nil, io.EOF
 	})
-	if err != io.EOF {
-		t.Fatalf("Follow error = %v, want EOF", err)
+	// A truncated snapshot must not reset the reconnect backoff either.
+	if synced || err != io.EOF {
+		t.Fatalf("Follow = synced %t, error %v; want unsynced EOF", synced, err)
 	}
 	if observer.Synchronized() {
 		t.Fatal("truncated snapshot became visible")

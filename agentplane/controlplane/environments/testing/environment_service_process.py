@@ -283,7 +283,7 @@ async def run_environment_service(
                         cert_file=str(runtime_proxy_cert), key_file=str(runtime_proxy_key), ca_file=str(ca_file)
                     )
                 )
-                settings.reconnect_delay.FromMilliseconds(200)
+                settings.max_reconnect_delay.FromMilliseconds(200)
                 settings.assignment_timeout.FromSeconds(assignment_timeout_s)
                 path = directory / "runtime-gateway.json"
                 path.write_text(MessageToJson(settings, preserving_proto_field_name=True))

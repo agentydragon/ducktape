@@ -17,6 +17,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -59,7 +60,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	}
 	observer, err := runtimeproxy.NewAssignmentObserver(runtimeproxy.AssignmentObserverConfig{
 		RunnerSecurity: validated.runnerSecurity, AssignmentTimeout: validated.assignmentTimeout, LivenessTimeout: validated.runtimeHeartbeatTimeout,
-		ReconnectDelay: validated.reconnectDelay,
+		MaxReconnectDelay: validated.maxReconnectDelay,
 	})
 	if err != nil {
 		return nil, err
@@ -151,27 +152,18 @@ func (s *Server) Start(ctx context.Context) error {
 
 func (s *Server) watchAssignments(ctx context.Context, conn *grpc.ClientConn) error {
 	client := environmentpb.NewEnvironmentServiceClient(conn)
-	for ctx.Err() == nil {
-		if err := s.watchOnce(ctx, client); err != nil && ctx.Err() == nil {
-			slog.Warn("Runtime gateway assignment watch interrupted", "error", err)
+	_ = streaming.FollowSnapshotsUpTo(ctx, s.runtime.maxReconnectDelay, func(stream context.Context) (bool, error) {
+		// The stream context cancels a stalled Recv; Runtime observers run under ctx.
+		watch, err := client.WatchRuntimeAssignments(stream, &environmentpb.WatchRuntimeAssignmentsRequest{})
+		if err != nil {
+			return false, err
 		}
-		if !wait(ctx, s.runtime.reconnectDelay) {
-			break
-		}
+		return s.observer.Follow(ctx, watch.Recv)
+	}, func(err error) {
+		slog.Warn("Runtime gateway assignment watch interrupted", "error", err)
 		s.reconnects.Add(1)
-	}
+	})
 	return nil
-}
-
-func (s *Server) watchOnce(ctx context.Context, client environmentpb.EnvironmentServiceClient) error {
-	// Cancel a stalled Recv on timeout without closing the channel or the Runtime workers.
-	streamCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	watch, err := client.WatchRuntimeAssignments(streamCtx, &environmentpb.WatchRuntimeAssignmentsRequest{})
-	if err != nil {
-		return err
-	}
-	return s.observer.Follow(ctx, watch.Recv)
 }
 
 func (s *Server) environmentsConnection() (*grpc.ClientConn, error) {
@@ -246,17 +238,6 @@ func probeRoutes(ready func() error) http.Handler {
 		w.WriteHeader(http.StatusOK)
 	})
 	return mux
-}
-
-func wait(ctx context.Context, duration time.Duration) bool {
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 type gatewayMetrics struct {
