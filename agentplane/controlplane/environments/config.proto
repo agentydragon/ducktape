@@ -111,11 +111,8 @@ message EnvironmentService {
   };
 
   // The Sessions listener serves EnvironmentService.
-  reserved 1;
-  reserved rpc;
-  // CLEANUP(added 2026-12-24): Nothing reads this. Remove it and reserve 16 once the staging manifests stop
-  //   setting it (cluster/cdk8s/agentplane/sandbox_controller.py).
-  bool shared_listener_only = 16;
+  reserved 1, 16;
+  reserved rpc, shared_listener_only;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1

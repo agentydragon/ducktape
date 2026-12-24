@@ -649,7 +649,6 @@ data:
       independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
-      shared_listener_only: true
       sandbox_ownership_duration: 120s
       sandbox_writer_timeout: 45s
       minimum_idle_suspend_after: 60s
