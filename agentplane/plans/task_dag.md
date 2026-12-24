@@ -619,6 +619,8 @@ flowchart TD
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: usable caller-privilege delegation]
+    PUBLIC_CODER_WORKER_CREATE[Complete self-service worker creation in public-coder]
+    PUBLIC_CODER_WORKER_CREATE -->|public-coder case only| THREAD_CREATE_AUTHORIZATION
     AGENT_LAUNCH_POLICY_DESIGN[Decision: constrained Sandbox launch and delegation]
     AGENT_SANDBOX_LAUNCH[Blocked: enforce agent Sandbox-launch policy]
     MULTIAGENT_MODEL --> AGENT_LAUNCH_POLICY_DESIGN
@@ -857,6 +859,20 @@ agent would discover, a sample call, and its result.
 
 Deliver a design note with the worked example, alternatives, tradeoffs and a recommendation. Generator
 implementation and migration are separate decisions; current Action work can proceed independently.
+
+### `PUBLIC_CODER_WORKER_CREATE` — complete self-service worker creation
+
+**Open; no prerequisites.** The public-coder preset auto-approves `sessions/create` under
+`caller_identity`, but the [Dispatcher denied placement](https://github.com/agentydragon/ducktape/pull/27567)
+even in the caller's own Environment. Complete the existing delegation path so an agent can
+start a worker as itself in its current Environment. Cover both `session_access.create`
+on the execution Identity and `bind_session` on that Environment. Keep the grants scoped
+to that pairing and its lifetime.
+
+**Exit:** Exercise the normal preset with a fresh Identity and Environment. Create a worker,
+retry the same request and submit its first task. Verify exactly one worker runs the task
+without an approval prompt or fallback to `action_service`. Verify denial for an unrelated
+Environment, another execution Identity and a new launch after grant revocation.
 
 ### `THREAD_CREATE_AUTHORIZATION` — caller-privilege delegation capstone
 
