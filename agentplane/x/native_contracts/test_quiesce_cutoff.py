@@ -327,10 +327,12 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         assert model.request_count == 2
 
         # The old process is durably sealed. Only a real, new Pod UID and Controller binding may
-        # adopt that seal; the same Session journal then accepts fresh Dispatcher input.
+        # adopt that seal; the same Session journal then accepts fresh Dispatcher input. The
+        # controller replaces the Pod of a Runtime it sees quiesced; as a kubelet would, stop the
+        # old process only after that.
+        successor_sandbox = await sandbox.replace_runner_pod()
         await process.stop()
         await process.close()
-        successor_sandbox = await sandbox.replace_runner_pod()
         successor_uid = successor_sandbox.pod_uid
         assert successor_uid != sandbox.pod_uid
         _, successor_boot_id, _ = await start_runtime(successor_sandbox)
