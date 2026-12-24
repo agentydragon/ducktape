@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { movedLeaf, movedReadingEntry, certifyMove, previewMove, refuseAdvance, stageMove } from "../../check_move.mjs";
 
-function preview(source, units, stop = "console") {
-  return previewMove(source, units, movedLeaf, { stop, level: "up-to-stop" });
+function preview(source, units, stop = "console", level = "up-to-stop") {
+  return previewMove(source, units, movedLeaf, { stop, level });
 }
 
 test("exchange a local declaration with a subclass of an initialized local base", () => {
@@ -17,7 +17,7 @@ test("exchange a local declaration with a subclass of an initialized local base"
     "class Further extends Derived {}",
     "console.log(new Further().name() + separator + (new Further() instanceof Base));",
   ].join("\n");
-  const { entry, emitted } = preview(source, [0, 2, 3]);
+  const { entry, emitted } = preview(source, [0, 2, 3], "console", "all-outcomes");
   assert.deepEqual(observeModule(entry), { output: "base! true\n", exports: {} });
   assert.deepEqual(observeModule(emitted), observeModule(entry));
 });

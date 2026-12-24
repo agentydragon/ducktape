@@ -2,6 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Edit
 public import Checker.Machine.HostFree
+import EsmSplit.CoreJS.GuardedPropertyWrite
 import EsmSplit.CoreJS.OwnDataRead
 
 public section
@@ -288,7 +289,8 @@ private def addPrototype? (a : Addr) (kind : FuncKind) :
 
 /-- InstantiateFunctionObject: the closure is a new object, and captures
 addresses without reading what they hold. -/
-def makeFunc? (env : Env) (f : Func) : Search (Run s (fun w => (makeFunc env f : M w Val))) := do
+def makeFunc? (env : Env) (f : Func) (display : DisplayName := f.display) :
+    Search (Run s (fun w => (makeFunc env f display : M w Val))) := do
   let scope : Run s (fun w => (selfScope env f.self f.name : M w Env)) ←
     Run.branch (fun _ => declare? env _) (fun _ => return .ret env)
   scope.bind (g := fun w (env : Env) => (do
@@ -297,7 +299,7 @@ def makeFunc? (env : Env) (f : Func) : Search (Run s (fun w => (makeFunc env f :
       let a ← alloc
         { proto := some f.intrinsicProto, code := some (.closure f closed []),
           props := [("length", .data (.num (Float.ofNat f.length)) false false true),
-            ("name", f.display.property)] }
+            ("name", display.property)] }
       (if f.kind.hasOwnPrototype then addPrototype a f.kind else pure ())
       initSelf env f.self f.name (.obj a)
       pure (.obj a) : M w Val)) fun env => do
@@ -361,12 +363,10 @@ def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) :
 
 /-! ## Properties -/
 
-/-- CreateDataPropertyOrThrow on an object outside the realm's own region.
+/-- DefinePropertyOrThrow on an object outside the realm's own region.
 Root objects can be sealed by the host. -/
-def createData? (a : Addr) (k : PropertyKey) (v : Val) (own : a.region ≠ 0) :
-    Search (Run s (fun w => (createData a k v : M w Unit))) := do
-  let d : Desc :=
-    { value := some v, writable := some true, enumerable := some true, configurable := some true }
+def defineOwn? (a : Addr) (k : PropertyKey) (d : Desc) (own : a.region ≠ 0) :
+    Search (Run s (fun w => (defineOwn a k d : M w Unit))) := do
   (← object? a).bind (g := fun w original => ((
       if !original.extensible && (original.props.lookup k).isNone && !original.hasOwnIntegerIndex k then
         throwErr .type "cannot add property to a non-extensible object"
@@ -386,6 +386,41 @@ def createData? (a : Addr) (k : PropertyKey) (v : Val) (own : a.region ≠ 0) :
         | some _ => do
           return (← modifyObj? a _).cast fun _ _ _ _ => congrFun (writeObj_of_region own _) _
         | none => Run.ofBlind fun _ => blind_throw _
+
+def createData? (a : Addr) (k : PropertyKey) (v : Val) (own : a.region ≠ 0) :
+    Search (Run s (fun w => (createData a k v : M w Unit))) :=
+  defineOwn? a k _ own
+
+/-- PutValue on an own writable data property. Arrays, typed arrays and
+proxies have further steps, and other properties can run a setter. -/
+def setOwn? (n : Nat) (base key v : Val) :
+    Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
+  match base, key with
+  | .obj a, .str text =>
+    match text.toString? with
+    | none => failure
+    | some name =>
+      if same : text = (name : JSString) then
+        match found : s.objAt a with
+        | none => failure
+        | some o =>
+          if ok : a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧ o.integerView = none then
+            match field : o.props.lookup (.str name) with
+            | some (.data _ true e c) =>
+              let f := Obj.withWrite (Obj.replaceData name v e c)
+              return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
+                have here := (agree.object (a := a) (by simp)).trans found
+                refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, ?_⟩
+                subst same
+                refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 field).trans ?_
+                rw [writeObj_of_region ok.1]
+                change modifyObj a f t = _
+                simp only [modifyObj, modify_at t.heap a f here]
+                rfl⟩
+            | _ => failure
+          else failure
+      else failure
+  | _, _ => failure
 
 /-- Get on an own data property. Getters, proxies and prototype lookups
 have no footprint: they can reach objects that differ between worlds. -/

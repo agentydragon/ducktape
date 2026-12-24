@@ -272,28 +272,6 @@ theorem agrees {e : Edit} {s : State w} {t : State w'} (fs : e.Fits s) (ft : e.F
     simp only [before, mem, ↓reduceIte] at same
     exact same p (by simp)
 
-/-- No point is changed by both edits. -/
-@[expose] def Apart (e f : Edit) : Prop := ∀ p ∈ e.writes, p ∉ f.writes
-
-theorem Apart.symm {e f : Edit} (h : e.Apart f) : f.Apart e := fun p mem other => h p other mem
-
-theorem Fits.after {e f : Edit} {t : State w} (apart : e.Apart f) (fe : e.Fits t) (ff : f.Fits t) :
-    f.Fits (e.run t) := by
-  cases f with
-  | assign => trivial
-  | bind a b =>
-    have := frame fe (p := .bindingCount a.region) fun mem => apart _ mem (by simp [writes])
-    simp only [Point.view, View.count.injEq] at this
-    exact this.trans ff
-  | alloc a o =>
-    have := frame fe (p := .objectCount a.region) fun mem => apart _ mem (by simp [writes])
-    simp only [Point.view, View.count.injEq] at this
-    exact this.trans ff
-  | replace a o =>
-    have := frame fe (p := .object a) fun mem => apart _ mem (by simp [writes])
-    simp only [Point.view, View.object.injEq] at this
-    exact (congrArg Option.isSome this).trans ff
-
 /-- Rows are determined by their sizes and entries. -/
 private theorem rows_ext {α : Type} {xs ys : Array (Array α)}
     (sizes : ∀ r : Nat, (xs[r]?).map Array.size = (ys[r]?).map Array.size)
@@ -307,58 +285,16 @@ private theorem rows_ext {α : Type} {xs ys : Array (Array α)}
     Option.bind_some, reduceCtorEq] at size entry ⊢
   exact congrArg some (Array.ext_getElem? entry)
 
-/-- The inputs of an edit's own points are not written by an edit apart from
-it, except that an assignment does not change whether its target exists. -/
-private theorem inputs_apart {e f : Edit} (apart : e.Apart f) {p q : Point} (mine : p ∈ e.writes)
-    (input : q ∈ e.before p) : q ∉ f.writes := by
-  simp only [before, mine, ↓reduceIte] at input
-  cases e with
-  | assign a v =>
-    obtain rfl : q = .slot a := by simpa using input
-    intro mem
-    refine apart (.binding a) (by simp [writes]) ?_
-    cases f <;> simp_all [writes]
-  | bind a b =>
-    cases p with
-    | bindingCount r =>
-      obtain rfl : q = .bindingCount r := by simpa using input
-      exact apart _ mine
-    | _ => simp at input
-  | alloc a o =>
-    cases p with
-    | objectCount r =>
-      obtain rfl : q = .objectCount r := by simpa using input
-      exact apart _ mine
-    | _ => simp at input
-  | replace a o => simp at input
-
-/-- Edits of different points give equal states in both orders. States are
-compared as a whole, not only through lookups. -/
-theorem comm {e f : Edit} {t : State w} (apart : e.Apart f) (fe : e.Fits t) (ff : f.Fits t) :
-    f.run (e.run t) = e.run (f.run t) := by
-  have fef := Fits.after apart fe ff
-  have ffe := Fits.after apart.symm ff fe
-  have same (p : Point) : p.view (f.run (e.run t)) = p.view (e.run (f.run t)) := by
-    by_cases mine : p ∈ e.writes
-    · rw [frame fef (apart p mine)]
-      exact (agrees fe ffe fun q mem => frame ff (inputs_apart apart mine mem)).symm
-    · rw [frame ffe mine]
-      refine agrees ff fef fun q mem => frame fe ?_
-      by_cases other : p ∈ f.writes
-      · exact inputs_apart apart.symm other mem
-      · simp only [before, other, ↓reduceIte, List.mem_singleton] at mem
-        exact mem ▸ mine
-  have cells : (f.run (e.run t)).cells = (e.run (f.run t)).cells := rows_ext
+/-- The points determine both stores. -/
+private theorem state_ext {x y : State w} (same : ∀ p : Point, p.view x = p.view y)
+    (rest : { x with heap := #[], cells := #[] } = { y with heap := #[], cells := #[] }) : x = y := by
+  have cells : x.cells = y.cells := rows_ext
     (fun r => by simpa only [Point.view, View.count.injEq] using same (.bindingCount r))
     (fun a => View.binding.inj (same (.binding a)))
-  have heap : (f.run (e.run t)).heap = (e.run (f.run t)).heap := rows_ext
+  have heap : x.heap = y.heap := rows_ext
     (fun r => by simpa only [Point.view, View.count.injEq] using same (.objectCount r))
     (fun a => View.object.inj (same (.object a)))
-  have ext {x y : State w} (h : x.heap = y.heap) (c : x.cells = y.cells)
-      (rest : { x with heap := #[], cells := #[] } = { y with heap := #[], cells := #[] }) : x = y := by
-    cases x; cases y; simp_all
-  refine ext heap cells ?_
-  cases e <;> cases f <;> rfl
+  cases x; cases y; simp_all
 
 end Edit
 
@@ -389,6 +325,17 @@ theorem fitsAll_append {es fs : List Edit} {t : State w} :
   induction es generalizing t with
   | nil => rfl
   | cons e es ih => exact (ih _).trans (e.run_region t)
+
+private theorem runAll_rest (es : List Edit) (t : State w) :
+    { runAll es t with heap := #[], cells := #[] } = { t with heap := #[], cells := #[] } := by
+  induction es generalizing t with
+  | nil => rfl
+  | cons e es ih => exact (ih _).trans (by cases e <;> rfl)
+
+/-- Edits change nothing but the stores, so the points decide their result. -/
+theorem runAll_ext {es fs : List Edit} {t : State w} (same : ∀ p : Point, p.view (runAll es t) = p.view (runAll fs t)) :
+    runAll es t = runAll fs t :=
+  Edit.state_ext same ((runAll_rest es t).trans (runAll_rest fs t).symm)
 
 theorem runAll_setRegion (es : List Edit) (t : State w) (r : Nat) :
     runAll es { t with region := r } = { runAll es t with region := r } := by
@@ -426,43 +373,6 @@ theorem agreesAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es
   | cons e es ih =>
     exact ih fs.2 ft.2 fun q mem => Edit.agrees fs.1 ft.1 fun r inner =>
       same r (List.mem_flatMap.mpr ⟨q, mem, inner⟩)
-
-@[expose] def Disjoint (es fs : List Edit) : Prop := ∀ p ∈ writesAll es, p ∉ writesAll fs
-
-instance (es fs : List Edit) : Decidable (Disjoint es fs) :=
-  inferInstanceAs (Decidable (∀ p ∈ writesAll es, p ∉ writesAll fs))
-
-theorem Disjoint.symm {es fs : List Edit} (h : Disjoint es fs) : Disjoint fs es :=
-  fun p mem other => h p other mem
-
-private theorem Disjoint.head {e : Edit} {es fs : List Edit} (h : Disjoint (e :: es) fs) :
-    (∀ f ∈ fs, e.Apart f) ∧ Disjoint es fs :=
-  ⟨fun f mem p here there => h p (by simp [writesAll, here]) (List.mem_flatMap.mpr ⟨f, mem, there⟩),
-    fun p mem => h p (by simp only [writesAll, List.flatMap_cons, List.mem_append]; exact .inr mem)⟩
-
-private theorem one {e : Edit} {fs : List Edit} {t : State w} (apart : ∀ f ∈ fs, e.Apart f)
-    (fe : e.Fits t) (ff : FitsAll fs t) :
-    e.Fits (runAll fs t) ∧ FitsAll fs (e.run t) ∧ runAll fs (e.run t) = e.run (runAll fs t) := by
-  induction fs generalizing t with
-  | nil => exact ⟨fe, trivial, rfl⟩
-  | cons f fs ih =>
-    have ap := apart f (by simp)
-    have rest := ih (fun g mem => apart g (by simp [mem])) (Edit.Fits.after ap.symm ff.1 fe) ff.2
-    have swap := Edit.comm ap fe ff.1
-    refine ⟨rest.1, ⟨Edit.Fits.after ap fe ff.1, ?_⟩, ?_⟩
-    · rw [swap]; exact rest.2.1
-    · change runAll fs (f.run (e.run t)) = _
-      rw [swap]; exact rest.2.2
-
-/-- Disjoint edit sequences reach the same state in both orders. -/
-theorem commAll {es fs : List Edit} {t : State w} (apart : Disjoint es fs) (fe : FitsAll es t)
-    (ff : FitsAll fs t) : runAll fs (runAll es t) = runAll es (runAll fs t) := by
-  induction es generalizing t with
-  | nil => rfl
-  | cons e es ih =>
-    obtain ⟨here, there⟩ := apart.head
-    obtain ⟨_, kept, swap⟩ := one here fe.1 ff
-    exact (ih there fe.2 kept).trans (congrArg (runAll es) swap)
 
 end Debundle.Checker.Footprint
 end
