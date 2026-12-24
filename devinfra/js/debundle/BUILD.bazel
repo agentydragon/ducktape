@@ -84,14 +84,12 @@ lean_library(
     name = "file_plan",
     srcs = ["EsmSplit/FilePlan.lean"],
     module_system = True,
+    private_deps = [":split"],
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
     ],
-    deps = [
-        ":plan",
-        ":split",
-    ],
+    deps = [":plan"],
 )
 
 lean_library(
@@ -235,13 +233,13 @@ lean_library(
     name = "estree_output_check",
     srcs = ["EsmSplit/ESTree/OutputCheck.lean"],
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/native_js:lexer"],
     deps = [
         ":estree_class_self",
         ":estree_map",
         ":estree_node",
         ":estree_units",
         "//devinfra/js/debundle/native_js:input",
-        "//devinfra/js/debundle/native_js:lexer",
     ],
 )
 
@@ -437,10 +435,8 @@ lean_library(
     name = "corejs_entry_exports",
     srcs = ["EsmSplit/CoreJS/Modules/EntryExports.lean"],
     module_system = True,
-    deps = [
-        ":corejs_key_lookup",
-        ":corejs_runtime",
-    ],
+    private_deps = [":corejs_key_lookup"],
+    deps = [":corejs_runtime"],
 )
 
 lean_library(
@@ -1572,6 +1568,12 @@ lean_library(
     name = "corejs_linked_input",
     srcs = ["EsmSplit/CoreJS/Modules/LinkedInput.lean"],
     module_system = True,
+    private_deps = [
+        ":corejs_module_location",
+        ":corejs_opaque_context",
+        ":corejs_program_link",
+        ":corejs_structural_refusal",
+    ],
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
@@ -1583,11 +1585,7 @@ lean_library(
         ":corejs_from_estree",
         ":corejs_linked_deployment",
         ":corejs_module_input",
-        ":corejs_module_location",
-        ":corejs_opaque_context",
         ":corejs_opaque_input",
-        ":corejs_program_link",
-        ":corejs_structural_refusal",
         ":estree_map",
         ":estree_units",
         ":local_export_unit",
@@ -1791,10 +1789,8 @@ lean_library(
     name = "corejs_runtime_ecmascript_big_int",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/BigInt.lean"],
     module_system = True,
-    deps = [
-        ":corejs_jsstring",
-        ":corejs_number",
-    ],
+    private_deps = [":corejs_number"],
+    deps = [":corejs_jsstring"],
 )
 
 lean_library(
@@ -1818,12 +1814,12 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_test",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Test.lean"],
     module_system = True,
-    deps = [
-        ":corejs_runtime",
+    private_deps = [
         ":corejs_runtime_ecmascript_regexp_anchored",
         ":corejs_runtime_ecmascript_regexp_capture",
         ":corejs_runtime_ecmascript_regexp_match",
     ],
+    deps = [":corejs_runtime"],
 )
 
 lean_proof_test(
@@ -1837,20 +1833,16 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_anchored",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Anchored.lean"],
     module_system = True,
-    deps = [
-        ":corejs_jsstring",
-        ":corejs_number",
-    ],
+    private_deps = [":corejs_number"],
+    deps = [":corejs_jsstring"],
 )
 
 lean_library(
     name = "corejs_runtime_ecmascript_regexp_exec",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Exec.lean"],
     module_system = True,
-    deps = [
-        ":corejs_jsstring",
-        ":corejs_runtime_ecmascript_regexp_anchored",
-    ],
+    private_deps = [":corejs_runtime_ecmascript_regexp_anchored"],
+    deps = [":corejs_jsstring"],
 )
 
 lean_proof_test(
@@ -1873,10 +1865,10 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_match",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExpMatch.lean"],
     module_system = True,
+    private_deps = [":corejs_runtime_ecmascript_regexp_anchored"],
     deps = [
         ":corejs_number",
         ":corejs_runtime_coercion",
-        ":corejs_runtime_ecmascript_regexp_anchored",
         ":corejs_runtime_ecmascript_regexp_exec",
         ":corejs_world",
     ],
@@ -2119,10 +2111,8 @@ lean_library(
     name = "corejs_binding_frame",
     srcs = ["EsmSplit/CoreJS/BindingFrame.lean"],
     module_system = True,
-    deps = [
-        ":corejs_key_lookup",
-        ":corejs_request_frame",
-    ],
+    private_deps = [":corejs_key_lookup"],
+    deps = [":corejs_request_frame"],
 )
 
 lean_library(
@@ -2425,10 +2415,8 @@ lean_library(
     name = "corejs_request_property",
     srcs = ["EsmSplit/CoreJS/Request/Property.lean"],
     module_system = True,
-    deps = [
-        ":corejs_host_frame",
-        ":corejs_key_lookup",
-    ],
+    private_deps = [":corejs_key_lookup"],
+    deps = [":corejs_host_frame"],
 )
 
 lean_library(
@@ -2638,12 +2626,12 @@ lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_key_lookup"],
     deps = [
         ":corejs_async_prefix_frame",
         ":corejs_binding_frame",
         ":corejs_call_dispatch",
         ":corejs_host_frame",
-        ":corejs_key_lookup",
         ":corejs_request_call",
         ":corejs_request_property",
     ],
@@ -3089,10 +3077,12 @@ lean_library(
     name = "corejs_machine_call_isolation",
     srcs = ["EsmSplit/CoreJS/Machine/MachineCallIsolation.lean"],
     module_system = True,
-    deps = [
-        ":corejs_call_isolation",
+    private_deps = [
         ":corejs_machine_entry_frame",
         ":corejs_machine_resume_frame",
+    ],
+    deps = [
+        ":corejs_call_isolation",
         ":corejs_machine_unwind_frame",
         ":corejs_private_replay",
     ],
@@ -3943,9 +3933,9 @@ lean_library(
     name = "module_files",
     srcs = ["EsmSplit/ModuleFiles.lean"],
     module_system = True,
+    private_deps = [":estree_map"],
     deps = [
         ":estree_decode",
-        ":estree_map",
         ":estree_output_check",
         ":estree_print",
         ":estree_stand_in_summary",
@@ -4357,10 +4347,8 @@ lean_library(
     name = "corejs_runtime_ecmascript_regexp_capture",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/RegExp/Capture.lean"],
     module_system = True,
-    deps = [
-        ":corejs_runtime_ecmascript_regexp_substitution",
-        "//devinfra/js/debundle/native_js:regexp",
-    ],
+    private_deps = ["//devinfra/js/debundle/native_js:regexp"],
+    deps = [":corejs_runtime_ecmascript_regexp_substitution"],
 )
 
 lean_library(
@@ -5262,10 +5250,8 @@ lean_library(
     name = "corejs_runtime_ecmascript_function_dynamic",
     srcs = ["EsmSplit/CoreJS/Runtime/ECMAScript/Function/Dynamic.lean"],
     module_system = True,
-    deps = [
-        ":corejs_world",
-        "//devinfra/js/debundle/native_js:lexer",
-    ],
+    private_deps = ["//devinfra/js/debundle/native_js:lexer"],
+    deps = [":corejs_world"],
 )
 
 lean_proof_test(
@@ -5459,8 +5445,8 @@ lean_library(
     name = "corejs_opaque_context",
     srcs = ["EsmSplit/CoreJS/OpaqueContext.lean"],
     module_system = True,
+    private_deps = [":corejs_estree_name"],
     deps = [
-        ":corejs_estree_name",
         ":corejs_module_input",
         ":estree_node",
     ],
@@ -6375,13 +6361,15 @@ lean_library(
     name = "corejs_const_writer_entry",
     srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":corejs_binding_update",
+        ":corejs_machine_call",
+        ":corejs_syntax_match",
+    ],
+    deps = [
         ":corejs_cell_assignment",
         ":corejs_link_world",
         ":corejs_machine",
-        ":corejs_machine_call",
-        ":corejs_syntax_match",
     ],
 )
 

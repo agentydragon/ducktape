@@ -27,10 +27,8 @@ lean_library(
     testonly = False,
     srcs = ["Request/Parse.lean"],
     module_system = True,
-    deps = [
-        ":request_fields",
-        ":request_operation",
-    ],
+    private_deps = [":request_fields"],
+    deps = [":request_operation"],
 )
 
 filegroup(

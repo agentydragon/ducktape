@@ -24,9 +24,11 @@ def _module_excludes_inputs_test_impl(ctx):
 
     present = [name for name in ctx.attr.excluded if name in local]
     asserts.equals(env, [], present)
+    missing = [name for name in ctx.attr.included if name not in local]
+    asserts.equals(env, [], missing)
     return analysistest.end(env)
 
 module_excludes_inputs_test = analysistest.make(
     _module_excludes_inputs_test_impl,
-    attrs = {"excluded": attr.string_list()},
+    attrs = {"excluded": attr.string_list(), "included": attr.string_list()},
 )
