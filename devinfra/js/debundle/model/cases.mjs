@@ -622,6 +622,110 @@ export const cases = [
       try { var { x } = null; } catch (e) { console.log("null rejected", x); }`,
   },
   {
+    name: "array assignment evaluates each target before the iterator step that fills it",
+    end: "normal",
+    source: `
+      let i = 0;
+      const items = {
+        get [Symbol.iterator]() {
+          console.log("get iterator");
+          return function () {
+            console.log("open", this === items);
+            return {
+              get next() {
+                console.log("get next");
+                return () => {
+                  console.log("step", i);
+                  return { get done() { console.log("done?"); return i >= 3; }, get value() { console.log("value"); return i++; } };
+                };
+              },
+              get return() { console.log("get return"); return function (...args) { console.log("close", args.length); return {}; }; },
+            };
+          };
+        },
+      };
+      const holder = { set a(v) { console.log("set a", v); }, set b(v) { console.log("set b", v); } };
+      const base = (tag) => (console.log("base", tag), holder);
+      const key = (tag) => (console.log("key", tag), tag);
+      let local;
+      console.log(([base("a")[key("a")], , local, base("b")[key("b")]] = (console.log("rhs"), items)) === items, local);
+      i = 0;
+      console.log(([local] = items) === items, local);
+      console.log(([] = items) === items);
+    `,
+  },
+  {
+    name: "array assignment closes the iterator after a target throws, not after the iterator throws",
+    end: "normal",
+    source: `
+      const iterable = (events) => ({
+        [Symbol.iterator]() {
+          return {
+            next() {
+              if (events.next) throw "next threw";
+              if (events.primitive) return 1;
+              return {
+                get done() { if (events.done) throw "done threw"; return events.finished; },
+                get value() { if (events.value) throw "value threw"; return 7; },
+              };
+            },
+            get return() {
+              console.log("return read");
+              if (events.absent) return null;
+              return () => { if (events.close) throw "close threw"; return events.closed ? 1 : {}; };
+            },
+          };
+        },
+      });
+      const holder = { x: 0, set bad(v) { throw "set " + v; } };
+      const target = () => { throw "target threw"; };
+      const attempt = (name, run) => {
+        try { run(); console.log(name, "ended"); }
+        catch (e) { console.log(name, typeof e === "string" ? e : "engine error"); }
+      };
+      attempt("next", () => { [holder.x] = iterable({ next: true }); });
+      attempt("primitive result", () => { [holder.x] = iterable({ primitive: true }); });
+      attempt("done", () => { [holder.x] = iterable({ done: true }); });
+      attempt("value", () => { [holder.x] = iterable({ value: true }); });
+      attempt("hole skips value", () => { [,] = iterable({ value: true }); });
+      attempt("setter", () => { [holder.x, holder.bad] = iterable({}); });
+      attempt("setter over close", () => { [holder.bad] = iterable({ close: true }); });
+      attempt("setter after the end", () => { [holder.x, holder.bad] = iterable({ finished: true }); });
+      attempt("target", () => { [target().x] = iterable({ closed: true }); });
+      attempt("constant", () => { const fixed = 1; [fixed] = iterable({}); });
+      attempt("close", () => { [holder.x] = iterable({ close: true }); });
+      attempt("primitive close", () => { [holder.x] = iterable({ closed: true }); });
+      attempt("no close", () => { [holder.x] = iterable({ absent: true }); });
+      attempt("undefined", () => { [holder.x] = undefined; });
+      attempt("not iterable", () => { [holder.x] = {}; });
+      console.log(holder.x);
+    `,
+  },
+  {
+    name: "array assignment in a derived constructor writes members of the new instance",
+    end: "normal",
+    source: `
+      const pair = (first, second) => ({
+        [Symbol.iterator]() {
+          let i = 0;
+          return { next() { i++; return { done: i > 2, value: i === 1 ? first : second }; } };
+        },
+      });
+      class Cell { constructor(value) { this.value = value; } }
+      class Base { constructor(first) { this.first = first; } }
+      class Derived extends Base {
+        constructor(on) {
+          super(new Cell(0));
+          this.second = new Cell(0);
+          on && (this.start = 1, [this.first.value, this.second.value] = this.pair(), this.end = 2);
+        }
+        pair() { return pair(this.start, this.start + 1); }
+      }
+      const on = new Derived(true), off = new Derived(false);
+      console.log(on.first.value, on.second.value, on.end, off.first.value, off.end);
+    `,
+  },
+  {
     name: "getter on a prototype three levels up sees the receiver",
     source: `
       const base = { get who() { return this.name; }, name: "base" };

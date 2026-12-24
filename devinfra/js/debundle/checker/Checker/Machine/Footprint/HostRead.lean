@@ -171,6 +171,7 @@ def hostPrim? (answers : Answers) (call : ∀ w, Call w) (p : Prim) (args : List
     Search (Run s (fun w => prim (call w) p args)) :=
   match p with
   | .bigint n => return (Run.ret (.bigint n)).cast fun _ _ _ _ => rfl
+  | .iteratorSymbol => return (Run.ret (.symbol (.wellKnown .iterator))).cast fun _ _ _ _ => rfl
   | .globalRef name => do return (← observedRef? answers (.binding name)).cast fun _ _ _ _ => rfl
   | .importMeta key => do return (← hostRef? answers (.importMeta key)).cast fun _ _ _ _ => rfl
   | .wellKnownSymbol sym => do
