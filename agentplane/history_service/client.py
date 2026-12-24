@@ -10,7 +10,6 @@ from typing import Self
 import grpc
 from google.protobuf import field_mask_pb2
 from google.protobuf.message import Message
-from more_itertools import only
 
 from agentplane.grpc.calls import dial, raise_status
 from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
@@ -121,13 +120,17 @@ class HistoryServiceClient:
                 session_ids=[session_id], field_mask=field_mask_pb2.FieldMask(paths=list(fields))
             )
         )
+        opened = False
         async for message in self._watch(request):
             match message.WhichOneof("observation"):
-                case "snapshot":
-                    yield only(message.snapshot.summaries)
                 case "upsert":
+                    opened = True
                     yield message.upsert
-                case "removed_session_id":
+                case "caught_up":
+                    if not opened:
+                        opened = True
+                        yield None
+                case "removed":
                     yield None
                 case observation:
                     raise ValueError(f"History sent {observation=} on a selected summary watch")
@@ -135,7 +138,7 @@ class HistoryServiceClient:
     async def _watch(
         self, request: history_service_pb2.WatchSessionSummariesRequest
     ) -> AsyncIterator[history_service_pb2.WatchSessionSummariesResponse]:
-        # A long-lived stream: no call deadline. The server's opening snapshot bounds the handshake,
+        # A long-lived stream: no call deadline. The server's first frame bounds the handshake,
         # and its lease ends the stream with reconnect_required.
         call = self.stub.WatchSessionSummaries(request)
         handshake: float | None = self.request_timeout_s

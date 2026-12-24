@@ -153,7 +153,7 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
     request = {"selected": {"sessionIds": [str(thread_id)], "fieldMask": "committedCursor"}}
     async with asyncio.timeout(10), rpc_stream(http, "history", "WatchSessionSummaries", request) as response:
         stream = results(response)
-        assert await anext(stream) == {"snapshot": {}}
+        assert await anext(stream) == {"caughtUp": {}}
         await event_logs.seed("runner-1", str(thread_id))
         assert (await anext(stream))["upsert"]["sessionId"] == str(thread_id)
 

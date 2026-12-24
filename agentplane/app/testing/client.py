@@ -483,8 +483,8 @@ class Client:
             ):
                 async for data in frames:
                     frame = history_service_pb2.WatchSessionSummariesResponse.FromString(data)
-                    # A Session without history is left out of the snapshot; its summary follows once recorded.
-                    if frame.snapshot.summaries or frame.HasField("upsert"):
+                    # A Session without history has no upsert in the opening; one follows once it is recorded.
+                    if frame.HasField("upsert"):
                         return
                     if frame.HasField("reconnect_required"):
                         break
