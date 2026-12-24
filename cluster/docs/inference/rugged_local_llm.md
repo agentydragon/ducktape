@@ -18,7 +18,8 @@ Processing 2,179 tokens took 29 seconds. With batch 512 under the same
 power limits, Vulkan b13676 reduced fresh 16k time to first token
 from 100–106 to 47–50 seconds in two pairs run in opposite orders.
 Keeping empty thinking blocks in chat history also cut one replayed
-16k resume from 46 to 2.2 seconds. These are experimental changes.
+16k resume from 46 to 2.2 seconds. [PR #27582](https://github.com/agentydragon/ducktape/pull/27582) packages the new server.
+The timings above used the upstream release. The service has not been upgraded.
 
 Ornith 1.5 9B Q4_K_M also passed the two-turn change with thinking
 disabled. In a separate long-context check it returned all requested

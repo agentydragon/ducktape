@@ -619,3 +619,30 @@ The process read counter increased by 11,349 MiB during load and
 over the sampled span, including unrelated work. These counters have
 different scopes. The engine's total includes initialization and
 prefill and cannot be divided by 48 to estimate steady decode I/O.
+
+## 18:36–18:44 · Source build and router
+
+[Runtime PR #27582](https://github.com/agentydragon/ducktape/pull/27582)
+builds b13676 from source with nixpkgs' Vulkan flags. The first build
+attempt tried to fetch Shaderc from CMake. Supply the four upstream
+archives as fixed-output derivations, set `GGML_VULKAN_SHADERC_SOURCE_DIR`
+and compare the manifest with the one in the source tree. The server
+reports b13676 at `d5a02350c`. All 62 enabled upstream tests and the
+Rugged provisioner test passed. Two pre-existing profile checks assumed
+a different command-line format and an older set of artifacts. After
+updating those assertions all nine expressions matched their expected
+values. Evaluating the file alone prints both values even on mismatch.
+
+A temporary router used the actual evaluated command with a different
+loopback port, the installed preset and private copies of the 4B and
+9B weights. It listed eight unloaded profiles, loaded the 4B by alias,
+passed the tool call and result check and returned to zero loaded
+models on request. The system service was left in place.
+
+Two performance holds ended at the new host swap-growth trigger. In
+both cases disk swap use did not increase. The source-built server
+completed a 4,081-token Qwen3.5 9B request at 11.08 s TTFT and 14.99
+tok/s before the interrupted 16k probe. The 3 GiB MiniCPM5 expert
+cache with mmap stopped at startup. Neither qualifies as a matched
+comparison. Wait for more headroom and try direct model loading to
+avoid populating a second copy in the page cache.
