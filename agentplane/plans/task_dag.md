@@ -2889,7 +2889,7 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    ELECTRIC_REMOVAL[In flight: drop Electric's replication slot and publication]
+    ELECTRIC_REMOVAL[In flight: drop Electric's publication]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3156,11 +3156,10 @@ a feature such as driver-hosted tools crosses the common set.
 
 ### `ELECTRIC_REMOVAL` — remove Electric
 
-**In flight.** The browser reads History's Events, the App and its tests no longer know Electric, and
-#27589 removes staging's Electric objects. Remaining, in the
-[thread sync plan](thread_sync/README.md): an operator drops the replication slot once Flux has
-pruned the Deployment, then a History migration drops the publication and revokes the `electric`
-role's grants. **Exit:** staging holds no Electric replication slot or publication.
+**In flight.** The browser reads History's Events, the App and its tests no longer know Electric,
+#27589 removed staging's Electric objects, and an operator dropped the replication slot. Remaining,
+in the [thread sync plan](thread_sync/README.md): a History migration drops the publication and
+revokes the `electric` role's grants. **Exit:** staging holds no Electric publication.
 
 ## 13. Delivery boundaries, APIs and harness identity
 

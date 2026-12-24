@@ -43,8 +43,8 @@ The operator listed the directions without ranking them.
 - [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
   proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
   Sessions before this is treated as an approved prerequisite
-- [Thread sync](thread_sync/README.md) — the end of Electric's removal (its replication slot and
-  publication in History's database) and the thread view's open budget questions
+- [Thread sync](thread_sync/README.md) — the end of Electric's removal (its publication in
+  History's database) and the thread view's open budget questions
 - [Task DAG](task_dag.md) — remaining work and proposed priorities, including unranked future
   harness-capability candidates, deployed acceptance, UI/history, and native recovery
 - [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
