@@ -121,3 +121,56 @@ test("capturing Object.defineProperty before the callback would save the native 
   const { verdict } = runSpec("captures_intrinsic", { ...startup, config: "early.yaml", expected: 1 });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
+
+function afterHost(source, config = source, expected = 0) {
+  const modules = {
+    entry: ["start", "box", "label"],
+    call: ["start", "twice", "label"],
+    write: ["start", "counter", "bumped"],
+    shared: ["box", "borrower", "label"],
+    early: ["label", "start", "box"],
+  }[config].map((name) => name + ".yaml");
+  return runSpec("captures_after_host", {
+    equivalence: true,
+    entry: source + ".mjs",
+    config: config === "entry" ? "config.yaml" : config + ".yaml",
+    modules,
+    expected,
+  });
+}
+
+function refusedAfterHost(source, config) {
+  const { verdict } = afterHost(source, config, 1);
+  assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+}
+
+for (const [source, picked] of [
+  ["entry", 1],
+  ["call", 42],
+]) {
+  test(`a constant advances past a local ${source === "call" ? "call" : "read"} after an opaque host call`, async () => {
+    const { entry, importOutput } = afterHost(source);
+    const token = {};
+    globalThis.host = () => token;
+    try {
+      for (const api of [await import(entry), await importOutput(source + ".mjs")]) {
+        assert.deepEqual({ ...api }, { start: token, picked, label: "ready" });
+        assert.equal(api.start, token);
+      }
+    } finally {
+      delete globalThis.host;
+    }
+  });
+}
+
+test("a call cannot advance past a read of the binding it writes after a host call", () => {
+  refusedAfterHost("write", "write");
+});
+
+test("a constant cannot advance past a read of an object the host received", () => {
+  refusedAfterHost("shared", "shared");
+});
+
+test("a constant cannot advance past the host call itself", () => {
+  refusedAfterHost("entry", "early");
+});

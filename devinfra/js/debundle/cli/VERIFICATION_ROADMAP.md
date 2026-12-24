@@ -425,7 +425,12 @@ alone could miss.
   through staged readback and `var_call_sequence_test` for an abrupt
   middle call and callback access. Audit `machine_region_exchange_axioms_test`,
   `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
-  and `kept_crossing_axioms_test`.
+  and `checker_machine_footprint_axioms_test`.
+- [Statement footprints](ALGORITHM.md#statement-footprints): run
+  `checker_machine_footprint_test` and `corpus_captures_test`. After an opaque
+  host call, a constant may pass a local read or call. Refuse a call passing
+  a read of the binding it writes, a read of an object the host received, and any
+  move across the host call. Audit `checker_machine_footprint_axioms_test`.
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.

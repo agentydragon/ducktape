@@ -204,7 +204,8 @@ theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → P
     {a : Addr} (ha : A (.cell a)) (s : State W) (v : Val) : Preserves r R s (s.assign a v) := by
   have har : a.region ≠ r := away.region _ ha
   refine ⟨rfl, ?_, fun c hc => ?_, rfl, ?_, fun _ _ _ => rfl, fun _ _ _ _ h => h,
-    State.assign_writable s a v, ⟨rfl, by simp [State.assign]⟩, List.prefix_refl _, List.prefix_refl _⟩
+    State.assign_writable s a v, ⟨rfl, by simp [State.assign]⟩, List.prefix_refl _, List.prefix_refl _,
+    ⟨fun q _ => ⟨rfl, ?_⟩, ?_⟩⟩
   · simp [State.assign, Array.getElem?_modify, har]
   · apply State.cellAt_assign_other
     intro hca
@@ -213,6 +214,12 @@ theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → P
     by_cases eq : c = a
     · subst c; simpa [State.cellAt_assign_self] using hc
     · simpa [State.cellAt_assign_other _ _ _ _ eq] using hc
+  · simp only [State.assign, Array.getElem?_modify]
+    split <;> cases s.cells[q]? <;> simp
+  · intro c b found
+    by_cases eq : c = a
+    · subst c; exact ⟨some v, by simp [State.cellAt_assign_self, found]⟩
+    · exact ⟨b.value, by simpa [State.cellAt_assign_other _ _ _ _ eq] using found⟩
 
 end CoreJS
 
