@@ -355,10 +355,18 @@ structure Operand (stable : Addr → Prop) (entries : List StableIntrinsic) (rea
 
 abbrev Intrinsic {u : World} := Operand (u := u) (fun _ => False)
 
-private def reachedLeaf (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env) :
+/-- An alternative lookup must return the first linked binding for
+every name, including the absence of a binding. -/
+abbrev Lookup (env : Env) := {f : Name → Option Addr // ∀ x, f x = env.vars.lookup x}
+
+def direct (env : Env) : Lookup env := ⟨fun x => env.vars.lookup x,fun _ => rfl⟩
+
+private def reachedLeaf (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env)
+    (lookup : Lookup env) :
     (e : Expr) → Option (Operand stable entries ready env e)
   | .var name => do
-    let ⟨src, linked⟩ ← (env.vars.lookup name).attach
+    let ⟨src, hit⟩ ← (lookup.val name).attach
+    have linked := (lookup.property name).symm.trans hit
     match live : ready.cellAt src with
     | some ⟨some v, _⟩ => return ⟨v, 1, false, [src], .named linked live⟩
     | _ => none
@@ -394,10 +402,11 @@ private def reachedBinary {stable : Addr → Prop} {entries : List StableIntrins
 
 /-- Record host use only for leaves visited by the fold. A closed literal
 can be the independent peer of a descriptor-dependent expression. -/
-def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) :
+def derive? (stable : Addr → Prop) [DecidablePred stable] (entries : List StableIntrinsic) (ready : State u)
+    (env : Env) (e : Expr) (lookup : Lookup env := direct env) :
     Option (Operand stable entries ready env e) :=
   fold (P := Operand stable entries ready env) {
-    leaf := reachedLeaf stable entries ready env
+    leaf := reachedLeaf stable entries ready env lookup
     unary := fun op p => do
       match which : op, hit : p.value with
       | .pos, .num n => return ⟨.num n, p.cost+2, p.usesHost, p.cells, by rw [which]; exact .unary (hit ▸ p.derivation) (.pos n)⟩
@@ -423,7 +432,7 @@ private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : E
     let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? contract.entries e
     let result := shape.result
     return ⟨[], result.value, result.cost, fun t _ _ => result.read (contract.holds d mem) t env⟩
-  let result ← reachedLeaf (fun _ => True) contract.entries s env e
+  let result ← reachedLeaf (fun _ => True) contract.entries s env (direct env) e
   return ⟨result.cells, result.value, result.cost, fun _ same heap =>
     result.derivation.replay contract.holds same (fun _ _ => by simp only [State.objAt, heap])⟩
 

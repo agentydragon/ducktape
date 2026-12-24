@@ -36,10 +36,12 @@ structure Laws (row : State World.probe → LinkedUnit → Type)
 
 /-- The only traversal of submitted statements. A local law sees the
 current row and cursor, never the unvisited tail. It can return a new
-cursor and a proof transformer, or leave the remaining word untouched. -/
+cursor and a proof transformer, or leave the remaining word untouched.
+Force the successor only after the stop branch releases the old cursor.
+This lets a successful step consume the store it just checked. -/
 structure Driver (cursor : Type) (evidence : cursor → List LinkedUnit → Type) where
   stop : ∀ c us, evidence c us
-  step : ∀ c u, Option ((next : cursor) × (∀ tail, evidence next tail → evidence c (u :: tail)))
+  step : ∀ c u, Option (Unit → (next : cursor) × (∀ tail, evidence next tail → evidence c (u :: tail)))
 
 def Driver.scan {cursor evidence} (driver : Driver cursor evidence) (c : cursor) :
     (us : List LinkedUnit) → evidence c us
@@ -47,7 +49,9 @@ def Driver.scan {cursor evidence} (driver : Driver cursor evidence) (c : cursor)
   | u :: us =>
     match driver.step c u with
     | none => driver.stop c (u :: us)
-    | some ⟨next,extend⟩ => extend us (driver.scan next us)
+    | some advance =>
+      let ⟨next,extend⟩ := advance ()
+      extend us (driver.scan next us)
 
 /-- Keep each successful derivation once. Choosing a shorter cut only
 composes the saved proofs up to that cut, without repeating any checks. -/
@@ -62,7 +66,7 @@ def Laws.history {row proof} (laws : Laws row proof) (s : State World.probe) (us
     stop := fun t xs => ⟨0,fun _ => ⟨[],xs,rfl,laws.empty t⟩⟩
     step := fun t u => do
       let head ← laws.check t u
-      return ⟨laws.next head,fun xs more =>
+      return fun _ => ⟨laws.next head,fun xs more =>
         ⟨more.count+1, fun
           | 0 => ⟨[],u :: xs,rfl,laws.empty t⟩
           | k+1 =>

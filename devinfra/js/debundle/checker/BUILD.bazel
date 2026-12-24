@@ -3192,6 +3192,8 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.elements?",
         "Debundle.Checker.MachineNestedArray.record",
         "Debundle.Checker.MachineNestedArray.fields?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?_indexed",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
     deps = [
@@ -4267,6 +4269,7 @@ executable_test(
     deps = [
         ":checker_machine_exchange",
         ":checker_machine_prefix",
+        "//devinfra/js/debundle:corejs_state_match",
     ],
 )
 
@@ -4426,6 +4429,7 @@ lean_proof_test(
         "Debundle.Checker.HostRotation.peerIndex_eq",
         "Debundle.Checker.HostRotation.acrossReading?",
         "Debundle.Checker.HostRotation.planWindow?",
+        "Debundle.Checker.HostRotation.prepareAllocation?",
         "Debundle.Checker.HostRotation.allocation?",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",

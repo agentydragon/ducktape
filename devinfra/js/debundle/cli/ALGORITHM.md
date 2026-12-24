@@ -1922,7 +1922,10 @@ takes seven transitions and returns the well-known iterator symbol.
 A literal name takes one transition. For each [member](../checker/Checker/Machine/ClassMembers.lean),
 count a transition to enter the key, one to install the result and one
 to return from the rest of the list. Each member starts in the state
-left by its predecessor. The checker also proves that every shorter
+left by its predecessor. Inlining `prepend` lets the recursive call take
+ownership of that state. Only the tick count and optional field key are
+needed on return. Keeping the state alive there would copy the outer
+heap array for each method. The checker also proves that every shorter
 budget stops before completing the class.
 
 [Host rotation](../checker/Checker/Host/Rotation.lean) starts at the linked state.
@@ -3126,6 +3129,56 @@ It checks each initializer's reads, destination and required host promises
 at the reached state. `Local.inRegion_put` and `Access.put` prove that
 updating only a region outside this set preserves closure, even when the
 new row holds a function that captures other bindings.
+
+The observation scan checks the initializer, the destination's write
+permission and the whole peer frame before it publishes a binding.
+`MachineNestedArray.prepareOn?` returns a function that performs the
+checked assignment. `HostRotation.prepareAllocation?` checks the frame
+and returns a function that also carries its proof to the successor.
+`Compose.Driver.scan` calls it once the step has succeeded. The stop
+and fallback branches no longer need the old cursor at that point, so
+Lean can reuse the cell array when it has a single owner. The proof
+transformer for the remaining rows retains only the tick count at
+runtime. A failed check still leaves the same reached state available
+to the next rule.
+
+The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.lean)
+across both successful and delayed rows. `ScopeIndex.of` checks each
+row's ordered bindings before reusing the map. A different scope rebuilds
+it, and the first binding wins when a name occurs twice. The index supplies
+the destination address and the addresses of variable operands, including
+those nested inside arrays, record values and arithmetic. The
+[operand check](../checker/Checker/Machine/Projection.lean) reads each cell
+from the state reached at that point. It still requires an initialized
+value and a private region. The planner checks write permission at
+publication. Property paths and closure creation keep their own lookups.
+[`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
+the indexed lookup returns the same deferred plan or refusal as list lookup.
+
+A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
+of two synthetic schedules attributed 746 ms and 1.01 s to binding
+publication alone. Both interleaved scalar declarations, closures,
+records and arrays after an opaque call. One added a host call every
+nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/invocation/37530c27-c9aa-4721-b167-e44f7a9b43da),
+`lean_copy_expand_array` took 19.6% and 23.2% of samples. With
+[deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
+it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
+3.07 to 1.65 s. Both schedules still refused the same requested moves.
+
+On the same schedules with 70-method classes interleaved, a
+[profile before indexing](https://app.buildbuddy.io/invocation/7142c210-bc92-4134-8321-3f200f93406c)
+measured 202 and 275 ms in publication preparation.
+[Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
+reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
+These exclusive times omit initializer evaluation and the final assignment.
+
+A [paired check](https://app.buildbuddy.io/invocation/f34a46aa-5556-455d-aeaa-0956beb5f98c)
+prepared 1,200 arrays containing a record whose inner array reads a variable
+and its negation. With 7,000 earlier bindings, direct lookup took 36 ms
+for initialized inputs and 12 ms for refusals on an uninitialized cell.
+Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
+This comparison excludes initial index construction. With four earlier
+bindings the two versions took about the same time.
 
 If allocation planning fails, `localWindow?` can use the same proposed
 envelope for a declaration with a separate local execution proof, such
