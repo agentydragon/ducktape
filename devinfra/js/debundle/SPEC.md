@@ -171,18 +171,25 @@ is not a place of that entity. A claimed free identifier is the entity's own
 binding, never a reference or a global. A claim of free identifiers only does
 not claim the matched statement.
 
+In a `source_matches[]` entry, top-level statements match in order and are
+adjacent by default. A top-level `STMT_LIST;` or `STMT_LIST_name;` matches
+zero or more intervening statements, including statements with side effects.
+The fixed statements share the same identifier correspondence across the gap.
+The gap itself contributes no bindings or claims. If several alignments
+survive reference narrowing, each target still needs a unique place.
+
 A `source_matches[]` entry with `exact: true` skips alpha-renaming: its
 identifiers must equal the chunk's. Literals, operators, member property names,
 object keys and tree structure are significant.
 
 A `source_matches[]` entry with `claim_statement: true` claims an anonymous
-statement instead of `bindings[]`; its `match` may contain a contiguous run of
-top-level statements. The final statement is the only claimed place; preceding
-statements constrain the match through their shape and free identifiers and may
-be owned by other entities. The context form requires an anonymous final
-statement. An `exact: true` entry contains exactly one statement. A context
-window does not use a top-level `STMT_LIST` hole. A module's anonymous
-statements are numbered by their order among its `claim_statement` entries.
+statement. Its `match` must end with a single statement pattern. A trailing
+`STMT_LIST` is invalid because it identifies no particular statement. Only
+the final aligned statement is claimed. Earlier patterns constrain the match
+through their shape and free identifiers. Other entities may own any of the
+preceding statements, including those in gaps. These rules also apply with
+`exact: true`. A module's anonymous statements are numbered by their order
+among its `claim_statement` entries.
 
 ## Assignment
 

@@ -768,6 +768,14 @@ exports respectively.
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
 
+**Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
+checks the projected top-level statements before deferring anchors or adding
+the gaps that let a window match anywhere in the source. Both exact and
+alpha-renamed patterns may have top-level gaps before the target. Reject
+a trailing gap so that skipping the implicit trailing search gap always
+leaves the target position. After alignment, `claimUnit` checks that this
+statement is anonymous and occupies one unit. Only that unit enters the row.
+
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and
