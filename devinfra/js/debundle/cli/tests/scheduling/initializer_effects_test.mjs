@@ -10,6 +10,7 @@ import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import {
   movedLeaf,
   certify,
+  certifyEquivalence,
   certifyMove,
   previewAfterRefusal,
   refuseStagedSchedule,
@@ -725,7 +726,9 @@ test("advance two dense string-array spread initializers under native array iter
   const operations = path.join(fixture, "advance.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
   const out = path.join(dir, "split");
-  refuseStagedSchedule(["--host-promise", "ecmascript", entry, operations, out]);
+  // A replaced iterator may throw or call back, so startup needs the promise.
+  strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
+  certifyEquivalence(["--host-promise", "ecmascript", entry, operations, path.join(dir, "weak")], 0, "up-to-stop");
   certify(entry, operations, out, nativeIteration);
   const expected = {
     output: "",
@@ -801,7 +804,8 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
       },
     ])
   );
-  refuseStagedSchedule([entry, operations, out]);
+  strictRefusal([entry, operations, out]);
+  certifyEquivalence([entry, operations, path.join(dir, "weak")], 0, "up-to-stop");
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
   assert.deepEqual(observeModule(entry), expected);

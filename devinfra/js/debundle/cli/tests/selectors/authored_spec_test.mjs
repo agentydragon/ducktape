@@ -335,7 +335,7 @@ members:
   // Entering through reg would call read in body before registration runs.
   const bad = split("reg-first", "reg", "body", "mid");
   assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
-  assert.match(bad.verdict.reason, /cannot exchange units 1 and 2/);
+  assert.match(bad.verdict.reason, /cannot exchange units 1 and 5/);
   assert.equal(existsSync(bad.out), false);
 });
 

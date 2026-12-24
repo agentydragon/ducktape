@@ -52,7 +52,7 @@ const shapes = [
   },
   {
     name: "subclass using super",
-    crossesEffects: false,
+    crossesEffects: true,
     heritage: "extends Base",
     body: '{ m() { return super.m() + "!"; } static t() { return super.s() + SELF.name; } }',
   },
@@ -114,7 +114,8 @@ for (const form of forms) {
     });
 
     // An effect between the prologue and the class stays behind. Only a class
-    // whose definition allocates, without a heritage, runs ahead of it.
+    // whose definition just allocates runs ahead of it. Its heritage may be a
+    // class that the effect cannot reach.
     const source = `${prologue} log.push("effect"); ${definition} ${observe}`;
     if (!shape.crossesEffects) {
       test(`refuse moving a ${shape.name} as a ${form.name} ahead of an effect`, () => {
