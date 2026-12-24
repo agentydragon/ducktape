@@ -30,8 +30,15 @@ INSERT INTO session_event(session_id,cursor,kind,payload) VALUES($1,$2,$3,$4);
 -- name: EventsForward :many
 SELECT cursor,kind,octet_length(payload)::integer AS bytes FROM session_event
 WHERE session_id=$1 AND cursor>sqlc.arg(after_cursor)::bigint AND cursor<=sqlc.arg(through_cursor)::bigint
-AND (sqlc.arg(all_kinds)::boolean OR kind=sqlc.arg(kind))
 ORDER BY cursor ASC LIMIT sqlc.arg(page_size)::int;
+
+-- name: KindEventsForward :many
+-- Up to page_size rows of each kind, one index seek per kind.
+SELECT e.cursor,e.kind,e.bytes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
+CROSS JOIN LATERAL (SELECT cursor,kind,octet_length(payload)::integer AS bytes FROM session_event
+    WHERE session_event.session_id=$1 AND session_event.kind=k.kind
+    AND session_event.cursor>sqlc.arg(after_cursor)::bigint AND session_event.cursor<=sqlc.arg(through_cursor)::bigint
+    ORDER BY session_event.cursor ASC LIMIT sqlc.arg(page_size)::int) e;
 
 -- name: BlocksForward :many
 SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
@@ -44,8 +51,15 @@ CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes FROM session_event_block 
 -- name: EventsReverse :many
 SELECT cursor,kind,octet_length(payload)::integer AS bytes FROM session_event
 WHERE session_id=$1 AND cursor>sqlc.arg(after_cursor)::bigint AND cursor<=sqlc.arg(through_cursor)::bigint
-AND (sqlc.arg(all_kinds)::boolean OR kind=sqlc.arg(kind))
 ORDER BY cursor DESC LIMIT sqlc.arg(page_size)::int;
+
+-- name: KindEventsReverse :many
+-- The last page_size rows of each kind, one index seek per kind.
+SELECT e.cursor,e.kind,e.bytes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
+CROSS JOIN LATERAL (SELECT cursor,kind,octet_length(payload)::integer AS bytes FROM session_event
+    WHERE session_event.session_id=$1 AND session_event.kind=k.kind
+    AND session_event.cursor>sqlc.arg(after_cursor)::bigint AND session_event.cursor<=sqlc.arg(through_cursor)::bigint
+    ORDER BY session_event.cursor DESC LIMIT sqlc.arg(page_size)::int) e;
 
 -- name: BlocksReverse :many
 SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
