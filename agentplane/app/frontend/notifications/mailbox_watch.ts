@@ -34,7 +34,7 @@ export function followMailboxStatus(
 }
 
 /**
- * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `WatchMailbox`
+ * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `FollowMailbox`
  * sends them with their stored content. A reconnect resumes after the last entry the consumer accepted.
  */
 export function followMailboxEntries(
@@ -44,7 +44,7 @@ export function followMailboxEntries(
   onConnection: (connection: StreamConnection) => void
 ): () => void {
   let last = afterCursor;
-  return followConnect((options) => sessionDispatcherClient.watchMailbox({ sessionId, afterCursor: last }, options), {
+  return followConnect((options) => sessionDispatcherClient.followMailbox({ sessionId, afterCursor: last }, options), {
     onConnection,
     onFrame: ({ frame }) => {
       if (frame.case !== "entry") return;

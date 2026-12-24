@@ -12,7 +12,7 @@ afterEach(() => {
 
 it("retries a rejected entry from the last delivered mailbox cursor", async () => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch(SessionDispatcher.method.watchMailbox);
+  const { served } = stubRpcWatchFetch(SessionDispatcher.method.followMailbox);
   const delivered: bigint[] = [];
   let reject = true;
   const stop = followMailboxEntries(
