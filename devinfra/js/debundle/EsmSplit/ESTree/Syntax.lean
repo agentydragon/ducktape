@@ -99,7 +99,8 @@ structure TemplateElement where
   raw : String
   cooked : Option String
   tail : Bool
-  /-- `false` when `cooked` holds an isolated surrogate, which Lean's JSON reader cannot represent. -/
+  /-- `false` when the cooked text has an isolated surrogate, which a Lean `String` cannot hold. `cooked` then lists
+  its code points in hexadecimal, as an `s16:` literal key does. -/
   cookedWellFormed : Bool := true
   rawWellFormed : Bool := true
   deriving Repr, BEq, Hashable, Inhabited
