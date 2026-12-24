@@ -1296,7 +1296,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 		return err
 	}
 	for _, sequenceBlocksRow := range blocks {
-		first := uint64(sequenceBlocksRow.FirstCursor)
+		block := &blockReference{uint64(sequenceBlocksRow.FirstCursor), int(sequenceBlocksRow.StoredBytes)}
 		kind := historypb.EventKind(sequenceBlocksRow.Kind)
 		cursors := sequenceBlocksRow.Cursors
 		sizes := sequenceBlocksRow.Sizes
@@ -1309,7 +1309,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 				continue
 			}
 			if previous := candidates[index]; previous == nil || uint64(cursors[position]) < previous.cursor {
-				candidates[index] = &eventReference{uint64(cursors[position]), kind, int(sizes[position]), &first}
+				candidates[index] = &eventReference{uint64(cursors[position]), kind, int(sizes[position]), block}
 			}
 		}
 	}

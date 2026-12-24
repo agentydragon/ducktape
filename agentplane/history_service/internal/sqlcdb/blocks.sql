@@ -42,11 +42,12 @@ CROSS JOIN LATERAL (SELECT cursor,kind,octet_length(payload)::integer AS bytes F
 
 -- name: BlocksForward :many
 -- Per kind, the block straddling after_cursor, then the following blocks until they hold page_size entries.
-SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
-CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
+-- stored_bytes reads the payload's length from its TOAST pointer without fetching it.
+SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes,b.stored_bytes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
+CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes,octet_length(payload) AS stored_bytes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.first_cursor<=sqlc.arg(after_cursor)::bigint ORDER BY first_cursor DESC LIMIT 1)
             UNION ALL
-            (SELECT first_cursor,cursors,sizes FROM (SELECT first_cursor,cursors,sizes,sum(cardinality(cursors)) OVER (ORDER BY first_cursor)-cardinality(cursors) AS before
+            (SELECT first_cursor,cursors,sizes,stored_bytes FROM (SELECT first_cursor,cursors,sizes,octet_length(payload) AS stored_bytes,sum(cardinality(cursors)) OVER (ORDER BY first_cursor)-cardinality(cursors) AS before
                 FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.first_cursor>sqlc.arg(after_cursor)::bigint AND session_event_block.first_cursor<=sqlc.arg(through_cursor)::bigint
                 ORDER BY first_cursor LIMIT sqlc.arg(page_size)::int) w WHERE w.before<sqlc.arg(page_size)::int)) b ORDER BY k.kind,b.first_cursor ASC;
@@ -66,11 +67,11 @@ CROSS JOIN LATERAL (SELECT cursor,kind,octet_length(payload)::integer AS bytes F
 
 -- name: BlocksReverse :many
 -- Per kind, the block straddling through_cursor, then the preceding blocks until they hold page_size entries.
-SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
-CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
+SELECT b.first_cursor,k.kind::integer AS kind,b.cursors,b.sizes,b.stored_bytes FROM unnest(sqlc.arg(kinds)::integer[]) k(kind)
+CROSS JOIN LATERAL ((SELECT first_cursor,cursors,sizes,octet_length(payload) AS stored_bytes FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.last_cursor>sqlc.arg(through_cursor)::bigint ORDER BY last_cursor LIMIT 1)
             UNION ALL
-            (SELECT first_cursor,cursors,sizes FROM (SELECT first_cursor,cursors,sizes,sum(cardinality(cursors)) OVER (ORDER BY last_cursor DESC)-cardinality(cursors) AS before
+            (SELECT first_cursor,cursors,sizes,stored_bytes FROM (SELECT first_cursor,cursors,sizes,octet_length(payload) AS stored_bytes,sum(cardinality(cursors)) OVER (ORDER BY last_cursor DESC)-cardinality(cursors) AS before
                 FROM session_event_block WHERE session_event_block.session_id=$1 AND session_event_block.kind=k.kind
                 AND session_event_block.last_cursor<=sqlc.arg(through_cursor)::bigint AND session_event_block.last_cursor>sqlc.arg(after_cursor)::bigint
                 ORDER BY last_cursor DESC LIMIT sqlc.arg(page_size)::int) w WHERE w.before<sqlc.arg(page_size)::int)) b ORDER BY k.kind,b.first_cursor DESC;
