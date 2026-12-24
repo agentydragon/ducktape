@@ -2866,8 +2866,8 @@ implementation node only if the decision selects a protocol change.
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
 filter and optional live follow. The browser follows Threads through Electric; the accepted
-[thread sync plan](thread_sync/README.md) replaces it in five steps, one node each. Remaining
-consumers and decisions:
+[thread sync plan](thread_sync/README.md) replaces it; History's reads and their App routes have
+landed, and each remaining step is one node. Remaining consumers and decisions:
 
 ```mermaid
 flowchart TD
@@ -2889,10 +2889,8 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    HISTORY_VIEW_FILTERED_READS[Ready: view-filtered History reads by turn and item ID]
-    HISTORY_VIEW_FILTERED_READS -->|procedures exist| HISTORY_READS_APP_ROUTES[App routes the new History reads]
-    HISTORY_VIEW_FILTERED_READS -->|selection and filter to wrap| AGENT_HISTORY_THIN_READS[Thin agent History reads, read_turns removed]
-    HISTORY_READS_APP_ROUTES -->|browser reaches the reads| THREAD_SYNC_WITHOUT_ELECTRIC[Browser thread sync and fold over History events]
+    AGENT_HISTORY_THIN_READS[Ready: thin agent History reads, read_turns removed]
+    THREAD_SYNC_WITHOUT_ELECTRIC[In flight: browser thread sync and fold over History events]
     THREAD_SYNC_WITHOUT_ELECTRIC -. hold: short rollback window .-> ELECTRIC_REMOVAL[Remove Electric]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
@@ -3158,23 +3156,9 @@ half would follow
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
 
-### `HISTORY_VIEW_FILTERED_READS` — view-filtered History reads by turn and item ID
-
-**Ready; the operator accepted the [thread sync plan](thread_sync/README.md) on 2026-12-23 at
-22:53 UTC.** Rollout step 1: `ViewFilter` on `FollowSession` and `ReadSessionEvents`; reads by turn
-ID, item ID and `before_cursor`; `ListSessionTurns`; `WindowContext`; `ReadEventBodies`; remove
-`FollowSession`'s `StartBack`. No schema or data change. **Exit:** the step's Go component tests
-over Postgres, as the plan lists them, pass in CI; no k3s.
-
-### `HISTORY_READS_APP_ROUTES` — App routes the new History reads
-
-**After `HISTORY_VIEW_FILTERED_READS`.** Rollout step 2: the App's `history` caller facade forwards
-`FollowSession`, `ListSessionTurns` and `ReadEventBodies`. Plain proxy: no App handler, cache or RPC. **Exit:** a browser caller reads its own
-Session through each procedure and is refused another Identity's.
-
 ### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
 
-**After `HISTORY_VIEW_FILTERED_READS`.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
+**Ready.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
 Service actions should be "thin wrappers around history grpcs". `history/read_session_events`
 passes the selection and view filter through; a new `history/list_session_turns` wraps
 `ListSessionTurns`; `history/read_turns`, `ReadTurns` and `TurnProjection` go, and the agent guides
@@ -3183,7 +3167,8 @@ code reshapes History responses.
 
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**After `HISTORY_READS_APP_ROUTES`.** Rollout step 4: port `threadfold` to
+**In flight: [#27530](https://github.com/agentydragon/ducktape/pull/27530), out of draft per its
+thread on 2026-12-24 at 01:56 UTC.** Rollout step 4: port `threadfold` to
 `app/frontend/sessions/fold/`, emitting the same `ThreadEntity` messages from normalized Events, and
 `sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync` and folds with
 it, with a new IndexedDB database. The App sets `Agentplane-Cache-Account` on `ListSessionTurns`, the
