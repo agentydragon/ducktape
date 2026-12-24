@@ -10,7 +10,9 @@ identify their sample counts and limitations. Host config lives in
 ## December 23 coding experiments
 
 The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
-coding task in 92 seconds with direct tools. At a 16k prompt depth,
+coding task in 92 seconds with direct tools. In a separate session it
+completed the task and a second CLI change in 129 seconds. Both changes
+passed independent verification. At a 16k prompt depth,
 a cached follow-up processing 259 tokens took 4.2 seconds to start.
 Processing 2,179 tokens took 29 seconds. With batch 512 under the same
 power limits, a newer Vulkan build reduced fresh 16k prefill from
@@ -961,10 +963,11 @@ I/O without granting arbitrary code execution to the direct-API probe.
   the configured 256k option still has no completed 256k qualification.
 - **Integration:** the October 15 installed launcher check found the daily/eval
   split active, the 9B router preset present, and background provisioning exited
-  successfully with `Ready: qwen35-9b-model`. Next check one normal OpenCode
-  edit/resume using persistent state. Listing models and direct-API
-  tools do not establish a full daily-driver session. Cluster/Nebula reliability
-  remains deferred; no extra cluster route is implied by a new local model.
+  successfully with `Ready: qwen35-9b-model`. The December 23
+  [resume check](runs/2026-12-23_rugged_coding/README.md#direct-tools-javascript-and-resume)
+  used a persistent isolated OpenCode home across two requests. A normal
+  session with the daily launcher and the full user configuration remains
+  untested. Cluster and Nebula reliability remain separate work.
 
 Keep declarative artifact pins/router/client profiles, this report's aggregate
 metrics and recipes, the AA snapshot, the plot script/SVG, and reusable evaluation

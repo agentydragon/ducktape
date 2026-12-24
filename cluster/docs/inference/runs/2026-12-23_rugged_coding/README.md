@@ -164,3 +164,96 @@ words drawn with seed K + i for one-based turn i and K in 128, 512,
 then optionally 2,048. Use the actual API counts for comparisons.
 The paired order was 4k, both follow-ups, 16k, both follow-ups, then
 a second fresh 4k prompt and its first follow-up.
+
+## 16:05–16:22 · Intel backends and coding checks
+
+### Arc GPU backends
+
+All four runs used upstream b13676, Qwen3.5 9B Q4_K_M, 65,536 positions
+and flash attention. Device logs identified the Arc GPU in each case.
+The OpenVINO build used 2026.5.1 with `GGML_OPENVINO_DEVICE=GPU`. The
+SYCL FP16 build used Intel's 2026.3 runtime libraries with Level Zero.
+Both used Intel Compute Runtime 26.40.40196.8. Each passed the two-request
+file-read probe. These are individual screening samples using a 4,081-token
+fresh prompt followed by 96 generated tokens.
+
+| Runtime  | K/V  | Batch |   TTFT |      Decode | Lowest available RAM |
+| -------- | ---- | ----: | -----: | ----------: | -------------------: |
+| OpenVINO | F16  |   512 | 7.37 s |  8.01 tok/s |             7.61 GiB |
+| OpenVINO | Q4_0 |   512 | 6.37 s |  6.82 tok/s |             7.72 GiB |
+| SYCL     | Q4_0 |  1024 | 9.97 s | 13.79 tok/s |            14.94 GiB |
+| SYCL     | Q8_0 |  1024 | 9.13 s | 13.69 tok/s |            14.24 GiB |
+
+OpenVINO paid for its faster prefill in generation time and memory
+pressure. The F16 trial pushed compressed swap above 10 GiB of logical
+pages. Disk swap remained unused when checked. The monitor recorded
+43 balanced profile samples and one unreadable sample in that run.
+The other runs stayed balanced. The SYCL Q8_0 run saw a 19–27 W MMIO
+limit, the Q4_0 run stayed at 19 W. Do not rank the two precisions by
+the small TTFT difference. After the first OpenVINO trial the watchdog
+also stops on a disk swap increase above 0.5 GiB during a run.
+
+### Direct tools, JavaScript and resume
+
+The Qwen3 4B Instruct 2507 GGUF reports 262,144 trained positions.
+With b13676, 98,304 allocated positions, Q4_0 K/V and flash attention,
+its fresh 4k prompt took 5.84 s and decode reached 23.88 tok/s. On the
+installed build the same long allocation took 16.70 s and 19.47 tok/s.
+For comparison, b12977 with the original 32k F16 allocation and flash
+attention off took 8.71 s and 20.22 tok/s. None of these short prompts
+establishes 96k recall.
+
+The JavaScript check required OpenCode's `execute` tool. Sum the squares
+of the integers from 1 through 200 divisible by 7 or 11, counting overlap
+once. Require the executed program to produce 603530 and the agent to
+return that integer alone. The 4B model passed in 9.75 s. The 9B model
+on b13676 produced valid JavaScript but excluded both multiples of 77,
+returning 573885. The same 9B weights on b12977 passed in 18.87 s.
+Single generated programs can diverge across builds and settings.
+
+For the resume check, run the JSON Lines task, then use `--continue`
+in the same isolated home and directory to request a stdin CLI supporting
+`--check`. The external verifier retests the original implementation and
+checks the four combinations of valid or invalid input and normal or
+check mode. Check exit status, stdout and line-number diagnostics on stderr.
+
+- **9B, installed build and settings** passed both sets of four checks
+  in one session, 11 chat requests and 129.43 s. On resume it reused
+  2,582 of 4,303 tokens despite unchanged earlier messages. First token
+  took 7.01 s. The next six requests each started in 0.45–1.46 s.
+- **4B, b13676, 96k allocated** printed code without calling an edit
+  tool, then reported adding a CLI it had never created. The workspace
+  failed verification. A successful process exit does not count as a fix.
+- **9B, b13676, batch 512** hit a harness bug. A third test invocation
+  after intervening edits tripped the repetition guard. Exclude this
+  attempt. The corrected guard requires consecutive identical calls and
+  identical preceding tool output.
+
+## 16:22–16:33 · Sustained profile comparison
+
+Run the 4k recipe four times per server with both follow-ups, 128 generated
+tokens per request and batch and microbatch 256. All four blocks used
+Qwen3.5 9B, 139,264 positions, flash attention and Q4_0 K/V. The table
+follows execution order. Each TTFT and decode entry is the median of four.
+Time and RAPL PSYS energy sum the same 12 requests, including 1,536
+generated tokens. They exclude loading and the idle time between requests.
+
+| Vulkan | Profile     | Fresh TTFT (s) | Fresh tok/s | +259 TTFT (s) | +643 TTFT (s) | Total (s) | PSYS (J) |
+| ------ | ----------- | -------------: | ----------: | ------------: | ------------: | --------: | -------: |
+| b12977 | performance |          11.36 |       15.50 |          1.62 |          3.10 |     166.4 |    5,701 |
+| b13676 | performance |           8.57 |       15.94 |          1.28 |          2.05 |     147.1 |    4,912 |
+| b13676 | balanced    |           9.09 |       14.18 |          1.38 |          2.19 |     159.7 |    4,584 |
+| b12977 | balanced    |          12.51 |       13.07 |          1.80 |          3.20 |     184.9 |    5,398 |
+
+Both `powerprofilesctl launch --profile performance` holds released on
+exit. Every sample matched its intended profile. The MSR limit stayed at
+27 W throughout. The long-term MMIO limit varied between 19 and 27 W
+during the holds and stayed at 19 W during both balanced blocks.
+Temperature at the 95th percentile reached 83–85 °C during the holds and
+79 °C on balanced. The downloads continued throughout.
+
+**Keep balanced as the default.** On b13676 performance saved 12.6 s
+(8%) at an extra 328 J (7%) per block. The build change on balanced
+saved 25.2 s (14%) and 814 J (15%). The performance hold remains useful
+for latency-sensitive work on AC. These four blocks do not separate the
+effects of changing power limits, clock preferences and run order.
