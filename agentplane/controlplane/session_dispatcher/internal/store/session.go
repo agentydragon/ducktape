@@ -9,9 +9,9 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -50,85 +50,54 @@ type Session struct {
 	ArchivedAt *time.Time
 }
 
-const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_incarnation, wake_requested_at,
-	spec, setup_script, COALESCE(state_value,0), reason, traceparent, created_at, updated_at,
-	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
-	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
-	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at, archived_at, native_continuation, retain_detached_input, creation_spec,
-	(SELECT p.generation FROM session_placement p WHERE p.session_id=session.session_id
-	 AND p.environment_name=session.sandbox_name AND p.environment_uid=session.sandbox_uid)`
-
-func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
-	o := &Session{}
-	var incarnation, script, reason sql.NullString
-	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
-	var identityName, identityUID sql.NullString
-	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
-	var spec, blockerBytes, wakeBytes, pin []byte
-	var service serviceProof
-	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
-		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
-		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
-		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &pin, &o.RetainDetachedInput, &o.creationSpec, &o.PlacementGeneration)
-	if err != nil {
-		return nil, err
+// sessionFrom converts a generated Session read: every one selects the same columns as GetSession.
+func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
+	r := row.Session
+	o := &Session{
+		SessionID: r.SessionID, SandboxName: r.SandboxName, SandboxUID: r.SandboxUID,
+		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
+		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
+		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		EnvironmentDeletedAt: optionalTime(r.EnvironmentDeletedAt), Version: r.Version, Activity: r.Activity,
+		ActivityLive: row.ActivityLive, ClosedAt: optionalTime(r.ClosedAt), ArchivedAt: optionalTime(r.ArchivedAt),
+		RetainDetachedInput: r.RetainDetachedInput, creationSpec: r.CreationSpec, PlacementGeneration: row.PlacementGeneration,
 	}
-	if pin != nil {
+	if r.NativeContinuation != nil {
 		o.Continuation = &harnesshostpb.NativeContinuation{}
-		if err := proto.Unmarshal(pin, o.Continuation); err != nil {
+		if err := proto.Unmarshal(r.NativeContinuation, o.Continuation); err != nil {
 			return nil, err
 		}
 	}
-	if identityName.Valid != identityUID.Valid {
+	if r.ExecutionIdentityName.Valid != (r.ExecutionIdentityUID != nil) {
 		return nil, errors.New("Session execution identity is incomplete")
 	}
-	if !identityName.Valid || identityName.String == "" || identityUID.String == "" {
+	if !r.ExecutionIdentityName.Valid || r.ExecutionIdentityName.String == "" {
 		return nil, errors.New("Session execution identity is missing")
 	}
-	o.ExecutionIdentity = &identitypb.Identity{Name: identityName.String, Uid: identityUID.String}
-	o.Attribution, err = scanAttribution(creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID)
+	o.ExecutionIdentity = &identitypb.Identity{Name: r.ExecutionIdentityName.String, Uid: r.ExecutionIdentityUID.String()}
+	var err error
+	o.Attribution, err = scanAttribution(r.CreatorIdentityName, r.CreatorIdentityUID, r.CreatorIdentityPodName, r.CreatorIdentityPodUID)
 	if err != nil {
 		return nil, err
 	}
 	// A legacy Session attributed only through retired columns reads as unattributed.
-	o.Attribution, err = service.attribution(o.Attribution)
+	o.Attribution, err = serviceProof{
+		actor: r.ServiceSpiffeID, name: r.DelegatedIdentityName, uid: r.DelegatedIdentityUID,
+		requestID: r.ActionRequestID, executionID: r.ActionExecutionID,
+	}.attribution(o.Attribution)
 	if err != nil {
 		return nil, err
 	}
-	if incarnation.Valid {
-		o.WakeFromIncarnation = &incarnation.String
-	}
-	if wakeAt.Valid {
-		o.WakeRequestedAt = &wakeAt.Time
-	}
-	if environmentDeletedAt.Valid {
-		o.EnvironmentDeletedAt = &environmentDeletedAt.Time
-	}
-	if closedAt.Valid {
-		o.ClosedAt = &closedAt.Time
-	}
-	if archivedAt.Valid {
-		o.ArchivedAt = &archivedAt.Time
-	}
-	if script.Valid {
-		o.SetupScript = &script.String
-	}
-	if reason.Valid {
-		o.Reason = reason.String
-	}
-	o.DeliveryBlocker, err = unmarshalDeliveryBlocker(blockerBytes)
+	o.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
 	if err != nil {
 		return nil, err
 	}
-	o.WakeAssessment, err = unmarshalWakeAssessment(wakeBytes)
+	o.WakeAssessment, err = unmarshalWakeAssessment(r.WakeAssessment)
 	if err != nil {
 		return nil, err
 	}
 	o.Spec = &sessionpb.SessionSpec{}
-	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(spec, o.Spec); err != nil {
+	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(r.Spec, o.Spec); err != nil {
 		return nil, err
 	}
 	o.Placement = placement.PlacementOf(o.Spec)
@@ -140,6 +109,66 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 		return nil, errors.New("stored Session placement disagrees with executor projection")
 	}
 	return o, nil
+}
+
+func sessionsFrom[Row ~struct {
+	Session             sqlcdb.Session
+	ActivityLive        bool
+	PlacementGeneration int64
+}](rows []Row) ([]*Session, error) {
+	var result []*Session
+	for _, row := range rows {
+		session, err := sessionFrom(sqlcdb.GetSessionRow(row))
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, session)
+	}
+	return result, nil
+}
+
+func getSession(ctx context.Context, q *sqlcdb.Queries, id string) (*Session, error) {
+	row, err := q.GetSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return sessionFrom(row)
+}
+
+// readSessionForCaller reads Session id if caller may read it, sql.ErrNoRows otherwise.
+func readSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
+	scope := ScopeOf(caller)
+	row, err := q.GetSessionForCaller(ctx, sqlcdb.GetSessionForCallerParams{
+		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionFrom(sqlcdb.GetSessionRow(row))
+}
+
+// shareSessionForCaller is readSessionForCaller holding the Session row FOR SHARE.
+func shareSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
+	scope := ScopeOf(caller)
+	row, err := q.GetSessionForCallerForShare(ctx, sqlcdb.GetSessionForCallerForShareParams{
+		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionFrom(sqlcdb.GetSessionRow(row))
+}
+
+// lockSessionForCaller is readSessionForCaller holding the Session row FOR UPDATE.
+func lockSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
+	scope := ScopeOf(caller)
+	row, err := q.GetSessionForCallerForUpdate(ctx, sqlcdb.GetSessionForCallerForUpdateParams{
+		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionFrom(sqlcdb.GetSessionRow(row))
 }
 
 // CreateSessionWithAdmissionCheck stores the immutable execution Identity separately from the verified
@@ -251,14 +280,14 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 		return nil, err
 	}
 	var result *Session
-	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID, s.SharedEnvironments); err != nil {
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := lockLiveSandbox(ctx, q, sandboxUID, s.SharedEnvironments); err != nil {
 			return err
 		}
-		if err := sessionLock(ctx, tx, sessionID); err != nil {
+		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err
 		}
-		existing, err := scanSession(tx.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", sessionID))
+		existing, err := getSession(ctx, q, sessionID)
 		if err == nil {
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
@@ -277,16 +306,21 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 				return err
 			}
 		}
-		arguments := append([]any{
-			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
-			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
-		}, attributionValues(callerAttribution(caller))...)
-		_, err = tx.ExecContext(ctx, `INSERT INTO session
-			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
-			 execution_identity_name,execution_identity_uid,
-			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,
-			 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, arguments...)
+		attribution, err := attributionColumns(callerAttribution(caller))
+		if err != nil {
+			return err
+		}
+		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
+			SessionID: sessionID, SandboxName: sandboxName, SandboxUID: sandboxUID, Spec: data,
+			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
+			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
+			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),
+			CreatorIdentityName: attribution.identityName, CreatorIdentityUID: attribution.identityUID,
+			CreatorIdentityPodName: attribution.podName, CreatorIdentityPodUID: attribution.podUID,
+			ServiceSpiffeID: attribution.service.actor, DelegatedIdentityName: attribution.service.name,
+			DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
+			ActionExecutionID: attribution.service.executionID,
+		})
 		if threadIDConflict(err) {
 			return ErrThreadIDInUse
 		}
@@ -295,11 +329,11 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 		}
 		// Read after the insert trigger has attached the initial placement. A missing or
 		// mismatched host makes the generation NULL and aborts this transaction.
-		result, err = scanSession(tx.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", sessionID))
+		result, err = getSession(ctx, q, sessionID)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO session_mailbox (session_id) VALUES ($1)", sessionID); err != nil {
+		if err := q.InsertSessionMailbox(ctx, sessionID); err != nil {
 			return err
 		}
 		return notify(ctx, tx, sessionID)
@@ -308,22 +342,15 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 }
 
 func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
-	o, err := scanSession(s.DB.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", id))
+	o, err := getSession(ctx, s.q, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return o, err
 }
 
-// sessionForCaller is the query reading Session id if caller may read it.
-func sessionForCaller(id string, caller Caller) (string, []any) {
-	scope, arguments := OwnerScope(caller, "", 2)
-	return "SELECT " + sessionColumns + " FROM session WHERE session_id=$1 AND " + scope, append([]any{id}, arguments...)
-}
-
 func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Caller) (*Session, error) {
-	query, arguments := sessionForCaller(id, caller)
-	session, err := scanSession(s.DB.QueryRowContext(ctx, query, arguments...))
+	session, err := readSessionForCaller(ctx, s.q, id, caller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -331,29 +358,24 @@ func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Calle
 }
 
 func (s *Store) ListSessionsForCaller(ctx context.Context, after string, limit int, caller Caller) ([]*Session, error) {
-	scope, arguments := OwnerScope(caller, "", 3)
-	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session
-		WHERE session_id > $1 AND `+scope+` ORDER BY session_id LIMIT $2`, append([]any{after, limit}, arguments...)...)
-}
-
-func (s *Store) querySessions(ctx context.Context, query string, args ...any) ([]*Session, error) {
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	scope := ScopeOf(caller)
+	rows, err := s.q.ListSessionsForCaller(ctx, sqlcdb.ListSessionsForCallerParams{
+		After: after, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs, RowLimit: int32(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var result []*Session
-	for rows.Next() {
-		row, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
+	return sessionsFrom(rows)
 }
 
 // SandboxSessions limits a catalog invalidation to the affected incarnation.
 func (s *Store) SandboxSessions(ctx context.Context, sandboxUID string) ([]string, error) {
-	return postgres.QueryColumn[string](ctx, s.DB, `SELECT session_id FROM session WHERE sandbox_uid=$1 AND environment_deleted_at IS NULL`, sandboxUID)
+	return s.q.SandboxSessions(ctx, sandboxUID)
+}
+
+func ptrString(s *string) sql.NullString {
+	if s == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *s, Valid: true}
 }

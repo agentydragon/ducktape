@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const (
@@ -95,82 +95,83 @@ type MailboxEntry struct {
 	Content   MailboxContent
 }
 
-const mailboxEntryColumns = `cursor, created_at, kind, provider, source_event_key, subscription_ids, payload,
-	message_id, sender_identity_name, sender_identity_uid, sender_sandbox, sender_sandbox_uid, idempotency_key, body, from_session`
-
-func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error) {
-	var entry MailboxEntry
-	var kind int
-	var provider, eventKey, senderName, senderUID, senderSandbox, senderSandboxUID, idempotencyKey, body, fromSession sql.NullString
-	var subscriptions pq.StringArray
-	var payload []byte
-	var messageID uuid.NullUUID
-	if err := row.Scan(&entry.Cursor, &entry.CreatedAt, &kind, &provider, &eventKey, &subscriptions, &payload,
-		&messageID, &senderName, &senderUID, &senderSandbox, &senderSandboxUID, &idempotencyKey, &body, &fromSession); err != nil {
-		return nil, err
-	}
-	entry.CreatedAt = entry.CreatedAt.UTC()
-	switch kind {
+func mailboxEntryFrom(row sqlcdb.MailboxEntry) (*MailboxEntry, error) {
+	entry := &MailboxEntry{Cursor: row.Cursor, CreatedAt: row.CreatedAt.UTC()}
+	switch row.Kind {
 	case mailboxEventKind:
-		entry.Content = MailboxEvent{Provider: provider.String, SourceEventKey: eventKey.String, SubscriptionIDs: subscriptions, Payload: payload}
+		entry.Content = MailboxEvent{Provider: row.Provider.String, SourceEventKey: row.SourceEventKey.String, SubscriptionIDs: row.SubscriptionIds, Payload: row.Payload}
 	case mailboxMessageKind:
 		message := MailboxMessage{
-			ID: messageID.UUID, SenderIdentityName: senderName.String, SenderIdentityUID: senderUID.String,
-			SenderEnvironmentName: senderSandbox.String, SenderEnvironmentUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
+			SenderIdentityName: row.SenderIdentityName.String, SenderIdentityUID: row.SenderIdentityUID.String,
+			SenderEnvironmentName: row.SenderSandbox.String, IdempotencyKey: row.IdempotencyKey.String,
+			FromSession: optionalString(row.FromSession),
 		}
-		if fromSession.Valid {
-			message.FromSession = &fromSession.String
+		if row.MessageID != nil {
+			message.ID = *row.MessageID
+		}
+		if row.SenderSandboxUID != nil {
+			message.SenderEnvironmentUID = *row.SenderSandboxUID
+		}
+		if row.Body != nil {
+			message.Body = *row.Body
 		}
 		entry.Content = message
 	default:
-		return nil, fmt.Errorf("mailbox entry %d has unknown kind %d", entry.Cursor, kind)
+		return nil, fmt.Errorf("mailbox entry %d has unknown kind %d", row.Cursor, row.Kind)
 	}
-	return &entry, nil
+	return entry, nil
 }
 
 // lockMailbox locks Session admission before the mailbox row, the same order as notice
 // preparation. A Session predating mailboxes has none: its ID stays uuid.Nil.
-func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Caller) (*Mailbox, error) {
-	if err := sessionLock(ctx, tx, sessionID); err != nil {
+func lockMailbox(ctx context.Context, q *sqlcdb.Queries, sessionID string, caller Caller) (*Mailbox, error) {
+	if err := sessionLock(ctx, q, sessionID); err != nil {
 		return nil, err
 	}
-	scope, args := OwnerScope(caller, "", 2)
+	scope := ScopeOf(caller)
 	mailbox := &Mailbox{SessionID: sessionID}
-	err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1 AND "+scope,
-		append([]any{sessionID}, args...)...).Scan(&mailbox.Closed)
+	var err error
+	mailbox.Closed, err = q.SessionClosedForCaller(ctx, sqlcdb.SessionClosedForCallerParams{
+		SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	err = tx.QueryRowContext(ctx, "SELECT mailbox_id, last_cursor, acknowledged, covered FROM session_mailbox WHERE session_id = $1 FOR UPDATE", sessionID).
-		Scan(&mailbox.ID, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	row, err := q.LockSessionMailbox(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mailbox, nil
+	}
+	if err != nil {
 		return nil, err
 	}
+	if mailbox.ID, err = uuid.Parse(row.MailboxID); err != nil {
+		return nil, err
+	}
+	mailbox.LastCursor, mailbox.Acknowledged, mailbox.Covered = row.LastCursor, row.Acknowledged, row.Covered
 	return mailbox, nil
 }
 
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
-	scope, args := OwnerScope(caller, "s.", 2)
-	mailbox := &Mailbox{SessionID: sessionID}
-	var id uuid.NullUUID
-	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0), s.closed_at IS NOT NULL
-		FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
-		WHERE s.session_id = $1 AND `+scope, append([]any{sessionID}, args...)...).
-		Scan(&id, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
+	scope := ScopeOf(caller)
+	row, err := s.q.GetMailboxForCaller(ctx, sqlcdb.GetMailboxForCallerParams{
+		SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if id.UUID == uuid.Nil {
+	if row.MailboxID == nil || *row.MailboxID == uuid.Nil {
 		return nil, ErrNoMailbox
 	}
-	mailbox.ID = id.UUID
-	return mailbox, nil
+	return &Mailbox{
+		SessionID: sessionID, ID: *row.MailboxID, LastCursor: row.LastCursor, Acknowledged: row.Acknowledged,
+		Covered: row.Covered, Closed: row.Closed,
+	}, nil
 }
 
 // MailboxEntriesAfter returns up to limit entries with cursor > after, oldest first.
@@ -179,29 +180,27 @@ func (s *Store) MailboxEntriesAfter(ctx context.Context, sessionID string, after
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-		WHERE session_id = $1 AND cursor > $2 ORDER BY cursor LIMIT $3`, sessionID, after, limit)
+	rows, err := s.q.MailboxEntriesAfter(ctx, sessionID, after, int32(limit))
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
 	var entries []*MailboxEntry
-	for rows.Next() {
-		entry, err := scanMailboxEntry(rows)
+	for _, row := range rows {
+		entry, err := mailboxEntryFrom(row)
 		if err != nil {
 			return nil, nil, err
 		}
 		entries = append(entries, entry)
 	}
-	return mailbox, entries, rows.Err()
+	return mailbox, entries, nil
 }
 
 // AcknowledgeMailbox moves the acknowledged cursor forward to through. An older cursor changes nothing.
 func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, through int64, caller Caller) (*Mailbox, error) {
 	var mailbox *Mailbox
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		var err error
-		if mailbox, err = lockMailbox(ctx, tx, sessionID, caller); err != nil {
+		if mailbox, err = lockMailbox(ctx, q, sessionID, caller); err != nil {
 			return err
 		}
 		if mailbox.ID == uuid.Nil {
@@ -217,7 +216,7 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 			return nil
 		}
 		mailbox.Acknowledged = through
-		if _, err = tx.ExecContext(ctx, "UPDATE session_mailbox SET acknowledged = $2 WHERE session_id = $1", sessionID, through); err != nil {
+		if err = q.AcknowledgeMailbox(ctx, sessionID, through); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, MailboxNotifyChannel, sessionID)
@@ -232,12 +231,12 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		return appendMailboxEvent(ctx, tx, mailbox, event)
+	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox) (*MailboxEntry, error) {
+		return appendMailboxEvent(ctx, tx, q, mailbox, event)
 	})
 }
 
-func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event MailboxEvent) (*MailboxEntry, error) {
+func appendMailboxEvent(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox, event MailboxEvent) (*MailboxEntry, error) {
 	if event.Provider == "" || event.SourceEventKey == "" {
 		return nil, errors.New("mailbox event requires a provider and source event key")
 	}
@@ -250,10 +249,14 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event
 	if payload == nil {
 		payload = []byte{}
 	}
-	existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND provider = $3 AND source_event_key = $4`,
-		mailbox.SessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
+	row, err := q.MailboxEventByKey(ctx, sqlcdb.MailboxEventByKeyParams{
+		SessionID: mailbox.SessionID, Kind: mailboxEventKind, Provider: event.Provider, SourceEventKey: event.SourceEventKey,
+	})
 	if err == nil {
+		existing, err := mailboxEntryFrom(row)
+		if err != nil {
+			return nil, err
+		}
 		stored := existing.Content.(MailboxEvent)
 		if !bytes.Equal(stored.Payload, payload) {
 			return nil, ErrMailboxEntryConflict
@@ -263,8 +266,7 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event
 		if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
 			return existing, nil
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
-			mailbox.SessionID, existing.Cursor, pq.Array(merged)); err != nil {
+		if err := q.SetMailboxEntrySubscriptions(ctx, merged, mailbox.SessionID, existing.Cursor); err != nil {
 			return nil, err
 		}
 		stored.SubscriptionIDs = merged
@@ -274,10 +276,12 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxEventKind)+`, $3, $4, $5, $6)`,
-		event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
+	return insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
+		return q.InsertMailboxEvent(ctx, sqlcdb.InsertMailboxEventParams{
+			SessionID: mailbox.SessionID, Cursor: cursor, Kind: mailboxEventKind, Provider: event.Provider,
+			SourceEventKey: event.SourceEventKey, SubscriptionIds: subscriptions, Payload: payload,
+		})
+	})
 }
 
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
@@ -295,11 +299,16 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
 		return nil, ErrMailboxMessageBodyInvalid
 	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND sender_identity_name = $3 AND sender_identity_uid = $4 AND idempotency_key = $5`,
-			sessionID, mailboxMessageKind, message.SenderIdentityName, message.SenderIdentityUID, message.IdempotencyKey))
+	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox) (*MailboxEntry, error) {
+		row, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
+			SessionID: sessionID, Kind: mailboxMessageKind, SenderIdentityName: message.SenderIdentityName,
+			SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey,
+		})
 		if err == nil {
+			existing, err := mailboxEntryFrom(row)
+			if err != nil {
+				return nil, err
+			}
 			stored := existing.Content.(MailboxMessage)
 			if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
 				stored.FromSession != nil && *stored.FromSession != *message.FromSession {
@@ -310,27 +319,31 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		var pending int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM mailbox_entry
-			WHERE session_id = $1 AND kind = $2 AND cursor > $3 AND sender_identity_name = $4 AND sender_identity_uid = $5`,
-			sessionID, mailboxMessageKind, mailbox.Acknowledged, message.SenderIdentityName, message.SenderIdentityUID).Scan(&pending); err != nil {
+		pending, err := q.CountPendingSenderMessages(ctx, sqlcdb.CountPendingSenderMessagesParams{
+			SessionID: sessionID, Kind: mailboxMessageKind, Acknowledged: mailbox.Acknowledged,
+			SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
+		})
+		if err != nil {
 			return nil, err
 		}
-		if pending >= limits.UnacknowledgedMessagesPerSender {
+		if pending >= int64(limits.UnacknowledgedMessagesPerSender) {
 			return nil, ErrMailboxQuota
 		}
-		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
-			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
-			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
-			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderEnvironmentName,
-			message.IdempotencyKey, message.Body, message.FromSession, message.SenderEnvironmentUID)
+		return insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
+			return q.InsertMailboxMessage(ctx, sqlcdb.InsertMailboxMessageParams{
+				SessionID: sessionID, Cursor: cursor, Kind: mailboxMessageKind, MessageID: uuid.NewString(),
+				SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
+				SenderSandbox: message.SenderEnvironmentName, IdempotencyKey: message.IdempotencyKey, Body: message.Body,
+				FromSession: ptrString(message.FromSession), SenderSandboxUID: message.SenderEnvironmentUID,
+			})
+		})
 	})
 }
 
-func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller Caller, build func(context.Context, *sql.Tx, *Mailbox) (*MailboxEntry, error)) (*MailboxEntry, error) {
+func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller Caller, build func(context.Context, *sql.Tx, *sqlcdb.Queries, *Mailbox) (*MailboxEntry, error)) (*MailboxEntry, error) {
 	var entry *MailboxEntry
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		mailbox, err := lockMailbox(ctx, q, sessionID, caller)
 		if err != nil {
 			return err
 		}
@@ -340,24 +353,27 @@ func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller
 		if mailbox.Closed {
 			return ErrSessionClosed
 		}
-		entry, err = build(ctx, tx, mailbox)
+		entry, err = build(ctx, tx, q, mailbox)
 		return err
 	})
 	return entry, err
 }
 
-// insertMailboxEntry assigns the next cursor, stores the row from statement (whose first two
-// arguments are the session and the cursor) and wakes mailbox watchers.
-func insertMailboxEntry(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, statement string, arguments ...any) (*MailboxEntry, error) {
+// insertMailboxEntry assigns the next cursor, stores the row insert writes at it and wakes mailbox
+// watchers.
+func insertMailboxEntry(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox, insert func(cursor int64) error) (*MailboxEntry, error) {
 	cursor := mailbox.LastCursor + 1
-	if _, err := tx.ExecContext(ctx, statement, append([]any{mailbox.SessionID, cursor}, arguments...)...); err != nil {
+	if err := insert(cursor); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE session_mailbox SET last_cursor = $2 WHERE session_id = $1", mailbox.SessionID, cursor); err != nil {
+	if err := q.SetMailboxLastCursor(ctx, mailbox.SessionID, cursor); err != nil {
 		return nil, err
 	}
-	entry, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
-		WHERE session_id = $1 AND cursor = $2`, mailbox.SessionID, cursor))
+	row, err := q.GetMailboxEntry(ctx, mailbox.SessionID, cursor)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := mailboxEntryFrom(row)
 	if err != nil {
 		return nil, err
 	}
@@ -390,26 +406,29 @@ type SentMailboxMessage struct {
 // GetSentMailboxMessage returns a message to the Identity that sent it, or to a Dispatcher service. Another
 // caller, an unknown ID and a message whose mailbox is gone are all ErrNotFound.
 func (s *Store) GetSentMailboxMessage(ctx context.Context, id uuid.UUID, caller Caller) (*SentMailboxMessage, error) {
-	query := `SELECT e.session_id, e.idempotency_key, e.created_at, e.cursor <= m.covered, e.cursor <= m.acknowledged
-		FROM mailbox_entry e JOIN session_mailbox m ON m.session_id = e.session_id
-		WHERE e.kind = $1 AND e.message_id = $2`
-	arguments := []any{mailboxMessageKind, id}
+	var row sqlcdb.GetSentMailboxMessageRow
+	var err error
 	switch c := caller.(type) {
 	case ServiceCaller:
+		row, err = s.q.GetSentMailboxMessage(ctx, mailboxMessageKind, id.String())
 	case IdentityCaller:
-		query += " AND e.sender_identity_name = $3 AND e.sender_identity_uid = $4"
-		arguments = append(arguments, c.Identity.GetName(), c.Identity.GetUid())
+		var sender sqlcdb.GetSentMailboxMessageFromSenderRow
+		sender, err = s.q.GetSentMailboxMessageFromSender(ctx, sqlcdb.GetSentMailboxMessageFromSenderParams{
+			Kind: mailboxMessageKind, MessageID: id.String(), SenderIdentityName: sql.NullString{String: c.Identity.GetName(), Valid: true},
+			SenderIdentityUID: sql.NullString{String: c.Identity.GetUid(), Valid: true},
+		})
+		row = sqlcdb.GetSentMailboxMessageRow(sender)
 	default:
 		return nil, ErrNotFound
 	}
-	sent := &SentMailboxMessage{ID: id}
-	err := s.DB.QueryRowContext(ctx, query, arguments...).Scan(&sent.SessionID, &sent.IdempotencyKey, &sent.AcceptedAt, &sent.Covered, &sent.Acknowledged)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	sent.AcceptedAt = sent.AcceptedAt.UTC()
-	return sent, nil
+	return &SentMailboxMessage{
+		ID: id, SessionID: row.SessionID, IdempotencyKey: row.IdempotencyKey.String, AcceptedAt: row.CreatedAt.UTC(),
+		Covered: row.Covered, Acknowledged: row.Acknowledged,
+	}, nil
 }

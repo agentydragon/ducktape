@@ -38,6 +38,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session/dispatchstate",
         "//agentplane/controlplane/session_dispatcher/dispatcher/wake",
         "//agentplane/controlplane/session_dispatcher/internal/placement",
+        "//agentplane/controlplane/session_dispatcher/internal/sqlcdb",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/observability",

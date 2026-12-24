@@ -1,0 +1,16 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+filegroup(
+    name = "schema",
+    srcs = [
+        "schema/environment_records.sql",
+        "//agentplane/controlplane/session_dispatcher/migrations:sql",
+    ],
+)
+
+sqlc_go_library(
+    name = "sqlcdb",
+    db_types = {"uuid": "string"},
+    schema = ":schema",
+)

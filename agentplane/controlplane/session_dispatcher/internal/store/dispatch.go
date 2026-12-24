@@ -9,11 +9,11 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -36,63 +36,49 @@ type Dispatch struct {
 	CreatedAt, UpdatedAt    time.Time
 }
 
-// dispatchColumns and scanDispatch use the same field order. The Dispatch row has SQL alias d.
-const dispatchColumns = `d.position, d.command_id, d.session_id, COALESCE(d.receipt_name,d.sandbox_name), COALESCE(d.receipt_uid,d.sandbox_uid)::text,
-	d.wake_from_incarnation, d.wake_requested_at, COALESCE(d.operation_value,0), d.command, COALESCE(d.state_value,0),
-	d.reason, d.admission, d.traceparent, d.created_at, d.updated_at,
-	d.delivery_blocker, d.wake_assessment, d.delivery_attempted,
-	d.actor_identity_name, d.actor_identity_uid, d.actor_identity_pod_name, d.actor_identity_pod_uid,
-	d.service_spiffe_id, d.delegated_identity_name, d.delegated_identity_uid, d.action_request_id, d.action_execution_id`
-
-func scanDispatch(row interface{ Scan(...any) error }) (*Dispatch, error) {
-	d := &Dispatch{}
-	var incarnation, reason sql.NullString
-	var identityName, identityUID, identityPodName, identityPodUID sql.NullString
-	var wakeAt sql.NullTime
-	var commandBytes, admissionBytes, blockerBytes, wakeBytes []byte
-	var service serviceProof
-	err := row.Scan(&d.Position, &d.CommandID, &d.SessionID, &d.SandboxName, &d.SandboxUID,
-		&incarnation, &wakeAt, &d.Operation, &commandBytes, &d.State,
-		&reason, &admissionBytes, &d.Traceparent, &d.CreatedAt, &d.UpdatedAt,
-		&blockerBytes, &wakeBytes, &d.DeliveryAttempted,
-		&identityName, &identityUID, &identityPodName, &identityPodUID,
-		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID)
-	if err != nil {
-		return nil, err
+// dispatchFrom converts a stored dispatch row. Its Sandbox address is the receipt's, when it has one.
+func dispatchFrom(r sqlcdb.Dispatch) (*Dispatch, error) {
+	d := &Dispatch{
+		DeliveryAttempted: r.DeliveryAttempted, Position: r.Position, CommandID: r.CommandID, SessionID: r.SessionID,
+		SandboxName: r.SandboxName, SandboxUID: r.SandboxUID,
+		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
+		Operation: commandpb.Operation(r.OperationValue), State: dispatcherpb.DeliveryState(r.StateValue),
+		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
-	if incarnation.Valid {
-		d.WakeFromIncarnation = &incarnation.String
+	if r.ReceiptName.Valid {
+		d.SandboxName = r.ReceiptName.String
 	}
-	if wakeAt.Valid {
-		d.WakeRequestedAt = &wakeAt.Time
-	}
-	if reason.Valid {
-		d.Reason = reason.String
+	if r.ReceiptUID != nil {
+		d.SandboxUID = r.ReceiptUID.String()
 	}
 	d.Command = &commandpb.Command{}
-	if err := proto.Unmarshal(commandBytes, d.Command); err != nil {
+	if err := proto.Unmarshal(r.Command, d.Command); err != nil {
 		return nil, err
 	}
-	if admissionBytes != nil {
+	if r.Admission != nil {
 		d.Admission = &eventlogpb.EventEntry{}
-		if err := proto.Unmarshal(admissionBytes, d.Admission); err != nil {
+		if err := proto.Unmarshal(r.Admission, d.Admission); err != nil {
 			return nil, err
 		}
 	}
-	d.DeliveryBlocker, err = unmarshalDeliveryBlocker(blockerBytes)
+	var err error
+	d.DeliveryBlocker, err = unmarshalDeliveryBlocker(r.DeliveryBlocker)
 	if err != nil {
 		return nil, err
 	}
-	d.WakeAssessment, err = unmarshalWakeAssessment(wakeBytes)
+	d.WakeAssessment, err = unmarshalWakeAssessment(r.WakeAssessment)
 	if err != nil {
 		return nil, err
 	}
-	d.Attribution, err = scanAttribution(identityName, identityUID, identityPodName, identityPodUID)
+	d.Attribution, err = scanAttribution(r.ActorIdentityName, r.ActorIdentityUID, r.ActorIdentityPodName, r.ActorIdentityPodUID)
 	if err != nil {
 		return nil, err
 	}
 	// A legacy row attributed only through retired columns reads as unattributed.
-	d.Attribution, err = service.attribution(d.Attribution)
+	d.Attribution, err = serviceProof{
+		actor: r.ServiceSpiffeID, name: r.DelegatedIdentityName, uid: r.DelegatedIdentityUID,
+		requestID: r.ActionRequestID, executionID: r.ActionExecutionID,
+	}.attribution(d.Attribution)
 	if err != nil {
 		return nil, err
 	}
@@ -136,17 +122,17 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 		return nil, err
 	}
 	var result *Dispatch
-	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		fence := lockLiveSandbox(ctx, tx, sandboxUID, s.SharedEnvironments)
+	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		fence := lockLiveSandbox(ctx, q, sandboxUID, s.SharedEnvironments)
 		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
 			return fence
 		}
-		if err := sessionLock(ctx, tx, sessionID); err != nil {
+		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err
 		}
 		if fence != nil {
-			var retained bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM session WHERE session_id=$1 AND sandbox_uid=$2 AND retain_detached_input)", sessionID, sandboxUID).Scan(&retained); err != nil {
+			retained, err := q.RetainsDetachedInput(ctx, sessionID, sandboxUID)
+			if err != nil {
 				return err
 			}
 			if !retained {
@@ -154,16 +140,15 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 			}
 		}
 		var err error
-		result, err = s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
+		result, err = s.enqueueLocked(ctx, tx, q, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
 		return err
 	})
 	return result, err
 }
 
 // enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
-func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
-	query, arguments := sessionForCaller(sessionID, caller)
-	session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
+func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
+	session, err := shareSessionForCaller(ctx, q, sessionID, caller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -175,10 +160,10 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 	}
 	// A command ID is global, even when two senders race through different
 	// Session locks.
-	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "command:"+command.GetCommandId()); err != nil {
+	if err := q.AdvisoryXactLock(ctx, "command:"+command.GetCommandId()); err != nil {
 		return nil, err
 	}
-	existing, err := scanDispatch(tx.QueryRowContext(ctx, "SELECT "+dispatchColumns+" FROM dispatch AS d WHERE command_id=$1", command.GetCommandId()))
+	existing, err := getDispatch(ctx, q, command.GetCommandId())
 	if err == nil {
 		oldBytes, err := Wire(existing.Command)
 		if err != nil {
@@ -198,33 +183,59 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 	if session.State == SessionFailedState || session.State == SessionUnknownState {
 		return nil, ErrSessionUnconfirmed
 	}
-	var count int
-	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM dispatch WHERE session_id=$1 AND state_value=$2", sessionID, QueueState).Scan(&count)
-	if err == nil && count >= s.QueueCap {
-		return nil, fmt.Errorf("%w: session %s holds %d queued commands", ErrQueueFull, sessionID, count)
-	}
+	count, err := q.CountQueuedDispatches(ctx, sessionID, int32(QueueState))
 	if err != nil {
 		return nil, err
 	}
-	arguments = append([]any{
-		command.GetCommandId(), sessionID, sandboxName, sandboxUID, op, data, QueueState,
-		observability.Traceparent(ctx), wakeAssessment,
-	}, attributionValues(callerAttribution(caller))...)
-	result, err := scanDispatch(tx.QueryRowContext(ctx, `INSERT INTO dispatch AS d
-		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,traceparent,
-		 created_at,updated_at,wake_assessment,
-		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,
-		 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING `+dispatchColumns,
-		arguments...))
+	if count >= int64(s.QueueCap) {
+		return nil, fmt.Errorf("%w: session %s holds %d queued commands", ErrQueueFull, sessionID, count)
+	}
+	attribution, err := attributionColumns(callerAttribution(caller))
+	if err != nil {
+		return nil, err
+	}
+	row, err := q.InsertDispatch(ctx, sqlcdb.InsertDispatchParams{
+		CommandID: command.GetCommandId(), SessionID: sessionID, SandboxName: sandboxName, SandboxUID: sandboxUID,
+		OperationValue: int32(op), Command: data, StateValue: int32(QueueState),
+		Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
+		ActorIdentityName: attribution.identityName, ActorIdentityUID: attribution.identityUID,
+		ActorIdentityPodName: attribution.podName, ActorIdentityPodUID: attribution.podUID,
+		ServiceSpiffeID: attribution.service.actor, DelegatedIdentityName: attribution.service.name,
+		DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
+		ActionExecutionID: attribution.service.executionID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result, err := dispatchFrom(row)
 	if err != nil {
 		return nil, err
 	}
 	return result, notify(ctx, tx, sessionID)
 }
 
+func getDispatch(ctx context.Context, q *sqlcdb.Queries, id string) (*Dispatch, error) {
+	row, err := q.GetDispatch(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return dispatchFrom(row)
+}
+
+func dispatchesFrom(rows []sqlcdb.Dispatch) ([]*Dispatch, error) {
+	var result []*Dispatch
+	for _, row := range rows {
+		d, err := dispatchFrom(row)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, d)
+	}
+	return result, nil
+}
+
 func (s *Store) GetDispatch(ctx context.Context, id string) (*Dispatch, error) {
-	d, err := scanDispatch(s.DB.QueryRowContext(ctx, "SELECT "+dispatchColumns+" FROM dispatch AS d WHERE command_id=$1", id))
+	d, err := getDispatch(ctx, s.q, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -232,64 +243,70 @@ func (s *Store) GetDispatch(ctx context.Context, id string) (*Dispatch, error) {
 }
 
 func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Caller) (*Dispatch, error) {
-	scope, arguments := OwnerScope(caller, "o.", 2)
-	query := `SELECT ` + dispatchColumns + ` FROM dispatch AS d
-		LEFT JOIN session o ON o.session_id=d.session_id AND o.sandbox_uid=d.sandbox_uid AND o.sandbox_name=d.sandbox_name
-		WHERE d.command_id=$1 AND ` + scope
-	d, err := scanDispatch(s.DB.QueryRowContext(ctx, query, append([]any{id}, arguments...)...))
+	scope := ScopeOf(caller)
+	row, err := s.q.GetDispatchForCaller(ctx, sqlcdb.GetDispatchForCallerParams{
+		CommandID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return d, err
+	if err != nil {
+		return nil, err
+	}
+	return dispatchFrom(row)
 }
 
 // ListDispatchesForCaller returns authorized current receipts in queue order.
 func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller) ([]*dispatcherpb.Dispatch, error) {
-	column, value := "d.session_id", filter.GetSessionId()
+	scope := ScopeOf(caller)
+	var rows []sqlcdb.ListSessionDispatchesRow
 	if filter.GetEnvironmentUid() != "" {
-		column, value = "COALESCE(d.receipt_uid,d.sandbox_uid)", filter.GetEnvironmentUid()
+		environmentRows, err := s.q.ListEnvironmentDispatches(ctx, sqlcdb.ListEnvironmentDispatchesParams{
+			EnvironmentUID: filter.GetEnvironmentUid(), CommandIds: filter.GetCommandIds(),
+			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range environmentRows {
+			rows = append(rows, sqlcdb.ListSessionDispatchesRow(row))
+		}
+	} else {
+		var err error
+		rows, err = s.q.ListSessionDispatches(ctx, sqlcdb.ListSessionDispatchesParams{
+			SessionID: filter.GetSessionId(), CommandIds: filter.GetCommandIds(),
+			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
-	query := `SELECT d.version,d.command_id,d.session_id,COALESCE(d.receipt_name,d.sandbox_name),COALESCE(d.receipt_uid,d.sandbox_uid)::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
-			d.admission,d.delivery_blocker,d.wake_assessment,d.created_at,d.updated_at,NULL::bytea,false
-		FROM dispatch d LEFT JOIN session o ON o.session_id=d.session_id AND o.sandbox_uid=d.sandbox_uid AND o.sandbox_name=d.sandbox_name
-		WHERE ` + column + "=$1"
-	arguments := []any{value}
-	if len(filter.GetCommandIds()) > 0 {
-		query += " AND d.command_id = ANY($2)"
-		arguments = append(arguments, pq.Array(filter.GetCommandIds()))
-	}
-	scope, scopeArguments := OwnerScope(caller, "o.", len(arguments)+1)
-	rows, err := s.DB.QueryContext(ctx, query+" AND "+scope+" ORDER BY d.position", append(arguments, scopeArguments...)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var result []*dispatcherpb.Dispatch
-	for rows.Next() {
-		change, err := scanDispatchChange(rows)
+	for _, row := range rows {
+		change, err := dispatchChangeFrom(row)
 		if err != nil {
 			return nil, err
 		}
 		result = append(result, change.Dispatch)
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 func (s *Store) CancelForCaller(ctx context.Context, id string, caller Caller) (*Dispatch, error) {
 	var result *Dispatch
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		scope, arguments := OwnerScope(caller, "o.", 5)
-		var err error
-		result, err = scanDispatch(tx.QueryRowContext(ctx, `UPDATE dispatch AS d SET state_value=$1, reason='sender', updated_at=now()
-			WHERE d.command_id=$2 AND d.state_value=$3 AND NOT d.delivery_attempted AND ($4 OR EXISTS (
-				SELECT 1 FROM session o WHERE o.session_id=d.session_id AND o.sandbox_uid=d.sandbox_uid AND o.sandbox_name=d.sandbox_name
-				AND `+scope+`))
-			RETURNING `+dispatchColumns,
-			append([]any{CancelledState, id, QueueState, Privileged(caller)}, arguments...)...))
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		scope := ScopeOf(caller)
+		row, err := q.CancelDispatchForCaller(ctx, sqlcdb.CancelDispatchForCallerParams{
+			CancelledState: int32(CancelledState), CommandID: id, QueuedState: int32(QueueState),
+			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if result, err = dispatchFrom(row); err != nil {
 			return err
 		}
 		return notify(ctx, tx, result.SessionID)

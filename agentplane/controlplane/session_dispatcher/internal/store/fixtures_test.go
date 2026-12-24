@@ -9,6 +9,7 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -91,7 +92,7 @@ func reserveWakeAttemptAsPreviousWriter(
 	generation int64,
 ) (time.Duration, error) {
 	var retryAfter time.Duration
-	err := transaction(ctx, store.DB, func(tx *sql.Tx) error {
+	err := store.transaction(ctx, func(tx *sql.Tx, _ *sqlcdb.Queries) error {
 		_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
 			"dispatcher-wake:"+caller.Namespace+":"+caller.Name)
 		if err != nil {

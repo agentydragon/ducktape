@@ -4,44 +4,40 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const ProviderNotifyChannel = "agentplane_dispatcher_provider"
 
 func (s *Store) ListProviderSubscriptions(ctx context.Context, provider string, after uuid.NullUUID, limit int, caller ServiceCaller) ([]*dispatcherpb.ProviderSubscription, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT w.subscription_id, w.source_spec, w.created_at, w.expires_at, w.accepted IS TRUE,
-		s.execution_identity_name, s.execution_identity_uid::text
-		FROM mailbox_subscription w JOIN session s USING (session_id)
-		WHERE w.provider = $1 AND w.provider_spiffe_id = $2 AND ($3::uuid IS NULL OR w.subscription_id > $3)
-		  AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()
-		  AND s.closed_at IS NULL
-		ORDER BY w.subscription_id LIMIT $4`, provider, caller.SPIFFEID, after, limit)
+	var afterID *uuid.UUID
+	if after.Valid {
+		afterID = &after.UUID
+	}
+	rows, err := s.q.ListProviderSubscriptions(ctx, sqlcdb.ListProviderSubscriptionsParams{
+		Provider: provider, ProviderSpiffeID: caller.SPIFFEID, After: afterID, RowLimit: int32(limit),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var result []*dispatcherpb.ProviderSubscription
-	for rows.Next() {
-		sub := &dispatcherpb.ProviderSubscription{}
-		var created, expires time.Time
-		var name, uid sql.NullString
-		if err := rows.Scan(&sub.SubscriptionId, &sub.SourceSpec, &created, &expires, &sub.Accepted, &name, &uid); err != nil {
-			return nil, err
+	for _, row := range rows {
+		sub := &dispatcherpb.ProviderSubscription{
+			SubscriptionId: row.SubscriptionID, SourceSpec: row.SourceSpec, Accepted: row.Accepted,
+			CreatedAt: timestamppb.New(row.CreatedAt), ExpiresAt: timestamppb.New(row.ExpiresAt),
 		}
-		if name.Valid && uid.Valid {
-			sub.Identity = &identitypb.Identity{Name: name.String, Uid: uid.String}
+		if row.ExecutionIdentityName.Valid && row.ExecutionIdentityUID != nil {
+			sub.Identity = &identitypb.Identity{Name: row.ExecutionIdentityName.String, Uid: row.ExecutionIdentityUID.String()}
 		}
-		sub.CreatedAt, sub.ExpiresAt = timestamppb.New(created), timestamppb.New(expires)
 		result = append(result, sub)
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 // DeliverProviderObservation resolves all destinations from the provider's own subscriptions.
@@ -54,16 +50,14 @@ func (s *Store) DeliverProviderObservation(ctx context.Context, event MailboxEve
 		results[i] = &dispatcherpb.ProviderDelivery{SubscriptionId: id, Outcome: dispatcherpb.ProviderDelivery_OUTCOME_NOT_FOUND}
 		byID[id] = results[i]
 	}
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		var sessions pq.StringArray
-		if err := tx.QueryRowContext(ctx, `SELECT ARRAY(SELECT DISTINCT session_id FROM mailbox_subscription
-			WHERE provider = $1 AND provider_spiffe_id = $2 AND subscription_id = ANY($3::uuid[])
-			ORDER BY session_id)`, event.Provider, caller.SPIFFEID, pq.Array(event.SubscriptionIDs)).Scan(&sessions); err != nil {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		sessions, err := q.ProviderSubscriptionSessions(ctx, event.Provider, caller.SPIFFEID, event.SubscriptionIDs)
+		if err != nil {
 			return err
 		}
 		mailboxes := make(map[string]*Mailbox, len(sessions))
 		for _, sessionID := range sessions {
-			mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
+			mailbox, err := lockMailbox(ctx, q, sessionID, caller)
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
@@ -72,7 +66,7 @@ func (s *Store) DeliverProviderObservation(ctx context.Context, event MailboxEve
 			}
 			mailboxes[sessionID] = mailbox
 		}
-		matches, err := providerMatches(ctx, tx, event, caller, sessions, mailboxes, byID)
+		matches, err := providerMatches(ctx, q, event, caller, sessions, mailboxes, byID)
 		if err != nil {
 			return err
 		}
@@ -83,7 +77,7 @@ func (s *Store) DeliverProviderObservation(ctx context.Context, event MailboxEve
 			}
 			delivery := event
 			delivery.SubscriptionIDs = ids
-			entry, err := appendMailboxEvent(ctx, tx, mailboxes[sessionID], delivery)
+			entry, err := appendMailboxEvent(ctx, tx, q, mailboxes[sessionID], delivery)
 			if err != nil {
 				return err
 			}
@@ -102,41 +96,31 @@ func (s *Store) DeliverProviderObservation(ctx context.Context, event MailboxEve
 
 // Use one eligibility timestamp after taking the locks. A committed match remains a
 // successful replay even after cancellation or close. appendMailboxEvent checks its bytes.
-func providerMatches(ctx context.Context, tx *sql.Tx, event MailboxEvent, caller ServiceCaller, sessions pq.StringArray,
+func providerMatches(ctx context.Context, q *sqlcdb.Queries, event MailboxEvent, caller ServiceCaller, sessions []string,
 	mailboxes map[string]*Mailbox, byID map[string]*dispatcherpb.ProviderDelivery,
 ) (map[string][]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT w.subscription_id, w.session_id, w.cancelled_at IS NOT NULL,
-		w.expires_at <= statement_timestamp(), w.accepted, w.decision_cursor, d.cursor,
-		COALESCE(w.subscription_id::text = ANY(d.subscription_ids), false)
-		FROM mailbox_subscription w LEFT JOIN mailbox_delivery d ON d.session_id = w.session_id
-		  AND d.kind = $5 AND d.provider = w.provider AND d.source_event_key = $4
-		WHERE w.provider = $1 AND w.provider_spiffe_id = $2 AND w.subscription_id = ANY($3::uuid[])
-		  AND w.session_id = ANY($6::varchar[]) FOR UPDATE OF w`,
-		event.Provider, caller.SPIFFEID, pq.Array(event.SubscriptionIDs), event.SourceEventKey, mailboxEventKind, sessions)
+	rows, err := q.LockProviderMatches(ctx, sqlcdb.LockProviderMatchesParams{
+		Kind: mailboxEventKind, SourceEventKey: event.SourceEventKey, Provider: event.Provider,
+		ProviderSpiffeID: caller.SPIFFEID, SubscriptionIds: event.SubscriptionIDs, SessionIds: sessions,
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	matches := make(map[string][]string)
-	for rows.Next() {
-		var id, sessionID string
-		var cancelled, expired, delivered bool
-		var accepted sql.NullBool
-		var decision, cursor sql.NullInt64
-		if err := rows.Scan(&id, &sessionID, &cancelled, &expired, &accepted, &decision, &cursor, &delivered); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		id, sessionID := row.SubscriptionID, row.SessionID
+		accepted, decision, cursor := row.Accepted, row.DecisionCursor, row.Cursor
 		mailbox := mailboxes[sessionID]
 		if mailbox == nil {
 			continue
 		}
 		result := byID[id]
 		switch {
-		case delivered && accepted.Bool && cursor.Int64 > decision.Int64:
+		case row.Delivered && accepted.Bool && cursor.Int64 > decision.Int64:
 			matches[sessionID] = append(matches[sessionID], id)
-		case cancelled || mailbox.Closed:
+		case row.Cancelled || mailbox.Closed:
 			result.Outcome = dispatcherpb.ProviderDelivery_OUTCOME_CANCELLED
-		case expired:
+		case row.Expired:
 			result.Outcome = dispatcherpb.ProviderDelivery_OUTCOME_EXPIRED
 		case !accepted.Valid:
 			result.Outcome = dispatcherpb.ProviderDelivery_OUTCOME_PENDING
@@ -148,54 +132,31 @@ func providerMatches(ctx context.Context, tx *sql.Tx, event MailboxEvent, caller
 			matches[sessionID] = append(matches[sessionID], id)
 		}
 	}
-	return matches, rows.Err()
+	return matches, nil
 }
 
 // ReportProviderStatus writes only while the reporter still owns this watch.
 // Health changes must not invalidate the owner's optimistic renewal version.
 func (s *Store) ReportProviderStatus(ctx context.Context, id uuid.UUID, caller ServiceCaller, data []byte) error {
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		var session string
-		err := tx.QueryRowContext(ctx, `SELECT session_id FROM mailbox_subscription WHERE subscription_id=$1 AND provider_spiffe_id=$2
- AND accepted AND cancelled_at IS NULL AND expires_at>statement_timestamp() FOR SHARE`, id, caller.SPIFFEID).Scan(&session)
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		session, err := q.LockActiveProviderSubscription(ctx, id.String(), caller.SPIFFEID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO subscription_provider_status AS p VALUES ($1,$2,$3)
- ON CONFLICT(subscription_id) DO UPDATE SET diagnostics=excluded.diagnostics,provider_spiffe_id=excluded.provider_spiffe_id
- WHERE (p.diagnostics,p.provider_spiffe_id) IS DISTINCT FROM (excluded.diagnostics,excluded.provider_spiffe_id)`, id, caller.SPIFFEID, data)
-		if err != nil {
+		n, err := q.UpsertProviderStatus(ctx, id.String(), caller.SPIFFEID, data)
+		if err != nil || n == 0 {
 			return err
 		}
-		if n, err := result.RowsAffected(); err != nil || n == 0 {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "SELECT pg_notify($1,$2)", MailboxNotifyChannel, session)
-		return err
+		return postgres.Notify(ctx, tx, MailboxNotifyChannel, session)
 	})
 }
 
 func (s *Store) ProviderStatuses(ctx context.Context, session string, caller Caller) ([][]byte, error) {
-	scope, args := OwnerScope(caller, "s.", 2)
-	rows, err := s.DB.QueryContext(ctx, `SELECT p.diagnostics FROM subscription_provider_status p
- JOIN mailbox_subscription w USING(subscription_id,provider_spiffe_id)
- JOIN session s USING(session_id)
- WHERE session_id=$1 AND w.accepted AND w.cancelled_at IS NULL AND w.expires_at>statement_timestamp()
- AND `+scope+` ORDER BY p.subscription_id`, append([]any{session}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var data [][]byte
-	for rows.Next() {
-		var b []byte
-		if err := rows.Scan(&b); err != nil {
-			return nil, err
-		}
-		data = append(data, b)
-	}
-	return data, rows.Err()
+	scope := ScopeOf(caller)
+	return s.q.ProviderStatusesForCaller(ctx, sqlcdb.ProviderStatusesForCallerParams{
+		SessionID: session, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+	})
 }

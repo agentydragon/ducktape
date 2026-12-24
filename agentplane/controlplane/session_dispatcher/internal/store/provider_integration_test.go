@@ -28,7 +28,7 @@ func TestProviderDeliveryRechecksAfterWaitingForCancellation(t *testing.T) {
 	}
 	defer gate.Rollback()
 	gatePID := postgres.BackendPID(t, ctx, gate)
-	if err := sessionLock(ctx, gate, session); err != nil {
+	if err := sessionLock(ctx, s.q.WithTx(gate), session); err != nil {
 		t.Fatal(err)
 	}
 	appender, pid := connectStore(t, ctx, url)

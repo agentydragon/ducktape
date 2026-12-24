@@ -94,7 +94,7 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 			}
 			defer gate.Rollback()
 			gatePID := postgres.BackendPID(t, ctx, gate)
-			if err := sessionLock(ctx, gate, head.SessionID); err != nil {
+			if err := sessionLock(ctx, store.q.WithTx(gate), head.SessionID); err != nil {
 				t.Fatal(err)
 			}
 

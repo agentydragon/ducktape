@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/google/uuid"
 )
@@ -64,40 +65,21 @@ func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, deb
 		return time.Time{}, err
 	}
 	// The deletion fence refuses a notice to a deleted environment, so its entries stay unannounced.
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.session_id, min(e.created_at), max(e.created_at)
-		FROM session_mailbox m JOIN mailbox_entry e ON e.session_id = m.session_id AND e.cursor > greatest(m.covered, m.acknowledged)
-		JOIN session s ON s.session_id = m.session_id AND s.closed_at IS NULL AND s.environment_deleted_at IS NULL
-		GROUP BY m.session_id ORDER BY min(e.created_at) LIMIT 1000`)
+	candidates, err := s.q.MailboxesWithUnannouncedEntries(ctx)
 	if err != nil {
-		return time.Time{}, err
-	}
-	type candidate struct {
-		sessionID      string
-		oldest, newest time.Time
-	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.sessionID, &c.oldest, &c.newest); err != nil {
-			rows.Close()
-			return time.Time{}, err
-		}
-		candidates = append(candidates, c)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return time.Time{}, err
 	}
 	var next time.Time
 	var failures []error
 	for _, c := range candidates {
-		if due := debounce.due(c.oldest, c.newest); due.After(now) {
+		if due := debounce.due(c.Oldest, c.Newest); due.After(now) {
 			if next.IsZero() || due.Before(next) {
 				next = due
 			}
 			continue
 		}
-		if err := s.prepareMailboxNotice(ctx, c.sessionID, caller); err != nil {
-			failures = append(failures, fmt.Errorf("session %s: %w", c.sessionID, err))
+		if err := s.prepareMailboxNotice(ctx, c.SessionID, caller); err != nil {
+			failures = append(failures, fmt.Errorf("session %s: %w", c.SessionID, err))
 		}
 	}
 	return next, errors.Join(failures...)
@@ -106,38 +88,37 @@ func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, deb
 // prepareMailboxNotice names every unannounced entry in one notice, unless the mailbox's previous notice
 // is still being delivered or the Session acknowledged the entries meanwhile.
 func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, caller Caller) error {
-	var sandboxName, sandboxUID string
-	if err := s.DB.QueryRowContext(ctx, "SELECT sandbox_name, sandbox_uid::text FROM session WHERE session_id = $1", sessionID).
-		Scan(&sandboxName, &sandboxUID); err != nil {
+	address, err := s.q.SessionPlacement(ctx, sessionID)
+	if err != nil {
 		return err
 	}
-	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID, s.SharedEnvironments); err != nil {
+	sandboxName, sandboxUID := address.SandboxName, address.SandboxUID
+	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := lockLiveSandbox(ctx, q, sandboxUID, s.SharedEnvironments); err != nil {
 			return err
 		}
-		if err := sessionLock(ctx, tx, sessionID); err != nil {
+		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err
 		}
 		// A closed Session is told about its entries once it reopens.
-		var closed bool
-		if err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1", sessionID).Scan(&closed); err != nil || closed {
+		if closed, err := q.SessionClosed(ctx, sessionID); err != nil || closed {
 			return err
 		}
-		var mailboxID uuid.UUID
-		var last, covered, acknowledged int64
-		var noticeCommand sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT mailbox_id, last_cursor, covered, acknowledged, notice_command_id
-			FROM session_mailbox WHERE session_id = $1 FOR UPDATE`, sessionID).
-			Scan(&mailboxID, &last, &covered, &acknowledged, &noticeCommand); err != nil {
+		mailbox, err := q.LockSessionMailbox(ctx, sessionID)
+		if err != nil {
 			return err
 		}
+		mailboxID, err := uuid.Parse(mailbox.MailboxID)
+		if err != nil {
+			return err
+		}
+		last, covered, acknowledged := mailbox.LastCursor, mailbox.Covered, mailbox.Acknowledged
 		if max(covered, acknowledged) >= last {
 			return nil
 		}
-		if noticeCommand.Valid {
-			var state sql.NullInt32
-			err := tx.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id = $1", noticeCommand.String).Scan(&state)
-			if err == nil && !terminal(state.Int32) {
+		if mailbox.NoticeCommandID.Valid {
+			state, err := q.DispatchState(ctx, mailbox.NoticeCommandID.String)
+			if err == nil && !terminal(state) {
 				return nil
 			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -159,12 +140,10 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 		if err != nil {
 			return err
 		}
-		if _, err := s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller); err != nil {
+		if _, err := s.enqueueLocked(ctx, tx, q, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE session_mailbox SET covered = $2, notice_command_id = $3, notice_through = $2
-			WHERE session_id = $1`, sessionID, last, command.GetCommandId())
-		return err
+		return q.RecordMailboxNotice(ctx, last, command.GetCommandId(), sessionID)
 	})
 }
 
@@ -181,23 +160,17 @@ type MailboxNotice struct {
 
 // LatestMailboxNotice returns the mailbox's latest notice, or nil before the first.
 func (s *Store) LatestMailboxNotice(ctx context.Context, sessionID string) (*MailboxNotice, error) {
-	var notice MailboxNotice
-	var state sql.NullInt32
-	var reason sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT m.notice_command_id, m.notice_through, d.state_value, d.reason
-		FROM session_mailbox m LEFT JOIN dispatch d ON d.command_id = m.notice_command_id
-		WHERE m.session_id = $1 AND m.notice_command_id IS NOT NULL`, sessionID).Scan(&notice.CommandID, &notice.ThroughCursor, &state, &reason)
+	row, err := s.q.LatestMailboxNotice(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	notice.State = state.Int32
-	if reason.Valid {
-		notice.Reason = &reason.String
-	}
-	return &notice, nil
+	return &MailboxNotice{
+		CommandID: row.NoticeCommandID, ThroughCursor: row.NoticeThrough, State: row.StateValue.Int32,
+		Reason: optionalString(row.Reason),
+	}, nil
 }
 
 // NoticeWait is why the next inbox notice has not been sent.
@@ -244,12 +217,11 @@ func (s *Store) GetMailboxStatus(ctx context.Context, sessionID string, now time
 	if status.Unannounced == 0 {
 		return status, nil
 	}
-	var oldest, newest time.Time
-	if err := s.DB.QueryRowContext(ctx, `SELECT min(created_at), max(created_at) FROM mailbox_entry
-		WHERE session_id = $1 AND cursor > $2`, sessionID, max(mailbox.Covered, mailbox.Acknowledged)).Scan(&oldest, &newest); err != nil {
+	times, err := s.q.UnannouncedEntryTimes(ctx, sessionID, max(mailbox.Covered, mailbox.Acknowledged))
+	if err != nil {
 		return nil, err
 	}
-	due := debounce.due(oldest, newest).UTC()
+	due := debounce.due(times.Oldest, times.Newest).UTC()
 	status.NoticeDueAt = &due
 	switch {
 	case notice != nil && !terminal(notice.State):

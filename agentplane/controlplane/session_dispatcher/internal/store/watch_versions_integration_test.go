@@ -50,7 +50,7 @@ func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
 	for {
 		var waiting bool
 		if err := store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-			WHERE datname=current_database() AND query='LOCK TABLE dispatch, dispatch_tombstone IN SHARE MODE'
+			WHERE datname=current_database() AND query LIKE '-- name: LockDispatchVersions %'
 			AND $1=ANY(pg_blocking_pids(pid)))`, lowPID).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	for {
 		var waiting bool
 		if err := store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-			WHERE datname=current_database() AND query LIKE 'WITH changes AS (%'
+			WHERE datname=current_database() AND query LIKE '-- name: DispatchChangesForSession %'
 			AND $1=ANY(pg_blocking_pids(pid)))`, barrierPID).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}

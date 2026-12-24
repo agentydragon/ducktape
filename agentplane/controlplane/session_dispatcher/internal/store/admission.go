@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 )
@@ -48,42 +49,55 @@ const (
 	unarchiveSession
 )
 
-// assignments reads the locked Session. Return no assignments for a retry:
-// even an identical UPDATE advances the Session watch version.
-func (change admissionChange) assignments(current *Session) (string, error) {
+// changes reads the locked Session. A retry changes nothing: even an identical UPDATE advances the
+// Session watch version.
+func (change admissionChange) changes(current *Session) (bool, error) {
 	switch change {
 	case closeSession:
-		if current.ClosedAt != nil {
-			return "", nil
-		}
-		return "closed_at=now()", nil
+		return current.ClosedAt == nil, nil
 	case reopenSession:
 		if current.EnvironmentDeletedAt != nil {
-			return "", ErrSandboxDeleted
+			return false, ErrSandboxDeleted
 		}
 		if current.ArchivedAt != nil {
-			return "", ErrSessionArchived
+			return false, ErrSessionArchived
 		}
-		if current.ClosedAt == nil {
-			return "", nil
-		}
-		return "closed_at=NULL", nil
+		return current.ClosedAt != nil, nil
 	case archiveSession:
-		if current.ArchivedAt != nil {
-			return "", nil
-		}
-		return "archived_at=now(),closed_at=COALESCE(closed_at,now())", nil
+		return current.ArchivedAt == nil, nil
 	case unarchiveSession:
-		if current.ArchivedAt == nil {
-			return "", nil
-		}
-		return "archived_at=NULL", nil
+		return current.ArchivedAt != nil, nil
 	default:
-		return "", errors.New("unknown Session admission change")
+		return false, errors.New("unknown Session admission change")
 	}
 }
 
-func (change admissionChange) updateQueue(ctx context.Context, tx *sql.Tx, sessionID string) error {
+func (change admissionChange) update(ctx context.Context, q *sqlcdb.Queries, sessionID string) (*Session, error) {
+	var row sqlcdb.CloseSessionAdmissionRow
+	var err error
+	switch change {
+	case closeSession:
+		row, err = q.CloseSessionAdmission(ctx, sessionID)
+	case reopenSession:
+		var reopened sqlcdb.ReopenSessionAdmissionRow
+		reopened, err = q.ReopenSessionAdmission(ctx, sessionID)
+		row = sqlcdb.CloseSessionAdmissionRow(reopened)
+	case archiveSession:
+		var archived sqlcdb.ArchiveSessionRow
+		archived, err = q.ArchiveSession(ctx, sessionID)
+		row = sqlcdb.CloseSessionAdmissionRow(archived)
+	case unarchiveSession:
+		var unarchived sqlcdb.UnarchiveSessionRow
+		unarchived, err = q.UnarchiveSession(ctx, sessionID)
+		row = sqlcdb.CloseSessionAdmissionRow(unarchived)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sessionFrom(sqlcdb.GetSessionRow(row))
+}
+
+func (change admissionChange) updateQueue(ctx context.Context, q *sqlcdb.Queries, sessionID string) error {
 	if change == unarchiveSession {
 		return nil
 	}
@@ -92,58 +106,51 @@ func (change admissionChange) updateQueue(ctx context.Context, tx *sql.Tx, sessi
 		return err
 	}
 	if change == reopenSession {
-		_, err = tx.ExecContext(ctx, "UPDATE dispatch SET delivery_blocker=NULL,updated_at=now() WHERE session_id=$1 AND state_value=$2 AND delivery_blocker=$3",
-			sessionID, QueueState, blocker)
-	} else {
-		_, err = tx.ExecContext(ctx, "UPDATE dispatch SET delivery_blocker=$2,updated_at=now() WHERE session_id=$1 AND state_value=$3",
-			sessionID, blocker, QueueState)
+		return q.ReleaseClosedQueue(ctx, sessionID, int32(QueueState), blocker)
 	}
-	return err
+	return q.HoldQueue(ctx, blocker, sessionID, int32(QueueState))
 }
 
 // setAdmission runs change under the Session lock, so it is ordered with every command enqueue, and wakes
 // the delivery and notice workers when it changed something.
 func (s *Store) setAdmission(ctx context.Context, sessionID string, caller Caller, change admissionChange) (*Session, error) {
 	var result *Session
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := sessionLock(ctx, tx, sessionID); err != nil {
+	err := s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err
 		}
-		query, arguments := sessionForCaller(sessionID, caller)
-		current, err := scanSession(tx.QueryRowContext(ctx, query+" FOR UPDATE", arguments...))
+		current, err := lockSessionForCaller(ctx, q, sessionID, caller)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		assignments, err := change.assignments(current)
+		changed, err := change.changes(current)
 		if err != nil {
 			return err
 		}
-		if assignments == "" {
+		if !changed {
 			result = current
 			return nil
 		}
 		if current.ClosedAt == nil && (change == closeSession || change == archiveSession) {
 			// Closing would release the Identity while a restore may already be running.
-			var transferring bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM session_handoff WHERE session_id=$1 AND completed_at IS NULL)", sessionID).Scan(&transferring); err != nil {
+			transferring, err := q.SessionHandoffInProgress(ctx, sessionID)
+			if err != nil {
 				return err
 			}
 			if transferring {
 				return ErrHandoff
 			}
-			if err := cancelWatches(ctx, tx, sessionID, caller); err != nil {
+			if err := cancelWatches(ctx, tx, q, sessionID, caller); err != nil {
 				return err
 			}
 		}
-		update := "UPDATE session SET " + assignments + ",updated_at=now() WHERE session_id=$1 RETURNING " + sessionColumns
-		result, err = scanSession(tx.QueryRowContext(ctx, update, sessionID))
-		if err != nil {
+		if result, err = change.update(ctx, q, sessionID); err != nil {
 			return err
 		}
-		if err := change.updateQueue(ctx, tx, sessionID); err != nil {
+		if err := change.updateQueue(ctx, q, sessionID); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, sessionID); err != nil {

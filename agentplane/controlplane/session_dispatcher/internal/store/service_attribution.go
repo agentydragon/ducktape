@@ -3,9 +3,11 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/google/uuid"
 )
 
 // ServiceCaller is an exact, method-admitted component. It carries no Kubernetes account.
@@ -44,34 +46,66 @@ func validateServiceAttribution(a *ServiceAttribution) error {
 	return nil
 }
 
-// attributionValues follows the workload, then service column order in both INSERTs.
-func attributionValues(recorded Attribution) []any {
-	values := identityAttributionValues(recorded)
-	a, ok := recorded.(*ServiceAttribution)
-	if !ok {
-		return append(values, nil, nil, nil, nil, nil)
-	}
-	if a.Identity == nil {
-		return append(values, a.ActorSPIFFEID, nil, nil, nil, nil)
-	}
-	return append(values, a.ActorSPIFFEID, a.Identity.Name, a.Identity.Uid, a.Action.RequestID, a.Action.ExecutionID)
+// recordedAttribution is the attribution columns a Session or Dispatch row records.
+type recordedAttribution struct {
+	identityName, identityUID, podName, podUID sql.NullString
+	service                                    serviceProof
 }
 
+func attributionColumns(recorded Attribution) (recordedAttribution, error) {
+	var columns recordedAttribution
+	switch a := recorded.(type) {
+	case *IdentityAttribution:
+		columns.identityName = sql.NullString{String: a.Identity.GetName(), Valid: true}
+		columns.identityUID = sql.NullString{String: a.Identity.GetUid(), Valid: true}
+		if a.Pod != nil {
+			columns.podName = sql.NullString{String: a.Pod.Name, Valid: true}
+			columns.podUID = sql.NullString{String: a.Pod.UID, Valid: true}
+		}
+	case *ServiceAttribution:
+		columns.service.actor = &a.ActorSPIFFEID
+		if a.Identity != nil {
+			var err error
+			columns.service.name = &a.Identity.Name
+			if columns.service.uid, err = parseUUID(a.Identity.Uid); err != nil {
+				return columns, err
+			}
+			if columns.service.requestID, err = parseUUID(a.Action.RequestID); err != nil {
+				return columns, err
+			}
+			if columns.service.executionID, err = parseUUID(a.Action.ExecutionID); err != nil {
+				return columns, err
+			}
+		}
+	}
+	return columns, nil
+}
+
+func parseUUID(s string) (*uuid.UUID, error) {
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return nil, fmt.Errorf("parse UUID %q: %w", s, err)
+	}
+	return &id, nil
+}
+
+// serviceProof is the service actor columns of a row, nil when NULL.
 type serviceProof struct {
-	actor, name, uid, requestID, executionID sql.NullString
+	actor, name                 *string
+	uid, requestID, executionID *uuid.UUID
 }
 
 func (p serviceProof) attribution(existing Attribution) (Attribution, error) {
-	if !p.actor.Valid {
+	if p.actor == nil {
 		return existing, nil
 	}
 	if existing != nil {
 		return nil, errors.New("service actor and workload attribution cannot coexist")
 	}
-	a := &ServiceAttribution{ActorSPIFFEID: p.actor.String}
-	if p.name.Valid {
-		a.Identity = &identitypb.Identity{Name: p.name.String, Uid: p.uid.String}
-		a.Action = &ActionCorrelation{RequestID: p.requestID.String, ExecutionID: p.executionID.String}
+	a := &ServiceAttribution{ActorSPIFFEID: *p.actor}
+	if p.name != nil {
+		a.Identity = &identitypb.Identity{Name: *p.name, Uid: uuidText(p.uid)}
+		a.Action = &ActionCorrelation{RequestID: uuidText(p.requestID), ExecutionID: uuidText(p.executionID)}
 	}
 	if err := validateServiceAttribution(a); err != nil {
 		return nil, err

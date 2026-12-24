@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/lib/pq"
 )
 
@@ -22,18 +23,19 @@ func threadIDConflict(err error) bool {
 }
 
 func (s *Store) SetHistoricalThreadArchived(ctx context.Context, id string, archived bool) (*HistoricalThread, error) {
-	thread := HistoricalThread{SessionID: id}
-	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := sessionLock(ctx, tx, id); err != nil {
+	var thread sqlcdb.HistoricalThread
+	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
+		if err := sessionLock(ctx, q, id); err != nil {
 			return err
 		}
-		err := tx.QueryRowContext(ctx, "SELECT archived, version FROM historical_thread WHERE session_id=$1", id).Scan(&thread.Archived, &thread.Version)
+		var err error
+		thread, err = q.GetHistoricalThread(ctx, id)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			if !archived {
 				return ErrNotFound
 			}
-			err = tx.QueryRowContext(ctx, "INSERT INTO historical_thread (session_id, archived) VALUES ($1, true) RETURNING archived, version", id).Scan(&thread.Archived, &thread.Version)
+			thread, err = q.InsertArchivedHistoricalThread(ctx, id)
 			if threadIDConflict(err) {
 				return ErrThreadIDInUse
 			}
@@ -41,36 +43,36 @@ func (s *Store) SetHistoricalThreadArchived(ctx context.Context, id string, arch
 		case err != nil || thread.Archived == archived:
 			return err
 		default:
-			return tx.QueryRowContext(ctx, "UPDATE historical_thread SET archived=$2 WHERE session_id=$1 RETURNING archived, version", id, archived).Scan(&thread.Archived, &thread.Version)
+			thread, err = q.SetHistoricalThreadArchived(ctx, id, archived)
+			return err
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &thread, nil
+	return &HistoricalThread{SessionID: thread.SessionID, Archived: thread.Archived, Version: thread.Version}, nil
 }
 
 func (s *Store) ListHistoricalThreads(ctx context.Context, after string, limit int) ([]HistoricalThread, error) {
-	return s.historicalThreads(ctx, "SELECT session_id, archived, version FROM historical_thread WHERE session_id > $1 ORDER BY session_id LIMIT $2", after, limit)
+	return historicalThreads(s.q.ListHistoricalThreads(ctx, after, int32(limit)))
 }
 
 func (s *Store) HistoricalThreadsAfter(ctx context.Context, version int64) ([]HistoricalThread, error) {
-	return s.historicalThreads(ctx, "SELECT session_id, archived, version FROM historical_thread WHERE version > $1 ORDER BY version LIMIT 100", version)
+	return historicalThreads(s.q.HistoricalThreadsAfter(ctx, version))
 }
 
-func (s *Store) historicalThreads(ctx context.Context, query string, args ...any) ([]HistoricalThread, error) {
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+// HistoricalThreadWatchVersion is the highest historical thread version a watch may report.
+func (s *Store) HistoricalThreadWatchVersion(ctx context.Context) (int64, error) {
+	return s.q.HistoricalThreadWatchVersion(ctx)
+}
+
+func historicalThreads(rows []sqlcdb.HistoricalThread, err error) ([]HistoricalThread, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var threads []HistoricalThread
-	for rows.Next() {
-		var thread HistoricalThread
-		if err := rows.Scan(&thread.SessionID, &thread.Archived, &thread.Version); err != nil {
-			return nil, err
-		}
-		threads = append(threads, thread)
+	for _, row := range rows {
+		threads = append(threads, HistoricalThread{SessionID: row.SessionID, Archived: row.Archived, Version: row.Version})
 	}
-	return threads, rows.Err()
+	return threads, nil
 }

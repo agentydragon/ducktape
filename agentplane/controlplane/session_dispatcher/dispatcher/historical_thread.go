@@ -96,10 +96,10 @@ func (s *Service) WatchHistoricalThreads(request *dispatcherpb.WatchHistoricalTh
 		return err
 	}
 	watch := currentRecordWatch[store.HistoricalThread, dispatcherpb.WatchHistoricalThreadsResponse]{
-		key:          "historical_threads",
-		digest:       resumetoken.Digest([]byte("historical_threads:app")),
-		counterQuery: "SELECT version FROM historical_thread_watch_version WHERE singleton",
-		rows:         s.Store.HistoricalThreadsAfter,
+		key:         "historical_threads",
+		digest:      resumetoken.Digest([]byte("historical_threads:app")),
+		highVersion: s.Store.HistoricalThreadWatchVersion,
+		rows:        s.Store.HistoricalThreadsAfter,
 		rowFrame: func(row store.HistoricalThread) (*dispatcherpb.WatchHistoricalThreadsResponse, int64, error) {
 			return &dispatcherpb.WatchHistoricalThreadsResponse{Frame: &dispatcherpb.WatchHistoricalThreadsResponse_Thread{Thread: describeHistoricalThread(row)}}, row.Version, nil
 		},
