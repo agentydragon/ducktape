@@ -909,49 +909,108 @@ func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCurs
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readWindows(ctx, sessionID, limit, kinds, func(_ *sql.Tx, last uint64) ([]cursorWindow, error) {
+	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, kinds: kinds}, afterWindow(afterCursor))
+}
+
+// afterWindow selects every cursor after afterCursor.
+func afterWindow(afterCursor uint64) func(*sql.Tx, uint64) ([]cursorWindow, error) {
+	return func(_ *sql.Tx, last uint64) ([]cursorWindow, error) {
 		if afterCursor > last {
 			return nil, invalid("cursor beyond stored prefix")
 		}
 		return []cursorWindow{{first: afterCursor + 1, last: last}}, nil
-	})
+	}
 }
 
 // ReadSelectedPage reads the window a ReadSessionEvents request selects.
 func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
-	limit, kinds := int(request.GetLimit()), request.GetKinds()
+	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), skipSuperseded: request.GetView().GetSkipSupersededDeltas()}
 	switch selected := request.GetSelect().(type) {
 	case nil:
-		return s.ReadPageKinds(ctx, sessionID, 0, limit, kinds)
+		return s.readWindows(ctx, sessionID, page, afterWindow(0))
 	case *historypb.ReadSessionEventsRequest_AfterCursor:
-		return s.ReadPageKinds(ctx, sessionID, selected.AfterCursor, limit, kinds)
+		return s.readWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
 	case *historypb.ReadSessionEventsRequest_BeforeCursor:
-		return s.readWindows(ctx, sessionID, limit, kinds, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			before := selected.BeforeCursor
-			if before == 0 || before > last+1 {
-				return nil, invalid("cursor beyond stored prefix")
-			}
-			references, err := eventReferences(ctx, tx, sessionID, 0, before-1, kinds, limit, true)
-			if err != nil {
-				return nil, err
-			}
-			first := uint64(1)
-			if len(references) == limit {
-				first = references[len(references)-1].cursor
-			}
-			return []cursorWindow{{first: first, last: before - 1}}, nil
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return beforeWindow(ctx, tx, sessionID, last, selected.BeforeCursor, page)
 		})
 	case *historypb.ReadSessionEventsRequest_Turns:
-		return s.readWindows(ctx, sessionID, limit, kinds, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return turnWindows(ctx, tx, sessionID, last, selected.Turns.GetTurnIds())
 		})
 	case *historypb.ReadSessionEventsRequest_Items:
-		return s.readWindows(ctx, sessionID, limit, kinds, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			return itemWindows(ctx, tx, sessionID, last, selected.Items, kinds)
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return itemWindows(ctx, tx, sessionID, last, selected.Items, page.kinds)
 		})
 	default:
 		return nil, invalid("history page selection")
 	}
+}
+
+// pageRequest is what a page read applies in every window.
+type pageRequest struct {
+	limit          int
+	kinds          []historypb.EventKind
+	skipSuperseded bool
+}
+
+// requests reports whether the request's kinds select the entry.
+func (r pageRequest) requests(entry *eventlogpb.EventEntry) bool {
+	return len(r.kinds) == 0 || slices.Contains(r.kinds, historypb.EventKind(observationNumber(entry)))
+}
+
+// beforeWindow is the window holding the newest limit entries below before that the request keeps.
+func beforeWindow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last, before uint64, page pageRequest) ([]cursorWindow, error) {
+	if before == 0 || before > last+1 {
+		return nil, invalid("cursor beyond stored prefix")
+	}
+	if !page.skipSuperseded {
+		references, err := eventReferences(ctx, tx, sessionID, 0, before-1, page.kinds, page.limit, true)
+		if err != nil {
+			return nil, err
+		}
+		first := uint64(1)
+		if len(references) == page.limit {
+			first = references[len(references)-1].cursor
+		}
+		return []cursorWindow{{first: first, last: before - 1}}, nil
+	}
+	// Walking back meets each completion before the deltas it supersedes, so one pass decides both.
+	scanKinds := page.kinds
+	if len(scanKinds) > 0 {
+		scanKinds = append(slices.Clone(scanKinds), completionKinds...)
+	}
+	known := newSupersession(tx, sessionID, before-1)
+	var kept []*eventlogpb.EventEntry
+	batch := max(page.limit, windowScanPage)
+	for upper := before - 1; upper > 0 && len(kept) < page.limit; {
+		references, err := eventReferences(ctx, tx, sessionID, 0, upper, scanKinds, batch, true)
+		if err != nil {
+			return nil, err
+		}
+		entries, err := loadEntries(ctx, tx, sessionID, references)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			known.record(entry)
+			if page.requests(entry) && !known.superseded(entry) {
+				if kept = append(kept, entry); len(kept) == page.limit {
+					break
+				}
+			}
+		}
+		if len(references) < batch {
+			break
+		}
+		upper = references[len(references)-1].cursor - 1
+	}
+	slices.Reverse(kept)
+	first := uint64(1)
+	if len(kept) == page.limit {
+		first = kept[0].GetCursor()
+	}
+	return []cursorWindow{{first: first, last: before - 1, read: kept}}, nil
 }
 
 // cursorWindow is an inclusive range of cursors a page reads; first > last is empty.
@@ -961,21 +1020,32 @@ type cursorWindow struct {
 	kinds []historypb.EventKind
 	// items keeps only these items' entries when set.
 	items itemSelection
+	// read, when set, holds the window's whole page, already read and filtered.
+	read []*eventlogpb.EventEntry
 }
 
 // windowScanPage bounds the references read at once from a window whose entries are filtered after loading.
 const windowScanPage = 256
 
 // windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
-func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, kinds []historypb.EventKind, limit int) ([]*eventlogpb.EventEntry, bool, error) {
+func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int) ([]*eventlogpb.EventEntry, bool, error) {
+	if window.read != nil {
+		return window.read, false, nil
+	}
+	kinds := page.kinds
 	if window.kinds != nil {
 		kinds = window.kinds
+	}
+	filtered := window.items != nil || page.skipSuperseded
+	var superseded *supersession
+	if page.skipSuperseded {
+		superseded = newSupersession(tx, sessionID, window.last)
 	}
 	var entries []*eventlogpb.EventEntry
 	for after := window.first - 1; ; {
 		// One reference past the page tells a cut page from one that holds the rest of the window.
 		batch := limit - len(entries) + 1
-		if window.items != nil {
+		if filtered {
 			batch = max(batch, windowScanPage)
 		}
 		references, err := eventReferences(ctx, tx, sessionID, after, window.last, kinds, batch, false)
@@ -983,23 +1053,28 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 			return nil, false, err
 		}
 		more := len(references) == batch
-		if window.items == nil && more {
+		if !filtered && more {
 			references = references[:limit]
 		}
 		loaded, err := loadEntries(ctx, tx, sessionID, references)
 		if err != nil {
 			return nil, false, err
 		}
-		for _, entry := range loaded {
-			if window.items != nil && !window.items.keeps(entry) {
-				continue
+		if window.items != nil {
+			loaded = slices.DeleteFunc(loaded, func(entry *eventlogpb.EventEntry) bool { return !window.items.keeps(entry) })
+		}
+		if superseded != nil {
+			if loaded, err = superseded.drop(ctx, loaded); err != nil {
+				return nil, false, err
 			}
+		}
+		for _, entry := range loaded {
 			if len(entries) == limit {
 				return entries, true, nil
 			}
 			entries = append(entries, entry)
 		}
-		if !more || window.items == nil {
+		if !more || !filtered {
 			return entries, more, nil
 		}
 		after = references[len(references)-1].cursor
@@ -1008,7 +1083,8 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 
 // readWindows reads up to limit matching entries across ascending, disjoint windows from one snapshot, with each
 // window's settlements and removals.
-func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, limit int, kinds []historypb.EventKind, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
+func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
+	limit, kinds := request.limit, request.kinds
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
@@ -1045,7 +1121,7 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, limit int,
 			if window.first > window.last {
 				continue
 			}
-			entries, cut, err := windowEntries(ctx, tx, sessionID, window, kinds, remaining)
+			entries, cut, err := windowEntries(ctx, tx, sessionID, window, request, remaining)
 			if err != nil {
 				return err
 			}

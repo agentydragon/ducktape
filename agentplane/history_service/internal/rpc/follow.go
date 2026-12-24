@@ -119,7 +119,7 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	sentFrame := false
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
-		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()))
+		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.request.GetView().GetSkipSupersededDeltas())
 		if err != nil {
 			err = failure(readCtx, err)
 		}

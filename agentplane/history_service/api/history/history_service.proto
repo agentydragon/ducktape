@@ -70,6 +70,16 @@ message FollowSessionRequest {
   repeated EventKind kinds = 5;
   // False ends successfully after caught_up; true ends with reconnect_required.
   bool follow = 6;
+  // Filters for a thread view. Absent sends every entry the kinds select.
+  ViewFilter view = 7;
+}
+
+message ViewFilter {
+  // Drops TextDelta, ToolArgumentsDelta and ToolOutputDelta entries of an item field whose completion
+  // (ItemCompleted, or ToolArguments for argument deltas) follows them at or before the committed
+  // tail the read sees, or a ReadSessionEvents window's end. Dropped deltas count as covered:
+  // through_cursor passes them, and they do not count toward a page's limit.
+  bool skip_superseded_deltas = 1;
 }
 
 // Event.observation's wire field numbers. Keep in sync when adding observation cases.
@@ -186,6 +196,7 @@ message ReadSessionEventsRequest {
     ItemIds items = 8;
   }
   uint32 limit = 3;
+  ViewFilter view = 5;
   // Empty reads the full journal. Otherwise limit counts matching entries only.
   // Filtered reads omit settlements and still report removed ranges across the
   // scanned window. Older servers may return all kinds.
