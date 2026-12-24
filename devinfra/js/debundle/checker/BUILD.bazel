@@ -9781,6 +9781,8 @@ lean_library(
     srcs = ["Checker/Reached/CallEffects.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_capture",
+        ":checker_nullary_writer",
         ":checker_reached_call_cut",
         ":checker_scalar_key",
         ":checker_schedule_index",

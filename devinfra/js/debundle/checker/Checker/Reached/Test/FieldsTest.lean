@@ -420,7 +420,7 @@ public def main : IO Unit := do
     "export { chosen };") [1,3]
   insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
     "record('start'); const label = 'area'; function describe() { return label; } " ++
-    "var events; function record(event) { events = (events || '') + event; } " ++
+    "var events; function record(event) { events = (events || '') + event; globalThis.seen = event; } " ++
     "export { describe, area, events };") [4,5]
   insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
     "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++

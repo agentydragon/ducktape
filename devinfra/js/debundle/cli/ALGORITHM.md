@@ -3421,6 +3421,9 @@ run as ordinary steps, so the body's shape does not matter.
 exhausted and one completed run at adjacent bounds into the exact
 threshold. A bisection proposes the bound; both runs check it.
 A work limit covers all nested calls. Exceeding it is a refusal.
+The result compares whole runs. Two calls can swap even when a caller that
+[substitutes replies](../checker/Checker/Test/MoveTest.lean) could see which
+result cell was initialized first. Such a caller needs ordered evidence.
 
 Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
 including the earlier snapshot and three uninitialized reads. Audit the
