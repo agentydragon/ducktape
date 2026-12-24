@@ -1328,3 +1328,66 @@ The log explicitly flagged lazy reads for the 10,986 MiB
 `per_layer_token_embd.weight`. A `fincore` snapshot after shutdown
 showed 54,906,880 bytes of the second file in page cache. That snapshot
 measures residency at one instant and cannot count all reads.
+
+### 01:25–01:32 · Headroom and MiMo V2.6 Distill Qwen 9B
+
+Deferred the 139,264-position resident Qwen4 screen after five minutes
+without the requested 22 GiB of combined available memory and reclaimable
+GPU pool. No server launched in this interval. This limit comes from the test harness.
+The actual minimum remains unknown.
+
+MiMo Q4_K_M ran on Nix b13676, 139,264 positions, AC performance
+mode, 27 W MMIO PL1, one slot and all 33 layers on Vulkan. Use
+`-lm dio --no-warmup --cache-ram 0 --ctx-checkpoints 4`, flash
+attention, Q4_0 K/V, 512/512 batching, no speculation and thinking
+off. Startup took 6.04 s. The separate tool call parsed and the
+result was consumed. Each timing request generated 96 tokens.
+No request was truncated.
+
+| Input | Cached |    TTFT | Decode tok/s |
+| ----: | -----: | ------: | -----------: |
+|   493 |      0 |  2.46 s |        17.17 |
+| 4,078 |      0 | 21.42 s |        16.72 |
+| 4,301 |  4,173 |  1.73 s |        16.86 |
+| 4,908 |  4,396 |  3.06 s |        16.74 |
+
+Peak GPU active memory was 8.16 GiB including the desktop, KV took
+1,224 MiB and recurrent state took 50.25 MiB. Peak host full memory
+pressure reached 2.56%. The first 4k prompt took longer than the 20 s
+working target.
+
+### 01:32–01:36 · Qwen4 with a larger expert cache and at 16k
+
+The 9 GiB cache trial kept the earlier 65,536 positions and 64-token
+decodes. At 27 W on AC, load took 14.33 s and GPU active peaked at
+13.06 GiB. First token latency improved to 4.53 s on 507 tokens and
+2.43 s on the cached +130. Generation ran at 6.08 and 14.97 tokens/s.
+Process reads grew by 4,228 and 1,912 MiB across these requests,
+including 1,600 and 594 MiB during generation. The host swap growth
+guard stopped the subsequent tool check. Disk swap was steady.
+This partial run gives no reason to favor the larger cache over
+resident experts for speed.
+
+For the next run, allow a 17.5 GiB working set plus 4 GiB spare
+based on the earlier resident measurement. Keep the runtime pressure
+limits. Use the same resident flags as above with 139,264 positions,
+765 MiB KV, 191.25 MiB indexer KV and 63.09 MiB recurrent state.
+Startup took 13.59 s. Active GPU memory peaked at 18.08 GiB including
+the desktop. Minimum available RAM was 3.47 GiB. Peak full memory
+PSI was 12.22%. Each request generated 128 tokens with thinking off.
+
+|  Input | Cached |    TTFT | Decode tok/s | MMIO PL1 |
+| -----: | -----: | ------: | -----------: | -------: |
+|  4,092 |      0 | 15.20 s |        20.68 |     27 W |
+|  4,349 |  4,219 |  1.26 s |        22.32 |     27 W |
+|  4,990 |  4,476 |  2.43 s |        22.16 |     27 W |
+| 16,381 |      0 | 64.49 s |        20.86 |  22–27 W |
+| 16,638 | 16,508 |  1.27 s |        20.86 |     22 W |
+| 17,279 | 16,765 |  3.13 s |        21.16 |     22 W |
+|  4,092 |      0 | 11.98 s |        11.58 |     22 W |
+|  4,349 |  4,219 |  1.03 s |        21.44 |     22 W |
+
+The profile held at performance on AC throughout. The firmware power
+limit changed during the 16k prompt. The repeat at 4k shows a decode
+slowdown coinciding with renewed host memory pressure. Both recovered
+on the follow-up. These observations cannot isolate a single cause.

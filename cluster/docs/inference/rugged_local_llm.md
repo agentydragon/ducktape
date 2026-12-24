@@ -23,7 +23,8 @@ OpenCode examples as individual integration checks.
 reached 21.8 tokens/s on 507 input tokens with the experts on Arc
 and the 11.52 GB embedding table read on demand. A 5 GiB expert
 cache managed 8.1 tokens/s. The resident run used 17.09 GiB of
-active GPU memory including the desktop. Both runs had thinking off.
+active GPU memory including the desktop. At [16k occupied](runs/2026-12-23_rugged_coding/README.md#01320136--qwen4-with-a-larger-expert-cache-and-at-16k)
+it ran at 20.9 tokens/s with 1.27 s to first token on a cached +130. Thinking was off.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
