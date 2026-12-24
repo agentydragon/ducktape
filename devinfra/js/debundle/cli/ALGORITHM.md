@@ -774,6 +774,14 @@ Report duplicate pins alongside other selector errors.
 snapshot of settled bindings. Replay the ready entries, settle the modified
 entities once, then revisit only the waiting entries.
 
+Before trying any candidate, [`makeRows`](../checker/Checker/Selector/Candidates.lean)
+checks every fixed and floating pattern for unresolved anchors. This applies
+both on initial generation and after replay binds the anchors. A mismatch
+can hide a later guard, so validation must precede candidate filtering.
+Whole declarations, split units and normalized windows reuse those checked
+patterns. Normalization changes only gaps. Direct calls to
+[`matchTree`](../selectors/Selector/Match.lean) still validate their input.
+
 **Exact exchange startup.** [Exchange transfer](../checker/Checker/Exchange/Transfer.lean)
 projects a family for all budgets from a machine or conditional exchange.
 [Startup](../checker/Checker/Startup/Transfer.lean) uses that same family at reference

@@ -594,7 +594,11 @@ sharing one `var` binding.
 
 **Deferred replay.** `//devinfra/js/debundle/selectors:deferred_test`
 checks a delayed dependency alongside a failed replay, ambiguous anchors
-and repeat entries. Keep the indexed/exhaustive candidate comparison.
+and repeat entries. In [`checker_selector_candidates_test`](../checker/Checker/Selector/Test/CandidatesTest.lean),
+compare indexed and exhaustive replay across whole declarations, split units
+and statement windows. Each must select only the row referencing the settled
+binding. [`match_test`](../selectors/Selector/MatchTest.lean) checks that an
+early mismatch cannot hide an unresolved anchor in a later child.
 
 Audit `ExchangePlan.family`, `ExchangePlan.checkedFor?_iff` and
 `publicationFamily_behavioral` with `operations_startup_transfer_axioms_test`.
