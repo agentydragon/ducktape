@@ -12,12 +12,17 @@ Qwen4 and MiMo passed full size and SHA-256 checks. See the [power controls](REA
 for the battery attempt and return to AC. Keep direct inference measurements separate from
 the published model evaluations.
 
-1. Prioritize Qwen4. Separate SSD access to the embedding table from
-   expert misses. Compare resident and cached experts when memory allows.
-2. Extend the resident Flint measurement beyond 16k actual input. Preserve
-   reasoning across turns and monitor memory pressure.
-3. Screen MiMo at the same prompt depths as the dense 9B models.
-4. Compare the finalists with the published evidence and direct server
+1. Qwen4 measured with resident experts and 5 and 9 GiB caches.
+   Extend the resident measurement to at least 64k actual input with
+   reasoning enabled and check prefix reuse.
+2. Flint reached 32k. Resume from its saved slot and test 64k and
+   deeper while tracking host memory pressure and decode speed.
+3. MiMo passed the direct tool check at low memory cost. Defer deeper
+   trials given the 4k latency and published results.
+4. Add [Muse Glimmer 1.5](README.md#0140--muse-glimmer-15).
+   Compare Meta's INT4 model with and without its DFlash-2 drafter.
+   Include load time, prefill, proposal acceptance and pressure.
+5. Compare the finalists with the published evidence and direct server
    timings. Keep local agent trials closed.
 
 ## What to optimize

@@ -889,18 +889,26 @@ benchmark generation and reasoning settings change the results.
 
 | Model                                                                                                                       | Terminal-Bench 4.1 | FrontierCode-AA 2.0 |
 | --------------------------------------------------------------------------------------------------------------------------- | -----------------: | ------------------: |
+| [Muse Glimmer 1.5 30B](https://artificialanalysis.ai/articles/meta-muse-glimmer-1-5)                                        |              34.8% |               26.2% |
 | [Qwen4 35B-A3B](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png)                                     |              21.2% |               16.1% |
 | [MiniCPM5 15B-A2.5B](https://cdn.sanity.io/images/6vfeftx9/articles/0188cf4902dc597d2d15aed0af750984393a62d3-2432x3428.png) |                 0% |                  3% |
 
 [Qwen credits Artificial Analysis for both scores](https://huggingface.co/Qwen/Qwen4-35B-A3B#benchmark-results).
 The [MiniCPM5 article](https://artificialanalysis.ai/articles/openbmb-s-minicpm5-15b-a2-5b-scores-the-highest-of-any-open-weights-model-under-4b-active-parameters)
-reports the other row, rounded to whole percentages. This gives Qwen4
-priority for difficult coding if it can run well on the laptop.
-[Artificial Analysis](https://artificialanalysis.ai/models/qwen4-35b-a3b)
-also reports 278k output tokens per Intelligence Index task at xhigh
-effort. MiniCPM5 averaged 84k at the time of its report. These are
-multi-step totals. Neither benchmark establishes the performance of
-a local 3-bit quant or the cost of turning thinking off.
+reports rounded scores. The December 24 review added Muse Glimmer 1.5.
+[Meta's table](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF#benchmarks)
+gives 34.9% on Terminal-Bench. Use the evaluator's 34.8% above.
+Meta also reports 74.1 vs 63.0 for Qwen4 on DeepSWE 1.1 with the
+same mini-swe-agent v2 harness and xhigh setting.
+
+Artificial Analysis reports 74.5k output tokens per Intelligence
+Index task for [Muse](https://artificialanalysis.ai/models/muse-glimmer-1-5)
+and 278k for [Qwen4](https://artificialanalysis.ai/models/qwen4-35b-a3b),
+both at xhigh. MiniCPM5 averaged 84k at the time of its report.
+These are multi-step totals across the index. They help explain why
+a dense, slower model deserves a trial. They cannot predict time to
+finish a particular edit or measure quality with local KV quantization,
+3-bit weights or thinking disabled.
 
 ### Within each publisher's harness
 
@@ -1391,3 +1399,44 @@ The profile held at performance on AC throughout. The firmware power
 limit changed during the 16k prompt. The repeat at 4k shows a decode
 slowdown coinciding with renewed host memory pressure. Both recovered
 on the follow-up. These observations cannot isolate a single cause.
+
+### 01:37 onward · Flint with a growing prompt
+
+Use the 163,840-position resident configuration with reasoning on.
+Append synthetic history to the prior conversation until roughly
+each multiple of 16,384 tokens, then add a small and a larger turn.
+Each request generates 96 tokens. Replay reasoning content and record
+first streamed output, including reasoning. Save the synthetic slot
+locally after each complete group. These tests used a temporary API
+key and a performance hold on AC.
+Set aside 16.5 GiB plus 4 GiB spare based on the 16k measurement.
+
+|  Input | Cached |    New | First token | Decode tok/s |
+| -----: | -----: | -----: | ----------: | -----------: |
+| 16,374 |      0 | 16,374 |     41.85 s |        25.89 |
+| 16,589 | 16,469 |    120 |      1.02 s |        25.97 |
+| 17,188 | 16,684 |    504 |      2.01 s |        25.71 |
+| 32,759 | 17,283 | 15,476 |     65.60 s |        20.03 |
+| 32,974 | 32,854 |    120 |      1.53 s |        21.65 |
+| 33,573 | 33,069 |    504 |      2.83 s |        21.33 |
+
+These six decodes contained only reasoning. At 01:40 the full memory
+PSI guard stopped the next extension at 27.26% with 6.30 GiB available.
+The first server took 13.09 s to load and reached 16.27 GiB GPU active.
+The next server took 18.34 s to load and restored 33,668 tokens in
+153 ms. A background download overlapped the second run.
+
+### 01:40 · Muse Glimmer 1.5
+
+Add [Meta's INT4 release](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/tree/916bf4e6737f6e99751310a7d4c569f21da516aa)
+to the candidate set after checking the [matched coding evaluations](#independent-coding-evaluations).
+The dense 30B model has 13 global layers and 39 with a sliding
+window of 2,048 tokens. Choose the publisher's quantization-aware
+INT4 checkpoint and paired DFlash-2 over a third-party conversion.
+Meta estimates a 2% average accuracy loss with INT4. That estimate
+does not cover this specific llama.cpp build or KV cache.
+
+| GGUF                                         |          Bytes | SHA-256                                                            |
+| -------------------------------------------- | -------------: | ------------------------------------------------------------------ |
+| `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`        | 15,686,273,440 | `ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91` |
+| `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` |  1,883,980,192 | `f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2` |

@@ -14,9 +14,10 @@ The installed long-context fallback is
 `RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline`.
 It has room for substantially more history than the 32k default.
 Choose models using the [published coding evaluations](runs/2026-12-23_rugged_coding/README.md#2046--published-coding-evidence).
-Qwen4 35B-A3B leads MiniCPM5 in two matching Artificial Analysis coding
-evaluations. Flint 1.1 looks promising on a different benchmark suite.
-Neither result establishes quality at UD-IQ3_XXS. Treat the local
+Muse Glimmer 1.5 leads Qwen4 35B-A3B and MiniCPM5 on the two
+shared Artificial Analysis coding benchmarks. Flint 1.1 looks promising
+on a different benchmark suite. These scores do not establish quality
+with the local weight and KV quantizations. Treat the local
 OpenCode examples as individual integration checks.
 
 [Qwen4 35B-A3B UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings)
