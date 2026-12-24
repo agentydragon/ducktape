@@ -163,14 +163,19 @@ service SessionDispatcher {
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
   // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
-  rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {
+  rpc FollowMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // CLEANUP(added 2026-12-24): Remove once the App frontend that calls FollowMailbox runs on staging.
+  // FollowMailbox under its earlier name.
+  rpc WatchMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
   // Current mailbox counters and notice delivery state, resent when they change. Operator
-  // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
+  // diagnostics: entries come from `FollowMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
   rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -846,12 +851,12 @@ message ReadMailboxResponse {
   repeated MailboxEntry entries = 2;
 }
 
-message WatchMailboxRequest {
+message FollowMailboxRequest {
   string session_id = 1;
   int64 after_cursor = 2;
 }
 
-message WatchMailboxResponse {
+message FollowMailboxResponse {
   oneof frame {
     MailboxEntry entry = 1;
     // Every entry through the cursor of the last entry frame has been sent. May repeat.
