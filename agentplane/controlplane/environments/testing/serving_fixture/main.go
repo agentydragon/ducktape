@@ -172,6 +172,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	}
 	owner := rand.Text()
 	states := sandboxcontroller.NewRuntimeStates(nil, time.Now)
+	var quiescer fixtureQuiescer
 	if target := os.Getenv("ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY"); target != "" {
 		tls := peertls.Config{
 			CAFile: os.Getenv("ENVIRONMENTS_TEST_CA"), CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY"),
@@ -184,6 +185,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 			return err
 		}
 		defer gateway.Close()
+		quiescer.gateway = gateway
 		states = sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
 			Gateway: gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
 		}, time.Now)
@@ -196,7 +198,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		Namespace: namespace, Rows: records, Templates: records, Now: time.Now,
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
 		Claims:    sandboxclaims.Disabled(), Identities: identities, Credentials: registrations,
-		RepairInterval: 2 * time.Second, States: states, Quiescer: noSessions{},
+		RepairInterval: 2 * time.Second, States: states, Quiescer: quiescer,
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
@@ -220,9 +222,17 @@ func split(value string) []string {
 	return values
 }
 
-// The envtest API server has no kubelet to start a Runtime or its Sessions.
-type noSessions struct{}
+// The envtest API server has no kubelet to start a Runtime, so a Sandbox with no accepted Runtime boot
+// has no Sessions to seal. A Runtime that a test starts itself is quiesced through the Gateway, as
+// deployed: the controller replaces it, revoking its credential, only once History has acknowledged
+// every seal.
+type fixtureQuiescer struct {
+	gateway *runtimecontrol.LifecycleGateway // nil without ENVIRONMENTS_TEST_LIFECYCLE_GATEWAY
+}
 
-func (noSessions) Quiesce(context.Context, *sandboxapi.Sandbox, *time.Time) (sandboxcontroller.QuiesceResult, error) {
-	return sandboxcontroller.QuiesceResult{}, nil
+func (q fixtureQuiescer) Quiesce(ctx context.Context, sb *sandboxapi.Sandbox, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
+	if a := sb.Status.RuntimeAssignment; q.gateway == nil || a == nil || a.AcceptedBootID == "" {
+		return sandboxcontroller.QuiesceResult{}, nil
+	}
+	return q.gateway.Quiesce(ctx, sb, idle)
 }
