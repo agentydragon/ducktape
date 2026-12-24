@@ -10,13 +10,14 @@ public import EsmSplit.CoreJS.ObjectFrame
 
 namespace CoreJS.Machine
 
+/-- Close a root or saved-state goal from the context. Simplify only the goal: simplifying every hypothesis
+of `resume_frame` for each side goal dominated this module's compile time. -/
 local macro "solve_resume_side" : tactic =>
   `(tactic| first
     | assumption
-    | solve | split <;> solve_by_elim (maxDepth := 3) [And.left, And.right]
-    | solve_by_elim (maxDepth := 3) [And.left, And.right, Env.Safe.this]
-    | solve | simp_all [ControlSafe, ResultSafe, CoreJS.Frame.nodes, List.forall_mem_append, Env.Safe, SafeVal,
-        Val.nodes, Flow.nodes, FlowSafe, CoreJS.Ref.nodes, List.forall_mem_cons, IteratorCursor.Safe])
+    | solve | simp [ControlSafe, ResultSafe, SavedRoots, CoreJS.Frame.nodes, IteratorCursor.Safe, FlowSafe,
+        List.forall_mem_append, List.forall_mem_cons, refNodes_safe, optionalCursorNodes_safe, cursorNodes_safe,
+        flowNodes_safe, valuesNodes_safe, envNodes_safe, valNodes_safe, safeVal_obj, Env.Safe.this, *])
 
 set_option maxHeartbeats 10000000 in
 /-- Resuming any saved production frame preserves the protected heap and returns a safe successor.
@@ -30,6 +31,8 @@ theorem resume_frame {W : World} {G r R cells A} (away : Away r R A)
     (out : Ret) (f : Frame) (safe : ResultSafe A out) (saved : ∀ node ∈ CoreJS.Frame.nodes f, A node) :
     ReachFrame G r R cells A (ConfigSafe A) (resume (hooks W k) out f) := by
   have calls := prev.calls cells roots
+  have undef : SafeVal A .undef := by simp [SafeVal, Val.nodes]
+  have number (x : Float) : SafeVal A (.num x) := by simp [SafeVal, Val.nodes]
   have err : NativeErrorsFramed W G r R cells A := nativeErrorsFramed (W := W) (cells := cells) objects intrinsic
   have mk (env : Env) (he : Env.Safe A env) (fn : Func) (name : DisplayName) :=
     reachFrame_makeFunc (W := W) (cells := cells) away outside
@@ -58,7 +61,8 @@ theorem resume_frame {W : World} {G r R cells A} (away : Away r R A)
       (reachFrame_unop (W := W) (cells := cells) away op v hv).bind
         (Q := ConfigSafe A) (fun y hy => pureNext_frame (control := .ret (.val y)) (stack := []) hy savedRoots_nil)
   all_goals
-    simp only [CoreJS.Frame.nodes, List.forall_mem_append, List.forall_mem_cons, refNodes_safe, optionalCursorNodes_safe] at saved
+    simp only [CoreJS.Frame.nodes, List.forall_mem_append, List.forall_mem_cons, refNodes_safe, optionalCursorNodes_safe,
+      valuesNodes_safe, envNodes_safe, valNodes_safe] at saved
     -- Follow the binds in the production continuation. Each primitive supplies the roots
     -- used by the next bind or by the new control and stack.
     repeat' first
