@@ -122,14 +122,18 @@ class EnvironmentServiceProcess:
         self.log_path = started.stderr
 
     async def wait_for_runner(self, client: SandboxControlClient, sandbox: Runner, *, timeout_s: float = 15) -> None:
-        """Wait until this peer can observe the Sandbox Runtime through its production proxy."""
+        """Wait until `client` reaches the Sandbox Runtime through both proxies: HarnessHost through the Runtime
+        Gateway and EnvironmentRuntime through this peer. Each opens its own Runtime watch, so one answering does
+        not mean the other can."""
         destination = sandbox.destination
+        runner = client.runner(destination)
         deadline = asyncio.get_running_loop().time() + timeout_s
         while True:
             if self.process.returncode is not None:
                 raise RuntimeError(f"EnvironmentService exited with {self.process.returncode}; see {self.log_path}")
             try:
                 await client.list_sessions(destination)
+                await runner.status()
                 return
             except ServiceError as error:
                 if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
