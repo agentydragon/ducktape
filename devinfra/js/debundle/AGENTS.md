@@ -15,6 +15,14 @@ Keep existing startup checks as separate coverage.
   requested behavior, use semantic selectors independent of generated names,
   and record timings for authoring, grouped checks, retries and publication.
 
+- Use `debundle --repl ENTRY.js` for adaptive selector edits when each next
+  proposal depends on the previous verdict. A REPL session pins the entry and
+  transitive dependency graph; restart it after any graph change. When all
+  proposals are known in advance, use `--trial-batch` instead. Neither kind of
+  provisional trial publishes files or counts as a completed recovery. Run the
+  full `--equivalence-only` command with an output directory and exercise the
+  emitted entry before crediting the result.
+
 - Invest in tools and side-output analyses that make spec authoring cheap.
 - Record encountered tooling friction in this project's `TODO.md` or `debug/`
   and commit it: confusing or insufficient output, unproductive investigation
