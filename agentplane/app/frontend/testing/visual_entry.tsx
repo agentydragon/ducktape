@@ -86,7 +86,7 @@ import { ConnectionService } from "../../../mcp_edge/api/connection/connection_s
 import {
   EnvironmentService,
   RuntimeAdmission,
-  ListVolumesResponseSchema,
+  VolumeChunkSchema,
   VolumeSchema,
   ResourceStatus,
   BatchGetEnvironmentResourceSummariesResponseSchema,
@@ -322,7 +322,7 @@ type Flag =
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
   | "identityBindingsUnavailable";
-const retainedVolumes = create(ListVolumesResponseSchema, {
+const retainedVolumes = create(VolumeChunkSchema, {
   volumes: [
     {
       request: {
@@ -565,9 +565,6 @@ registerRoutes(
       },
     },
   })),
-  rpcRoute(EnvironmentService.method.listVolumes, () =>
-    create(ListVolumesResponseSchema, { volumes: retainedVolumes })
-  ),
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(

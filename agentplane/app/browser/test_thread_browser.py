@@ -175,17 +175,17 @@ async def test_retained_volume_lifecycle_over_binary_connect(
 ) -> None:
     prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
 
-    def check_binary(response: Response) -> None:
+    def check_binary(response: Response, content_type: str = "application/proto") -> None:
         assert response.ok, response.status
         assert response.request.method == "POST"
-        assert response.request.headers["content-type"] == "application/proto"
-        assert response.headers["content-type"] == "application/proto"
+        assert response.request.headers["content-type"] == content_type
+        assert response.headers["content-type"] == content_type
 
     async with browser_app as (app, ingress):
         await app.login(page)
-        async with page.expect_response(prefix + "ListVolumes") as listing:
+        async with page.expect_response(prefix + "WatchVolumes") as watching:
             await page.goto(f"{ingress.url}/#/sandboxes")
-        check_binary(await listing.value)
+        check_binary(await watching.value, "application/connect+proto")
         await page.get_by_text("Create a retained volume", exact=True).click()
         await page.get_by_label("Storage class", exact=True).fill("test-storage")
         async with page.expect_response(prefix + "CreateVolume") as creating:
@@ -751,9 +751,10 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await history_service.folded(thread, delta.cursor)
         # Whether or not the delta beat the drop, nothing shown is withdrawn.
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=False)).to_have_count(1)
-        await page.context.set_offline(False)
-        # History took the delta while offline. Wait for the browser to catch up before starting
-        # the assertion timeout for the rendered text.
+        # The old stream can deliver the delta before nginx closes it, so the rendered
+        # text and cursor alone don't show that the browser has reconnected.
+        async with page.expect_request(HISTORY + "FollowSession"):
+            await page.context.set_offline(False)
         await expect_projected_cursor(page, delta.cursor)
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect", exact=True)

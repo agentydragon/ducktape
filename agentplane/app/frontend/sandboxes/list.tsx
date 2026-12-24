@@ -1,4 +1,4 @@
-import { useVolumes, VolumePicker } from "./volumes";
+import { useVolumeChoices, VolumePicker } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
@@ -95,6 +95,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [store, setStore] = useState<string | null>(null);
+  const choices = useVolumeChoices(workspace, store);
   const [templates, setTemplates] = useState<string[]>([]);
   // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
@@ -195,7 +196,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   }
 
   async function create(): Promise<void> {
-    if (identityChanged) return;
+    if (identityChanged || choices.selectionError) return;
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
       actingIdentityUid: selectedIdentityUid,
@@ -286,7 +287,13 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               style={{ flex: "1 1 14rem" }}
             />
           </Group>
-          <Storage workspace={workspace} store={store} setWorkspace={setWorkspace} setStore={setStore} />
+          <Storage
+            choices={choices}
+            workspace={workspace}
+            store={store}
+            setWorkspace={setWorkspace}
+            setStore={setStore}
+          />
           <TagsInput
             label="Inbox tags"
             description="Groups a send grant can name this sandbox by"
@@ -361,6 +368,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             identities === null ||
             identityError !== null ||
             identityChanged ||
+            choices.selectionError !== null ||
             (!form.name && live.snapshot === null)
           }
         >
@@ -459,17 +467,19 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 }
 
 function Storage({
+  choices,
   workspace,
   store,
   setWorkspace,
   setStore,
 }: {
+  choices: ReturnType<typeof useVolumeChoices>;
   workspace: string | null;
   store: string | null;
   setWorkspace: (id: string | null) => void;
   setStore: (id: string | null) => void;
 }): JSX.Element {
-  const { items, loading, listError, refresh } = useVolumes();
+  const { items, current, selectionError } = choices;
   const [purpose, setPurpose] = useState("Workspace");
   const [layout, setLayout] = useState("DirectoryTree");
   const [storageClass, setStorageClass] = useState("");
@@ -494,19 +504,27 @@ function Storage({
         })
       );
       setUid("");
-      refresh();
     } catch (e) {
       setError(displayableError(e));
     } finally {
       setBusy(false);
     }
   }
-  const picker = { items, loading, failed: listError !== null };
+  const picker = { items, current };
   return (
     <Stack gap="xs">
       <VolumePicker {...picker} purpose="Workspace" value={workspace} onChange={setWorkspace} />
       <VolumePicker {...picker} purpose="HarnessStore" value={store} onChange={setStore} />
-      {listError}
+      {items !== null && !current && (
+        <Text role="status" c="dimmed" size="sm">
+          Last seen volumes · reconnecting…
+        </Text>
+      )}
+      {selectionError && (
+        <Text role="alert" c="red" size="sm">
+          {selectionError}
+        </Text>
+      )}
       {error && <Text c="red">{error}</Text>}
       <Link to="/volumes" target="_blank" rel="noopener">
         View all volumes in a new tab

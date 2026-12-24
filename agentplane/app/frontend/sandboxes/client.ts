@@ -12,12 +12,8 @@ import {
   type CreateVolumeRequest,
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
-  type RuntimeAssignment,
   ResumeOutcome,
 } from "../../../controlplane/environments/v1/environment_service_pb";
-import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
-
-export type { RuntimeAssignment };
 
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
@@ -47,36 +43,6 @@ export async function getResourceSummaries(
     result.push(...items);
   }
   return result;
-}
-
-export async function getRuntimeDiagnostics(target: EnvironmentRef): Promise<EnvironmentRuntimeStatus> {
-  if (!target.uid) throw new Error("An Environment UID is required");
-  const response = await environments.getRuntimeDiagnostics({ environmentUid: target.uid });
-  if (
-    response.environmentUid !== target.uid ||
-    !response.incarnationUid ||
-    !response.observedAt ||
-    !response.status?.environmentRuntimeBootId
-  )
-    throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
-  return response.status;
-}
-
-/** Read every page of the EnvironmentService Runtime assignment inventory. */
-export async function listRuntimeAssignments(signal?: AbortSignal): Promise<{ items: RuntimeAssignment[] }> {
-  const items: RuntimeAssignment[] = [];
-  const seenTokens = new Set<string>();
-  let pageToken = "";
-  do {
-    const page = await environments.listRuntimeAssignments({ limit: 100, pageToken }, { signal });
-    items.push(...page.items);
-    pageToken = page.nextPageToken;
-    if (pageToken && seenTokens.has(pageToken)) {
-      throw new Error("EnvironmentService repeated a Runtime assignment page token");
-    }
-    if (pageToken) seenTokens.add(pageToken);
-  } while (pageToken);
-  return { items };
 }
 
 export async function listEnvironmentTemplates(): Promise<string[]> {
@@ -132,12 +98,6 @@ export async function deleteEnvironment(target: EnvironmentRef): Promise<void> {
   await environments.deleteEnvironment({ environmentUid: target.uid });
 }
 
-/** Only the current Environment-owned credential survives; older acting identities are not retained. */
-export async function getEnvironmentIdentityRecord(target: EnvironmentRef): Promise<string | null> {
-  const record = await environments.getEnvironmentIdentityRecord({ environmentUid: target.uid });
-  return record.identity?.name || null;
-}
-
 export async function setEnvironmentIdentity(
   target: EnvironmentRef,
   identity: Pick<Identity, "name" | "uid"> | null
@@ -170,17 +130,6 @@ function isDefiniteRefusal(error: unknown): error is ConnectError {
     Code.Unauthenticated,
     Code.Unimplemented,
   ].includes(error.code);
-}
-
-export async function listVolumes(): Promise<Volume[]> {
-  const volumes: Volume[] = [];
-  let afterUid = "";
-  do {
-    const page = await environments.listVolumes({ afterUid });
-    volumes.push(...page.volumes);
-    afterUid = page.nextAfterUid;
-  } while (afterUid);
-  return volumes;
 }
 
 export function createVolume(request: CreateVolumeRequest): Promise<Volume> {
