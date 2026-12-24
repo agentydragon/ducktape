@@ -34,6 +34,7 @@ from starlette.types import Receive, Scope, Send
 from agentplane.app import config_pb2
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
+from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.controlplane.environments.testing.environment_service_process import (
@@ -540,7 +541,7 @@ class BrowserProxy:
             streaming = response.headers.get("content-type", "").startswith(
                 ("text/event-stream", "application/connect+json", "application/connect+proto")
             )
-            selected = self.gate is not None and path.endswith("/HistoryService/FollowSession")
+            selected = self.gate is not None and path == procedure("history", "FollowSession")
             started = False
             if streaming and not selected:
                 await send({"type": "http.response.start", "status": response.status_code, "headers": outgoing})

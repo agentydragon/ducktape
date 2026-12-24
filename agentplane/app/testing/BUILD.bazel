@@ -61,6 +61,7 @@ py_library(
     data = ["//agentplane/app/cmd:agentplane-app"],  # keep: subprocess runtime
     deps = [
         ":browser_certificate",
+        ":connect",
         ":model_test_data",
         ":peer_tls",
         "//agentplane/app:config_pb2",
