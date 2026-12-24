@@ -515,6 +515,23 @@ test("a startup prefix crosses static imports without moving their edges", async
   assert.deepEqual([startup.first, startup.second], [12, 123]);
 });
 
+test("a static import after the startup prefix still evaluates before its moved body", async () => {
+  const { entry, ast, importOutput } = runSpec("bindings_prefix_import", {
+    entry: "late-entry.mjs",
+    config: "late.yaml",
+    chunks: ["effect=late-before-effect.mjs", "provider=late-provider.mjs", "late-effect=late-effect.mjs"],
+  });
+  const requests = (file) => ast(file).body.filter((node) => node.type === "ImportDeclaration");
+  assert.deepEqual(
+    requests("late-entry.mjs").map((node) => node.source.value),
+    ["./late-before-effect.mjs", "./late-provider.mjs", "./late-effect.mjs", "./main/startup.mjs"]
+  );
+  for (const api of [await import(entry), await importOutput()]) {
+    // Both side-effect imports evaluate before either moved statement: 1, 4, 2, 3.
+    assert.deepEqual(api.result, [142, 1423, 1423]);
+  }
+});
+
 for (const [config, reason] of [
   ["missing.yaml", /startup\.mjs: imports: missing provider\.mjs/],
   ["no-effect.yaml", /missing effect\.mjs .*side-effect import/],

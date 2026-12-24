@@ -1,3 +1,7 @@
 entry.mjs
 effect.mjs
 provider.mjs
+late-entry.mjs
+late-before-effect.mjs
+late-effect.mjs
+late-provider.mjs
