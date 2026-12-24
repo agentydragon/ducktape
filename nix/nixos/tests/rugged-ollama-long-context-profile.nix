@@ -291,4 +291,29 @@ in
     ];
     expected = true;
   };
+
+  test_router_qwen35_9b_coding_profile = {
+    expr =
+      let
+        section = "rugged-qwen35-9b-128k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = qwen3.5:9b-q4_K_M-128k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 139264"
+        "load-mode = dio"
+        "batch-size = 256"
+        "ubatch-size = 256"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+      ]
+      && builtins.any (
+        line:
+        nixosLib.hasPrefix "chat-template-file = " line && nixosLib.hasSuffix "-rugged-qwen35-9b.jinja" line
+      ) (sectionLines section);
+    expected = true;
+  };
 }
