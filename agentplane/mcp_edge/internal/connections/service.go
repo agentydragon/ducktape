@@ -144,10 +144,7 @@ func connectionView(c connection) (*pb.Connection, error) {
 			Id: g.id.String(), ConnectionId: g.connectionID.String(), Revision: g.revision,
 			Issuer: g.issuer, ClientId: g.clientID, Status: grantStatus,
 			CreatedAt:   timestamppb.New(g.createdAt),
-			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt),
-		}
-		if g.identity != nil {
-			apiGrant.Identity = identityRef(*g.identity)
+			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt), Identity: identityRef(*g.identity),
 		}
 		view.Grants = append(view.Grants, apiGrant)
 	}

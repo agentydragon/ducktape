@@ -209,11 +209,10 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 	store := testStore(t, 1)
 	ctx := t.Context()
-	legacy := decision.Identity{Name: uuid.NewString()}
-	old := decision.Identity{Name: legacy.Name, UID: uuid.NewString()}
-	current := decision.Identity{Name: legacy.Name, UID: uuid.NewString()}
+	old := decision.Identity{Name: uuid.NewString(), UID: uuid.NewString()}
+	current := decision.Identity{Name: old.Name, UID: uuid.NewString()}
 	now := time.Now()
-	records := []decision.Record{stored(old, now.Add(-3*time.Second)), stored(legacy, now.Add(-2*time.Second)), stored(current, now.Add(-time.Second))}
+	records := []decision.Record{stored(old, now.Add(-2*time.Second)), stored(current, now.Add(-time.Second))}
 	if err := store.Append(ctx, records); err != nil {
 		t.Fatal(err)
 	}
@@ -222,9 +221,8 @@ func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 		subject decision.Identity
 		want    []decision.Record
 	}{
-		{name: "unknown UID", subject: legacy},
 		{name: "previous incarnation", subject: decision.Identity{UID: old.UID}, want: records[:1]},
-		{name: "current incarnation", subject: current, want: records[2:]},
+		{name: "current incarnation", subject: current, want: records[1:]},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := store.Recent(ctx, test.subject)

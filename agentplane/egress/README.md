@@ -475,9 +475,8 @@ The API's `at` field is the `decided_at` column; `ingested_at` is the row's inse
 1,000) inside the retention window and returns them oldest first.
 
 [Baseline 5](internal/history/migrations/history/00005_baseline.sql) creates fresh history. Goose skips it
-on v5. Finish older installations with the [previous migration](https://github.com/agentydragon/ducktape/blob/c687ba7c/agentplane/egress/internal/history/migrations/history/00005_baseline.sql) first. Older decisions and writes from
-older replicas can lack `subject_identity_uid`; [`identity_uid`](SPEC.md#decisions) excludes those
-rows and never infers an incarnation from the name. The stored legacy attribution remains unknown.
+on v5. Finish older installations with the [previous migration](https://github.com/agentydragon/ducktape/blob/c687ba7c/agentplane/egress/internal/history/migrations/history/00005_baseline.sql) first. An Identity
+decision stores both `subject_identity` and `subject_identity_uid`; reads refuse a row with only the name.
 
 Staging holds the `egress` database in its CNPG cluster and tracks migrations in `egress_goose_version`.
 The proxy migrates before starting its listeners or workers, so a failed migration keeps that Pod unready

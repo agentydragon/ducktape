@@ -156,8 +156,8 @@ export function ConnectionConsent({
                     </Text>
                     {existing.grants.map((grant) => (
                       <Text key={grant.id} size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Acts as {grant.identity?.name ?? legacyCaller(grant)} · {grantStatusLabel(grant.status)} ·
-                        client {grant.clientId} · issuer {grant.issuer}
+                        Acts as {grant.identity?.name} · {grantStatusLabel(grant.status)} · client {grant.clientId} ·
+                        issuer {grant.issuer}
                       </Text>
                     ))}
                     <Text size="sm">
@@ -238,10 +238,6 @@ export function ConnectionConsent({
       </Stack>
     </Paper>
   );
-}
-
-function legacyCaller(grant: { caller?: { namespace: string; name: string } }): string {
-  return grant.caller ? `${grant.caller.namespace}/${grant.caller.name} (historical)` : "legacy authority";
 }
 
 function grantStatusLabel(status: GrantStatus): string {

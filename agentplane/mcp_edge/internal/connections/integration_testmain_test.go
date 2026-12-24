@@ -240,19 +240,15 @@ func (s *served) connect(t *testing.T, name string, createdAt time.Time, bound *
 		case grantRevoked:
 			revokedAt = &later
 		}
-		var identityName, identityUID any
-		if g.identity != nil {
-			uid, err := uuid.Parse(g.identity.UID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			identityName, identityUID = g.identity.Name, uid
+		identityUID, err := uuid.Parse(g.identity.UID)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if _, err := s.db.ExecContext(t.Context(), `
 			INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid, issuer, client_id,
 				status, created_at, activated_at, revoked_at)
 			VALUES ($1, $2, $3, $4, $5, 'https://test-actions.example', $6, $7, $8, $9, $10)`,
-			uuid.New(), id, i+1, identityName, identityUID, fmt.Sprintf("test-client-%d", i+1),
+			uuid.New(), id, i+1, g.identity.Name, identityUID, fmt.Sprintf("test-client-%d", i+1),
 			g.status, createdAt, activatedAt, revokedAt); err != nil {
 			t.Fatal(err)
 		}

@@ -63,8 +63,7 @@ type ServiceAccount struct {
 	Name      string
 }
 
-// Identity records the authenticated incarnation. An empty UID denotes legacy unknown attribution;
-// exact reads do not match it.
+// Identity records the authenticated incarnation.
 type Identity struct {
 	Name string
 	UID  string

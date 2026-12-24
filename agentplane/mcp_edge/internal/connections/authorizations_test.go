@@ -141,7 +141,7 @@ func TestActivatingAnAllowCreatesTheConnectionItNamedOnce(t *testing.T) {
 	if c.GetDisplayName() != "test-new-connection" || c.GetVersion() != 1 || len(grants) != 1 ||
 		grants[0].GetId() != id.String() || grants[0].GetRevision() != 1 ||
 		grants[0].GetStatus() != pb.GrantStatus_GRANT_STATUS_ACTIVE || grants[0].GetIdentity().GetName() != callerIdentity.Name ||
-		grants[0].GetIdentity().GetUid() != callerIdentity.UID || grants[0].GetCaller() != nil ||
+		grants[0].GetIdentity().GetUid() != callerIdentity.UID ||
 		grants[0].GetIssuer() != testServerIssuer || grants[0].GetClientId() != testClient ||
 		grants[0].GetActivatedAt() == nil {
 		t.Errorf("created %v", c)

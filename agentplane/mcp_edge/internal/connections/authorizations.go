@@ -179,8 +179,8 @@ func insertGrant(ctx context.Context, tx sqlcdb.Tx, g grant) error {
 		return err
 	}
 	return tx.CreateGrant(ctx, sqlcdb.CreateGrantParams{
-		ID: g.id, ConnectionID: g.connectionID, Revision: g.revision, OriginalIdentityName: &g.identity.Name,
-		OriginalIdentityUID: &uid, Issuer: g.issuer, ClientID: g.clientID, Status: string(g.status),
+		ID: g.id, ConnectionID: g.connectionID, Revision: g.revision, OriginalIdentityName: g.identity.Name,
+		OriginalIdentityUID: uid, Issuer: g.issuer, ClientID: g.clientID, Status: string(g.status),
 		CreatedAt: g.createdAt, ActivatedAt: g.activatedAt,
 	})
 }

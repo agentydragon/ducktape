@@ -308,21 +308,9 @@ func (c *Changes) broadcast(state *listenerState, changes map[subjectKey][]uuid.
 		return
 	}
 	for key, eventIDs := range changes {
-		if key.identity != "" {
-			// Old writers only send names. Wake UID watches too; the window
-			// checks the stored UID before delivering any decision.
-			if key.identityUID == "" {
-				for target, subscribers := range state.bySubject {
-					if target.identityUID != "" {
-						for sub := range subscribers {
-							c.enqueueLocked(state, sub, changeEvent{eventIDs: eventIDs})
-						}
-					}
-				}
-			} else {
-				for sub := range state.bySubject[subjectKey{identityUID: key.identityUID}] {
-					c.enqueueLocked(state, sub, changeEvent{eventIDs: eventIDs})
-				}
+		if key.identityUID != "" {
+			for sub := range state.bySubject[subjectKey{identityUID: key.identityUID}] {
+				c.enqueueLocked(state, sub, changeEvent{eventIDs: eventIDs})
 			}
 			key.identityUID = ""
 		}
