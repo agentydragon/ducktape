@@ -59,12 +59,12 @@ test("refuse an effect moved ahead of a host module's evaluation", () => {
   );
 });
 
-test("refuse a read of a host export moved ahead of code that can change it", () => {
+test("refuse a read of a host export moved ahead of unknown code", () => {
   refuse(
     'import { sep } from "node:path"; globalThis.hook?.(); const seen = sep; export { seen };',
     [2],
     { importOrder: ["node:path"], imports: { "entry.mjs": ["node:path", "moved.mjs"] } },
-    /may change places/
+    /statement 2 of entry\.mjs \(`seen`\) may move past statement 1 of entry\.mjs/
   );
 });
 
