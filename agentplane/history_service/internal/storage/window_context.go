@@ -89,9 +89,8 @@ var turnEnds = []historypb.EventKind{
 // windowState is what a view needs from at or before start beyond the items it continues and what its entries depend
 // on: the latest model, reasoning effort and harness lifecycle entries; the latest TurnStarted and the latest one
 // naming a model, each with what ended it by start; the confirmed inputs of a turn open at start; and the admissions of
-// commands still open at start, looked for among the last openCommandScan. continued maps each item started since the
-// latest TurnStarted and neither completed nor reconciled by start to its ItemStarted cursor.
-func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, continued map[string]uint64, err error) {
+// commands still open at start, looked for among the last openCommandScan. turn is the latest TurnStarted, if any.
+func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, turn *eventlogpb.EventEntry, err error) {
 	held := map[uint64]*eventlogpb.EventEntry{}
 	add := func(entry *eventlogpb.EventEntry) {
 		if entry != nil {
@@ -107,7 +106,7 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 			return nil, nil, err
 		}
 	}
-	var turn, previous, modelTurn *eventlogpb.EventEntry
+	var previous, modelTurn *eventlogpb.EventEntry
 	err = scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_STARTED}, 0, start, true, func(entry *eventlogpb.EventEntry) bool {
 		switch {
 		case turn == nil:
@@ -148,24 +147,18 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 			turnOpen = end == nil
 		}
 	}
-	continued = map[string]uint64{}
-	if turn != nil {
+	if turnOpen {
 		after := uint64(0)
 		if previous != nil {
 			after = previous.GetCursor()
 		}
-		if turnOpen {
-			err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED}, after, start, false, func(entry *eventlogpb.EventEntry) bool {
-				if entry.GetEvent().GetHarnessUserMessageConfirmed().GetTurnId() == turn.GetEvent().GetTurnStarted().GetTurnId() {
-					add(entry)
-				}
-				return true
-			})
-			if err != nil {
-				return nil, nil, err
+		err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED}, after, start, false, func(entry *eventlogpb.EventEntry) bool {
+			if entry.GetEvent().GetHarnessUserMessageConfirmed().GetTurnId() == turn.GetEvent().GetTurnStarted().GetTurnId() {
+				add(entry)
 			}
-		}
-		if continued, err = continuedItems(ctx, tx, sessionID, turn.GetCursor(), start); err != nil {
+			return true
+		})
+		if err != nil {
 			return nil, nil, err
 		}
 	}
@@ -192,7 +185,7 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(a, b *eventlogpb.EventEntry) int { return compareCursors(a.GetCursor(), b.GetCursor()) })
-	return entries, continued, nil
+	return entries, turn, nil
 }
 
 func compareCursors(a, b uint64) int {
