@@ -249,8 +249,8 @@ in
         == pinnedManifest.profiles.rugged-gemma4-e2b-it-qat.model_artifact;
     };
     expected = {
-      artifact_count = 11;
-      profile_count = 9;
+      artifact_count = 12;
+      profile_count = 10;
       digests_are_sha256 = true;
       urls_are_pinned = true;
       sizes_are_positive = true;
@@ -334,6 +334,33 @@ in
         "cache-type-v = q4_0"
         "flash-attn = on"
         "fit = off"
+      ];
+    expected = true;
+  };
+
+  test_router_flint_11_coding_profile = {
+    expr =
+      let
+        section = "rugged-flint11-40b-160k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = flint:1.1-40b-a2.5b-ud-iq3_xxs-160k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 163840"
+        "load-mode = dio"
+        "warmup = false"
+        "cache-ram = 0"
+        "ctx-checkpoints = 4"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+        "reasoning = auto"
+        "temp = 1.0"
+        "top-p = 0.95"
+        "top-k = 20"
+        "min-p = 0"
       ];
     expected = true;
   };

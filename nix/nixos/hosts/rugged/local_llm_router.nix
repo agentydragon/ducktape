@@ -57,6 +57,7 @@ let
   qwenLongProfile = "rugged-qwen35-0.8b-256k";
   qwen9bProfile = "rugged-qwen35-9b-128k";
   miniCPMProfile = "rugged-minicpm5-15b-160k";
+  flintProfile = "rugged-flint11-40b-160k";
   baseModelPresets = lib.concatMapStringsSep "\n" profilePreset (
     builtins.attrNames (
       builtins.removeAttrs artifactManifest.profiles [
@@ -64,6 +65,7 @@ let
         qwenLongProfile
         qwen9bProfile
         miniCPMProfile
+        flintProfile
       ]
     )
   );
@@ -137,6 +139,22 @@ let
     cache-type-v = q4_0
     flash-attn = on
     fit = off
+
+    ${profilePreset flintProfile}
+    ctx-size = 163840
+    load-mode = dio
+    warmup = false
+    cache-ram = 0
+    ctx-checkpoints = 4
+    cache-type-k = q4_0
+    cache-type-v = q4_0
+    flash-attn = on
+    fit = off
+    reasoning = auto
+    temp = 1.0
+    top-p = 0.95
+    top-k = 20
+    min-p = 0
   '';
 in
 {
