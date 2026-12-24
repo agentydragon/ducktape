@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Modules.LinkedInput
+public import EsmSplit.ESTreeUnits
 public import Checker.Selector.Output
 public import Checker.Selector.Readback
 
@@ -85,12 +86,10 @@ def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option EST
   (sourceNodes input file)[ordinal]?
 
 def prefixOwner (owner : String) (node : ESTree.TopLevel) : Option String :=
-  match node.item with
-  | .import_ _ => none
-  | _ => some owner
+  if ESTreeUnits.isMetadata node then none else some owner
 
 /-- Reconstruct the prefix from the graph's split nodes independently of
-the selector index. Static imports keep their original ordinals and edges. -/
+the selector index. Imports and export lists retain their original ordinals. -/
 private def prefixRows (input : GraphInput) (file : String) (hit : Matched) :
     List (Nat × Option String) :=
   let nodes := sourceNodes input file
@@ -457,8 +456,8 @@ theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted 
   obtain ⟨hit, mem, eq⟩ := List.mem_map.mp wanted
   exact ⟨hit, mem, eq, List.all_eq_true.mp source.structural hit mem⟩
 
-/-- Every split ordinal through the endpoint keeps its identity. Imports stay
-in the source file and every other row belongs to the startup owner. -/
+/-- Every split ordinal through the endpoint keeps its identity. Module
+metadata stays unowned and each executable row belongs to the startup owner. -/
 theorem Checked.prefixRow (source : Checked input) {hit : Matched} (mem : hit ∈ source.receipt.hits)
     (through : hit.target.throughLeading = true) {i : Nat} (within : i ≤ hit.ordinal)
     {node : ESTree.TopLevel} (found : sourceNode input source.chunk.file i = some node) :

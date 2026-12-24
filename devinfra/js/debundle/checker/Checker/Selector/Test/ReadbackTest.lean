@@ -76,16 +76,19 @@ private def structuralWitness : IO Unit := do
 private def prefixWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
     path := "startup"
-    spec := { imports := some #[], throughMatch := some "const last = 3;" }
+    spec := { imports := some #[], throughMatch := some "export const last = 3;" }
   }]
-  let source := "const a = 1, b = 2; import './effect.mjs'; const c = 3; const d = 4;"
+  let source := "export const a = 1, b = 2; import './effect.mjs'; export { b as alias }; export const c = 3; const d = 4;"
   let (input, chunk, receipt) ← IO.ofExcept (resolve source modules)
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let taken := SelectorResolution.claimed input entry checked.index [] receipt.hits
-  unless taken.size == 3 && [0, 1, 3].all taken.contains && checked.remaining == [4] do
-    throw (IO.userError "prefix claims must exclude static imports and stop at the matched ordinal")
-  -- A forged placement cannot move the import or leave a declaration behind.
-  for (i, owner) in [(2, some "startup"), (1, none)] do
+  unless taken.size == 3 && [0, 1, 4].all taken.contains && checked.remaining == [5] do
+    throw (IO.userError "prefix claims must include exported declarations and exclude module metadata")
+  let [hit] := receipt.hits | throw (IO.userError "expected one prefix endpoint")
+  if SelectorResolution.witnessed input entry { hit with ordinal := 3 } then
+    throw (IO.userError "accepted a named export list as a prefix endpoint")
+  -- A forged placement cannot move metadata or leave a declaration behind.
+  for (i, owner) in [(2, some "startup"), (3, some "startup"), (1, none)] do
     let units := chunk.placement.ownership.units.set! i ⟨i, owner⟩
     let wrong := { chunk with placement := { chunk.placement with ownership := { chunk.placement.ownership with units } } }
     let .error why := SelectorResolution.certify input modules wrong receipt |

@@ -21,6 +21,11 @@ def split (statement : TopLevel) : Array TopLevel :=
     units d fun single => .exportNamed { e with declaration := some (.variable single) }
   | _ => #[statement]
 
+/-- Static imports and named export lists have source ordinals but no body
+slots. An exported declaration still contributes its executable units. -/
+def isMetadata (unit : TopLevel) : Bool :=
+  unit.item matches .import_ _ | .exportNamed { declaration := none, .. }
+
 /-- Source units grouped by the original statement's position in the program. -/
 def byStatement (program : Program) : Except String (Array (Array TopLevel)) := do
   unless program.sourceType == .module do

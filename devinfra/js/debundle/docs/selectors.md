@@ -66,9 +66,11 @@ through_match: "EXPR().install();"
 
 `through_match` uses the same structural template matcher as
 `source_matches[]`. The template must resolve to one source location.
-The module claims the prefix through the final matched statement, including
-all its split declarators. Static imports inside the prefix stay in the
-original file. Choose a statement other than an import as the endpoint.
+The module claims the executable units through the final matched statement,
+including all its split declarators. Static imports and standalone export lists
+such as `export { read as capture };` stay with the original module. An
+exported declaration such as `export const read = () => late;` moves with
+the prefix and can be its endpoint. The original module keeps its public names.
 
 Keep the original side-effect requests in `chunk_imports`. If a moved
 statement reads an imported binding, include its provider in the startup

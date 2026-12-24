@@ -691,9 +691,7 @@ metadata do not consume a position in the constructed module's body. -/
 def executableSlots (nodes : Array ESTree.TopLevel) : Array Nat := Id.run do
   let mut slots := #[]
   for (node, i) in nodes.zipIdx do
-    match node.item with
-    | .import_ _ | .exportNamed { declaration := none, .. } => continue
-    | _ => slots := slots.push i
+    unless ESTreeUnits.isMetadata node do slots := slots.push i
   return slots
 
 /-- Equal ordered expression trees (including nested constructors) after spelling

@@ -590,8 +590,11 @@ Reversing the requests must fail the schedule check. Leaving the private
 cell in the entry must fail the public export check.
 `checker_selector_resolution_e2e_test` checks split declarators, an empty
 catchall across an import and a conflicting explicit catchall claim.
-`checker_selector_readback_test` rejects a moved import or a missing prefix
-declaration. Audit `Checked.prefixRow` with `selector_resolution_axioms_test`.
+[The named export variant](fixtures/cli/bindings_prefix_rest/metadata.mjs)
+keeps both public names for a moved closure and checks their identity.
+`checker_selector_readback_test` rejects ownership of an import or export
+list, an export list as the endpoint, and a missing exported declarator.
+Audit `Checked.prefixRow` with `selector_resolution_axioms_test`.
 Keep `selector_resolution_test` and `selector_readback_axioms_test` for the
 receipt from the prepared chunk.
 

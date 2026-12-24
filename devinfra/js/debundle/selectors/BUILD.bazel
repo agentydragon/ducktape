@@ -28,6 +28,7 @@ lean_library(
         ":diagnostics",
         ":resolution",
         ":source",
+        "//devinfra/js/debundle:estree_units",
     ],
 )
 

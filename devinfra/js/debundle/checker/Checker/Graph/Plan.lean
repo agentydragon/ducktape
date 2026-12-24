@@ -33,7 +33,7 @@ def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.
     let summary ← match rows[FileUnitOrdinal.ofNat i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
-        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
+        unless ESTreeUnits.isMetadata node do
           throw s!"unsupported omitted source node {i}"
         pure default
     summaries := summaries.push summary

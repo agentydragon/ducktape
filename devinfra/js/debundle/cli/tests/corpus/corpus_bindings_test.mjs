@@ -555,6 +555,20 @@ test("a startup prefix reads the catchall's private cell before and after initia
   assert.equal((await importOutput("main/rest.mjs")).late, 5);
 });
 
+test("a startup prefix moves the exported declaration and leaves its alias on the entry", async () => {
+  const { entry, importOutput } = runSpec("bindings_prefix_rest", { entry: "metadata.mjs" });
+  const output = await importOutput();
+  for (const api of [await import(entry), output]) {
+    assert.deepEqual(Object.keys(api), ["capture", "early", "read"]);
+    assert.equal(api.capture, api.read);
+    assert.equal(api.early, undefined);
+    assert.equal(api.capture(), 5);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.equal(startup.read, output.read);
+  assert.equal(Object.hasOwn(startup, "capture"), false);
+});
+
 test("reversing the requests would initialize the captured var before the early read", () => {
   const { verdict } = runSpec("bindings_prefix_rest", { config: "reversed.yaml", expected: 1 });
   assert.equal(verdict.refusal.blocker, "schedule-proof");

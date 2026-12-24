@@ -4,6 +4,7 @@ public import Lean.Data.Json
 public import Selector.Diagnostics
 public import Selector.Resolution
 public import Selector.Source
+public import EsmSplit.ESTreeUnits
 
 @[expose] public section
 
@@ -493,8 +494,8 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
   return location ++ binding.getD "" ++ exported.getD ""
 
 /-- Expand explicit prefixes after all point claims, before assigning residual
-slots or determining which owners need files. Imports are whole statements,
-even when their neighbors split into several source units. -/
+slots or determining which owners need files. All split declarators of a
+statement share its metadata classification. -/
 def claimPrefix (source : Source.Index) (info : EntityInfo) (endpoint : Nat)
     (units : Array PlacementUnit) : Except String (Array PlacementUnit) := do
   let where_ := s!"{info.logicalModule}: through_match"
@@ -504,11 +505,12 @@ def claimPrefix (source : Source.Index) (info : EntityInfo) (endpoint : Nat)
     let statement ← statementIndex source ⟨ordinal⟩
     let some node := source.byStatement[statement]?.bind (·[0]?) |
       throw s!"{where_}: source unit {ordinal} has no statement"
-    if let .import_ _ := node.item then
+    if ESTreeUnits.isMetadata node then
+      let kind := if node.item matches .import_ _ then "static import" else "named export list"
       if ordinal == endpoint then
-        throw s!"{where_}: static import at unit {ordinal} cannot end a startup prefix"
+        throw s!"{where_}: {kind} at unit {ordinal} cannot end a startup prefix"
       if row.owner.isSome then
-        throw s!"{where_}: static import at unit {ordinal} must stay in the source module"
+        throw s!"{where_}: {kind} at unit {ordinal} must stay in the source module"
       continue
     match row.owner with
     | none => units := units.set! ordinal { row with owner := some info.placementModule }
