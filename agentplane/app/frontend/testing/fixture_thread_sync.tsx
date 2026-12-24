@@ -13,7 +13,7 @@ import type { StreamConnection } from "../transport/stream_reader";
 export type FixtureSyncState =
   /** Every row, followed live. */
   | "live"
-  /** Every row, but not yet known to be current, as a window resumed from saved Events is. */
+  /** No row yet: a window opening without saved Events shows none until it has caught up. */
   | "catchingUp"
   /** Every row, while the stream that follows them is retried after `lastError`. */
   | "reconnecting"
@@ -55,7 +55,7 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
     if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
     return {
       window: {
-        rows: threads.rows(threadId),
+        rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
         caughtUp: shownState !== "catchingUp",
         olderAvailable: false,
         loadingOlder: false,
