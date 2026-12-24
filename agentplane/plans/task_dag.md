@@ -488,7 +488,7 @@ flowchart LR
 worker Session so it can learn when the worker finishes or needs attention without polling
 or asking the worker to send progress messages. Define which changes to report and what
 the inbox entry contains. Keep the subscription tied to the Session even if its
-[Thread attachments](thread_feedback.md) change.
+[Thread attachments](../x/feedback/thread_feedback.md) change.
 
 **Exit:** Subscribe to one of two workers, observe an update from that worker in the
 orchestrator's inbox, cancel, and verify later updates stop. Check that the other worker's
