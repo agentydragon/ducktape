@@ -151,7 +151,8 @@ call ahead of a different host call can change their order and is refused.
 
 An accepted verdict reports `mode: "equivalence-only"`. It means there is
 [no observable difference](SPEC.md#acceptance) between the original and the
-graph reinstalled from the staged files, in any CoreJS world. The
+graph reinstalled from the staged files, in any CoreJS world that keeps the
+assumptions you named. The
 `guarantee` field says which proof was found:
 
 - `all-outcomes` (`agreement: "all-budget-runs"`): equal results at every
@@ -165,8 +166,14 @@ Equivalence skips reference execution and omits `reference`, `referenceFuel`
 and `certificateStartup`. The proof does not establish that the model covers every
 browser behavior.
 
+Name an assumption with `--host-promise ID`, before `--spec-config`. The
+verdict lists each one in `hostPromises`. Without any, the claim covers every
+world. For example, moving a statement that reads `import.meta.env` into
+another file needs `import-meta-absent-env`: the host sets `import.meta` for
+each file, so the bundle cannot show that both files would read the same value.
+
 This mode requires file output, full lowering and an atomic request without
-host promises or deployment settings. If the final schedule has neither proof, see `refusal.scheduleFailure`
+deployment settings. If the final schedule has neither proof, see `refusal.scheduleFailure`
 for the failed exchange and its source locations. Pass `--report-exchanges`
 to see which exchanges kept an accepted split from `all-outcomes`.
 
@@ -218,8 +225,9 @@ verdict.
 ### Try layouts interactively
 
 When the next selector edit depends on the previous verdict, start
-`debundle --repl main.js`. The REPL runs equivalence trials only. It rejects
-host, deployment and publication options. Keep the process open while you edit
+`debundle --repl main.js`. The REPL runs equivalence trials only. Put any
+`--host-promise` before `--repl`; it applies to every trial. The REPL rejects
+deployment and publication options. Keep the process open while you edit
 the spec. Once it reports `ready`, the entry and its transitive dependency
 graph are fixed for the session; restart after changing source or analysis
 settings. Use `--renames=on` before `--repl` to enable renames for every trial.

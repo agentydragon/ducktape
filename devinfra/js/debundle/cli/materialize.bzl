@@ -38,8 +38,8 @@ def _lean_debundle_impl(ctx):
     if ctx.attr.frame_map:
         args.add("--frame-map")
     if ctx.attr.equivalence_only:
-        if ctx.attr.placement_only or ctx.file.deployment or ctx.attr.host_promises:
-            fail("equivalence_only conflicts with placement_only, deployment and host_promises")
+        if ctx.attr.placement_only or ctx.file.deployment:
+            fail("equivalence_only conflicts with placement_only and deployment")
         args.add("--equivalence-only")
     elif ctx.attr.placement_only:
         args.add("--placement-only")
@@ -85,7 +85,7 @@ Use `equivalence_only = True` for real bundles without a startup witness and
         "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Debundle startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),
-        "equivalence_only": attr.bool(doc = "Require unconditional all-outcomes equivalence without reference startup."),
+        "equivalence_only": attr.bool(doc = "Require no observable difference, assuming only `host_promises`, without reference startup."),
         "frame_map": attr.bool(doc = "Include checked constructor locations and artifact digests in the verdict."),
         "host_promises": attr.string_list(doc = "Deployment host promises accepted by Debundle."),
         "modules": attr.label_list(allow_files = [".yaml"], mandatory = True, doc = "Authored module YAML files."),

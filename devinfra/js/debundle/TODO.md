@@ -40,12 +40,13 @@ and [proof map](PROOF_MAP.md) identify the checks to extend.
    missing expression from a complete input to extend the [shared proof](cli/ALGORITHM.md#composition-of-exact-rows).
    Check the reached operands in each order and pair the split with an
    unsafe control.
-4. **Extend the equivalent editor split.** Start from the 153-module
-   [Excalidraw](integration/excalidraw/checks/README.md#browser-smoke)
-   split. Keep location-sensitive imports in place and isolate the
-   `Math.min` capture refusal without host promises. Run the editor on
-   the emitted files. Window membership blocks the separate deployment
-   check; it need not block this work.
+4. **Drop `ecmascript` from the full Excalidraw split.** The full layout
+   passes `--equivalence-only` with `ecmascript` and `import-meta-absent-env`.
+   Without `ecmascript` the check first stops at `new Map` crossing an arrow
+   function. Prove that a call with an unknown outcome commutes with private
+   allocation, then rerun
+   [`operations_equivalence_test`](integration/excalidraw/checks/operations_equivalence_test.mjs)
+   to find the next pair.
 5. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched

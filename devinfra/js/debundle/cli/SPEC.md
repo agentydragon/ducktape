@@ -94,8 +94,10 @@ budget is not required. No observation extends beyond a stop. Prove the
 requested strength on the fixed pair.
 
 **No observable difference (`--equivalence-only`)** (owner decision,
-2026-12-23). This mode accepts `all-outcomes` or `up-to-stop` without
-host promises. After a startup that throws or stops, the split may differ
+2026-12-23). This mode accepts `all-outcomes` or `up-to-stop`. Without
+`--host-promise` the claim covers every world. Each named promise limits it to
+worlds that keep the promise, and the verdict lists them in `hostPromises`.
+Never add one implicitly. After a startup that throws or stops, the split may differ
 only in state that no surviving code can reach. For example, a private
 constant may be initialized before a call that throws, when nothing that
 outlives the throw refers to it. A callback on a prototype, a global, a

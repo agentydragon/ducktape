@@ -198,3 +198,40 @@ test(
     assert.deepEqual(snapshotTree(process.env.TEST_TMPDIR), beforeTrials);
   }
 );
+
+test("a host promise before --repl applies to every trial and is listed", { timeout: 30000 }, async (t) => {
+  const assumedRoot = path.join(process.env.TEST_TMPDIR, "assumed");
+  cpSync(path.join(import.meta.dirname, "../../fixtures/cli/captures_after_host"), assumedRoot, {
+    recursive: true,
+    dereference: true,
+  });
+  const assumedEntry = path.join(assumedRoot, "assumed.mjs");
+  for (const [flags, status, promises] of [
+    [[], "rejected", undefined],
+    [["--host-promise", "ecmascript"], "provisional", ["ecmascript"]],
+  ]) {
+    const session = await startSession(t, flags, assumedEntry);
+    const manifest = path.join(assumedRoot, "selectors.json");
+    writeFileSync(
+      manifest,
+      JSON.stringify(["angle", "start"].map((name) => path.join(assumedRoot, "modules", `${name}.yaml`)))
+    );
+    const verdict = await session.send(
+      {
+        id: status,
+        op: "try",
+        snapshot: session.snapshot,
+        spec: path.join(assumedRoot, "assumed.yaml"),
+        modules: path.join(assumedRoot, "modules"),
+        manifest,
+        chunks: ["main=assumed.mjs"],
+      },
+      status
+    );
+    assert.deepEqual(
+      verdict.hostPromises?.filter((row) => !row.impliedBy).map((row) => row.id),
+      promises
+    );
+    await session.finish();
+  }
+});

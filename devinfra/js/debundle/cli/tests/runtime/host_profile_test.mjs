@@ -544,7 +544,7 @@ test("equivalence preserves a thrown startup value", async () => {
   for (const flags of [
     ["--placement-only", "--equivalence-only"],
     ["--equivalence-only", "--placement-only"],
-    ["--equivalence-only", "--host-promise", "ecmascript-global"],
+    ["--equivalence-only", "--host-promise", "ecmascript-global"], // needs `ecmascript`
     ["--equivalence-only", "--keep-going"],
   ]) {
     assert.equal(existsSync(run(flags, move, 1, source).out), false);
