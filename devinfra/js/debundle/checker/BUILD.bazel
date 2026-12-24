@@ -6344,6 +6344,17 @@ lean_proof_test(
     deps = [":checker_source_presentation"],
 )
 
+executable_test(
+    name = "source_presentation_test",
+    src = "Checker/Source/Test/PresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_source_presentation",
+        "//devinfra/js/debundle:estree_emit",
+        "//devinfra/js/debundle:module_files",
+    ],
+)
+
 lean_library(
     name = "checker_input_slices",
     testonly = True,

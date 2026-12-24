@@ -21,8 +21,8 @@ lines, including comments, not binary size or runtime calls.
 
 | Scope                         | Modules | Example                               |
 | ----------------------------- | ------: | ------------------------------------- |
-| CLI import closure            |     170 | `Checker.Schedule`                    |
-| Test, fixture or example path |     202 | `Checker.Machine.Test.ProjectionTest` |
+| CLI import closure            |     172 | `Checker.Schedule`                    |
+| Test, fixture or example path |     203 | `Checker.Machine.Test.ProjectionTest` |
 | Direct proof audit root       |     150 | `Checker.Arithmetic.Frame`            |
 | Dependency of an audit        |       3 | `Checker.Initializer.Readback`        |
 | Support imported by tests     |       6 | `Checker.Registration.Controls`       |
