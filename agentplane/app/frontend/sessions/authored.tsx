@@ -1,4 +1,16 @@
-import { ActionIcon, Anchor, Button, Group, Modal, Paper, Stack, Text, Textarea, Title } from "@mantine/core";
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  Stack,
+  Text,
+  Textarea,
+  Title,
+  VisuallyHidden,
+} from "@mantine/core";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
@@ -471,7 +483,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                 onSend={() => void send()}
               />
             </Group>
-            {sending && <Text role="status">Sending…</Text>}
+            <VisuallyHidden role="status">{sending ? "Sending…" : null}</VisuallyHidden>
             {error && <Text role="alert">{error}</Text>}
           </Stack>
         </>
