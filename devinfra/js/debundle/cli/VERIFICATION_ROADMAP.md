@@ -685,8 +685,10 @@ Check shadowed bindings and the first mismatched capture across direct
 and indexed lookups in a two-row schedule.
 
 For the final equivalence check, run `authored_spec_test` (located
-exchange refusal versus an explicit exchange report) and `host_profile_test`
-(a weak intermediate layout followed by restored order). Audit
+exchange refusal) and `host_profile_test` (private state after a failed
+startup, controls where a survivor reaches it, and a weak intermediate
+layout followed by restored order). Audit `builtins_closed` and
+`view_congr` with `corejs_visible_frame_axioms_test`. Audit
 `checkMoveNaming` with `checker_graph_readback_trace_axioms_test` and the
 accepted replay with `selector_readback_axioms_test` and
 `graph_realization_axioms_test`.

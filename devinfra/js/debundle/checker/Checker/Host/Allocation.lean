@@ -37,6 +37,10 @@ abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : Linke
 @[expose] def visibleToCall (keep : Nat → Prop) [DecidablePred keep] (x : HeapNode) : Bool :=
   decide (¬ keep x.addr.region)
 
+theorem visibleRealm {keep : Nat → Prop} [DecidablePred keep] (nonroot : ¬ keep 0) (node : HeapNode)
+    (zero : node.addr.region = 0) : visibleToCall keep node = true := by
+  simpa [visibleToCall, zero] using nonroot
+
 open CoreJS.Machine in
 theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
     (nonroot : ¬ keep 0) (inside : ¬ keep (u.id+1))
@@ -153,7 +157,7 @@ private def planWindow (ps : List HostPromise) (s : State World.probe) (calls : 
     refine replayWindow (G := fun g => ¬ keep g)
       (H := fun t => MachinePathArray.PreservedOn keep s t ∧ (native → NativeArrayIteration t))
       calls loc run ⟨start,linked w d⟩ (fun z h => replay z h.1 h.2 _ enough) ?_
-      away (accessOk_sound ok.2.1)
+      away (visibleRealm safe.1) (accessOk_sound ok.2.1)
       (by constructor <;> simp [linkState]) ok.1 ?_
     · intro u mem z f t closed before ran
       refine ⟨⟨?_⟩,?_⟩
@@ -352,7 +356,7 @@ private def constructor? (ps : List HostPromise) (s : State World.probe) (row : 
       rw [cons _ row, M.bind_apply, run]
       refine replayEffects (G := Region u) (H := Preserved id s) [u] loc run start
         (fun z h => replay z h (by simp) _ (by omega)) ?_ (withinAway (Nat.succ_ne_zero _) ok.1)
-        (accessOk_sound ok.2.2.1) (by constructor <;> simp [linkState]) ok.2.1 ?_
+        (withinRealm u) (accessOk_sound ok.2.2.1) (by constructor <;> simp [linkState]) ok.2.1 ?_
       · intro v mem z f t closed before ran
         have hu := List.mem_singleton.mp mem
         subst v

@@ -11,6 +11,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_job_observation",
         "//devinfra/js/debundle:corejs_machine",
         "//devinfra/js/debundle:corejs_reachability",
+        "//devinfra/js/debundle:corejs_visible_frame",
     ],
 )
 

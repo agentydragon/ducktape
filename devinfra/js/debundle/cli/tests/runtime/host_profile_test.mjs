@@ -469,17 +469,49 @@ test("an unknown method can move into an imported leaf without a startup witness
   assert.equal(existsSync(unsafe.out), false);
 });
 
-test("equivalence-only refuses a weaker preview before publishing files", () => {
+// The second statement fails or calls an unknown function, and the constant
+// moves ahead of it. After a failure only surviving code can tell.
+for (const [name, failure] of [
+  ["a throw", "throw 17"],
+  ["an unknown call", "document.fooBar(1)"],
+  ["a built-in patch", "if (!Array.prototype.at) Array.prototype.at = function () {}; document.fooBar(1)"],
+]) {
+  test(`equivalence lets an unreachable constant cross ${name}`, () => {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unreachable-"));
+    const source = path.join(dir, "entry.mjs");
+    writeFileSync(source, `function start() { ${failure}; } start(); const hidden = true;`);
+    const { verdict } = run(["--equivalence-only"], operationsFile(2, probeLeaf), 0, source);
+    assert.equal(verdict.guarantee, "up-to-stop");
+    assert.equal(verdict.agreement, "observable-runs");
+  });
+}
+
+for (const [name, statement] of [
+  ["a method on a prototype", "Array.prototype.peek = () => hidden; throw 17;"],
+  ["a global callback", "globalThis.peek = () => hidden; throw 17;"],
+  ["a queued job", "queueMicrotask(() => hidden); throw 17;"],
+  ["a promise reaction", "Promise.resolve().then(() => hidden); throw 17;"],
+  ["the thrown value", "throw { peek: () => hidden };"],
+  ["an argument given to the host", "document.fooBar(() => hidden);"],
+]) {
+  test(`equivalence keeps a constant behind a failure when ${name} can read it`, () => {
+    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reachable-"));
+    const source = path.join(dir, "entry.mjs");
+    writeFileSync(source, `function start() { ${statement} } start(); const hidden = true;`);
+    const { out } = run(["--equivalence-only"], operationsFile(2, probeLeaf), 1, source);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("equivalence reports the final layout after a weaker intermediate one", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "weak-proof-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "throw 17; const hidden = true;");
   const move = operationsFile(1, probeLeaf);
-  const refused = run(["--equivalence-only"], move, 1, source);
-  assert.match(refused.verdict.reason, /all-outcomes/);
-  assert.equal(existsSync(refused.out), false);
+  assert.equal(run(["--equivalence-only"], move, 0, source).verdict.guarantee, "up-to-stop");
 
-  // The same move is legal as an intermediate layout. Move the throw
-  // into an earlier dependency, restoring the exact source order.
+  // Move the throw into an earlier dependency too, restoring the exact
+  // source order.
   writeFileSync(
     move,
     JSON.stringify([

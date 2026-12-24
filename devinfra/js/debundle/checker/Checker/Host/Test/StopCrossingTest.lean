@@ -8,6 +8,7 @@ import Checker.Reference
 import Checker.TraceObservation
 import EsmSplit.CoreJS.DenseArraySpread
 import EsmSplit.CoreJS.Observation.JobObservation
+import EsmSplit.CoreJS.VisibleFrameCheck
 import NativeJs.Input
 
 open Debundle.Request
@@ -30,24 +31,24 @@ private def parseMove (text : String) (request : Operation) (ps : List HostPromi
 
 private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
     IO {s : State w // checkpointRun .completed w [] 128 p = .unknown (.unansweredHostRef (.binding "hook")) s ∧
-      s.out = #[] ∧ s.world = ⟨w.init, #[]⟩ ∧ View s .undef = fun _ => none} := do
+      s.out = #[] ∧ s.world = ⟨w.init, #[]⟩} := do
   match run : checkpointRun .completed w [] 128 p with
   | .unknown (.unansweredHostRef (.binding "hook")) s =>
     if quiet : s.out = #[] ∧ s.world.handed = #[] then
       return ⟨s, run, quiet.1, by
         change Host.mk s.world.state s.world.handed = _
-        rw [quiet.2, Subsingleton.elim s.world.state w.init], HostStopCrossing.hidden quiet.2⟩
+        rw [quiet.2, Subsingleton.elim s.world.state w.init]⟩
     throw (IO.userError "unexpected output or handed object before hook")
   | _ => throw (IO.userError "expected the unanswered hook binding")
 
-private def quietPair (w : World) [Subsingleton w.σ] (a b : Program) :
+private def quietPair (w : World) [Subsingleton w.σ] [DecidableEq w.σ] (a b : Program) :
     IO {states : State w × State w // snapshot states.1 .undef = snapshot states.2 .undef} := do
-  let ⟨s, _, left⟩ ← atHook w a
-  let ⟨t, _, right⟩ ← atHook w b
-  let .isTrue empty := (inferInstance : Decidable (s.jobs = #[] ∧ t.jobs = #[]))
-    | throw (IO.userError "unexpected queued work at the hook")
-  return ⟨(s, t), (HostStopCrossing.quietSnapshot left.1 left.2.1 empty.1).trans
-    (HostStopCrossing.quietSnapshot right.1 right.2.1 empty.2).symm⟩
+  let ⟨s, _⟩ ← atHook w a
+  let ⟨t, _⟩ ← atHook w b
+  unless s.jobs.isEmpty && t.jobs.isEmpty do throw (IO.userError "unexpected queued work at the hook")
+  let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check (fun n => n.addr.region == 0) (fun _ zero => by simp [zero]) []
+    [.undef] s t)
+  return ⟨(s, t), frame.toVisibleFrame.snapshot_eq (frame.values .undef (by simp))⟩
 
 /-- The parsed move can re-export the tag under a different public
 name. Resolve that name on both sides before inspecting the stopped cell. -/
@@ -72,7 +73,7 @@ private def checkLiteral (a b : Program) (name : String) : IO Unit := do
       ("object instead of string", (check .tdz .object "hook" a b name 128).isSome),
       ("different string", (check .tdz (.string "x") "hook" a b name 128).isSome)] do
     if hit then throw (IO.userError s!"unexpected literal crossing witness for {why}")
-  let ⟨(s, t), _same⟩ ← @quietPair World.probe (inferInstanceAs (Subsingleton Unit)) a b
+  let ⟨(s, t), _same⟩ ← @quietPair World.probe (inferInstanceAs (Subsingleton Unit)) (inferInstanceAs (DecidableEq Unit)) a b
   let some ⟨cell, _⟩ := NormalExport.sharedAddress? World.probe a b name
     | throw (IO.userError "lost the public tag cell")
   unless s.region == 1 && t.region == 1 && s.cellAt cell == some ⟨none, false⟩ &&
@@ -88,7 +89,7 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
   let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz .object "hook" a b "prefixes" 128
     | throw (IO.userError "expected TDZ versus the spread object at hook")
 
-private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w) [Subsingleton w.σ]
+private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w) [Subsingleton w.σ] [DecidableEq w.σ]
     (a b : Program) : IO Unit := do
   checkSpread hw a b
   let ⟨(s, t), _same⟩ ← quietPair w a b
@@ -110,8 +111,8 @@ private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIterati
   let ⟨v, afterRun, second⟩ ← atHook w after
   let .isTrue queue := (inferInstance : Decidable (u.jobs = v.jobs))
     | throw (IO.userError "different queues at hook")
-  have _sameRoots : u.out = v.out ∧ u.world = v.world ∧ u.jobs = v.jobs ∧ View u .undef = View v .undef :=
-    ⟨first.1.trans second.1.symm, first.2.1.trans second.2.1.symm, queue, first.2.2.trans second.2.2.symm⟩
+  have _sameRoots : u.out = v.out ∧ u.world = v.world ∧ u.jobs = v.jobs :=
+    ⟨first.1.trans second.1.symm, first.2.trans second.2.symm, queue⟩
   for state in [u, v] do
     let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := state.jobs.toList
       | throw (IO.userError "expected one queued fulfillment")
@@ -147,5 +148,6 @@ public def main (args : List String) : IO Unit := do
     let (a, b) ← programs [.nativeArrayIteration]
     checkSpread (nativeIteration_sealed ECMAScriptStartup.world) a b
     letI : Subsingleton World.probe.σ := inferInstanceAs (Subsingleton Unit)
+    letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
     checkRoots (nativeIteration_sealed World.probe) a b
   | _, _ => throw (IO.userError "expected a literal export, enum with absent keys or spread")

@@ -224,13 +224,13 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
     | .inr placed => return .ofAdmittedPlacement swap.1 placed ⟨prepared.compact⟩
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
-/-- Require the full linked family for an exact verdict. Keep the failed
-obligation with a weaker observation for diagnostics. Observing an exit
-never creates a machine certificate or an all-budget publication. -/
+/-- Require the full linked family for an exact verdict. When it fails, try
+the observable comparison and keep the failed obligation for diagnostics.
+Observing an exit never creates a machine certificate or an all-budget claim. -/
 private def checkUnder (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (rows : OrderedMachine.ScheduleRows pair) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
-      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) (exactOnly := false) :
+      Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
   let before := rows.before.full
   let after := rows.after.full
@@ -256,7 +256,6 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       -- Locate the crossed unit without attributing the refusal to its operation.
       let (reason, failure) := explainScheduleFailure source candidate before after (ids ++ crossed.toList)
         why obligation exactExchange obligationCode regionWitness scheduleDifference
-      let reason := if exactOnly then s!"equivalence requires an all-outcomes proof: {reason}" else reason
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
@@ -274,7 +273,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
     -- Even an unreachable suffix belongs to the submitted permutation.
     -- A terminal observation cannot waive scope or inventory checks.
-    if !exactOnly && initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
+    if initial.get.isSome && prepared.inventory.get.isSome && changed.get.isNone then
       if let .ok saved := boundary.get then
         if let some ⟨same⟩ := cuts.get.bind (HostRotation.batch? work.get promises) then
           return .exchanged allowed (some firstFailure)
@@ -311,16 +310,16 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false)
     (incoming : Thunk (Option (IncomingRegions pair.before.ready)) :=
       Thunk.mk fun _ => IncomingRegions.prepare? pair.before.ready)
-    (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) (exactOnly := false) :
+    (rows : OrderedMachine.ScheduleRows pair := OrderedMachine.scheduleRows pair) :
     Except MoveRefusal (Checked promises source candidate allowInitializerSwap) := do
   -- withoutReads on [] is the identity. Only a refusal needs the diagnostic.
   if promises.isEmpty then
-    return ← (checkUnder promises pair rows allowInitializerSwap incoming exactOnly).mapError fun refusal =>
+    return ← (checkUnder promises pair rows allowInitializerSwap incoming).mapError fun refusal =>
       refusal.nameCapture (Schedule.captureConflicts promises rows.before.full rows.after.full)
   let conflicts := Schedule.captureConflicts promises rows.before.full rows.after.full
-  if conflicts.isEmpty then return ← checkUnder promises pair rows allowInitializerSwap incoming exactOnly
+  if conflicts.isEmpty then return ← checkUnder promises pair rows allowInitializerSwap incoming
   let ⟨effective, valid⟩ := HostPromise.withoutReads (conflicts.map (·.read)) promises
-  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming exactOnly).mapError (·.nameCapture conflicts)
+  let checked ← (checkUnder effective pair rows allowInitializerSwap incoming).mapError (·.nameCapture conflicts)
   match checked with
   | .ordered saved => return .ordered saved
   | .exchanged allowed failure plan =>

@@ -102,8 +102,10 @@ theorem hostEq {x y : Host W} (state : x.state = y.state) (handles : x.handed = 
   simp_all
 
 /-- Validate the envelope on this pair of heaps. The caller picks a set of
-permitted addresses, never a summary of stored edges or reachable values. -/
-def check [DecidableEq W.σ] (allowed : HeapNode → Bool) (bindings : List Addr)
+permitted addresses, never a summary of stored edges or reachable values. The
+set must contain the realm. -/
+def check [DecidableEq W.σ] (allowed : HeapNode → Bool)
+    (realm : ∀ node : HeapNode, node.addr.region = 0 → allowed node = true) (bindings : List Addr)
     (roots : List Val) (s t : State W) :
     Except String (PLift (Checked (fun n => allowed n) bindings roots s t)) := do
   let some ⟨world⟩ := scalarEq s.world.state t.world.state | throw "different host state"
@@ -126,13 +128,14 @@ def check [DecidableEq W.σ] (allowed : HeapNode → Bool) (bindings : List Addr
   return ⟨by
     simp only [List.all_eq_true, Bool.and_eq_true] at hg hp hv
     have access := accessOk_sound hac
-    exact ⟨⟨hostEq world handed, out, jobs, errors, access.handed, pending.queued, pending.errors,
+    exact ⟨⟨hostEq world handed, out, jobs, errors, realm, access.handed, pending.queued, pending.errors,
       access.closed, rowsAgree_sound ho, rowsAgree_sound hc⟩, display, hg.1, hg.2, hp, hv⟩⟩
 
 /-- Adapter for checking an interaction boundary. -/
-def checkVisible [DecidableEq W.σ] (allowed : HeapNode → Bool) (bindings : List Addr)
+def checkVisible [DecidableEq W.σ] (allowed : HeapNode → Bool)
+    (realm : ∀ node : HeapNode, node.addr.region = 0 → allowed node = true) (bindings : List Addr)
     (roots : List Val) (s t : State W) : Except String (PLift (Interaction.Visible roots s t)) := do
-  let ⟨frame⟩ ← check allowed bindings roots s t
+  let ⟨frame⟩ ← check allowed realm bindings roots s t
   return ⟨frame.toVisibleFrame.visible frame.values⟩
 
 end CoreJS.VisibleFrame

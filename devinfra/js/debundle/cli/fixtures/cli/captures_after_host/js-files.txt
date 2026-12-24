@@ -2,3 +2,4 @@ entry.mjs
 call.mjs
 write.mjs
 shared.mjs
+exposed.mjs

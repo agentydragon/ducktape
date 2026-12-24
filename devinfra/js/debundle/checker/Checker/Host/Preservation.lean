@@ -38,7 +38,8 @@ theorem replayEffects {H : State w → Prop} {act : M w Flow} {R : Addr → Prop
     (start : H s)
     (same : ∀ z, H z → CoreJS.inRegion first.id act z = step (n+2) first z)
     (keep : ∀ u ∈ pre, ∀ z f z', Access [] A z → H z → step (n+2) u z = .ok f z' → H z')
-    (away : Away (first.id+1) R A) (access : Access [] A s)
+    (away : Away (first.id+1) R A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (access : Access [] A s)
     (roots : CheckpointRoots A s)
     (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
       ∃ effect : M w Flow, ReachFrame G (first.id+1) R [] A (FlowSafe A) effect ∧
@@ -66,7 +67,7 @@ theorem replayEffects {H : State w → Prop} {act : M w Flow} {R : Addr → Prop
     obtain ⟨early,late⟩ := acts s start heap cells
     rw [M.bind_apply,M.bind_apply,early,late,← M.bind_apply,← M.bind_apply]
     by_cases stop : (CoreJS.inRegion u.id effect s).Abrupt
-    · have same := MachinePrivateReset.observeEffect away access active frame heap cells roots
+    · have same := MachinePrivateReset.observeEffect away realm access active frame heap cells roots
       have moved : (CoreJS.inRegion u.id effect (s.put (first.id+1) heap cells)).Abrupt := by
         rw [(frame.framesAt _ (access.withRegion _) active).inRegion_replace]
         cases ran : CoreJS.inRegion u.id effect s <;>
@@ -102,27 +103,29 @@ theorem replayWindow {H : State w → Prop} {act : M w Flow} {R : Addr → Prop}
     (start : H s)
     (same : ∀ z, H z → CoreJS.inRegion first.id act z = step (n+2) first z)
     (keep : ∀ u ∈ pre, ∀ z f z', Access [] A z → H z → step (n+2) u z = .ok f z' → H z')
-    (away : Away (first.id+1) R A) (access : Access [] A s)
+    (away : Away (first.id+1) R A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (access : Access [] A s)
     (roots : CheckpointRoots A s)
     (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
       ReachFrame G (first.id+1) R [] A (FlowSafe A)
         (Machine.execStmt (n+2) u.env u.stmt : M w Flow)) :
     SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
-  refine replayEffects (G := G) pre loc init start same keep away access roots root ?_
+  refine replayEffects (G := G) pre loc init start same keep away realm access roots root ?_
   intro u mem
   exact ⟨(ok u mem).1,_,(ok u mem).2,fun _ _ _ _ => ⟨rfl,rfl⟩⟩
 
 theorem framedWindow {R : Addr → Prop} {A : HeapNode → Prop} {G : Nat → Prop} {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) R (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
     (init : step (n+2) first s = .ok .normal t)
-    (away : Away (first.id+1) R A) (access : Access [] A s)
+    (away : Away (first.id+1) R A) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (access : Access [] A s)
     (roots : CheckpointRoots A s)
     (root : s.region = 0) (ok : ∀ u ∈ pre, Runs G (first.id+1) (u.id+1) ∧
       ReachFrame G (first.id+1) R [] A (FlowSafe A)
         (Machine.execStmt (n+2) u.env u.stmt : M w Flow)) :
     SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
   exact replayWindow (H := fun _ => True) pre loc init trivial (fun _ _ => rfl)
-    (fun _ _ _ _ _ _ _ _ => trivial) away access roots root ok
+    (fun _ _ _ _ _ _ _ _ => trivial) away realm access roots root ok
 
 theorem window {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List LinkedUnit)
     (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
@@ -131,7 +134,8 @@ theorem window {s t : State w} {first : LinkedUnit} {n : Nat} (pre : List Linked
     (roots : CheckpointRoots (Outside (first.id+1)) s)
     (root : s.region = 0) (ok : pre.all (MachinePrivateReset.safe (first.id+1))) :
     SameAt (Machine.runUnits (n+2) (pre ++ [first]) s) (Machine.runUnits (n+2) pre t) := by
-  refine framedWindow (G := fun _ => True) pre loc init ?_ access roots root ?_
+  refine framedWindow (G := fun _ => True) pre loc init ?_
+    (MachinePrivateReset.outsideRealm (Nat.succ_ne_zero _)) access roots root ?_
   · exact ⟨by intro node h; cases node <;> first | exact h | exact h.1,fun _ _ h => h⟩
   intro u mem
   have safe := List.all_eq_true.mp ok u mem

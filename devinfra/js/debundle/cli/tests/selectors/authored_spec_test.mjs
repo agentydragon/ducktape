@@ -51,6 +51,11 @@ const hostSource = path.join(tmp, "host/main.js");
 mkdirSync(path.dirname(hostSource), { recursive: true });
 writeFileSync(hostSource, hostFixture);
 
+// Here the global describe reads label, so a throw from join must find it uninitialized.
+const exposedSource = path.join(tmp, "exposed/main.js");
+mkdirSync(path.dirname(exposedSource), { recursive: true });
+writeFileSync(exposedSource, hostFixture.replace("  events = [", "  globalThis.describe = describe;\n  events = ["));
+
 // Moving text/describe hoists label past record("start"). Even a normal
 // reference run cannot upgrade this exchange from up-to-stop.
 function refusedExchange({ status, verdict, out }) {
@@ -509,17 +514,16 @@ test("the full authored layout is a preview as one batch", () => {
     namedUnits.map(({ source }) => hostFixture.slice(...source.range)),
     ['record("start");', 'label = "area"']
   );
-  const strict = run("authored-equivalence", { entry, flags: ["--equivalence-only"] });
-  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
-  assert.equal(existsSync(strict.out), false);
-  const failure = strict.verdict.refusal.scheduleFailure;
-  assert.equal(failure.exactExchange, batch.verdict.allOutcomesFailure.reason);
-  assert.deepEqual(failure.namedUnits, namedUnits);
-  const detailed = run("authored-exchanges", { entry, flags: ["--equivalence-only", "--report-exchanges"] });
-  assert.equal(detailed.status, 1, JSON.stringify(detailed.verdict));
-  assert.equal(existsSync(detailed.out), false);
-  assert.equal(detailed.verdict.guarantee, "up-to-stop");
-  assert.deepEqual(detailed.verdict.allOutcomesFailure.namedUnits, namedUnits);
+  // If record throws, nothing that survives can read label.
+  const unreachable = run("authored-equivalence", { entry, flags: ["--equivalence-only", "--report-exchanges"] });
+  assert.equal(unreachable.status, 0, JSON.stringify(unreachable.verdict));
+  assert.equal(unreachable.verdict.guarantee, "up-to-stop");
+  assert.equal(unreachable.verdict.agreement, "observable-runs");
+  assert.deepEqual(unreachable.verdict.allOutcomesFailure.namedUnits, namedUnits);
+  assert.deepEqual(observe(path.join(unreachable.out, "main.js")), observe(entry));
+  const exposed = run("authored-exposed", { entry: exposedSource, flags: ["--equivalence-only"] });
+  assert.equal(exposed.status, 1, JSON.stringify(exposed.verdict));
+  assert.equal(existsSync(exposed.out), false);
   const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { entry, flags });
   assert.equal(status, 0, JSON.stringify(verdict));
@@ -1488,7 +1492,7 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   ]);
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
-  const refused = trial(["--trial-only", ...row, hostSource]);
+  const refused = trial(["--trial-only", ...row, exposedSource]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
 });

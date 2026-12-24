@@ -211,7 +211,8 @@ def acrossReading? (ps : List HostPromise) (peers : List LinkedUnit)
   return ⟨⟨b.threshold,b.next,fun w _ => run w,by
     intro w _ d n enough
     refine framedWindow (G := fun g => peerRegion peers g = true) peers (localStep w _)
-      (run w d n enough) away (accessOk_sound checked.closed) (by constructor <;> simp [linkState]) ok.2 ?_
+      (run w d n enough) away (fun _ zero => by simp [peerNode, peerRegion, zero])
+      (accessOk_sound checked.closed) (by constructor <;> simp [linkState]) ok.2 ?_
     intro u mem
     have inside : peerRegion peers (u.id+1) = true :=
       by simp only [peerRegion, Bool.or_eq_true]; exact Or.inr (List.any_eq_true.mpr ⟨u,mem,by simp⟩)
@@ -229,7 +230,7 @@ def acrossSharedReads? (ps : List HostPromise) (s : State World.probe) (peers : 
     let sources := (e.free.filterMap (env.vars.lookup ·)).filter (·.region != id+1)
     let allowed := fun node : HeapNode => decide (node.addr.region ≠ id+1 ∧ node ∉ sources.map HeapNode.cell)
     let .isTrue own := (inferInstance : Decidable (LinkedBehavior.inRegion (id+1) env x = true)) | none
-    let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ (∀ c ∈ sources, c.region ≠ id+1) ∧
+    let .isTrue ok := (inferInstance : Decidable (s.region = 0 ∧ (∀ c ∈ sources, c.region ≠ id+1 ∧ c.region ≠ 0) ∧
       (∀ u ∈ peers, u.id+1 ≠ id+1 ∧ u.id+1 ∉ sources.map (·.region)) ∧
       ∀ u ∈ peers, (MachineLexicalRead.checkStmt sources s.cellAt allowed u.env u.stmt).isSome)) | none
     let ⟨arg⟩ ← MachineRegion.checkWith (id+1) (· ∈ sources) env e
@@ -253,12 +254,16 @@ def acrossSharedReads? (ps : List HostPromise) (s : State World.probe) (peers : 
       have frame {u : LinkedUnit} (mem : u ∈ peers) : MachineLexicalRead.FrameOn G (id+1) R s.cellAt A (FlowSafe A)
           (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
         obtain ⟨⟨reads⟩,_⟩ := Option.isSome_iff_exists.mp (ok.2.2.2 u mem)
-        exact MachineLexicalRead.statement away ok.2.1 (fun a h => (fresh a h).1)
+        exact MachineLexicalRead.statement away (fun c hc => (ok.2.1 c hc).1) (fun a h => (fresh a h).1)
           (fun a h => (fresh a h).2) (fun _ => decide_eq_true ⟨Ne.symm (Nat.succ_ne_zero _),by simp⟩) reads n
       have active {u : LinkedUnit} (mem : u ∈ peers) : Runs G (id+1) (u.id+1) := ok.2.2.1 u mem
       refine replayEffects (H := MachineLexicalRead.Fixed R s.cellAt) (G := G) (R := R) (A := A) peers
         (MachineRegion.declaration (arg w) (fun _ found => LinkedBehavior.inRegion_owns own found) kind (n+2))
-        (run w d n enough) (fun _ _ => rfl) (fun _ _ => rfl) ?_ away (accessOk_sound closed)
+        (run w d n enough) (fun _ _ => rfl) (fun _ _ => rfl) ?_ away
+        (fun node zero => decide_eq_true ⟨by omega, fun mem => by
+          obtain ⟨c,hc,eq⟩ := List.mem_map.mp mem
+          cases eq
+          exact (ok.2.1 c hc).2 zero⟩) (accessOk_sound closed)
         (by constructor <;> simp [linkState]) ok.1 fun u mem => ⟨active mem,_,frame mem,fun z fixed heap cells =>
           ⟨?_,?_⟩⟩
       · intro u mem z f t access fixed ran c hc
@@ -270,7 +275,7 @@ def acrossSharedReads? (ps : List HostPromise) (s : State World.probe) (peers : 
         rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
           MachineLexicalRead.during_of (s := {z with region := u.id+1}) fixed]
       · unfold step
-        have moved := (MachineLexicalRead.Fixed.put ok.2.1 z heap cells).mpr fixed
+        have moved := (MachineLexicalRead.Fixed.put (fun c hc => (ok.2.1 c hc).1) z heap cells).mpr fixed
         rw [CoreJS.inRegion_result,CoreJS.inRegion_result,
           MachineLexicalRead.during_of (s := {z.put (id+1) heap cells with region := u.id+1}) moved]⟩
   | _ => none
@@ -308,7 +313,8 @@ def computed? (ready : State World.probe) (ps : List HostPromise) (pre : List Li
     simp only [M.bind_apply, start, cons _ row, run]
     have away : Away (row.id+1) (fun c => ¬ Within call (.cell c)) (Within call) :=
       ⟨(withinAway (Nat.succ_ne_zero _) ok.1).region,fun _ allowed read => read allowed⟩
-    refine framedWindow (G := Region call) [call] (loc w _) run away (accessOk_sound ok.2.2.1)
+    refine framedWindow (G := Region call) [call] (loc w _) run away (withinRealm call)
+      (accessOk_sound ok.2.2.1)
       (by constructor <;> simp [linkState]) ok.2.1 ?_
     intro u mem
     obtain rfl := List.mem_singleton.mp mem
@@ -330,7 +336,7 @@ def localWindow? {ps s peers row} (init : MachineCollection.Declaration ps s row
   let step : Across ps s peers row := ⟨init.ticks,init.next,fun w hw d n => init.step w hw d (n+2),by
     intro w hw d n enough
     refine framedWindow (G := fun g => ¬ keep g) peers (init.localStep w hw _)
-      (init.step w hw d _ enough) away (accessOk_sound closed.2.1)
+      (init.step w hw d _ enough) away (visibleRealm safe.1) (accessOk_sound closed.2.1)
       (by constructor <;> simp [linkState]) closed.1 ?_
     intro u mem
     obtain ⟨inside,roots,supported⟩ := closed.2.2 u mem
@@ -386,7 +392,8 @@ theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n
     (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
     (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
     SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
-  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_ (accessOk_sound closed)
+  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_
+    (fun _ zero => by simp [outsideMask, zero, nonroot]) (accessOk_sound closed)
     roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
   refine ⟨?_,fun _ _ impossible => impossible⟩
   intro node allowed

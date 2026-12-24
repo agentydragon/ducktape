@@ -76,12 +76,13 @@ export function strictRefusal(args) {
 }
 
 // No startup witness: the guarantee covers every host and every budget.
-export function certifyEquivalence(args, status = 0) {
+// A level of "up-to-stop" allows unreachable state to differ after a failure.
+export function certifyEquivalence(args, status = 0, level = "all-outcomes") {
   const verdict = invoke(["--equivalence-only", ...args], status);
   assert.equal(verdict.mode, "equivalence-only");
   if (status === 0) {
-    assert.equal(verdict.agreement, "all-budget-runs");
-    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.guarantee, level);
+    assert.equal(verdict.agreement, level === "all-outcomes" ? "all-budget-runs" : "observable-runs");
   }
   return verdict;
 }

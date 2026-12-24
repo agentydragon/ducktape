@@ -91,9 +91,10 @@ theorem CheckpointRoots.extend {t : State W} (roots : CheckpointRoots A s)
 /-- A private assignment leaves the entire visible graph and checkpoint
 unchanged. Only the source needs the reachability proof. -/
 theorem CheckpointRoots.visible {cells : List (Option Addr)} (roots : CheckpointRoots A s)
-    (access : Access cells A s) (away : ¬ A (.cell hidden)) (flag : Val) :
+    (access : Access cells A s) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (away : ¬ A (.cell hidden)) (flag : Val) :
     VisibleFrame A s (s.assign hidden flag) := by
-  refine ⟨rfl, rfl, rfl, rfl, access.handed, roots.queued, roots.errors, access.closed,
+  refine ⟨rfl, rfl, rfl, rfl, realm, access.handed, roots.queued, roots.errors, access.closed,
     fun _ _ => rfl, fun a ha => ?_⟩
   exact (State.cellAt_assign_other s hidden flag a (by intro eq; exact away (eq ▸ ha))).symm
 

@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.Observation.JobObservation
 public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.Footprint.Reachability
+public import EsmSplit.CoreJS.VisibleFrame
 
 @[expose] public section
 
@@ -63,19 +64,20 @@ theorem saved_read (flag : Bool) :
       .ok (.flow (.ret (.bool flag))) (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 
+private theorem realm (flag : Bool) : Access [] (fun node => node.addr.region = 0) (afterWrite flag) :=
+  realm_access rfl rfl rfl
+
 /-- Neither an engine error nor a thrown primitive exposes the capture
-through the synchronous observer. There are no handed objects. -/
+through the synchronous observer. It sees the realm, which the write
+leaves alone. There are no handed objects. -/
 private theorem hidden (flag : Bool) (v : Val) (noRoot : v.nodes = []) :
-    View (afterWrite flag) v = fun _ => none := by
-  have absent {node} (h : Exposed (afterWrite flag) v node) : False := by
-    induction h with
-    | handed h =>
-      have empty : (afterWrite flag).world.handed = #[] := rfl
-      simp [empty] at h
-    | thrown h => simp [noRoot] at h
-    | edge _ _ ih => exact ih
-  funext node
-  exact ite_eq_right absent
+    View (afterWrite flag) v = View waiting v := by
+  refine view_congr (realm flag) (fun _ zero => zero) (by simp [SafeVal, noRoot]) rfl fun node zero => ?_
+  cases node with
+  | obj a => rfl
+  | cell a =>
+    have other : a ≠ live := by rintro rfl; cases zero
+    exact congrArg (Option.map Sum.inr) (State.cellAt_assign_other waiting live (.bool flag) a other)
 
 /-- The pointer in the queued job leads to the resume handler, which
 retains the binding through its environment. -/
@@ -149,7 +151,7 @@ theorem abrupt (flag : Bool) (out : Array String) (world : Host World.probe)
 Normal completion preserves the differing cell and the pending job. -/
 theorem other_exits (flag : Bool) :
     let s := afterWrite flag
-    (Machine.runUnits 8 (tailUnit unresolved) s).StopsWith #[] start.world (fun _ => none) ∧
+    (Machine.runUnits 8 (tailUnit unresolved) s).StopsWith #[] start.world (View waiting .undef) ∧
     Machine.runUnits 8 (tailUnit (.expr .undef)) s = .ok () { s with region := 0 } ∧
     s.cellAt live = some ⟨some (.bool flag), true⟩ ∧ s.jobs = #[reaction] := by
   refine ⟨.inl ⟨.model "unresolved dynamic import ../missing.mjs from main", afterWrite flag,
@@ -161,19 +163,15 @@ capture without changing the legacy stop, even though the FIFO is identical. -/
 theorem erase_saved_stop (flag : Bool) :
     let s := afterWrite flag
     let run := Machine.runUnits 8 (tailUnit unresolved) s
-    run.StopsWith #[] start.world (fun _ => none) ∧
-      (run.put 1 #[] #[]).StopsWith #[] start.world (fun _ => none) ∧
+    run.StopsWith #[] start.world (View waiting .undef) ∧
+      (run.put 1 #[] #[]).StopsWith #[] start.world (View waiting .undef) ∧
       (s.put 1 #[] #[]).jobs = #[reaction] ∧
       retainedView (s.put 1 #[] #[]) (.cell live) ≠ retainedView s (.cell live) := by
   let s := afterWrite flag
   have run : Machine.runUnits 8 (tailUnit unresolved) s =
       .unknown (.model "unresolved dynamic import ../missing.mjs from main") s := by cbv
-  have access : Access [] (fun _ => False) s := by
-    refine ⟨?_, by simp, fun _ _ h _ => h⟩
-    have empty : s.world.handed = #[] := rfl
-    simp [empty]
-  have hiddenRow := view_put (v := .undef) (r := 1) access (by simp [SafeVal, Val.nodes])
-    (fun _ no => no.elim) #[] #[]
+  have hiddenRow := view_put (v := .undef) (r := 1) (realm flag) (fun _ zero => zero) (by simp [SafeVal, Val.nodes])
+    (fun _ zero one => by omega) #[] #[]
   have gone : (s.put 1 #[] #[]).cellAt live = none := rfl
   refine ⟨(other_exits flag).1, .inl ⟨_, s.put 1 #[] #[], by rw [run]; rfl, rfl, rfl,
     hiddenRow.trans (hidden flag .undef rfl)⟩, (saved_read flag).1, ?_⟩

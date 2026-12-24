@@ -17,7 +17,8 @@ modeled world that satisfies the host premises, one of three levels (the verdict
   their states included;
 - `up-to-stop`: the same normal and throwing endings with their observable state
   (`Preserves`), and when either run stops (`unknown`), the same output, host
-  effects and handed heap at the stop (`StopEquivalent`);
+  effects, queued jobs and reachable heap at the stop (`StopEquivalent`). Built-ins
+  and the global object are always reachable;
 - `endings`: `Preserves` only, nothing about runs that stop.
 
 An unsupported or unknown operation does not become proved JavaScript behavior

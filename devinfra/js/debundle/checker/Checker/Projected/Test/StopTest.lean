@@ -7,11 +7,17 @@ import Checker.Schedule
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
 private def program (moved : Bool) (publicName : Name := "tag") : Program :=
-  let stop := (0, Stmt.expr (.prim (.unresolvedImport none "pkg") []))
+  let stop := (0, Stmt.throw (.num 17))
   let write := (1, Stmt.decl .const "tag" (.str "y"))
   ⟨"entry", [⟨"entry", [], if moved then [write, stop] else [stop, write], [(publicName,"tag")]⟩]⟩
 
 public def main : IO Unit := do
+  -- The engine may resolve an import that the model cannot. Only a throw
+  -- makes the following statements unreachable.
+  let scope : Env := ⟨[], .undef, none⟩
+  let unresolved := Stmt.expr (.prim (.unresolvedImport none "pkg") [])
+  if (HostRotation.terminal? [(0, unresolved, scope)]).isSome then
+    throw (IO.userError "treated an unresolved import as the end of the module")
   let pair ← IO.ofExcept (checkProbePair (program false) (program true))
   let .exchanged _ (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
@@ -33,7 +39,7 @@ public def main : IO Unit := do
   let some tag := exports.lookup "tag" | throw (IO.userError "missing exported tag cell")
   let run := Machine.runProgram World.probe [] 4
   match l : run (program false), r : run (program true) with
-  | .unknown _ s, .unknown _ t =>
+  | .throw _ s, .throw _ t =>
     if different : s.cellAt tag ≠ t.cellAt tag then
       have _noExact : ¬ Machine.Suspending.Equivalent .allOutcomes (HostPromise.Worlds [])
           (program false) (program true) := by
@@ -41,17 +47,17 @@ public def main : IO Unit := do
         have eq := exact World.probe (by simp [HostPromise.Worlds]) [] 4
         change run (program false) = run (program true) at eq
         rw [l, r] at eq
-        exact different (congrArg (·.cellAt tag) (Res.unknown.inj eq).2)
+        exact different (congrArg (·.cellAt tag) (Res.throw.inj eq).2)
       pure ()
     else throw (IO.userError "expected different stopped bindings")
-  | _, _ => throw (IO.userError "expected both machine runs to stop")
+  | _, _ => throw (IO.userError "expected both machine runs to throw")
   let normal : Program := ⟨"entry", [⟨"entry", [], [(1, .decl .const "tag" (.str "y"))], [("tag","tag")]⟩]⟩
   for (p,q) in [(normal, program true), (program false, normal)] do
     let other ← IO.ofExcept (checkProbePair p q)
     let .isTrue _ := (inferInstance : Decidable (exportsMatchFrom other.before other.after = true))
       | throw (IO.userError "normal control changed the exported cell")
     if (checkLinkedMove [] other true).isOk then
-      throw (IO.userError "accepted a normally completing side as an unresolved import stop")
+      throw (IO.userError "accepted a normally completing side as a throwing one")
   let changed ← IO.ofExcept (checkProbePair (program false) (program true "other"))
   if exportsMatchFrom changed.before changed.after || (checkLinkedMove [] changed true).isOk then
-    throw (IO.userError "accepted a changed public name despite the common stop")
+    throw (IO.userError "accepted a changed public name despite the common throw")

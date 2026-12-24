@@ -122,16 +122,17 @@ test("capturing Object.defineProperty before the callback would save the native 
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-function afterHost(source, config = source, expected = 0) {
+function afterHost(source, config = source, { expected = 0, equivalence = "all-outcomes" } = {}) {
   const modules = {
     entry: ["start", "box", "label"],
     call: ["start", "twice", "label"],
     write: ["start", "counter", "bumped"],
     shared: ["box", "borrower", "label"],
     early: ["label", "start", "box"],
+    exposed: ["label", "box"],
   }[config].map((name) => name + ".yaml");
   return runSpec("captures_after_host", {
-    equivalence: true,
+    equivalence,
     entry: source + ".mjs",
     config: config === "entry" ? "config.yaml" : config + ".yaml",
     modules,
@@ -140,7 +141,7 @@ function afterHost(source, config = source, expected = 0) {
 }
 
 function refusedAfterHost(source, config) {
-  const { verdict } = afterHost(source, config, 1);
+  const { verdict } = afterHost(source, config, { expected: 1 });
   assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
 }
 
@@ -167,10 +168,26 @@ test("a call cannot advance past a read of the binding it writes after a host ca
   refusedAfterHost("write", "write");
 });
 
-test("a constant cannot advance past a read of an object the host received", () => {
-  refusedAfterHost("shared", "shared");
-});
+for (const [name, source, config] of [
+  ["a read of an object the host received", "shared", "shared"],
+  ["the host call itself", "entry", "early"],
+]) {
+  test(`a constant advances past ${name} when a failure leaves nobody to read it`, async () => {
+    const { entry, importOutput } = afterHost(source, config, { equivalence: "up-to-stop" });
+    const failure = new Error("host");
+    globalThis.host = () => {
+      throw failure;
+    };
+    try {
+      for (const load of [() => import(entry + "?throws"), () => importOutput(source + ".mjs")]) {
+        await assert.rejects(load, (error) => error === failure);
+      }
+    } finally {
+      delete globalThis.host;
+    }
+  });
+}
 
-test("a constant cannot advance past the host call itself", () => {
-  refusedAfterHost("entry", "early");
+test("a constant cannot advance past a host call that received its reader", () => {
+  refusedAfterHost("exposed", "exposed");
 });

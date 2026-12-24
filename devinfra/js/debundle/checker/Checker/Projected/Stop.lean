@@ -40,7 +40,7 @@ A checked prefix must account for every other field of the reached state. -/
 theorem ExitFrame.atEntry {s t : State World.probe} (frame : ExitFrame v s t)
     (w : World) (d : Display) : ExitFrame v (linkState w d s) (linkState w d t) := by
   obtain ⟨A, h, hv⟩ := frame
-  refine ⟨A, ⟨?_, h.out, rfl, rfl, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
+  refine ⟨A, ⟨?_, h.out, rfl, rfl, h.realm, h.handed, ?_, ?_, ?_, h.objs, h.cells⟩, hv⟩
   · simp only [linkState, h.world]
   · simp [linkState]
   · simp [linkState]
@@ -60,56 +60,29 @@ private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
     rfl
   rw [inRegion_result, stop]
 
-/-- A terminal action consumes the rest of its schedule. Distinguish a
-thrown undefined from an unresolved import, even though the snapshots
-have the same root. -/
-@[expose] def Stopped (value : Option Val) (s : State w) (result : Res w Unit) : Prop :=
-  match value with
-  | some v => result = .throw v s
-  | none => ∃ why, result = .unknown why s
-
-theorem Stopped.compare {value : Option Val} {s t : State w}
-    (left : Stopped value s a) (right : Stopped value t b)
-    (frame : ExitFrame (value.getD .undef) s t) : SameAt a b := by
+theorem SameAt.ofThrow {v : Val} {s t : State w} (frame : ExitFrame v s t) :
+    SameAt (.throw v s : Res w Unit) (.throw v t) := by
   obtain ⟨_, h, hv⟩ := frame
-  have seen := h.snapshot_eq hv
-  cases value with
-  | some v =>
-    change a = .throw v s at left
-    change b = .throw v t at right
-    change snapshot s v = snapshot t v at seen
-    rw [left, right]
-    exact ⟨fun _ => by simp, fun _ _ => by simp only [Observes, seen]⟩
-  | none =>
-    obtain ⟨_, rfl⟩ := left
-    obtain ⟨_, rfl⟩ := right
-    change snapshot s .undef = snapshot t .undef at seen
-    exact ⟨fun _ => by simp, fun _ _ => by simp only [Observes, seen]⟩
+  exact ⟨fun _ => by simp, fun _ _ => by simp only [Observes, h.snapshot_eq hv]⟩
 
+/-- A literal throw ends the module body in every engine, so the rest of
+the schedule never runs. A model stop does not: the engine may continue
+past an operation the model cannot answer. -/
 structure Terminal (us : List LinkedUnit) where
-  value : Option Val
+  value : Val
   region : Nat
   run : ∀ {w} (s : State w) n, 4 ≤ n →
-    Stopped value {s with region} (Machine.runUnits n us s)
+    Machine.runUnits n us s = .throw value {s with region}
 
-/-- These are single machine steps. Neither law constrains the lengths
-or operations of the already evaluated prefix or the unreachable tail. -/
+/-- This is a single machine step. It does not constrain the lengths or
+operations of the already evaluated prefix or the unreachable tail. -/
 def terminal? : (us : List LinkedUnit) → Option (Terminal us)
   | (i, .throw arg, reader) :: _ => do
     let ⟨v, hit⟩ ← arg.literalValue?.attach
-    return ⟨some v, i+1, by
+    return ⟨v, i+1, by
       intro w s n enough
       obtain ⟨k, rfl⟩ : ∃ k, n = k+4 := ⟨n-4, by omega⟩
-      simp only [Stopped, Machine.runUnits, M.bind_apply, machineStop hit]⟩
-  | (i, .expr (.prim (.unresolvedImport path name) []), reader) :: tail =>
-    some ⟨none, i+1, by
-      intro w s n enough
-      let us : List LinkedUnit := (i, .expr (.prim (.unresolvedImport path name) []), reader) :: tail
-      have hit : ∃ why, Machine.runUnits 4 us s = .unknown why {s with region := i+1} := ⟨_, rfl⟩
-      obtain ⟨why, hit⟩ := hit
-      have more := Machine.Suspending.runUnits_le enough us s
-      rw [hit] at more
-      exact ⟨why, (more.resolve_left (by simp)).symm⟩⟩
+      simp only [Machine.runUnits, M.bind_apply, machineStop hit]⟩
   | _ => none
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
@@ -120,16 +93,14 @@ def compareTerminal? (s t : State World.probe) (xs ys : List LinkedUnit) :
   let l ← terminal? xs
   let r ← terminal? ys
   let .isTrue same := decEq l.value r.value | none
-  let v := l.value.getD .undef
-  let ⟨frame⟩ ← (VisibleFrame.check (fun n => n.addr.region == globalObject.region) [] [v]
+  let ⟨frame⟩ ← (VisibleFrame.check (fun n => n.addr.region == 0) (fun _ zero => by simp [zero]) [] [l.value]
     {s with region := l.region} {t with region := r.region}).toOption
-  have hidden : ExitFrame v {s with region := l.region} {t with region := r.region} :=
-    ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
+  have hidden : ExitFrame l.value {s with region := l.region} {t with region := r.region} :=
+    ⟨_, frame.toVisibleFrame, frame.values l.value (by simp)⟩
   return ⟨by
     intro w d n enough
-    have right := r.run (linkState w d t) n enough
-    rw [← same] at right
-    exact (l.run (linkState w d s) n enough).compare right (hidden.atEntry w d)⟩
+    rw [l.run _ n enough, r.run _ n enough, ← same]
+    exact .ofThrow (hidden.atEntry w d)⟩
 
 end Debundle.Checker.HostRotation
 end

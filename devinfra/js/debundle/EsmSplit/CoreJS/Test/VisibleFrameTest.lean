@@ -28,7 +28,7 @@ private instance : DecidableEq World.probe.σ := by
   infer_instance
 
 private def accepts (s t : State World.probe) (roots : List Val := []) : Bool :=
-  (VisibleFrame.checkVisible allowed [live] roots s t).isOk
+  (VisibleFrame.checkVisible allowed (fun _ zero => by simp [allowed, zero]) [live] roots s t).isOk
 
 /-- Both queues contain the same closure. Changing only its capture
 determines whether the reported callback exception discloses the edit. -/
@@ -70,7 +70,11 @@ def main : IO Unit := do
   let allowClosure : HeapNode → Bool := fun
     | .obj _ => true
     | .cell a => a != hidden
-  if (VisibleFrame.checkVisible allowClosure [live] [] {s with jobs} {t with jobs}).isOk then
+  have closureRealm (node : HeapNode) (zero : node.addr.region = 0) : allowClosure node = true := by
+    cases node with
+    | obj => rfl
+    | cell a => exact bne_iff_ne.mpr (by rintro rfl; cases zero)
+  if (VisibleFrame.checkVisible allowClosure closureRealm [live] [] {s with jobs} {t with jobs}).isOk then
     throw (IO.userError "missed a private binding captured by a public callback")
   let base := setup true live
   let before := { base with world := { base.world with handed := #[⟨2, 0⟩] } }
@@ -82,8 +86,8 @@ def main : IO Unit := do
       hostCode [some live] (.enqueueMicrotask (.handle 0)) before with
   | .ok _ publicJob =>
     have ⟨pending, access⟩ := initial.enqueueMicrotask (accessOk_sound closed) ran
-    have _frame := pending.visible access (hidden := hidden) (by decide) (.bool false)
-    unless publicJob.jobs == jobs && (VisibleFrame.checkVisible allowClosure [live] [] publicJob
+    have _frame := pending.visible access closureRealm (hidden := hidden) (by decide) (.bool false)
+    unless publicJob.jobs == jobs && (VisibleFrame.checkVisible allowClosure closureRealm [live] [] publicJob
         (publicJob.assign hidden (.bool false))).isOk do
       throw (IO.userError "refused a callback reading a public binding")
   | _ => throw (IO.userError "failed to enqueue a handed callback")

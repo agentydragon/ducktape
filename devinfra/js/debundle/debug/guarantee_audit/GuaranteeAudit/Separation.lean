@@ -134,6 +134,7 @@ private theorem error_view {w : World} (s : State w) (k : ErrorKind) (msg : Stri
   have transfer (a b : Val) (roots : a.nodes = b.nodes) {node} (h : Exposed s a node) :
       Exposed s b node := by
     induction h with
+    | realm h => exact .realm h
     | handed h => exact .handed h
     | thrown h => exact .thrown (roots ▸ h)
     | edge _ edge ih => exact .edge ih edge

@@ -12,6 +12,13 @@ namespace CoreJS.Machine
 
 abbrev OutsideRow (r : Nat) := Unprotected r (fun _ => False)
 
+/-- A private row is never the realm's. -/
+theorem outsideRow_realm {r : Nat} (nz : r ≠ 0) (node : HeapNode) (zero : node.addr.region = 0) : OutsideRow r node := by
+  have away : node.addr.region ≠ r := zero ▸ nz.symm
+  cases node with
+  | obj => exact away
+  | cell => exact ⟨away, not_false⟩
+
 theorem outside_iff (r : Nat) (node : HeapNode) :
     CallIsolation.outside r node = true ↔ OutsideRow r node := by
   cases node <;> simp [CallIsolation.outside, HeapNode.addr, OutsideRow, Unprotected]

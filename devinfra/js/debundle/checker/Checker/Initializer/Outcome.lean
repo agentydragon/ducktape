@@ -159,14 +159,17 @@ theorem Stopped.noCompletion {p r w d q} (h : Stopped p r w d q) (ps : List Host
 job arrays alone do not protect objects reachable from a saved frame. -/
 def snapshot? {w : World} (s : State w) (v : Val) (q : Nat) :
     Option (PLift (snapshot (s.put q #[] #[]) v = snapshot s v)) := do
+  let .isFalse nonzero := decEq q 0 | none
   let allowed := fun (n : HeapNode) => n.addr.region != q
   if closed : accessOk s [] allowed then
     if vis : v.nodes.all allowed then
       if roots : s.jobs.all (fun j => j.nodes.all allowed) then
         let A := fun n => allowed n = true
+        have realm (node : HeapNode) (zero : node.addr.region = 0) : A node := by
+          exact bne_iff_ne.mpr fun eq => nonzero (eq.symm.trans zero)
         have away (n : HeapNode) (h : A n) : n.addr.region ≠ q := by simpa [A, allowed] using h
         have access : Access [] A s := accessOk_sound closed
-        have visible := view_put access (List.all_eq_true.mp vis) away (#[] : Array Obj) (#[] : Array CoreJS.Binding)
+        have visible := view_put access realm (List.all_eq_true.mp vis) away (#[] : Array Obj) (#[] : Array CoreJS.Binding)
         have retained := retainedView_eraseRow (A := A)
           (by simpa only [Array.all_eq_true_iff_forall_mem, List.all_eq_true] using roots) access.closed away
         return ⟨by simp only [snapshot, visible, retained]; rfl⟩

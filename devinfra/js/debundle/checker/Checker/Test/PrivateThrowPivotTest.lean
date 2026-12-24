@@ -60,15 +60,13 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
     for linked in [pair.before.linked, pair.after.linked] do
       let cells ← IO.ofExcept (EntryExports.resolve "entry" linked)
       unless cells.lookup "live" == some c do throw (IO.userError "lost live export identity")
-  let allowed : HeapNode → Bool := fun
-    | .obj a => a.region == globalObject.region
-    | .cell _ => false
+  let allowed : HeapNode → Bool := fun n => n.addr.region == 0
   match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
   | .throw v s, .throw u t =>
     unless v == expected && s.cellAt c == some ⟨none, false⟩ &&
         t.cellAt c == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "expected equal throw values and distinct private bindings")
-    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
+    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed (fun _ zero => by simp [allowed, zero]) [] [v] s t)
     have same : snapshot s v = snapshot t v := frame.toVisibleFrame.snapshot_eq (frame.values v (by simp))
     have source : Machine.Suspending.Ends World.probe [] p (.throw v s) := ⟨4, leftEq, by simp⟩
     have target : Machine.Suspending.Ends World.probe [] q (.throw u t) := ⟨4, rightEq, by simp⟩
@@ -80,7 +78,7 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
       pure ()
     else throw (IO.userError "changed the thrown value")
     let publicCell : HeapNode → Bool := fun n => n == .cell c || allowed n
-    let .error "different visible cells" := VisibleFrame.check publicCell [c] [v] s t
+    let .error "different visible cells" := VisibleFrame.check publicCell (fun _ zero => by simp [publicCell, allowed, zero]) [c] [v] s t
       | throw (IO.userError "exposing the changed binding did not distinguish the executions")
   | _, _ => throw (IO.userError "missing primitive throw")
 
@@ -104,16 +102,16 @@ private def queued : IO Unit := do
       unless v == .num 17 && u == v && left.jobs == jobs && right.jobs == jobs &&
           left.cellAt hidden != right.cellAt hidden do
         throw (IO.userError "expected a synchronous throw with its queued job and private difference")
-      let allowed := fun (n : HeapNode) => n.addr.region == globalObject.region
-      match VisibleFrame.check allowed [] [v] left right with
+      let allowed := fun (n : HeapNode) => n.addr.region == 0
+      match VisibleFrame.check allowed (fun _ zero => by simp [allowed, zero]) [] [v] left right with
       | .ok ⟨frame⟩ =>
         unless safe do throw (IO.userError "certified an observer of the changed cell")
         have seen : HostRotation.ExitFrame v left right :=
           ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
         have _same : HostRotation.SameAt (.throw v left) (.throw v right) :=
-          HostRotation.Stopped.compare (value := some v) (s := left) (t := right) rfl rfl seen
+          .ofThrow seen
       | .error why => if safe then throw (IO.userError why)
-      if !safe && (VisibleFrame.check (fun n => n != .cell hidden) [] [v] left right).isOk then
+      if !safe && (VisibleFrame.check (fun n => n != .cell hidden) (fun n zero => by cases n <;> simp_all [hidden, HeapNode.addr]; rintro rfl; cases zero) [] [v] left right).isOk then
         throw (IO.userError "ignored the queued closure's edge to the changed cell")
     | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
 
@@ -157,8 +155,8 @@ private def terminalWindow : IO Unit := do
   let a := (2, Stmt.decl .const "a" (.bool true))
   let b := (3, Stmt.decl .const "b" (.arr [.null]))
   let tail := (4, Stmt.expr (.str "unreachable"))
-  for endStmt in [Stmt.throw (.num 17), .expr (.prim (.unresolvedImport none "pkg") [])] do
-    let stop := (1, endStmt)
+  for value in [Expr.num 17, .str "pkg"] do
+    let stop := (1, Stmt.throw value)
     let src := mk [seed, stop, a, b, tail]
     let pair ← IO.ofExcept (checkProbePair src (mk [seed, a, b, stop, tail]))
     let .exchanged _ (some _) (.observation ..) ← IO.ofExcept (checkLinkedMove [] pair true)

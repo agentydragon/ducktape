@@ -95,8 +95,9 @@ theorem sameStop (d : Display) (i j : Nat) :
     ∃ obs, Observes (Machine.runProgram World.probe d (i+5) (exampleProgram false)) .stop obs ∧
       Observes (Machine.runProgram World.probe d (j+5) (exampleProgram true)) .stop obs := by
   rw [run, run, ite_eq_right (by omega), ite_eq_right (by omega)]
-  exact ⟨_, ⟨rfl, HostStopCrossing.quietSnapshot (s := stopped false d) rfl rfl rfl⟩,
-    ⟨rfl, HostStopCrossing.quietSnapshot (s := stopped true d) rfl rfl rfl⟩⟩
+  exact ⟨snapshot (stopped true d) .undef,
+    ⟨rfl, HostStopCrossing.quietSnapshot (s := stopped false d) (t := stopped true d)
+      rfl rfl rfl rfl rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩, ⟨rfl, rfl⟩⟩
 
 /-- Equal stop observations do not imply equal machine results. The
 source still has an uninitialized tag when resolving the hook. -/

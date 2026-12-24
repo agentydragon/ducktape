@@ -41,29 +41,32 @@ private theorem content_put {s : State W} {q : Nat} {H C} {n : HeapNode} (outsid
   | obj a => simp only [HeapNode.addr] at outside; simp [content, State.objAt_put, outside]
   | cell a => simp only [HeapNode.addr] at outside; simp [content, State.cellAt_put, outside]
 
-/-- Replacing a region that neither the handed objects nor the thrown value can
-reach leaves the view unchanged. -/
+/-- Replacing a region that neither the realm, the handed objects nor the thrown
+value can reach leaves the view unchanged. -/
 theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
-    (access : Access [] A t) (safe : SafeVal A v) (away : ∀ node, A node → node.addr.region ≠ r)
+    (access : Access [] A t) (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
+    (safe : SafeVal A v) (away : ∀ node, A node → node.addr.region ≠ r)
     (H : Array Obj) (C : Array Binding) : View (t.put r H C) v = View t v := by
   have access' : Access [] A (t.put r H C) :=
     Access.put (R := fun _ => False) access ⟨away, fun _ _ h => h.elim⟩ H C
   have forward {node} (h : Exposed (t.put r H C) v node) : Exposed t v node := by
     induction h with
+    | realm zero => exact .realm zero
     | handed ha => exact .handed ha
     | thrown hn => exact .thrown hn
     | edge ha he ih =>
-      exact .edge ih ((edge_put away (ha.envelope access' safe)).mp he)
+      exact .edge ih ((edge_put away (ha.envelope access' realm safe)).mp he)
   have backward {node} (h : Exposed t v node) : Exposed (t.put r H C) v node := by
     induction h with
+    | realm zero => exact .realm zero
     | handed ha => exact .handed ha
     | thrown hn => exact .thrown hn
     | edge ha he ih =>
-      exact .edge ih ((edge_put away (ha.envelope access safe)).mpr he)
+      exact .edge ih ((edge_put away (ha.envelope access realm safe)).mpr he)
   funext node
   unfold View
   by_cases h : Exposed t v node
-  · have hr := away node (h.envelope access safe)
+  · have hr := away node (h.envelope access realm safe)
     simp only [backward h, h, ↓reduceIte]
     exact content_put hr
   · have h' : ¬Exposed (t.put r H C) v node := fun h' => h (forward h')
@@ -94,14 +97,15 @@ theorem retainedView_eraseRow : retainedView (s.put q #[] #[]) = retainedView s 
 end JobObservation
 
 private theorem view_eraseRow {A : HeapNode → Prop} {s : State W} {q : Nat} {v : Val}
-    (access : Access [] A (s.put q #[] #[])) (safe : SafeVal A v)
+    (access : Access [] A (s.put q #[] #[]))
+    (realm : ∀ node : HeapNode, node.addr.region = 0 → A node) (safe : SafeVal A v)
     (away : ∀ n, A n → n.addr.region ≠ q) :
     View (s.put q #[] #[]) v = View s v := by
   have restore : (s.put q #[] #[]).put q (s.heap[q]?.getD #[]) (s.cells[q]?.getD #[]) = s := by
     rw [State.put_put]
     cases s
     simp only [State.put, set!_same rfl]
-  have h := view_put access safe away (s.heap[q]?.getD #[]) (s.cells[q]?.getD #[])
+  have h := view_put access realm safe away (s.heap[q]?.getD #[]) (s.cells[q]?.getD #[])
   rwa [restore, eq_comm] at h
 
 end CoreJS.LinkedBehavior
@@ -112,9 +116,10 @@ open LinkedBehavior
 
 variable {W : World} {α : Type} {r : Res W α} {q : Nat} {A : HeapNode → Prop}
     (access : (r.put q #[] #[]).Accessible [] A (fun _ => True))
+    (realm : ∀ node : HeapNode, node.addr.region = 0 → A node)
     (away : ∀ n, A n → n.addr.region ≠ q)
 
-include access away
+include access realm away
 
 /-- Recover the raw throw observation on the actual heap. The queue is
 empty in either observation; no roots owned by a queued job are discarded. -/
@@ -125,7 +130,7 @@ theorem throwsWith_eraseRow (v : Val) (out : Array String) (world : Host W)
   | throw x s =>
     by_cases same : x = v
     · subst v
-      have hidden := view_eraseRow access.2 access.1 away
+      have hidden := view_eraseRow access.2 realm access.1 away
       simp [Res.ThrowsWith, Res.put, hidden]
       rfl
     · simp [Res.ThrowsWith, Res.put, same]
@@ -138,7 +143,7 @@ theorem unknownWith_eraseRow (out : Array String) (world : Host W)
     (r.put q #[] #[]).UnknownWith out world view ↔ r.UnknownWith out world view := by
   cases r with
   | unknown why s =>
-    have hidden := view_eraseRow (v := .undef) access (by simp [SafeVal, Val.nodes]) away
+    have hidden := view_eraseRow (v := .undef) access realm (by simp [SafeVal, Val.nodes]) away
     simp [Res.UnknownWith, Res.put, and_assoc, hidden]
     rfl
   | _ => simp [Res.UnknownWith, Res.put]
