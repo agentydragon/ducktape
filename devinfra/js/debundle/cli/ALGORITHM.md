@@ -2585,6 +2585,20 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[`TwoRuns.Walk`](../checker/Checker/Host/TwoRuns.lean) is a proposed main
+theorem for one schedule check. No caller uses it yet. It walks the source and
+candidate orders side by side. Each side follows its own statements through
+their summaries, while those statements touch only regions that no unknown
+statement can reach. The sides meet at every statement without a summary. There
+the two states must agree on every region the statement can reach.
+`Meeting.unknown` shows that the statement then ends the same way in both runs
+and leaves each side's hidden regions alone. `reveal` makes a region visible
+once both sides hold the same content there. `Walk.runs` concludes
+`up-to-stop` for the two lists. A walk is a relation, so an executable checker
+still has to construct one. A walk cannot yet pass a known statement that writes
+a visible region on one side only, use a host promise, or conclude
+`all-outcomes`.
+
 A [summarized row](#ahead-of-host-calls) can now move ahead of host calls. This
 rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private

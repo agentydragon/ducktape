@@ -4179,6 +4179,29 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_host_two_runs",
+    testonly = False,
+    srcs = ["Checker/Host/TwoRuns.lean"],
+    module_system = True,
+    private_deps = [":checker_host_preservation"],
+    deps = [
+        ":checker_host_footprint",
+        ":checker_machine_unreached",
+    ],
+)
+
+lean_proof_test(
+    name = "checker_host_two_runs_axioms_test",
+    modules = ["Checker.Host.TwoRuns"],
+    required_theorems = [
+        "Debundle.Checker.TwoRuns.Meeting.unknown",
+        "Debundle.Checker.TwoRuns.Walk.linked",
+        "Debundle.Checker.TwoRuns.Walk.runs",
+    ],
+    deps = [":checker_host_two_runs"],
+)
+
+lean_library(
     name = "checker_host_completion",
     testonly = False,
     srcs = ["Checker/Host/Completion.lean"],
