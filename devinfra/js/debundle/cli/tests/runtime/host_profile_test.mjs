@@ -15,6 +15,7 @@ const halfLeaf = { target: "half.mjs", importOrder: [], imports: { "entry.mjs": 
 const markerLeaf = { target: "marker.mjs", importOrder: [], imports: { "entry.mjs": ["marker.mjs"] } };
 const probeLeaf = { target: "probe.mjs", importOrder: [], imports: { "entry.mjs": ["probe.mjs"] } };
 const rootLeaf = { target: "root.mjs", importOrder: [], imports: { "entry.mjs": ["root.mjs"] } };
+const valueLeaf = { target: "value.mjs", importOrder: [], imports: { "entry.mjs": ["value.mjs"] } };
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "host_profile");
 const entry = path.join(fixture, "entry.mjs");
@@ -68,6 +69,46 @@ for (const [kind, unit, layout] of [
       assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
     });
   }
+}
+
+const prologue = '!(function () { console.log("prologue"); })();';
+
+function initializerSource(initializer) {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closed-expression-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, `${prologue}\nvar value = ${initializer};\nexport { value };`);
+  return source;
+}
+
+for (const initializer of ["Math.PI * 2", "2 * Math.PI", "(Math.PI + 1) / (2 * Math.PI)", '"angle " + -Math.PI / 2']) {
+  test(`${initializer} moves ahead of the prologue only with its promise`, () => {
+    const source = initializerSource(initializer);
+    const operations = operationsFile(1, valueLeaf);
+    const refused = run([], operations, 1, source);
+    assert.equal(refused.verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+    assert.equal(existsSync(refused.out), false);
+
+    const { verdict, out } = run(["--placement-only", "--host-promise", "ecmascript"], operations, 0, source);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "value.mjs"]);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
+  });
+}
+
+for (const [reason, initializer] of [
+  ["an unpromised right operand", "Math.PI * Math.E"],
+  ["a function operand that needs ToPrimitive", "2 * Math.min"],
+  ["an object operand whose conversion runs code", "2 * { valueOf() { throw 1; } }"],
+  ["a Number mixed with a BigInt", "Math.PI * 1n"],
+  ["a symbol operand", 'Symbol.for("angle") * 2'],
+  ["a comparison of host identities", "Math.min === Symbol.for"],
+]) {
+  test(`${reason} keeps ${initializer} behind the prologue`, () => {
+    const source = initializerSource(initializer);
+    const flags = ["--placement-only", "--host-promise", "ecmascript"];
+    const { verdict, out } = run(flags, operationsFile(1, valueLeaf), 1, source);
+    assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+    assert.equal(existsSync(out), false);
+  });
 }
 
 test("a fresh Math lookup cannot move ahead of a call that replaces the global", () => {

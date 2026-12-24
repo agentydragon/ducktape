@@ -6,6 +6,7 @@ public import EsmSplit.CoreJS.Machine.MachineExpression
 public import EsmSplit.CoreJS.Modules.ProgramLink
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.RegionLocal
+import EsmSplit.CoreJS.SuspendingFuel
 
 @[expose] public section
 
@@ -62,6 +63,27 @@ def Operand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (e : Expr) : P
   ∀ {k}, Uncaught w k →
     (∀ n v, Local r R (Machine.run n (.ret (.val v), k) : M w Ret)) →
     ∀ n, Local r R (Machine.run n (.expr env e, k) : M w Ret)
+
+/-- An evaluation with the same value and cost in every store is local.
+Fuel monotonicity excludes a result before the evaluation completes, so
+the law does not depend on the steps the expression takes. -/
+theorem Operand.evaluates {e : Expr} {v : Val} {cost : Nat}
+    (read : ∀ s : State w, Evaluates s env e cost v s) : Operand w r R env e := by
+  intro k _ cont n
+  by_cases short : n < cost
+  · have exhausted : (Machine.run n (.expr env e, k) : M w Ret) = fun _ => .fuel := by
+      funext s
+      have last : Machine.run cost (.expr env e, k) s = .fuel := by
+        rw [← Nat.zero_add cost]
+        exact (read s k 0).trans rfl
+      exact ((Machine.Suspending.mono n cost (by omega)).run _ s).elim id (·.trans last)
+    rw [exhausted]
+    exact local_outOfFuel
+  · rw [show n = n - cost + cost by omega]
+    have resume : (Machine.run (n - cost + cost) (.expr env e, k) : M w Ret) =
+        Machine.run (n - cost) (.ret (.val v), k) := funext fun s => read s k _
+    rw [resume]
+    exact cont _ _
 
 theorem Operand.func (f : Func) : Operand w r R env (.func f) := by
   intro k h cont n
@@ -287,14 +309,14 @@ theorem Operand.record {ps : List PropDef} (fields : Fields w r R env ps) :
     | succ m => exact cont m (.obj a)
 
 /-- Class keys run in the class's inner environment. -/
-def MemberOperands (w : World) (r : Nat) (R : Addr → Prop) : List ClassMember → Prop
+def MemberOperands (w : World) (r : Nat) (R : Addr → Prop) (env : Env) : List ClassMember → Prop
   | [] => True
   | .method _ e _ :: ms | .getter _ e _ :: ms | .setter _ e _ :: ms | .field _ e _ :: ms =>
-    (∀ env, Operand w r R env e) ∧ MemberOperands w r R ms
+    Operand w r R env e ∧ MemberOperands w r R env ms
   | .staticBlock _ :: _ => False
 
 theorem literalMembers {ms : List ClassMember} (plain : literalClassMembers ms = true) :
-    MemberOperands w r R ms := by
+    MemberOperands w r R env ms := by
   induction ms with
   | nil => exact True.intro
   | cons m ms ih =>
@@ -303,13 +325,13 @@ theorem literalMembers {ms : List ClassMember} (plain : literalClassMembers ms =
     | method st key f | getter st key f | setter st key f | field st key f =>
       cases key <;> simp only [literalClassMembers, Bool.false_eq_true] at plain
       rename_i name
-      exact ⟨fun _ => Operand.literal (v := .str name) rfl, ih plain⟩
+      exact ⟨Operand.literal (v := .str name) rfl, ih plain⟩
 
 /-- [ClassElementEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classelementevaluation).
 A local expression is converted to a key, then a method or accessor is installed
 on the fresh home object. Field keys are collected in source order. -/
 theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
-    (env : Env) {ms : List ClassMember} (plain : MemberOperands w r R ms)
+    (env : Env) {ms : List ClassMember} (plain : MemberOperands w r R env ms)
     (h : Uncaught w k) (cont : ∀ n keys, Local r R (Machine.run n (.ret (.keys keys), k) : M w Ret))
     (n : Nat) : Local r R (Machine.run n (.members env proto c ms, k) : M w Ret) := by
   induction ms generalizing k n with
@@ -318,7 +340,7 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
     | zero => exact local_outOfFuel
     | succ n => exact cont n []
   | cons m ms ih =>
-    have tail (ok : MemberOperands w r R ms) (field : Option (Bool × PropertyKey)) (i : Nat) :
+    have tail (ok : MemberOperands w r R env ms) (field : Option (Bool × PropertyKey)) (i : Nat) :
         Local r R (Machine.run i (.members env proto c ms, .membersCons field :: k) : M w Ret) := by
       refine ih ok (h.cons _ (fun _ _ => rfl)) ?_ i
       intro j keys
@@ -332,7 +354,7 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
       cases n with
       | zero => exact local_outOfFuel
       | succ n =>
-        refine operand env (h.cons _ (fun _ _ => rfl)) ?_ n
+        refine operand (h.cons _ (fun _ _ => rfl)) ?_ n
         intro j value
         cases j with
         | zero => exact local_outOfFuel
@@ -357,18 +379,7 @@ private theorem closedOperand {key init : Expr} (safe : simpleStatic (.field tru
     Operand w r R env init := by
   obtain ⟨cert, _⟩ := Option.isSome_iff_exists.mp
     (show (ClosedEval.check? (initialState World.probe 0 []) init).isSome = true from safe)
-  intro k _ cont n
-  by_cases short : n < cert.cost
-  · have exhausted : (Machine.run n (.expr env init, k) : M w Ret) = fun _ => .fuel :=
-      funext fun s => (cert.exactRun w s env).short k n short
-    rw [exhausted]
-    exact local_outOfFuel
-  · rw [show n = n - cert.cost + cert.cost by omega]
-    have resume : (Machine.run (n - cert.cost + cert.cost) (.expr env init, k) : M w Ret) =
-        Machine.run (n - cert.cost) (.ret (.val cert.value), k) :=
-      funext fun s => (cert.exactRun w s env).done k _
-    rw [resume]
-    exact cont _ _
+  exact Operand.evaluates fun s => (cert.exactRun w s env).done
 
 /-- A static field runs during class evaluation. Instance fields and method
 bodies are deferred. Static blocks require a separate call proof. -/
@@ -430,14 +441,21 @@ theorem localInitSelf {s t : State w} {inner : Env} {name : Name} {self : Bool}
     exact own.trans region
   · exact local_pure _
 
+/-- Class keys run before the class name is initialized. Static fields
+run afterward, with the constructor as both receiver and home object. -/
+structure ClassOperands (w : World) (r : Nat) (R : Addr → Prop) (env : Env)
+    (name : DisplayName) (bindName : Bool) (ms : List ClassMember) : Prop where
+  keys : ∀ {s t : State w} {inner}, s.region = r → selfScope env bindName name.spelling s = .ok inner t →
+    MemberOperands w r R inner ms
+  fields : ∀ {s t : State w} {inner}, s.region = r → selfScope env bindName name.spelling s = .ok inner t →
+    ∀ (c : Addr) (m : ClassMember), m ∈ ms →
+      StaticOperand w r R {inner with this := .obj c, home := some c} m
+
 /-- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
 for base classes with local keys and static field initializers.
 Member bodies and instance field initializers are stored, not executed. -/
 theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : MemberOperands w r R ms)
-    (safe : ∀ {s t : State w} {inner}, s.region = r → selfScope env self name.spelling s = .ok inner t →
-      ∀ (c : Addr) (m : ClassMember), m ∈ ms →
-        StaticOperand w r R {inner with this := .obj c, home := some c} m) :
+    {ms : List ClassMember} (checked : ClassOperands w r R env name self ms) :
     Operand w r R env (.cls name self ctor ms) := by
   intro k h cont n
   cases n with
@@ -455,7 +473,7 @@ theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
     refine advanceBind (n := n) h (local_initializeObj protoOwn _) ?_
     intro _ _
     let closed := { inner with home := some proto }.capture (ctor.free ++ freeMembers ms)
-    refine members protoOwn ctorOwn inner plain
+    refine members protoOwn ctorOwn inner (checked.keys region scope)
       (h.cons (.baseClassMembers inner name self ctor ms c closed) (fun _ _ => rfl)) ?_ n
     intro i keys
     cases i with
@@ -466,19 +484,19 @@ theorem Operand.baseClassScoped (name : DisplayName) (self : Bool) (ctor : Func)
       refine (local_modifyObj ctorOwn _).bind' fun _ => ?_
       refine Local.bind' ?_ fun _ => ?_
       · exact localInitSelf region scope _
-      · exact (staticFields ctorOwn _ i (safe region scope c) keys).bind' fun _ => local_pure _
+      · exact (staticFields ctorOwn _ i (checked.fields region scope c) keys).bind' fun _ => local_pure _
 
 /-- Host-backed keys still use closed static field initializers. -/
 theorem Operand.baseClassWith (name : DisplayName) (self : Bool) (ctor : Func)
-    {ms : List ClassMember} (plain : MemberOperands w r R ms) (safe : ms.all simpleStatic = true) :
+    {ms : List ClassMember} (plain : ∀ inner, MemberOperands w r R inner ms) (safe : ms.all simpleStatic = true) :
     Operand w r R env (.cls name self ctor ms) :=
-  Operand.baseClassScoped name self ctor plain fun _ _ _ m mem =>
-    simpleStatic_operand (List.all_eq_true.mp safe m mem)
+  Operand.baseClassScoped name self ctor ⟨fun _ _ => plain _, fun _ _ _ m mem =>
+    simpleStatic_operand (List.all_eq_true.mp safe m mem)⟩
 
 theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
     {ms : List ClassMember} (plain : literalClassMembers ms = true) (safe : ms.all simpleStatic = true) :
     Operand w r R env (.cls name self ctor ms) :=
-  Operand.baseClassWith name self ctor (literalMembers plain) safe
+  Operand.baseClassWith name self ctor (fun _ => literalMembers plain) safe
 
 theorem uncaughtNil : Uncaught w [] := by
   intro m err s v t
@@ -518,10 +536,10 @@ def Readable (r : Nat) (R : Addr → Prop) (env : Env) (allows : Name → Bool) 
 def classReads (allows : Name → Bool) (self : Bool) (name x : Name) : Bool :=
   (self && x == name) || allows x
 
-theorem Readable.classScope {allows : Name → Bool} {self : Bool} {name : Name}
+theorem Readable.innerScope {allows : Name → Bool} {self : Bool} {name : Name}
     {s t : State w} {inner : Env} (reads : Readable r R env allows) (region : s.region = r)
-    (scope : selfScope env self name s = .ok inner t) (ctor : Addr) :
-    Readable r R {inner with this := .obj ctor, home := some ctor} (classReads allows self name) := by
+    (scope : selfScope env self name s = .ok inner t) :
+    Readable r R inner (classReads allows self name) := by
   cases self with
   | false =>
     change Res.ok env s = _ at scope
@@ -544,6 +562,12 @@ theorem Readable.classScope {allows : Name → Bool} {self : Bool} {name : Name}
     · simp [classReads, same] at allowed
       simp [List.lookup_cons, show (x == name) = false by simpa using same] at found
       exact reads x allowed c found
+
+theorem Readable.classScope {allows : Name → Bool} {self : Bool} {name : Name}
+    {s t : State w} {inner : Env} (reads : Readable r R env allows) (region : s.region = r)
+    (scope : selfScope env self name s = .ok inner t) (ctor : Addr) :
+    Readable r R {inner with this := .obj ctor, home := some ctor} (classReads allows self name) :=
+  reads.innerScope (inner := inner) region scope
 
 mutual
 /-- Capture saves addresses. Only actual GetBindingValue operations
@@ -568,8 +592,8 @@ def checkUnder (allows : Name → Bool) : (e : Expr) →
   | .cls name self ctor ms => do
     if keys : literalClassMembers ms then
       let ⟨safe⟩ ← statics (classReads allows self name.spelling) ms
-      return ⟨fun w r R _ h => Operand.baseClassScoped name self ctor (literalMembers keys)
-        fun region scope c => safe w r R _ (h.classScope region scope c)⟩
+      return ⟨fun w r R _ h => Operand.baseClassScoped name self ctor ⟨fun _ _ => literalMembers keys,
+        fun region scope c => safe w r R _ (h.classScope region scope c)⟩⟩
     else none
   | .regexp data => some ⟨fun _ _ _ _ _ => Operand.regexp data⟩
   | .arr es => do

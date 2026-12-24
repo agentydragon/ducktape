@@ -116,6 +116,8 @@ service PolicyService {
 
   // Workload provisioners only; each has its own namespace allowlist.
   // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
+  // Emit the exact Sandbox owner's current subject, including an empty frame after revocation.
+  rpc WatchSandboxWorkloadIdentity(InspectWorkloadRegistrationRequest) returns (stream WatchSandboxWorkloadIdentityResponse);
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
   // UID-only revocation, for the Sandbox Controller alone.
@@ -509,6 +511,10 @@ message InspectWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;
   string expected_record_uid = 2;
 }
+message WatchSandboxWorkloadIdentityResponse {
+  agentplane.proto.Identity subject = 1;
+}
+
 message InspectWorkloadRegistrationResponse {
   string record_uid = 1;
   agentplane.proto.Identity subject = 2;

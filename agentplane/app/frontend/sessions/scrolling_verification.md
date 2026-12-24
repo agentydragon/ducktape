@@ -1,7 +1,7 @@
 # Verifying thread history scrolling
 
 Start with the [reader guarantees](../SPEC.md#thread-history-scrolling).
-[Session frontend](README.md) maps the Electric adapter and [shared transcript](../../../../util/frontend/transcript/README.md)
+[Session frontend](README.md) maps the History sync and [shared transcript](../../../../util/frontend/transcript/README.md)
 to their owners. The viewport reconciles reader intent once mounted boxes agree with the committed
 plan. It alone writes scroll positions. A stable scrollbar gutter prevents overflow from changing width.
 
@@ -45,12 +45,12 @@ real backend. Finished command layout uses deterministic fixtures.
   taller than the viewport on both devices, expanding streaming output, resize above an upward
   gesture, a small upward scroll during streaming, and text still loading. The tall unsent-message
   case scrolls beyond the last visible row while a message arrives above the reader. Also check
-  terminal shape recovery and lazy chronological debug pagination.
+  recovery from a refused stream and lazy chronological debug pagination.
 - [`//agentplane/app/browser:test_thread_window_browser`](../../browser/test_thread_window_browser.py)
   checks eager loading, short threads without extra requests or scrollbars, and a growing tail while
   reading earlier pages. Exercise older pages arriving mid-gesture, continuous scrolling across a
-  prepend, repeated pagination through uneven heights, and resuming the same Electric shape with the draft intact after a long
-  offline gap.
+  prepend, repeated pagination through uneven heights, and following on from the same cursor with the draft intact after a
+  long offline gap.
 - [`//agentplane/app/frontend:visual_history_layout`](../test_visual_history_layout.py) checks
   disclosure position and whether long output stays collapsible while reading it, both mid-thread
   and following on desktop and phone. For nested tool steps, the shared

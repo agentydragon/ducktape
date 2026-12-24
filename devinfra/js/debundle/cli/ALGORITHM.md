@@ -410,6 +410,23 @@ lexicals, heap identities and regions in the actual linked start states.
 Keep [bare requests](tests/bindings/retained_entry_test.mjs) in their required slots
 when the last user moves. Reachability alone loses their order.
 
+The [linker](../EsmSplit/CoreJS/Modules/ProgramLink.lean) installs hoisted
+functions in statement identity order. Consecutive hoists can alternate
+between the entry and generated modules. During one link, keep scope
+indices by the first binding address. A module's own declarations come
+before its imports. Two scopes can still share a key, so `ScopeIndex.of`
+checks the complete ordered bindings before reuse. An empty scope has
+its own key. The cache stores addresses only. Each hoist still allocates
+its function and writes its binding in the current state.
+
+In an [ordered split](https://app.buildbuddy.io/invocation/d98abbb3-37f8-4939-8a54-754a9c89a8f4)
+of 6,144 entry statements, 768 moved functions shared one owner. Keeping
+only the last scope index took 130 ms in the execute phase when the moved
+hoists were grouped together and 888 ms when they alternated with retained
+hoists. With 768 owners the same cases took 328 and 990 ms.
+[Profiling the alternating case](https://app.buildbuddy.io/invocation/7ddb25a2-adc8-4fd2-a5ac-743b796f7219)
+attributed 826 and 735 ms respectively to linking the candidate.
+
 **Align.** Map each full row to a distinct occurrence ID (unit, phase,
 substep). Check that `A,B` permute the same IDs. Choose one common row
 per ID. Compare each actual list to those rows **in its own order**
@@ -767,6 +784,20 @@ exports respectively.
 **Selector rows.** Index modules by chunk in declaration order. Each matched
 state yields at most one row. Deduplicate complete rows in discovery order;
 projecting away free names before reference narrowing can merge distinct matches.
+
+[The selector index](../checker/Checker/Selector/Candidates.lean) records
+each feature once per statement and once per matching split unit. Append
+positions in source order inside `HashMap.alter` so the map releases the
+old array before `push`. Looking it up separately keeps the array shared
+and copies the growing list on every append for a common feature.
+
+**Anonymous claims.** [Candidate generation](../checker/Checker/Selector/Candidates.lean)
+checks the projected top-level statements before deferring anchors or adding
+the gaps that let a window match anywhere in the source. Both exact and
+alpha-renamed patterns may have top-level gaps before the target. Reject
+a trailing gap so that skipping the implicit trailing search gap always
+leaves the target position. After alignment, `claimUnit` checks that this
+statement is anonymous and occupies one unit. Only that unit enters the row.
 
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays
@@ -1216,9 +1247,11 @@ can be a pivot. Its local-declaration arm used to import the recursive
 evaluator to test whether a locality proof existed. It now shares the
 [recognizer](../EsmSplit/CoreJS/LocalPivotShape.lean) that produces the
 locality checker's input. For example, a closed string concatenation
-needs no host promise; reading `Math.PI / 2` requires the selected
-descriptor and a write local to the pivot. An ordinary enum can still
-need a separate promise about each inherited key. The
+needs no host promise; reading `Math.PI` requires the selected
+descriptor and a write local to the pivot. An operator expression over
+such reads is nominated by [the derivation that proves its
+crossing](../checker/Checker/Machine/ClosedExpression.lean). An ordinary enum
+can still need a separate promise about each inherited key. The
 [run-ahead tests](../EsmSplit/CoreJS/Test/RunAheadTest.lean) exercise these
 distinctions. Nomination does not establish completion, safety across
 the intervening units, or permission to publish the staged layout.
@@ -1550,8 +1583,9 @@ execution separately. JavaScript startup has no general completion bound.
 
 ### One layout attempt
 
-**Projected record reads.** The [record comparison](../checker/Checker/RecordRotation.lean)
-checks the [reached receiver](../checker/Checker/Reached/Record.lean), not just
+**Projected record reads.** The [declaration crossing](../checker/Checker/RecordRotation.lean)
+and the row budgets share one [expression fold](../checker/Checker/Machine/Projection.lean).
+They depend on the [reached receiver](../checker/Checker/Reached/Record.lean), not just
 the value at the property. The [machine projection](../checker/Checker/Machine/Projection.lean)
 keeps the original operands and their transition costs. Matching values
 at a large budget cannot justify a substitution at smaller budgets.
@@ -1580,19 +1614,6 @@ parts at a time. The first failing guard determines the diagnostic.
 4. [Graph application](../checker/Checker/Graph.lean) checks one plan for a move
    or batch. A refusal ends that operation. Only an accepted transition
    advances the log. Startup and readback still check the final layout.
-
-For pinned callback delivery, a move with explicit source and target requests
-decodes as a checked singleton batch. Matching the bare move constructor
-rejected this log. [CallbackRequest](../checker/Checker/Callback/Request.lean) retains
-the child move and the existing modules' rows; [pin](../checker/Checker/Ordered/Delivery.lean)
-matches the accepted positions against that batch followed by the rename.
-Strict replay applies those operations unchanged before comparing decoded files.
-[SecondSite.integrated](../checker/Checker/SecondSite.lean) proves the
-two-site comparison from graph initialization, successful application and
-readback. [SecondSite.published](../checker/Checker/Registration/Config.lean)
-extracts the first two facts from an accepted strict log. Keeping that step
-with `Checked.published` lets the two-site proof and log replay compile
-independently.
 
 ### Request order at the two boundaries
 
@@ -1624,6 +1645,29 @@ creation order against the current owner of each original file ordinal. It build
 each touched file once, then checks the declared providers on that graph.
 [The batch regression](tests/scheduling/batch_move_test.mjs) forwards a unit through a new owner
 and checks the stale owner, duplicate target and omitted provider refusals.
+
+[Import planning](../EsmSplit/Split.lean) passes its summary array to
+`finishPlan` to derive glue exports. [Graph construction](../checker/Checker/Graph/Plan.lean)
+uses one array per file for the assignment check, each module's exports and
+each import's provider names. Both arrays include the final synthetic row
+that publishes the entry's public names. Only executable rows contribute
+statements, each with its original file ordinal.
+
+[GraphPart.build](../checker/Checker/Graph/Plan.lean) indexes the original
+file's [import bindings](../checker/Checker/ImportProviders.lean) once per
+plan. Each generated module looks up its free names by their local spelling.
+The planner sorts just the matches by the provider's first request and
+then by the binding's position in the file. A bare request fixes provider order
+even when a later request supplies the selected name. Generated modules
+get one request per used provider. The original module keeps its requests,
+and `GraphState.settle` still checks each declared import list.
+
+In a synthetic split of 6,144 statements, 768 generated modules each
+read one of 768 aliased imports. With 1, 64 and 192 providers, the
+[per-module scans](https://app.buildbuddy.io/invocation/8c802984-98bf-46a5-a5e8-22e9e9a54b37)
+took 24, 86 and 631 ms in total. [Building and querying the index](https://app.buildbuddy.io/invocation/09396575-6b0d-41e8-9f0b-690cefbe203d)
+took under 1 ms in each case. When one module read all 768 bindings
+from one provider, sorting the matches raised the cost from 0.08 to 0.37 ms.
 
 For a paired comparison, call [`GraphState.observeBeforeMotion`](../checker/Checker/Graph.lean)
 once with the current graph, existing paths, moves, import declarations
@@ -1699,7 +1743,7 @@ drain uses the source run at the receipt bound.
 
 The [WeakMap control](../checker/Checker/Test/ExplicitBatchOrderTest.lean) checks two
 different inputs. Requesting `key` then `alias` runs the key initializer
-before the table. The [machine proof](../checker/Checker/WeakMapMachine.lean)
+before the table. The [machine proof](../checker/Checker/Machine/Collection.lean)
 gives `upToStop` under `[.ecmascript]` for that installed pair, without
 requiring equal exhaustion at every small bound. This is preview only.
 Listing `table` first instead gives the exact order and normal startup.
@@ -1800,11 +1844,13 @@ Three cases use the same traversal after a possibly suspending call:
   the reset at each adjacent position. A throw from the middle call
   still leaves the earlier effects visible. Reading the reset binding
   from inside a callback prevents the crossing.
-- [Constant call](../checker/Checker/KeptCrossing.lean). To move `answer = make()`
-  before `marker = "ready"`, protect the callee binding, function object
-  and return expression's reads through the [initial call](../checker/Checker/IsolatedInitializer.lean)
-  and later independent declarations. If `make` becomes a number, the
-  two orders throw with different states of `marker`. The
+- [Separate footprints](../checker/Checker/Machine/Footprint/Known.lean). Any two
+  statements with [summaries](#statement-footprints) can swap when both
+  complete and neither writes what the other reads or writes. To move
+  `answer = make()` before `marker = "ready"`, the callee binding, function
+  object and captured reads must survive the prefix, including its
+  [initial call](../checker/Checker/IsolatedInitializer.lean). If `make`
+  becomes a number, the two orders throw with different states of `marker`. The
   [placement check](../checker/Checker/ConstantCallPlacement.lean) also
   follows a saved callee. Both checks use the reached machine state
   and preserve the call's budget without recursive replay.
@@ -1820,38 +1866,49 @@ private declaration's region. A normal swap with a local declaration
 preserves the full store. On an abrupt exit, replacing the private row
 preserves observations only with a closure proof for host handles, pending
 jobs and microtask errors. The [record check](../checker/Checker/Reached/Test/FieldsTest.lean)
-recognizes the allocating row. After the host call returns, the
-[dependent field read](../checker/Checker/RecordRotation.lean) uses the preserved
-binding and receiver to recover the same own data property at the same
-five-tick cost. Writing `chosen` takes three more ticks. With a writable
+recognizes the allocating row. The [dependent read](../checker/Checker/RecordRotation.lean)
+derives the initializer once with the shared [expression fold](../checker/Checker/Machine/Projection.lean).
+The derivation records every binding it read and requires each object it
+read to be in a region the call preserves. If the call also preserves
+those bindings, the derivation replays after the return with the same
+value and cost. The rule does not depend on the operators or path depth
+in the initializer. Nor does it depend on the declaration keyword:
+a `var` needs a live writable cell for PutValue, while `const` and `let`
+initialize theirs. Writing `chosen` takes three more ticks. With a
 destination isolated from the call, replaying just that write before the
 call gives the same full return state as writing after the call. This
 allows changes in other regions and preserves jobs queued by the call.
 For `var threshold = 2 * spacing`, the same check needs only the numeric
 binding of `spacing` to survive. Both cases reject reads captured by the
-call and frozen destinations.
+call and frozen destinations. The [crossing controls](../checker/Checker/Reached/Test/FieldsTest.lean)
+try each initializer under all three keywords. They refuse the move when
+the call receives the object, an alias or a closure that writes the
+binding. An intrinsic read such as `Math.PI * width` also needs a promise
+that no earlier source write invalidates.
 
 In the [authored layout](fixtures/resolved/source/main.js), the hoisted
 `describe` closes over `label` before `record("start")` runs. The
-[window check](../checker/Checker/RotationObservation.lean) follows incoming
-edges to propose a list of closures to keep private alongside `label`.
-It then checks the whole store for outgoing edges from the remaining
-regions into that set. Every statement crossed on either side must
-allocate outside the hidden regions and capture only allowed names.
+[window check](../checker/Checker/RotationObservation.lean) first
+tries an envelope containing the calls' regions, captures and reachable
+objects. The private fallback follows incoming edges to find closures
+to hide alongside `label`. It checks the remaining regions for edges into
+that set. Every crossed statement must allocate outside the hidden regions
+and capture only allowed names.
 A call through `describe` or another hoist that captures it fails this
 check. The root region must remain available for intrinsics.
 
-For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), an own
-data descriptor counts as present even when its value is `undefined`.
+For [HasProperty](https://tc39.es/ecma262/#sec-hasproperty), any own
+descriptor on an ordinary receiver counts as present. This includes a
+property holding `undefined` and an accessor, whose getter does not run.
 A miss requires a checked ordinary receiver and a matching
 `object-prototype-own-absent` promise. The [statement frame](../checker/Checker/Machine/PrivateReset.lean)
 preserves absence of this particular key on the root. Check the
 [receiver and root](../EsmSplit/CoreJS/Footprint/PropertyReadFootprint.lean) both
 before and after the call. The lookup gives `undefined` and the membership
-test gives `false`. A literal conditional evaluates only its selected
-branch. The [machine proof](../checker/Checker/RecordRotation.lean) counts five
-expression ticks for the test and eight for the conditional, plus three
-for the declaration.
+test gives `false`. These lookups are leaves of the shared
+[expression fold](../checker/Checker/Machine/Projection.lean), so they compose
+with nested receivers, operators and conditionals. Only the selected
+branch is evaluated or needs preserved reads.
 
 A private literal declaration can [cross a sequence of statements](../checker/Checker/RotationObservation.lean).
 For `hook("x"); const tag = "y"`, first check that the entire linked
@@ -1889,6 +1946,23 @@ after class construction. A computed key calling `note` or an effectful
 static block fails the local operand check. The [certificate test](../checker/Checker/Reached/Test/FieldsTest.lean)
 checks the stored observation for a declaration and three expression forms.
 
+For `class Box { [key]() {} }`, resolve `key` in the class scope at the
+point of [member evaluation](../checker/Checker/Machine/ClassMembers.lean).
+The class name can shadow an initialized outer binding. Its own cell is
+still uninitialized while keys run. A live string or supported symbol
+takes one transition to read. The [exchange check](../checker/Checker/Machine/Exchange.lean)
+excludes key cells in the crossed region. A field saves the resulting
+key even when its initializer will run later on each instance. A subclass
+uses the same key and static field checks after resolving its parent.
+For `class Child extends Alias { [key]() {} }`, preserve the alias cell,
+the constructor it names and the cell holding `key`. Copying a string or
+symbol into `key` creates no further dependency on the original cell.
+
+The ordinary check rejects keys that need object coercion or host access.
+Methods and accessors also need a [function name](../EsmSplit/CoreJS/Runtime/EvalOps.lean).
+The runtime can name them from strings and well-known symbols. Fresh and
+registered symbols can key fields, which need no method name.
+
 For a [computed iterator key](tests/runtime/symbol_keys_test.mjs), first check that
 the global `Symbol` binding is stable after filtering writes. A shadowed
 binding fails this check. The [key evaluation](../checker/Checker/Machine/IteratorKey.lean)
@@ -1896,7 +1970,10 @@ takes seven transitions and returns the well-known iterator symbol.
 A literal name takes one transition. For each [member](../checker/Checker/Machine/ClassMembers.lean),
 count a transition to enter the key, one to install the result and one
 to return from the rest of the list. Each member starts in the state
-left by its predecessor. The checker also proves that every shorter
+left by its predecessor. Inlining `prepend` lets the recursive call take
+ownership of that state. Only the tick count and optional field key are
+needed on return. Keeping the state alive there would copy the outer
+heap array for each method. The checker also proves that every shorter
 budget stops before completing the class.
 
 [Host rotation](../checker/Checker/Host/Rotation.lean) starts at the linked state.
@@ -2006,15 +2083,25 @@ matching method promise and reject a shadowed receiver and a write
 through an alias. No call of the saved method is assumed safe.
 
 For [empty collection constructors](../checker/Checker/Machine/Collection.lean),
-check that the effective promises preserve the global constructor.
-The seven expression transitions include GetValue, the empty argument
-list and construction with the resolved constructor as newTarget.
-Only then allocate and check publication of the resulting object. In
+check that the effective promises include the global binding; other
+promises do not matter. Construct uses the resolved constructor as
+newTarget, after ArgumentListEvaluation. With no iterable, `null` or
+`undefined`, the constructor reads nothing but that binding, so it may
+cross another row's writes. A fresh `[]` makes it read the adder and
+acquire an array iterator. Check both on the reached heap. That proves
+normal completion at the current checkpoint, but not a crossing.
+Then allocate and check publication of the resulting object: a lexical
+declaration initializes its cell, while `var` needs a live writable one. In
 `{ pointers: new Map(), center: null, distance: null }` the outer record
 already exists during construction. Resume the remaining property
 definitions on the store containing the first property write.
 The [collection tests](tests/runtime/intrinsic_collection_test.mjs) exercise all four
-constructors and reject missing promises and iterable arguments.
+constructors and reject missing promises and iterable arguments. The
+[completion test](../checker/Checker/Machine/Test/CollectionTest.lean) varies
+the declaration, promise list, heap and destination cell. The
+[initialization fixtures](tests/corpus/corpus_initialization_test.mjs) read such
+collections ahead of an opaque prologue and refuse a
+shadowed constructor and a replaced adder that read the moved record.
 [The certificate test](../checker/Checker/Reached/Test/FieldsTest.lean) checks the
 machine observation for both standalone and nested construction.
 
@@ -2146,12 +2233,21 @@ replays the closure, receiver, parameter binding, writes and publication
 in the original region. It applies only while the binding holds
 `undefined` and the crossed statements cannot reach that region.
 
-For [division by a numeric literal](../checker/Checker/Machine/Division.lean),
-select a numeric member from the host promises that survive write
-filtering. A read such as `Math.PI` costs seven transitions. Reuse the
-machine's binary expression proof to evaluate the entire quotient in
-eleven. At smaller budgets the read can stop after resolving the binding
-or before returning its property. Neither step touches a private cell.
+For an [operator expression that reads no cell](../checker/Checker/Machine/ClosedExpression.lean),
+reuse the [projection's derivation](../checker/Checker/Machine/Projection.lean).
+Its leaves are primitive literals and direct reads such as `Math.PI`, each
+backed by a host promise that survives write filtering. A binary operator
+finishes its left operand before the right, applies the model's own `binop`
+to the two values and adds three transitions to the operands' costs. The
+derivation refuses an operand that needs ToPrimitive, an operator that throws
+or stops, and every comparison, which can consult the host's object
+classifier. The result has the same value and cost in every store, so fuel
+monotonicity proves [locality](../checker/Checker/Machine/Region.lean) without
+inspecting the intermediate steps. The [schedule check](../checker/Checker/Schedule.lean)
+nominates these declarations with the same derivation. The
+[controls](tests/runtime/host_profile_test.mjs) move `2 * Math.PI` across a
+host call and refuse a missing promise, a method operand, an object with
+`valueOf` and a BigInt mixed with a Number.
 
 The [symbol rule](../checker/Checker/Machine/Symbol.lean) distinguishes two calls
 with a literal string argument. Each [Symbol](tests/bindings/fresh_symbol_test.mjs) call
@@ -2187,10 +2283,10 @@ needed. The [extraction test](../checker/Checker/Reached/Test/FieldsTest.lean) c
 the saved observation and rejects a peer that reads the record itself.
 
 For a [sequence of string declarations](../checker/Checker/Host/Crossing.lean),
-check each expression in the state left by its predecessors. Require
-initialized immutable string bindings for every operand. The [expression
-proof](../checker/Checker/RecordRotation.lean) uses ToString on a primitive string
-and the string case of ApplyStringOrNumericBinaryOperator. Each adjacent
+check each expression in the state left by its predecessors. Every binding
+it reads must be initialized and preserved by the call; it may be mutable.
+The [expression proof](../checker/Checker/Machine/Projection.lean) uses ToString
+on a primitive string and ApplyStringOrNumericBinaryOperator on primitives. Each adjacent
 move preserves the call's visible exits and its entire normal result.
 Compose those moves before checking the common suffix. The
 [template fixture](../checker/Checker/Reached/Test/FieldsTest.lean) computes
@@ -2259,11 +2355,7 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](../checker/Checker/Installed/Readback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
-For [display transfer](../checker/Checker/Display/Transfer.lean), initialize the source
-under each display at machine fuel `n + 5`. Use the checked family's
-checkpoint at the renamed display to transfer that run. A complete Boolean
-initializer drains an empty queue; a registration cut instead resumes the
-actual linked suffix and need not finish. A [missed reply](../checker/Checker/Machine/MissedReplyCheck.lean)
+A [missed reply](../checker/Checker/Machine/MissedReplyCheck.lean)
 that yields different observed values after the drain at `n + 8` rules out
 the family if the distinguishing world is admitted. Refuting structural
 order also requires compatible active scopes.
@@ -2516,6 +2608,21 @@ preserves the earlier state through construction.
 
 ## Design updates
 
+[Statement footprints](#statement-footprints) replace `KeptCrossing`, which
+matched `const x = f()` with a constant body next to a literal declaration.
+The same law now covers variable writes, property reads, allocations and
+calls on either side, including after an opaque host call. To support it,
+[`Preserves`](../EsmSplit/CoreJS/Footprint/RegionFrame.lean) also records that
+execution keeps every binding's mutability and every other row's size.
+
+[Host-free statements](../checker/Checker/Machine/HostFree.lean) replace
+separate laws for a forwarded closure, a caught throw in an arrow, one- and
+zero-argument calls and a literal `if (true)`. Those laws matched the body
+and carried counted costs. The interpreter reproduces their thresholds (17,
+29 and 22 ticks) without them. It reads the probe state only for operations
+proved equal in every world. In particular a root object write is excluded:
+the probe seals nothing, but another host may.
+
 [Authored trials](Cli/Application/RunAuthored.lean) defer `GraphState.init`
 until a proposal reaches linking. The batch shares its result and the
 equation identifying the initial state with the fixed input. Every proposal
@@ -2526,13 +2633,6 @@ and [optimized run](https://app.buildbuddy.io/invocation/1a1e555c-5416-4018-bf11
 produced byte-identical output. Callgrind measured a drop from 16
 initializations to one, from 4,160 calls to `Program.resolveImportCellWith`
 to 2,225 and from 791 million instructions to 571 million overall.
-
-[Registration configuration](../checker/Checker/Registration/Config.lean)
-validates the host and retains the staged readback for both publication
-paths. Only [operation-log replay](../checker/Checker/Registration/Replay.lean)
-needs the accepted operation log and its pinned strict replay. The
-registration axiom audit includes both modules, and the ordered second-site
-test exercises the actual log attachment and readback in the CLI.
 
 The [machine job laws](../EsmSplit/CoreJS/Machine/MachineJob.lean) describe
 the production FIFO drain, including failures. A
@@ -2594,10 +2694,8 @@ keeps the selected tree, reinstallation and preview evidence tied to one
 decode. The [staging fixtures](../checker/Checker/Graph/Test/Staging.lean) reprint
 every part and use the same verifier with no imported writer allowed.
 The [authored entry](Cli/Application/RunAuthored.lean) supplies
-[selector-derived comments](../checker/Checker/Selector/Comments.lean)
-and proves [registration against the selected files](../checker/Checker/Registration/Selected.lean).
-The common publisher receives comment text by source position. The log entry
-uses the registration witnesses from the [checked configuration](../checker/Checker/Registration/Config.lean).
+[selector-derived comments](../checker/Checker/Selector/Comments.lean).
+The common publisher receives comment text by source position.
 
 Recheck `graph_realization_axioms_test`, `keep_going_test`,
 `operations_graph_retained_reply_test` and `registration_frame_test`.
@@ -2752,6 +2850,13 @@ For example, swapping two allocations after a 128-copy reversal requires
 one allocation proof. A dependency in that pair still fails. The report
 appends untested pairs from later intervals only on demand.
 
+For a run of fixed points, check the linked rows and scopes directly.
+After that check, [`finalFacts`](../checker/Checker/Machine/LiveBindings.lean)
+passes the established bindings to the next interval. It uses the same
+row rules as the exchange scan and can release each intermediate set of
+initialized bindings. If an opaque statement clears the set, later
+reads still need a new supplier or an independent link premise.
+
 The same `close` fold serves exact equality, [preview](../checker/Checker/Machine/Batch.lean)
 and [a fixed budget](../checker/Checker/Machine/BeforeJobs.lean). A consumer supplies
 four laws: lift an exact comparison, compose consecutive changes, extend
@@ -2768,6 +2873,9 @@ must cross on its way to the target. Prepend that descending run to the
 plan. A Fenwick tree gives O(n log n) planning time and O(n) storage for
 n rows even for a reversal. Replay requests one position at a time. Its
 cost still depends on the crossings actually checked and their prefixes.
+Successive positions in a rotation often shorten the same prefix. Replay
+reuses the first scope index where the bindings agree, then derives the
+facts for the actual prefix at each position.
 A caller requesting all remaining pairs can force a quadratic report.
 
 The [binding update](../checker/Checker/Machine/Declaration.lean) derives the
@@ -2948,14 +3056,27 @@ changes a suffix capture: at 8 steps the common prefix exhausts fuel, but
 at 256 the checker reaches the change and refuses it. An incompatible
 prefix fails even at 8 steps.
 
-For `field(Bounds, key, value)`, a machine frame that protects the binding
-of `Bounds` cannot grant the call access to the whole lexical scope.
-[Save the first operand](../checker/Checker/Machine/ArgumentFrame.lean) after
-reading the callee. At eight steps or more the residual machine keeps
-the precise remaining budget, both saved values, and only the free names
-of the remaining arguments. A failing callee lookup still raises its own
-error. Access to the class object permits property updates; access to
-the outer cell through a closure or a later operand fails this frame.
+`const copy = source` can cross `keep(next(), source)`. The declaration
+already requires `source` to be initialized in the reached state, so the
+call does not have to read it to prove that. The difficulty is the
+call's scope. A machine frame treats every reachable cell as writable, so
+a frame that protects `source` cannot admit a scope that mentions it.
+[Shared reads](../checker/Checker/Machine/LexicalRead.lean) split the
+evaluation at each direct
+[GetValue](https://tc39.es/ecma262/#sec-getvalue) of a protected cell. All
+other work, including iterators, callbacks and throws, runs in a frame
+that fixes the cell, so the read returns the value from the start. The
+position of the read does not matter. A closure or assignment target
+that mentions the cell must fit the frame and is refused. So is a cell
+reachable through the heap or a queued job. Object literals and `typeof`
+that mention a protected binding are not analyzed yet.
+
+`acrossSharedReads?` in [Crossing](../checker/Checker/Host/Crossing.lean)
+applies this to any declaration whose own step finishes in the reached state.
+The bindings its initializer reads are the protected cells. The kind only
+matters to that step, through its write law. The
+[controls](../checker/Checker/Host/Test/SharedReadTest.lean) run both
+orders for each refusal and check that they differ.
 
 For [the alias extraction](tests/bindings/field_alias_test.mjs), first isolate the
 class declaration from the common prologue. Evaluate it at the front
@@ -2998,15 +3119,165 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
-In [host crossing](../checker/Checker/Host/Crossing.lean), check the
-declaration before scanning the heap for isolation. If either check
-fails, try the reading rule. Check its operand and execution budget before
-testing closure of the peer regions. For this window, index region zero
-and the peers' regions once. Check the peers' captures and scope support
-first. Only then scan the heap edges using the same set.
-`peerIndex_eq` shows that membership agrees with the list predicate
-used by the frame proof. Each successful rule still needs its own frame at
-the reached state.
+For a fresh record with distinct string keys and closed literal values,
+the [literal planner](../checker/Checker/Machine/LiteralObject.lean)
+builds the ordered data descriptors once. It checks each decoded key
+against a hash set of earlier names. `MachineLiteralBudget.plain?`
+proves that each value evaluates without reading or changing the partial
+object. `splitField` proves that allocating the extended record gives the
+same address and state as allocating the previous record and running
+`CreateDataPropertyOrThrow` on the new key in a nonroot region.
+`MachineNestedArray.literalRecord` therefore needs one private allocation.
+It replays all the individual machine steps, including the key and value
+costs. A repeated key, a binding read or a nested allocation sends the
+record through the sequential field planner, which can still batch
+literal records inside it.
+
+Repeatedly appending to the growing property list took
+[7.43 seconds](https://app.buildbuddy.io/invocation/3190c63a-5172-4bc3-ba02-00fcb4a6afcf)
+in `MachineNestedArray.planOn?` for a synthetic declaration with 8,192
+distinct numeric fields after an independent call. The
+[batched plan](https://app.buildbuddy.io/invocation/edfec790-8882-443b-96de-61687aac1921)
+took 3.75 ms in the same Lean profiler sweep. Both accepted all six
+widths from 8 to 8,192. These timings cover the host allocation planner
+alone.
+
+The [declaration checker](../checker/Checker/Machine/Object.lean)
+uses the same ordered descriptors and erased `MachineLiteralObject.Writes`
+trace. `MachineObject.writesRun` proves the fuel boundary up to the empty
+property list. The nested planner consumes its final property step there.
+For a declaration, the checker runs the usual four-step continuation on
+the finished object, including the destination write. A frozen `var`
+still fails. The trace also supplies the publication and region proofs
+for declarations with literal names. Computed keys still require the
+sequential checker and cannot supply those stronger proofs.
+
+In [five paired Lean profiler sweeps](https://app.buildbuddy.io/invocation/04c0aeff-3138-4ec4-bc7f-bad051383bed)
+of `MachineObject.check?` on synthetic numeric records, median time fell
+from 822 to 2.76 ms for 8,192 fields and from 43.4 to 0.434 ms for
+2,048 fields. The eight-field control took 9.92 and 6.02 µs respectively.
+Both versions returned identical fuel thresholds and full states at all
+nine widths, including empty and single-field records.
+
+During [host rotation](../checker/Checker/RotationObservation.lean),
+try two reusable proofs for declarations crossing delayed actions.
+Both use [the same index](../checker/Checker/Host/Allocation.lean) of
+direct roots. When an action is delayed, `PeerRoots.extend?` records its
+own region and the regions captured by its linked environment. It checks
+scope support when extending the index. The single-call fallback can
+repeat that check. An unsupported action prevents later use of the index.
+The index covers the entire delayed word, even when a new action
+invalidates the previous heap proof.
+
+For each proposed envelope, `PeerRoots.check?` checks that it contains
+the direct roots and the objects handed to the host. It reads both the
+object and binding rows for each included region in the current state.
+Every outgoing edge starts in one of those rows, so the resulting
+`Access` proof also covers the full store. A closure in a visible row
+can still expose a binding outside the proposal and defeat the check.
+
+The [reading rule](../checker/Checker/Host/Crossing.lean) checks the
+operand and execution budget, then checks that region zero and the
+peers' regions contain every peer capture and are closed under heap
+and binding edges. `peerIndex_eq` identifies the indexed regions with
+the frame predicate. The declaration changes only its own region outside
+this set, so the next declaration can reuse the proof. Delaying another
+action invalidates it.
+
+If the peers capture bindings elsewhere, the allocation rule can
+instead use the larger set of regions reachable from those captures.
+It checks each initializer's reads, destination and required host promises
+at the reached state. `Local.inRegion_put` and `Access.put` prove that
+updating only a region outside this set preserves closure, even when the
+new row holds a function that captures other bindings.
+
+The observation scan checks the initializer, the destination's write
+permission and the whole peer frame before it publishes a binding.
+`MachineNestedArray.prepareOn?` returns a function that performs the
+checked assignment. `HostRotation.prepareAllocation?` checks the frame
+and returns a function that also carries its proof to the successor.
+`Compose.Driver.scan` calls it once the step has succeeded. The stop
+and fallback branches no longer need the old cursor at that point, so
+Lean can reuse the cell array when it has a single owner. The proof
+transformer for the remaining rows retains only the tick count at
+runtime. A failed check still leaves the same reached state available
+to the next rule.
+
+The cursor keeps the last [scope index](../EsmSplit/CoreJS/Modules/ProgramLink.lean)
+across both successful and delayed rows. `ScopeIndex.of` checks each
+row's ordered bindings before reusing the map. A different scope rebuilds
+it, and the first binding wins when a name occurs twice. The index supplies
+the destination address and the addresses of variable operands, including
+those nested inside arrays, record values and arithmetic. The
+[operand check](../checker/Checker/Machine/Projection.lean) reads each cell
+from the state reached at that point. It still requires an initialized
+value and a private region. The planner checks write permission at
+publication. Property paths and closure creation keep their own lookups.
+[`prepareOn?_indexed`](../checker/Checker/Machine/NestedArray.lean) proves that
+the indexed lookup returns the same deferred plan or refusal as list lookup.
+
+A [Lean profile](https://app.buildbuddy.io/invocation/92de8c71-bf7b-4922-9d93-137027c5d03f)
+of two synthetic schedules attributed 746 ms and 1.01 s to binding
+publication alone. Both interleaved scalar declarations, closures,
+records and arrays after an opaque call. One added a host call every
+nine declarations. In [CPU samples before the change](https://app.buildbuddy.io/invocation/37530c27-c9aa-4721-b167-e44f7a9b43da),
+`lean_copy_expand_array` took 19.6% and 23.2% of samples. With
+[deferred assignment](https://app.buildbuddy.io/invocation/8f0cda64-c73a-401b-9d64-f8c87bc1eef5)
+it took 8.4% and 8.6%. Execution fell from 3.25 to 2.32 s and from
+3.07 to 1.65 s. Both schedules still refused the same requested moves.
+
+On the same schedules with 70-method classes interleaved, a
+[profile before indexing](https://app.buildbuddy.io/invocation/7142c210-bc92-4134-8321-3f200f93406c)
+measured 202 and 275 ms in publication preparation.
+[Using the scope index](https://app.buildbuddy.io/invocation/35824c2e-1e91-400a-8026-01e4b0393e35)
+reduced this to 13 and 12 ms, plus about 6 ms per schedule for indexing.
+These exclusive times omit initializer evaluation and the final assignment.
+
+A [paired check](https://app.buildbuddy.io/invocation/f34a46aa-5556-455d-aeaa-0956beb5f98c)
+prepared 1,200 arrays containing a record whose inner array reads a variable
+and its negation. With 7,000 earlier bindings, direct lookup took 36 ms
+for initialized inputs and 12 ms for refusals on an uninitialized cell.
+Rechecking and using an existing index took 2.3 and 0.36 ms respectively.
+This comparison excludes initial index construction. With four earlier
+bindings the two versions took about the same time.
+
+A nested initializer keeps the original heap available for fallback.
+After its first private write, Lean can reuse the new heap for the
+remaining writes if no intermediate replay retains it. Inlining
+[`cons`, `array` and `field`](../checker/Checker/Machine/NestedArray.lean)
+lets the caller release each intermediate state before the next write.
+The replay still proves the same sequence of allocations and property
+definitions, including overwrites.
+
+A [profile of 400 plans](https://app.buildbuddy.io/invocation/332aa8d3-36fe-4f72-b324-f33c3cc4c5ad)
+with eight array-valued fields and 12,000 extra heap regions took
+103–110 ms. Adding a final read of an uninitialized binding took
+105–106 ms and refused every plan. [With inlining](https://app.buildbuddy.io/invocation/ebad2c2b-5642-428f-866c-473c3ba315a3)
+both cases took about 8 ms. A single closed field still took about
+5 ms, including the initial copy of the shared heap.
+
+If allocation planning fails, `localWindow?` can use the same proposed
+envelope for a declaration with a separate local execution proof, such
+as a regular expression literal. The destination must be outside the
+envelope. The declaration proof can depend on host promises that the
+probe does not satisfy, so check the resulting state's visible rows
+before caching the frame. The cursor shares the declaration proof with
+the private fallback and tries allocation only once per row, including
+for a single delayed call. A miss still tries the other crossing rules.
+If an unsupported action prevents extending the index, the cursor clears
+the frame and skips the window checks. The declaration proof stays lazy
+and the single-call rules can still run. The all-outcomes check and its
+refusal still precede this observation pass.
+
+Delaying another action invalidates the frame proof for the enlarged
+word and leaves the reached state unchanged. The cursor keeps the regions
+it already expanded, even if the previous plan failed. It queues each new
+action's region and direct captures until a declaration needs a proposal.
+`PeerRoots.resume` follows edges only from newly reached regions.
+The worklist and visited set are hints. `PeerRoots.check?` still checks
+the proposed envelope against the entire delayed word and reached store.
+A step that changes the state discards the traversal unless it supplies
+a checked allocation frame for the successor.
 
 Before building the [allocation frame](../checker/Checker/Host/Allocation.lean),
 check the declaration's initializer. A call such as `make()` cannot start
@@ -3096,8 +3367,8 @@ a list of positions cannot recover a missing proof. Recheck
 At `upToStop`, the
 [unresolved import check](../checker/Checker/Projected/Stop.lean) compares observations
 at the first unsupported request even if the stopped bindings differ. Under
-the ECMAScript promise, the [WeakMap check](../checker/Checker/WeakMapMachine.lean)
-certifies one constructor step at 24 ticks and above. It can follow
+the ECMAScript promise, the [collection check](../checker/Checker/Machine/Collection.lean)
+certifies one constructor step at every budget above its computed cost. It can follow
 a shared prefix and cross multiple declarations. The traversal compares
 the two resulting states before resuming the common suffix. Neither proof supplies a deployment checkpoint. A script alone
 leaves the field absent.
@@ -3141,29 +3412,61 @@ supplies its exact failure threshold and successor state. The prefix uses
 the maximum threshold because each statement starts with the same fuel.
 Matching thresholds and complete stores give agreement at every fuel.
 The common lift restores the unchanged suffix and checks the link boundary.
-A record, array, lexical read, arithmetic initializer or forwarded closure
+A record, array, lexical read, arithmetic initializer or
+[host-free statement](../checker/Checker/Machine/HostFree.lean)
 needs no rule for the syntax of its neighbors.
 
-`Compose.scanPair` records the successful steps on each side. The
-largest target rank seen at position i tells whether all source rows
-through i have arrived. Select the last such cut reached on both sides;
-materializing its budget composes the stored steps without evaluating
-either tail again. This rule applies to exact prefixes. The observation
+`Compose.scanPair` finds the last closed cut reached on both sides. A
+cut after i rows is closed when the largest target rank seen so far is
+at most i. Moving one class to the front of a block leaves no closed
+interior cut. In that case `scanTails` needs only the two final budgets.
+If either order stops early, the entire block remains pending. When
+shorter cuts are possible, retain each successful step so the selected
+budget can be composed without reevaluating the tails. The observation
 continuation can advance across pending rows and needs a different join.
 For a supplied exchange word every adjacent exchange must remove an
 inversion, and the final ranks must be in order. This admits both shortest
 words for a three-row reversal while rejecting redundant round trips.
 
-If the source stalls inside the common ID prefix, `Compose.sharedCut`
-skips comparing its scopes and statements. The target starts at the
-original state and the source keeps its history. Otherwise, sharing
-requires agreement of the linked rows and the first machine transition.
-Failure still sends the target back to the original state. On success,
-the proof transfers the source prefix budget to the target. Only the
-target scans from that cut, so subtract the shared count from the source
-count when aligning the tails. [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
-takes the maximum of the target prefix and tail thresholds.
-The domain includes the host premises used by the prefix and either tail.
+When an active declaration moves in the entry, the common ID prefix
+can include every statement of a large dependency. Keeping every
+intermediate state there retains a new copy of the linked cell array
+after each write. [`Compose.scanPrefix`](../checker/Checker/Machine/Compose.lean)
+carries the maximum threshold, accumulated host requirements and latest
+state through that prefix. `sharedCut` transfers the resulting budget
+only after checking both the linked rows and the first machine transition.
+Both tails then start at the shared cut. Each tail keeps its own
+proof, and [`PrefixBudgetFor.extend`](../checker/Checker/Machine/Prefix.lean)
+combines it with the corresponding prefix budget.
+
+If the source encounters an unsupported statement, check only the rows
+it completed. On success, the statement stays pending and both scans
+resume there. A failed scope or first-tick comparison sends both scans
+back to the original state.
+
+Residual exchanges can also request an ordinary checkpoint without host
+premises or native array iteration. [`prefixBudgetFor?`](../checker/Checker/Machine/Prefix.lean)
+extends its budget one row at a time. It returns no budget if any row
+fails, without retaining the store before each write until that failure.
+
+In a synthetic trial, 9,700 entry units imported 1,024 names from a
+provider with 12,000 declarations. Moving 650 functions to 300 modules
+took 1.36 s in the CLI's execute stage in both runs. Adding one class
+at entry position 830 raised that stage to
+[6.03 s with histories](https://app.buildbuddy.io/invocation/2ec4764a-0fa3-4023-a8ba-5e8fa6b6eb9d)
+and [2.15 s with streaming](https://app.buildbuddy.io/invocation/43d3178e-971e-4cb9-a237-e51868ac022d).
+Peak RSS for the class trial fell from 2,382,184 to 140,400 KiB.
+Both trials produced the same verdict hashes as before.
+
+A second trial put a mutable cell, setter and getter immediately after
+the class and called the setter 100 rows later. Moving the registry
+with an opaque call near the end of the provider exercised the
+fallback. The same refusal took
+[14.85 s and 4,266,552 KiB](https://app.buildbuddy.io/invocation/40075482-6aec-4dc8-b440-4e93ce07a5a7)
+before and [5.26 s and 132,760 KiB](https://app.buildbuddy.io/invocation/cf99e81a-6d5b-410a-92ae-79dfbecf3602)
+after streaming the completed prefix and replay checkpoint. With the
+call first, execution fell from 5.51 s to 2.74 s. Without the call the
+registry move succeeded in both runs.
 
 The [record fixture](../checker/Checker/Test/RecordPrefixTest.lean) moves an
 allocation across three declarations after 101 shared rows. Changing
@@ -3232,8 +3535,8 @@ requires the same binding records and agreement on the protected objects.
 A caller with only cell agreement cannot assume any object is stable.
 Direct host reads still require their effective descriptor promises.
 
-The [declaration](../checker/Checker/Machine/Prefix.lean), [argument](../checker/Checker/Machine/CallRow.lean)
-and [aggregate input](../checker/Checker/Machine/PathArray.lean) rules use this
+The [declaration](../checker/Checker/Machine/Prefix.lean) and
+[aggregate input](../checker/Checker/Machine/PathArray.lean) rules use this
 derivation. A nested array containing `{count: obj.x + 3}` can pass
 `report(1)` when the frame protects its inputs. A write to `obj.x`
 breaks the frame. Recheck `record_prefix_test` for the exact result
@@ -3244,8 +3547,7 @@ String append uses the same reached-state step as scalar assignment.
 Function and retained closure initialization supply separate steps. The
 comparison is symmetric and checks the writable text cell in each order.
 
-[Arithmetic initializers](../checker/Checker/Arithmetic/Placement.lean) and
-[local calls](../checker/Checker/Machine/CallRow.lean) use the same
+[Arithmetic initializers](../checker/Checker/Arithmetic/Placement.lean) use the
 [expression derivation](../checker/Checker/Machine/Projection.lean). [Unary plus](https://tc39.es/ecma262/#sec-unary-plus-operator)
 and minus on a reached Number keep the operand's reads and cost two
 additional transitions. For plus, ToNumber returns the same Number. The
@@ -3257,21 +3559,67 @@ host classifier only for non-comparison operators. Require a successful
 operation and exclude addition that could call user code. String addition
 therefore works both in a writable initializer and in a return expression.
 
-[ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
-starts after saving the callee. The [call budget](../checker/Checker/Machine/Initializer.lean)
-charges one tick for an empty list or the operand cost plus four for an
-single argument. The checker requires a primitive value. Keep the
-[ordered calls](../checker/Checker/Test/MoveTest.lean) that pass a function as an
-argument: a handler can observe which result cell was initialized first.
-Spread would require iterator evidence.
-[Function entry](../checker/Checker/SingleArgumentCall.lean) receives the derived
-value, even when the parameter shadows an outer name. Resume in the store
-returned by the call. Each order resolves the callee and operands anew.
+**Host-free statements.** A local call needs no rule about its body.
+[HostFree](../checker/Checker/Machine/HostFree.lean) runs the statement on
+the machine from the linked probe state and certifies each step for every
+world and display. It stops with no answer when a step could consult the
+host: a host call, truthiness or equality of a host value, an engine error
+(its prototype belongs to the realm), or a property read other than own
+data. Function entry, nested calls, loops, `throw`, `catch` and `finally`
+run as ordinary steps, so the body's shape does not matter.
+[Fuel monotonicity](../EsmSplit/CoreJS/SuspendingFuel.lean) turns one
+exhausted and one completed run at adjacent bounds into the exact
+threshold. A bisection proposes the bound; both runs check it.
+A work limit covers all nested calls. Exceeding it is a refusal.
+The result compares whole runs. Two calls can swap even when a caller that
+[substitutes replies](../checker/Checker/Test/MoveTest.lean) could see which
+result cell was initialized first. Such a caller needs ordered evidence.
+
+### Statement footprints
+
+A [summary](../checker/Checker/Machine/Footprint/Summary.lean) states what one
+statement needs, writes and allocates, how it ends and its exact fuel
+threshold. It holds from every state, in every world, that agrees with the
+probe at the needed points. A [point](../checker/Checker/Machine/Footprint/Edit.lean)
+is a binding, a binding's mutability, an object or the size of a row. Row
+sizes matter because they choose the next heap address.
+
+The [interpreter](../checker/Checker/Machine/Footprint/Interpreter.lean) follows
+the machine's own steps and records each access. It covers literals,
+variables, own data properties, object and array allocation, function values
+and local calls. Any other step, such as a property write, gives no summary.
+A statement that may consult the host never has one.
+
+`Summary.commute` swaps two statements that complete, write separate points
+and do not write each other's needs. Results are equal at every fuel. When
+only one row exhausts its budget, both orders exhaust.
+
+[Known](../checker/Checker/Machine/Footprint/Known.lean) carries facts through the
+prefix. A summarized statement advances the state. An opaque statement
+leaves the probe state where it was: its probe replies say nothing about
+other worlds. Only these facts survive it:
+
+- every existing binding's mutability, and the size of every row but its own;
+- bindings and objects in rows its call cannot reach, checked by
+  [IsolatedInitializer](../checker/Checker/IsolatedInitializer.lean) while the
+  state is still exactly known;
+- all other rows, when its own syntax confines it.
+
+After a second opaque call that is not confined by its syntax, binding and
+object facts are therefore lost. Statements after it can still use rows
+allocated later. An opaque statement never moves: it can throw or stop, and
+then the state shows which statements ran before it.
+
+Run `corpus_captures_test` for the [host-call layouts](fixtures/cli/captures_after_host/),
+`checker_machine_footprint_test` and `checker_machine_footprint_axioms_test`.
+
+### Arithmetic checks
 
 Run `corpus_arithmetic_test` for the [strict layouts](fixtures/cli/arithmetic_primitives/),
 including the earlier snapshot and three uninitialized reads. Audit the
-argument, call and schedule proofs with `operations_shared_prefix_axioms_test`,
-`single_argument_call_axioms_test` and `joint_decision_axioms_test`.
+call and schedule proofs with `checker_machine_host_free_axioms_test`,
+`operations_shared_prefix_axioms_test` and `joint_decision_axioms_test`.
+`checker_machine_host_free_test` holds the refused host operations.
 
 RegExp construction uses the same reached-state fold. Constructor and
 factory rows carry their admitted-world budget and check the live callee;

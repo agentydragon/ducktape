@@ -63,11 +63,11 @@ def static_dir(tmp_path: Path) -> Path:
 
 
 def test_only_successful_asset_responses_are_immutable(make_operator_client, static_dir: Path) -> None:
-    assets = static_dir / "assets"
-    assets.mkdir()
-    bundle = assets / "main-abcdef123456.js"
+    chunks = static_dir / "chunks"
+    chunks.mkdir()
+    bundle = chunks / "main-abcdef123456.js"
     bundle.write_text("console.log('haku')")
-    path = f"/_console/assets/{bundle.name}"
+    path = f"/_console/chunks/{bundle.name}"
 
     with make_operator_client(static_dir=static_dir) as c:
         asset = c.get(path)
@@ -82,12 +82,12 @@ def test_only_successful_asset_responses_are_immutable(make_operator_client, sta
         assert c.get("/healthz").headers["cache-control"] == "no-store"
 
 
-@pytest.mark.parametrize("has_assets_dir", [False, True])
-def test_missing_assets_never_fall_through_to_the_shell(make_client, static_dir: Path, has_assets_dir: bool) -> None:
-    if has_assets_dir:
-        (static_dir / "assets").mkdir()
+@pytest.mark.parametrize("has_chunks_dir", [False, True])
+def test_missing_assets_never_fall_through_to_the_shell(make_client, static_dir: Path, has_chunks_dir: bool) -> None:
+    if has_chunks_dir:
+        (static_dir / "chunks").mkdir()
     with make_client(static_dir=static_dir) as c:
-        missing = c.get("/_console/assets/main-abcdef123456.js")
+        missing = c.get("/_console/chunks/main-abcdef123456.js")
         assert missing.status_code == 404
         assert missing.headers["cache-control"] == "no-store"
 

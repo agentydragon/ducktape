@@ -2,10 +2,15 @@
 package contract
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/google/uuid"
+	"github.com/invopop/jsonschema"
 )
 
 const (
@@ -15,6 +20,7 @@ const (
 	ActionWaitForTurn       = "wait_for_turn"
 	ActionGetSessionSummary = "get_session_summary"
 	ActionReadSessionEvents = "read_session_events"
+	ActionListSessionTurns  = "list_session_turns"
 )
 
 type ReadTurnsArgs struct {
@@ -36,10 +42,80 @@ type GetSessionSummaryArgs struct {
 	SessionID uuid.UUID `json:"session_id"`
 }
 
+// ReadSessionEventsArgs is the reviewed schema of History's ReadSessionEventsRequest in its proto JSON form: the
+// executor parses the arguments as that request, so field names and enum values are History's own.
 type ReadSessionEventsArgs struct {
-	SessionID   uuid.UUID `json:"session_id"`
-	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Optional exclusive History cursor as a decimal string; omitted means zero. Keep it as a string so cursors above JavaScript's exact integer range remain lossless." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
-	Limit       int       `json:"limit" jsonschema:"minimum=1,maximum=1000"`
+	SessionID    uuid.UUID   `json:"session_id"`
+	AfterCursor  *string     `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string. With no selection the page reads from the beginning. Keep cursors as strings so values above JavaScript's exact integer range stay lossless." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	BeforeCursor *string     `json:"before_cursor,omitempty" jsonschema_description:"The newest limit matching entries below this cursor, in ascending order, as a decimal string." jsonschema:"pattern=^[1-9][0-9]*$,minLength=1,maxLength=20"`
+	Turns        *TurnIDs    `json:"turns,omitempty" jsonschema_description:"These turns' entries, by the IDs history__list_session_turns returns."`
+	Items        *ItemIDs    `json:"items,omitempty" jsonschema_description:"These items' entries wherever they are, with the ConversationReconciled entries that name them."`
+	Commands     *CommandIDs `json:"commands,omitempty" jsonschema_description:"These commands' admissions and the entries settling them. A command not yet admitted has none."`
+	Limit        int         `json:"limit" jsonschema:"minimum=1,maximum=1000"`
+	Kinds        []EventKind `json:"kinds,omitempty" jsonschema_description:"Only these kinds; empty reads every kind. Filtered pages omit settlements."`
+	View         *ViewFilter `json:"view,omitempty"`
+}
+
+type TurnIDs struct {
+	TurnIDs []string `json:"turn_ids" jsonschema:"minItems=1,maxItems=20"`
+}
+
+type ItemIDs struct {
+	ItemIDs     []string `json:"item_ids" jsonschema:"minItems=1,maxItems=32"`
+	AfterCursor *string  `json:"after_cursor,omitempty" jsonschema_description:"Continues a page cut at its limit after its last entry's cursor, as a decimal string." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+}
+
+type CommandIDs struct {
+	CommandIDs  []string `json:"command_ids" jsonschema:"minItems=1,maxItems=32"`
+	AfterCursor *string  `json:"after_cursor,omitempty" jsonschema_description:"Continues a page cut at its limit after its last entry's cursor, as a decimal string." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+}
+
+// ViewFilter is History's view filter for a page read.
+type ViewFilter struct {
+	SkipSupersededDeltas bool           `json:"skip_superseded_deltas,omitempty" jsonschema_description:"Drop streamed deltas whose item completion the read covers."`
+	Bodies               []BodyBudget   `json:"bodies,omitempty" jsonschema_description:"The first budget matching a body's field and item kind applies; a body none matches comes whole. Cut bodies are listed in the response's cuts." jsonschema:"maxItems=16"`
+	FollowItems          []FollowedItem `json:"follow_items,omitempty" jsonschema_description:"Items whose bodies come whole whatever their budget." jsonschema:"maxItems=32"`
+	WindowContext        bool           `json:"window_context,omitempty" jsonschema_description:"Also return, as context, the state and earlier entries the page's entries need: model and effort, the open turn, started items and admitted commands they name."`
+}
+
+type BodyBudget struct {
+	Field       BodyField  `json:"field"`
+	ItemKinds   []ItemKind `json:"item_kinds,omitempty" jsonschema_description:"Empty matches every body of the field, including inputs."`
+	MaxBytes    int        `json:"max_bytes" jsonschema_description:"Bodies up to this size come whole." jsonschema:"minimum=0,maximum=262144"`
+	PrefixBytes int        `json:"prefix_bytes" jsonschema_description:"A longer body comes as this many leading bytes; zero sends no text. At most max_bytes." jsonschema:"minimum=0,maximum=262144"`
+}
+
+type FollowedItem struct {
+	ItemID string `json:"item_id" jsonschema:"minLength=1"`
+}
+
+// EventKind, BodyField and ItemKind take History's enum value names.
+type (
+	EventKind string
+	BodyField string
+	ItemKind  string
+)
+
+func (EventKind) JSONSchema() *jsonschema.Schema { return enumSchema(historypb.EventKind_value) }
+func (BodyField) JSONSchema() *jsonschema.Schema { return enumSchema(historypb.BodyField_value) }
+func (ItemKind) JSONSchema() *jsonschema.Schema  { return enumSchema(eventpb.ItemKind_value) }
+
+// enumSchema lists a proto enum's names except its zero value, which no request means.
+func enumSchema(values map[string]int32) *jsonschema.Schema {
+	var names []any
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if values[name] != 0 {
+			names = append(names, name)
+		}
+	}
+	return &jsonschema.Schema{Type: "string", Enum: names}
+}
+
+// ListSessionTurnsArgs is the reviewed schema of History's ListSessionTurnsRequest in its proto JSON form.
+type ListSessionTurnsArgs struct {
+	SessionID    uuid.UUID `json:"session_id"`
+	Limit        int       `json:"limit" jsonschema:"minimum=1,maximum=100"`
+	BeforeTurnID *string   `json:"before_turn_id,omitempty" jsonschema_description:"Lists the turns that started before this one; omitted lists from the newest turn." jsonschema:"minLength=1"`
 }
 
 type Inputs struct {
@@ -47,6 +123,7 @@ type Inputs struct {
 	WaitForTurn       catalog.Input[WaitForTurnArgs]
 	GetSessionSummary catalog.Input[GetSessionSummaryArgs]
 	ReadSessionEvents catalog.Input[ReadSessionEventsArgs]
+	ListSessionTurns  catalog.Input[ListSessionTurnsArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -59,8 +136,13 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.ReadSessionEvents, err = catalog.NewServiceInput[ReadSessionEventsArgs](patternBudget, ActionReadSessionEvents,
-		"Read one page of the exact retained History Service events for a Session. Supply its UUID, an optional exclusive `after_cursor` as a decimal string (omitted means zero), and a limit from 1 to 1000. Keep all cursors as decimal strings to preserve the full uint64 range. On a full page, continue after the last returned entry's cursor; a short page is complete through `last_cursor`. The result is the History Service response, including its original entries, settlements, removals, feed state, and last cursor. History independently authorizes the selected caller or Action Service profile.",
+		"Read one page of the exact retained History Service events for a Session: History's ReadSessionEvents, passed through as is. Supply its UUID, a limit from 1 to 1000, and at most one selection: `after_cursor` (none reads from the beginning), `before_cursor` for the newest entries below a cursor, `turns` by the IDs `history__list_session_turns` returns, `items` by item ID, or `commands` by command ID. `kinds` keeps only some event kinds, and `view` can drop superseded streamed deltas, cut long bodies to a budget, and add the context the page's entries need. Keep all cursors as decimal strings to preserve the full uint64 range. On a full page, continue after the last returned entry's cursor; a short page is complete through `last_cursor`. The result is the History Service response, including its entries, settlements, removals, body cuts, context, feed state, and last cursor. History independently authorizes the selected caller or Action Service profile.",
 		"Read session events", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.ListSessionTurns, err = catalog.NewServiceInput[ListSessionTurnsArgs](patternBudget, ActionListSessionTurns,
+		"List one Session's turns, newest first: History's ListSessionTurns, passed through as is. Supply its UUID and a limit from 1 to 100; pass the oldest listed turn's ID as `before_turn_id` to list further back. Each turn has its ID, first and completion cursors, status, and entry counts by kind, so a reader can pick turns to read with `history__read_session_events`. History independently authorizes the selected caller or Action Service profile.",
+		"List session turns", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
 	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
@@ -83,5 +165,6 @@ func (inputs Inputs) HistoryActions() map[string]catalog.ActionDefinition {
 		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
 		inputs.WaitForTurn.Name():       inputs.WaitForTurn.Definition(),
 		inputs.ReadSessionEvents.Name(): inputs.ReadSessionEvents.Definition(),
+		inputs.ListSessionTurns.Name():  inputs.ListSessionTurns.Definition(),
 	}
 }

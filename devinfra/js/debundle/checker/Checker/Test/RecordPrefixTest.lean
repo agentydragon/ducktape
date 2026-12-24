@@ -74,7 +74,8 @@ private def reachedBindings : IO Unit := do
 the complete permutation of the two declarations can leave the residual. -/
 private def asymmetricCut : IO Unit := do
   let extra := (3,Stmt.decl .const "copy" (.var "first"))
-  let branch := (4,Stmt.ite (.var "marker") (.expr (.num 1)) (.expr (.num 2)))
+  let missing := Stmt.expr (.get (.obj []) (.str "missing"))
+  let branch := (4,Stmt.ite (.var "marker") missing missing)
   let program := fun tail => Program.mk "entry" [⟨"entry",[],prior :: tail,names⟩]
   let a := program [r,m,extra,branch]
   let b := program [m,r,branch,extra]
@@ -129,7 +130,79 @@ private def negatedField : IO Unit := do
     let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64 bad
       | throw (IO.userError "expected uninitialized alias")
 
+/-- Equal IDs before a barrier need not mean equal stores or budgets. A
+promised read costs more than the following literal. A failed comparison
+must leave each scan with its own value, threshold and world requirement. -/
+private def partialAgreement : IO Unit := do
+  let program (host : Bool) := Program.single [
+    .decl .const "angle" (if host then .get (.prim (.globalRef "Math") []) (.str "PI") else .num 7),
+    .decl .const "flag" (.bool true),
+    .ite (.var "flag") (.expr (.get (.prim (.globalRef "Math") []) (.str "PI"))) (.expr (.num 2))]
+  let world := HostPremises.ecmascript.specialize World.probe
+  for (left,right) in [(true,true),(true,false),(false,true)] do
+    let pair ← IO.ofExcept (checkProbePair (program left) (program right))
+    let rows := OrderedMachine.scheduleRows pair
+    let ready := pair.before.ready
+    let some cuts := Compose.scanPair [.ecmascript] ready rows.before.units rows.after.units false
+      | throw (IO.userError "missing partial budgets")
+    let check {us} (front : Compose.Front (Compose.Budget [.ecmascript]) ready us) (host : Bool) : IO Unit := do
+      unless front.done.map LinkedUnit.id == [0,1] && front.rest.map LinkedUnit.id == [2] do
+        throw (IO.userError "lost the conditional at the partial cut")
+      if (Compose.prefix? [.ecmascript] ready us).isSome then
+        throw (IO.userError "accepted an incomplete prefix as a full budget")
+      let ⟨used,budget⟩ := front.budget
+      unless used == host do throw (IO.userError "wrong host requirement at the partial cut")
+      let start := linkState world [] ready
+      let .fuel := Machine.runUnits (budget.threshold - 1) front.done start
+        | throw (IO.userError "partial budget overestimated the fuel threshold")
+      let .ok () reached := Machine.runUnits budget.threshold front.done start
+        | throw (IO.userError "partial budget underestimated the fuel threshold")
+      let some cell := front.done.head?.bind (·.env.vars.lookup "angle") | throw (IO.userError "no angle binding")
+      let expected := if host then StableIntrinsic.standardMathPI.property.value.val else Val.num 7
+      unless (reached.cellAt cell).bind Binding.value == some expected &&
+          (budget.next.cellAt cell).bind Binding.value == some expected do
+        throw (IO.userError "partial budget used the other order's store")
+    check cuts.left left
+    check cuts.right right
+
+/-- The exact prefix stops at a conditional. A later swap can use the
+binding established after it, but cannot read the registry before its
+initializer. The setter call stays in the common suffix. -/
+private def interruptedRegistry : IO Unit := do
+  let flag := (0, Stmt.decl .const "flag" (.bool true))
+  -- The prototype lookup keeps the branch outside the host-free law.
+  let barrier := (1, Stmt.ite (.var "flag") (.expr (.get (.obj []) (.str "missing"))) (.expr (.num 2)))
+  let seed := (2, Stmt.decl .const "seed" (.num 7))
+  let registry : List (Nat × Stmt) := [
+    (3,.decl .let_ "cell" .null),
+    (4,.funDecl (.mk (.fixed "set") .normal false ["x"] [.expr (.assign (.var "cell") (.var "x"))])),
+    (5,.funDecl (.mk (.fixed "get") .normal false [] [.ret (.var "cell")]))]
+  let call := (6, Stmt.expr (.call (.var "set") [.num 1]))
+  let pad := (List.range 256).map fun i => (i+10, Stmt.decl .const s!"pad{i}" (.bool false))
+  for early in [true,false] do
+    let pre := [flag] ++ (if early then barrier :: pad else pad ++ [barrier]) ++ [seed]
+    let program := fun body => Program.mk "entry" [⟨"entry",[],pre ++ body ++ [call],[("get","get")]⟩]
+    for key in ["seed","cell"] do
+      let copy := (7, Stmt.decl .const "copy" (.var key))
+      let p := program (registry ++ [copy])
+      let q := program (copy :: registry)
+      let pair ← IO.ofExcept (checkProbePair p q)
+      let rows := OrderedMachine.scheduleRows pair
+      let some cuts := Compose.scanPair [] pair.before.ready rows.before.units rows.after.units false
+        | throw (IO.userError "missing interrupted prefix")
+      for front in [cuts.left.rest,cuts.right.rest] do
+        unless front.head?.map LinkedUnit.id == some 1 do
+          throw (IO.userError "the conditional must be the first pending row")
+      let result := checkLinkedMove [] pair true
+      if key == "seed" then
+        let .ok (.exchanged _ none (.machine _)) := result
+          | throw (IO.userError "lost the initialized binding after the conditional")
+      else if result.isOk then
+        throw (IO.userError "accepted a read before registry initialization")
+
 public def main : IO Unit := do
+  partialAgreement
+  interruptedRegistry
   negatedField
   mixedIntervals
   asymmetricCut

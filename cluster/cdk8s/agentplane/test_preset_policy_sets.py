@@ -16,6 +16,7 @@ from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     GITHUB_CLONE_POLICY,
+    INFERENCE_ALL_MODELS_POLICY,
     PUBLIC_INTERNET_POLICY,
 )
 from cluster.cdk8s.testing.manifests import find_resource
@@ -47,8 +48,8 @@ def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
         assert holders == {"finance-agent", "haku"}, policy
 
 
-def test_agentplane_database_reader_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]]) -> None:
-    policy = "agentplane-postgres-read"
+@pytest.mark.parametrize("policy", ["agentplane-postgres-read", INFERENCE_ALL_MODELS_POLICY])
+def test_policy_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]], policy: str) -> None:
     find_resource(staging_manifests, "PolicySet", policy)
     assert staging.ENV.app is not None
     for preset in staging.ENV.app.config.sandbox_preset_list:

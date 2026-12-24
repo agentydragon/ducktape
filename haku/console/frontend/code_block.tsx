@@ -2,7 +2,7 @@
 // code-shaped surface: tool-call previews (JSON arguments/results, a plain routine instruction)
 // and trusted shell details such as bridge-request options. Per-language
 // grammars arrive as extensions; the fold gutter collapses long/nested regions. Colors read the
-// `--haku-json-*` / `--haku-code-*` CSS variables (see styles.src.css), which flip with the Mantine
+// `--haku-json-*` / `--haku-code-*` CSS variables (see styles.css), which flip with the Mantine
 // color scheme, so one style adapts to light and dark.
 import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";

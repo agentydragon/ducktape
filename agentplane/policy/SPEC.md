@@ -191,6 +191,10 @@ and deletion require the exact record UID, and refuse a record with a managed ow
 
 ## Workload credentials
 
+`WatchSandboxWorkloadIdentity` lets the Sandbox controller follow the Identity of an exact
+registration owner in its configured namespaces. It emits an empty subject when that owner
+has no record and reconfirms the subject periodically for the downstream reader check.
+
 Workload registrations live in the controller's PostgreSQL database and are served through
 PolicyService as typed rows. With `kubernetes.workload_issuance` set, the
 controller hosts the

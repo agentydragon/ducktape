@@ -25,6 +25,8 @@ import (
 // Channel is notified, in the committing transaction, with the "namespace/name" key of every changed row.
 const Channel = "sandbox_record_changes"
 
+const volumeChannel = "environment_volume_changes"
+
 var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource()
 
 // Store is an open connection pool on the migrated database.
@@ -55,18 +57,26 @@ func (s *Store) transaction(ctx context.Context, f func(*sql.Tx, *sqlcdb.Queries
 	})
 }
 
-// Listen starts following Channel and TemplateChannel, which the Subscribe methods and Ready need. It returns once the
+// Listen starts following the record, template and volume channels. It returns once the
 // LISTEN connection is up; the connection reconnects by itself, and every reconnect wakes the subscribers.
 func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("Sandbox record store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel, volumeChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Sandbox record changes: %w", err)
 	}
 	s.changes = hub
 	return nil
+}
+
+// SubscribeVolumes queues changed volume IDs and signals gaps in the notification stream.
+func (s *Store) SubscribeVolumes(changed func(string)) (<-chan struct{}, func(), error) {
+	if s.changes == nil {
+		return nil, nil, errors.New("Sandbox record store is not listening")
+	}
+	return s.changes.SubscribePayload(volumeChannel, changed)
 }
 
 // SubscribeName returns a signal that holds a pending wakeup after the named row changed or the LISTEN connection

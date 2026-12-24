@@ -41,6 +41,9 @@ service EnvironmentService {
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
+  rpc WatchRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (stream GetRuntimeDiagnosticsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
   rpc GetEnvironmentResources(GetEnvironmentResourcesRequest) returns (GetEnvironmentResourcesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -51,6 +54,9 @@ service EnvironmentService {
   // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are
   // revoked on stop and cannot provide a complete identity history.
   rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
+  }
+  rpc WatchEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (stream GetEnvironmentIdentityRecordResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Sends the current snapshot, then updated snapshots of the exact Environment. Intermediate
@@ -98,6 +104,9 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc WatchVolumes(WatchVolumesRequest) returns (stream WatchVolumesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty) {
@@ -681,3 +690,17 @@ message ListVolumesResponse {
   string next_after_uid = 2;
 }
 message DeleteVolumeRequest { string uid = 1; }
+
+message WatchVolumesRequest {}
+message VolumeChunk { repeated Volume volumes = 1; }
+message VolumeRemoval { string uid = 1; }
+message WatchVolumesResponse {
+  // Replace the inventory at snapshot_complete, then apply changes by volume UID.
+  // A reconnect starts a new snapshot.
+  oneof frame {
+    VolumeChunk snapshot = 1;
+    google.protobuf.Empty snapshot_complete = 2;
+    Volume upsert = 3;
+    VolumeRemoval removed = 4;
+  }
+}

@@ -4,6 +4,7 @@ import gzip
 import re
 from pathlib import Path
 
+import brotli
 import pytest
 import pytest_bazel
 
@@ -50,7 +51,7 @@ def test_build_id_repeats_for_the_same_files(tmp_path: Path) -> None:
     assert stamped.index("agentplane-build") < stamped.index("</head>")
 
 
-def test_merges_inputs_with_gzip_copies(tmp_path: Path) -> None:
+def test_merges_inputs_with_compressed_copies(tmp_path: Path) -> None:
     (tmp_path / "dist").mkdir()
     script = "const value = 'repeated text';\n" * 100
     (tmp_path / "dist" / "main.js").write_text(script)
@@ -61,10 +62,12 @@ def test_merges_inputs_with_gzip_copies(tmp_path: Path) -> None:
     site = assemble_site([tmp_path / "dist", tmp_path / "sw.js"], tmp_path / "site", "/index.html")
 
     assert {f.uri for f in site} == {"/main.js", "/favicon.png", "/index.html", "/sw.js"}
+    assert brotli.decompress((tmp_path / "site" / "main.js.br").read_bytes()).decode() == script
     assert gzip.decompress((tmp_path / "site" / "main.js.gz").read_bytes()).decode() == script
-    # Not a text format, and gzip would grow the five-byte worker.
-    assert not (tmp_path / "site" / "favicon.png.gz").exists()
-    assert not (tmp_path / "site" / "sw.js.gz").exists()
+    # Not a text format, and compression would grow the five-byte worker.
+    for unshrunk in ("favicon.png", "sw.js"):
+        assert not (tmp_path / "site" / f"{unshrunk}.br").exists()
+        assert not (tmp_path / "site" / f"{unshrunk}.gz").exists()
 
 
 def test_rejects_two_inputs_for_one_path(tmp_path: Path) -> None:

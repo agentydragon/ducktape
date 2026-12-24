@@ -1,0 +1,5 @@
+@import "./styles.css";
+@import "./tool_call_card.css";
+
+/* Tailwind otherwise reads only the package that bundles this file; the renderers are here too. */
+@source "./";

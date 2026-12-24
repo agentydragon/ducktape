@@ -38,6 +38,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",

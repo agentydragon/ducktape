@@ -56,7 +56,7 @@ func (a *commands) eventsCommand() *cobra.Command {
 		Use: "read-session-events SESSION_ID [--after CURSOR] [--limit N]", Short: "Read one page of retained Session events", Args: cobra.ExactArgs(1),
 		Long: "Calls HistoryService.ReadSessionEvents. Output includes the backend's entries, removed ranges, settlements, and last cursor.",
 		RunE: a.historyCommand(func(ctx context.Context, client historypb.HistoryServiceClient, args []string) error {
-			response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: args[0], AfterCursor: after, Limit: limit})
+			response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: args[0], Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: after}, Limit: limit})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}

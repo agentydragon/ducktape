@@ -6,8 +6,6 @@
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
-    "esbuild": "^0.28.0",
-    "esbuild-plugin-tailwindcss": "^2.0.3",
     "openapi-typescript": "^7.10.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3"

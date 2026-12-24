@@ -1,16 +1,13 @@
-load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
-load("@aspect_rules_js//js:defs.bzl", "js_run_binary")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
-load("@npm_ducktape//:@tailwindcss/cli/package_json.bzl", tailwindcss_bin = "bin")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_pkg//pkg:mappings.bzl", "REMOVE_BASE_DIRECTORY", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_binary")
 load(":vitest.bzl", "augur_vitest_test")
@@ -26,8 +23,7 @@ ts_config(
 )
 
 #
-# Generic augur React app + its tailwind-driven stylesheet. `:bundle_base`
-# contains everything nginx needs to serve the app; `:image` packages it on
+# Generic augur React app. `:bundle` is the directory nginx serves; `:image` packages it on
 # top of `nginx_unprivileged`. Deployments that need extra static assets
 # (e.g. gaffer-private's property photos) can overlay `:image` or mount
 # additional files at runtime via a volume.
@@ -462,6 +458,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":app",
+        ":styles",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
@@ -469,140 +466,40 @@ ts_library(
     ],
 )
 
-esbuild(
-    name = "main_bundle",
-    config = {
-        "jsx": "automatic",
-    },
-    entry_point = "main.js",
-    format = "esm",
-    output = "dist/main.js",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":main_lib"],
-)
-
-# Tailwind v4 scans `@source`-declared files for class names. We concatenate
-# every .ts/.tsx source and `index.html` whose classes we want to keep into a
-# single text file the stylesheet references.
-filegroup(
-    name = "tailwind_content_srcs",
-    srcs = [
-        "app.tsx",
-        "budget/chart.tsx",
-        "budget/format.ts",
-        "budget/panels.tsx",
-        "budget/rows.tsx",
-        "budget/types.ts",
-        "budget/workspace.tsx",
-        "calibration.tsx",
-        "calibration_format.tsx",
-        "calibration_tables.tsx",
-        "categorical_chart.tsx",
-        "client.ts",
-        "data_helpers.ts",
-        "events_panel.tsx",
-        "fan_chart.tsx",
-        "forms.tsx",
-        "header.tsx",
-        "hooks.ts",
-        "index.html",
-        "input_helpers.ts",
-        "main.tsx",
-        "metric_table.tsx",
-        "product.tsx",
-        "sanity_bands.ts",
-        "sanity_bands_panel.tsx",
-        "scenario_editor.tsx",
-        "scenario_tabs.tsx",
-        "skeleton.tsx",
-        "terminal_distribution.tsx",
-        "//finance/augur/frontend/lib:chart",
-        "//finance/augur/frontend/lib:controls",
-        "//finance/augur/frontend/lib:format",
-        "//finance/augur/frontend/lib:frame",
-    ],
-)
-
-genrule(
-    name = "tailwind_content_index",
-    srcs = [":tailwind_content_srcs"],
-    outs = ["tailwind_content.txt"],
-    cmd = "cat $(SRCS) > $@",
-)
-
-tailwindcss_bin.tailwindcss_binary(
-    name = "tailwind_cli",
-    data = [
+js_library(
+    name = "styles",
+    srcs = ["styles.css"],
+    deps = [
         "//:node_modules/@mantine/core",
         "//:node_modules/@mantine/notifications",
-        "//:node_modules/@tailwindcss/cli",
-        # `@import "tailwindcss"` in styles.src.css resolves to this package.
         "//:node_modules/tailwindcss",
     ],
 )
 
-js_run_binary(
-    name = "styles_css",
+vite_bundle(
+    name = "bundle",
     srcs = [
-        "styles.src.css",
-        ":tailwind_content_index",
-    ],
-    outs = ["dist/styles.css"],
-    args = [
-        "--input",
-        "styles.src.css",
-        "--output",
-        "dist/styles.css",
-        "--minify",
-    ],
-    chdir = package_name(),
-    tool = ":tailwind_cli",
-)
-
-copy_file(
-    name = "bundle_index_html",
-    src = "index.html",
-    out = "dist/index.html",
-)
-
-copy_file(
-    name = "bundle_favicon",
-    src = "favicon.svg",
-    out = "dist/favicon.svg",
-)
-
-filegroup(
-    name = "bundle_base",
-    srcs = [
-        ":bundle_favicon",
-        ":bundle_index_html",
-        ":main_bundle",
-        ":styles_css",
-    ],
+        "index.html",
+        ":main_lib",
+    ] + glob(["public/**"]),
+    base = "./",
 )
 
 #
 # Static-assets sidecar: `nginx_unprivileged` serving the React bundle from
-# `/usr/share/nginx/html`. The nginx config itself is mounted into the pod
-# at runtime via a ConfigMap (see gaffer-private's k8s/parked/augur/nginx.conf).
+# `/usr/share/nginx/html`. The deployment supplies the nginx config. It has to revalidate
+# `index.html`, `main.js` and `main.css` by content: nginx's own ETag is mtime and size.
 
-copy_to_directory(
+pkg_files(
     name = "frontend_files",
-    srcs = [":bundle_base"],
-    out = "usr/share/nginx/html",
-    # Strip the full package-relative prefix so the bundle lands at the docroot root
-    # (/usr/share/nginx/html/index.html). After the augur -> finance/augur reorg this is
-    # finance/augur/frontend/dist; a stale prefix silently fails to strip, nesting the SPA
-    # under .../finance/augur/frontend/dist and leaving nginx to serve the stock index.
-    root_paths = ["finance/augur/frontend/dist"],
+    srcs = [":bundle"],
+    prefix = "/usr/share/nginx/html",
+    renames = {":bundle": REMOVE_BASE_DIRECTORY},
 )
 
 pkg_tar(
     name = "frontend_tar",
     srcs = [":frontend_files"],
-    package_dir = "/usr/share/nginx",
 )
 
 oci_image(
@@ -627,23 +524,6 @@ build_test(
         ":image",
         ":image.digest",
     ],
-)
-
-# Regression guard for the docroot layout: the SPA bundle must land at the root of
-# /usr/share/nginx/html (index.html, main.js, styles.css) to match gaffer-private's augur
-# nginx.conf. A stale copy_to_directory root_paths (e.g. after a package move) silently nests
-# the bundle under a subdir, so nginx serves the stock welcome index instead of the app.
-genrule(
-    name = "frontend_layout_listing",
-    srcs = [":frontend_files"],
-    outs = ["frontend_layout_listing.txt"],
-    cmd = "( cd $(location :frontend_files) && find . -type f | LC_ALL=C sort ) > $@",
-)
-
-diff_test(
-    name = "frontend_layout_test",
-    file1 = "frontend_layout.golden.txt",
-    file2 = ":frontend_layout_listing",
 )
 
 typed_eslint_test(

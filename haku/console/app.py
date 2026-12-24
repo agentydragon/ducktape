@@ -49,11 +49,11 @@ REFERRER_POLICY = "no-referrer"
 # shell origin so neither is ever delegated to the framed haku-ui origin — the frame stays
 # unable to read location or capture the screen on its own (docs/containment.md).
 PERMISSIONS_POLICY = "geolocation=(self), display-capture=(self)"
-_ASSETS = "/_console/assets"
+_CHUNKS = "/_console/chunks"
 
 
 def _cache_control_for_path(path: str, status_code: int) -> str:
-    if path.startswith(_ASSETS + "/") and status_code in {200, 206, 304}:
+    if path.startswith(_CHUNKS + "/") and status_code in {200, 206, 304}:
         return "public, max-age=31536000, immutable"
     return "no-store"
 
@@ -182,9 +182,9 @@ def create_app(settings: Settings) -> FastAPI:
 
         # Reserve the same prefix as nginx even in a partial build. Falling through to the
         # shell would cache HTML as an immutable bundle for a year.
-        assets_dir = settings.static_dir / "assets"
-        assets = StaticFiles(directory=assets_dir) if assets_dir.is_dir() else Response(status_code=404)
-        app.mount(_ASSETS, assets, name="console-assets")
+        chunks_dir = settings.static_dir / "chunks"
+        chunks = StaticFiles(directory=chunks_dir) if chunks_dir.is_dir() else Response(status_code=404)
+        app.mount(_CHUNKS, chunks, name="console-chunks")
 
         # Every other browser path is a client-side route: /_console/* selects trusted console
         # pages, while all other paths are mirrored Haku UI routes.

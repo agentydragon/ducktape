@@ -1,11 +1,11 @@
-import { Badge, Button, Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { Alert, Badge, Button, Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconArrowRight, IconChevronDown, IconChevronRight } from "../ui/icons";
-import { type JSX, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 
 import { JsonBlock } from "../ui/text_block";
 import { ResizeHandle, usePaneSize } from "../../../../util/frontend/resize_handle";
-import { useActionRendering } from "./rendering/dispatch";
+import { MissingActionRendering, useActionRendering } from "./rendering/dispatch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionDecisionButtons, ActionRequestsContext } from "./requests";
@@ -42,15 +42,37 @@ function usePendingRequests(): ActionRequest[] {
   );
 }
 
-/** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
-    details link. */
-export function PendingActionList({
-  pending,
-  onNavigate,
-}: {
+interface PendingActionListProps {
   pending: readonly ActionRequest[];
   onNavigate?: () => void;
-}): JSX.Element | null {
+}
+
+/** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
+    details link. The rows show once the Action renderers have loaded; if they did not load, a notice above
+    the rows offers a reload. */
+export function PendingActionList(props: PendingActionListProps): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <PendingActionRows {...props} />
+    </Suspense>
+  );
+}
+
+/** Without its renderer, a compact card has no decision buttons; the full card keeps them. */
+function RenderersMissingNotice(): JSX.Element {
+  return (
+    <Alert color="yellow" p="xs" title="Decision buttons did not load">
+      <Stack gap={4} align="flex-start">
+        <Text size="xs">Reload to bring them back. A request&apos;s details page still has them.</Text>
+        <Button size="compact-xs" variant="light" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </Stack>
+    </Alert>
+  );
+}
+
+function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX.Element | null {
   const rendering = useActionRendering();
   const actions = useContext(ActionRequestsContext);
   const location = useLocation();
@@ -58,6 +80,7 @@ export function PendingActionList({
   if (actions === null) return null;
   return (
     <>
+      {rendering instanceof MissingActionRendering && pending.length > 0 && <RenderersMissingNotice />}
       {pending.map((request) => {
         const action = actionIdentity(request);
         const args = actionArguments(request);

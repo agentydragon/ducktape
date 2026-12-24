@@ -9,6 +9,20 @@ namespace CoreJS
 
 variable {W : World}
 
+/-- [OrdinaryHasProperty](https://tc39.es/ecma262/#sec-ordinaryhasproperty)
+stops at an own descriptor of either kind and never calls its getter. An
+unobserved slot has unknown presence. -/
+theorem hasProp_own {s : State W} {a : Addr} {o : Obj} {key : String} {p : Property}
+    (found : s.objAt a = some o) (ordinary : o.proxy = none)
+    (own : o.props.lookup (.str key) = some p) (known : p ≠ .unobserved) :
+    hasProp (.str key) (.obj a) s = .ok (.bool true) s := by
+  simp only [hasProp, M.bind_apply, show toKey (.str key) s = .ok (.str key) s from rfl, lookupProp]
+  have enough := State.objectCount_pos_of_objAt found
+  cases count : s.objectCount with
+  | zero => simp [count] at enough
+  | succ n => cases p <;> simp_all [findProp, proxyLookup, findOnPrototype, proxyLookupStep,
+      hostConstructorLookup, hostConstructorLookupStep, propertyAt, pure]
+
 /-- The receiver has no own descriptor for this name, and its only prototype
 has neither the name nor a further prototype. These facts concern the actual
 two heap records at the point of evaluation. -/

@@ -274,7 +274,6 @@ ts_library(
     visibility = [
         "//agentplane/app/frontend/actions:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
-        "//agentplane/app/frontend/sessions/electric:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
         "//finance/augur/frontend:__pkg__",
@@ -293,12 +292,12 @@ ts_library(
     visibility = [
         "//agentplane/app/frontend/actions:__pkg__",
         "//agentplane/app/frontend/actions/push:__pkg__",
+        "//agentplane/app/frontend/actions/rendering:__pkg__",
         "//agentplane/app/frontend/egress:__pkg__",
         "//agentplane/app/frontend/identities:__pkg__",
         "//agentplane/app/frontend/policy:__pkg__",
         "//agentplane/app/frontend/sandboxes:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
-        "//agentplane/app/frontend/sessions/electric:__pkg__",
         "//agentplane/app/frontend/shell:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
         "//agentplane/app/frontend/transport:__pkg__",

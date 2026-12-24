@@ -94,6 +94,19 @@ bazel_dep(name = "cel-spec", version = "0.25.3")
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "rules_cc", version = "0.2.29")
 
+# The Agentplane frontend image's nginx, built from source so it can load ngx_brotli's static module
+# (//agentplane/app/frontend/serving): nginx.org's images ship no Brotli module.
+bazel_dep(name = "nginx", version = "1.31.8.bcr.1")
+
+# Only its static module (serves prebuilt .br files) is built; the filter module and brotli submodule are unused.
+http_archive(
+    name = "ngx_brotli",
+    build_file = "//third_party/ngx_brotli:upstream.BUILD.bazel",
+    sha256 = "27a4352dae4ba4922f9f013f3f0d02359aceeef2701872efa42849c3ba05457a",
+    strip_prefix = "ngx_brotli-53e0fb55f250f48fe80c0ddbf6c0f7103cdbaae1",
+    urls = ["https://github.com/google/ngx_brotli/archive/53e0fb55f250f48fe80c0ddbf6c0f7103cdbaae1.tar.gz"],
+)
+
 # `third_party/restic` decompresses with `@bzip2`. 1.0.8.bcr.2's native
 # cc_binary declaration is removed by Bazel 9; use the BCR compatibility release.
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
@@ -254,7 +267,7 @@ include("//devinfra/bazel:oci.MODULE.bazel")
 
 # JavaScript/TypeScript (Node.js frontends)
 bazel_dep(name = "aspect_bazel_lib", version = "2.22.5")
-bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1")
+bazel_dep(name = "aspect_rules_esbuild", version = "0.27.1")  # only for the Excalidraw debundling corpus
 bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 
 # rules_js's JS proto aspect and rules_ts's ts_proto_library pass -I for every dependency's root

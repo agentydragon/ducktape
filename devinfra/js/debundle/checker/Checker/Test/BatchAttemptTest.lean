@@ -58,5 +58,5 @@ public def main : IO Unit := do
     throw (IO.userError absent.reason)
   let .error why := state.inspectBatch [] moves [(entry, [])] .checked
     | throw (IO.userError "repaired an explicit empty request list")
-  unless why.reason == "entry.mjs: imports: missing a.mjs (read by units [2])" do
+  unless why.reason == "entry.mjs: imports: missing a.mjs (read by units [2]); imports: missing b.mjs (read by units [2])" do
     throw (IO.userError why.reason)

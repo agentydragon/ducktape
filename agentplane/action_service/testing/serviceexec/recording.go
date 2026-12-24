@@ -73,6 +73,8 @@ type RecordingBackend struct {
 	ReadEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
 	GotSummary     *historypb.GetSessionSummaryRequest
 	GotReadEvents  *historypb.ReadSessionEventsRequest
+	Turns          *historypb.ListSessionTurnsResponse
+	GotListTurns   *historypb.ListSessionTurnsRequest
 	Follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
 }
 
@@ -159,6 +161,15 @@ func (b *RecordingBackend) ReadSessionEvents(ctx context.Context, request *histo
 		return nil, status.Error(codes.NotFound, "history not found")
 	}
 	return b.ReadEvents(request)
+}
+
+func (b *RecordingBackend) ListSessionTurns(ctx context.Context, request *historypb.ListSessionTurnsRequest) (*historypb.ListSessionTurnsResponse, error) {
+	b.assertCaller(ctx)
+	b.GotListTurns = proto.CloneOf(request)
+	if b.Turns == nil {
+		return nil, status.Error(codes.NotFound, "history not found")
+	}
+	return proto.CloneOf(b.Turns), nil
 }
 
 func (b *RecordingBackend) assertCaller(ctx context.Context) {

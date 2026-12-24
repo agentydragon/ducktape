@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ import (
 
 func followPage(t *testing.T, store *Store, sessionID uuid.UUID, after uint64, kinds ...historypb.EventKind) FollowPage {
 	t.Helper()
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, after, kinds, true)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, after, kinds, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +37,7 @@ func TestFollowStarts(t *testing.T) {
 		{"beginning", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}}, 0, nil},
 		{"cursor", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 2}}, 2, nil},
 		{"tail", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Tail{Tail: &emptypb.Empty{}}}, 4, nil},
-		{"one back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE, Count: 1}}}, 3, nil},
-		{"two back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE, Count: 2}}}, 1, nil},
-		{"fewer than back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE, Count: 3}}}, 0, nil},
-		{"no matching back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_TURN_STARTED, Count: 1}}}, 0, nil},
 		{"no start", &historypb.FollowSessionRequest{}, 0, ErrInvalidArgument},
-		{"zero back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE}}}, 0, ErrInvalidArgument},
-		{"unspecified back", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Count: 1}}}, 0, ErrInvalidArgument},
 		{"unknown kind", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}, Kinds: []historypb.EventKind{9999}}, 0, ErrInvalidArgument},
 		{"unspecified filter", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{}, Kinds: []historypb.EventKind{0}}, 0, ErrInvalidArgument},
 		{"above tail", &historypb.FollowSessionRequest{Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 5}}, 0, ErrOutOfRange},
@@ -105,9 +100,9 @@ func TestFollowEntryBoundsAndFilteredCursor(t *testing.T) {
 	if len(empty.Entries) != 0 || empty.ThroughCursor != 260 {
 		t.Fatalf("filtered empty page: %+v", empty)
 	}
-	_, err := store.ReadFollowEntries(t.Context(), sessionID, math.MaxUint64, nil, true)
+	_, err := store.ReadFollowEntries(t.Context(), sessionID, math.MaxUint64, nil, true, nil)
 	assertError(t, err, ErrOutOfRange)
-	_, err = store.ReadFollowEntries(t.Context(), uuid.New(), 0, nil, true)
+	_, err = store.ReadFollowEntries(t.Context(), uuid.New(), 0, nil, true, nil)
 	assertError(t, err, ErrNotFound)
 }
 
@@ -193,15 +188,15 @@ func TestFollowMetadataReplaysLateCorrectionsWithBoundedPagination(t *testing.T)
 	if len(page.Settlements) != 2 || !proto.Equal(page.Settlements[0], settlements[0]) || !proto.Equal(page.Settlements[1], settlements[1]) {
 		t.Fatalf("follow settlements %v, want %v", page.Settlements, settlements)
 	}
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, 6, nil, true)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, 6, nil, true, nil)
 	if err != nil || len(page.Settlements) != 1 || !proto.Equal(page.Settlements[0], settlements[1]) {
 		t.Fatalf("settlements after completion 6: %v, error %v", page.Settlements, err)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, 10, nil, true)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, 10, nil, true, nil)
 	if err != nil || len(page.Settlements) != 0 {
 		t.Fatalf("settlements at or before the resume cursor: %v, error %v", page.Settlements, err)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, 0, nil, false)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, 0, nil, false, nil)
 	if err != nil || len(page.Settlements) != 0 {
 		t.Fatalf("excluded settlements: %v, error %v", page.Settlements, err)
 	}
@@ -220,15 +215,72 @@ func TestFollowPageBoundsSettlementsWhenKindsFilterOutCompletions(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true)
+	page, err := store.ReadFollowEntries(t.Context(), sessionID, 0, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Entries) != 0 || len(page.Settlements) != FollowSettlementsLimit || page.ThroughCursor != FollowSettlementsLimit {
 		t.Fatalf("bounded page: entries %d, settlements %d, through %d", len(page.Entries), len(page.Settlements), page.ThroughCursor)
 	}
-	page, err = store.ReadFollowEntries(t.Context(), sessionID, page.ThroughCursor, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true)
+	page, err = store.ReadFollowEntries(t.Context(), sessionID, page.ThroughCursor, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TEXT_DELTA}, true, nil)
 	if err != nil || len(page.Entries) != 0 || len(page.Settlements) != 1 || page.ThroughCursor != FollowSettlementsLimit+1 {
 		t.Fatalf("remaining page: entries %d, settlements %d, through %d, error %v", len(page.Entries), len(page.Settlements), page.ThroughCursor, err)
+	}
+}
+
+func TestFollowedContextSendsEntriesAfterHeldCursorsWhole(t *testing.T) {
+	store := testStore(t)
+	sessionID := opened(t, store)
+	journal := []*eventlogpb.EventEntry{
+		reasoningStarted(1, "reasoning-item"), textDelta(2, "reasoning-item", "éa"), textDelta(3, "reasoning-item", "éb"),
+		itemStarted(4, "unheld-item"), textDelta(5, "unheld-item", "éc"), nativeEntry(6, compressible),
+		textDelta(7, "reasoning-item", "éd"),
+	}
+	appendEntries(t, store, sessionID, journal...)
+	cutText := []*historypb.BodyBudget{{Field: historypb.BodyField_BODY_FIELD_TEXT}}
+	view := NewFollowView(&historypb.ViewFilter{Bodies: cutText, FollowItems: []*historypb.FollowedItem{
+		{ItemId: "reasoning-item", HeldThroughCursor: 2}, {ItemId: "unheld-item"},
+	}}, 7)
+	for _, test := range []struct {
+		name  string
+		kinds []historypb.EventKind
+		want  []uint64
+	}{
+		{"every kind", nil, []uint64{3, 7}},
+		{"no item kinds", []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}, nil},
+	} {
+		page, err := store.ReadFollowContext(t.Context(), sessionID, test.kinds, view, 0, 7)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		if got := cursors(&historypb.ReadSessionEventsResponse{Entries: page.Entries}); !slices.Equal(got, test.want) || page.ThroughCursor != 7 {
+			t.Errorf("%s: %v through %d, want %v through 7", test.name, got, page.ThroughCursor, test.want)
+		}
+		if len(page.Entries) > 0 && page.Entries[0].GetEvent().GetTextDelta().GetText() != "éb" {
+			t.Errorf("%s: held-back delta %v came cut", test.name, page.Entries[0])
+		}
+	}
+
+	// A context longer than a frame comes in pages.
+	start := uint64(len(journal))
+	for cursor := start + 1; cursor <= start+FollowEntriesLimit+1; cursor++ {
+		appendEntries(t, store, sessionID, textDelta(cursor, "reasoning-item", "é"))
+	}
+	start += FollowEntriesLimit + 1
+	view = NewFollowView(&historypb.ViewFilter{FollowItems: []*historypb.FollowedItem{{ItemId: "reasoning-item", HeldThroughCursor: 7}}}, start)
+	var paged []uint64
+	for after := uint64(0); after < start; {
+		page, err := store.ReadFollowContext(t.Context(), sessionID, nil, view, after, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Entries) > FollowEntriesLimit {
+			t.Fatalf("context page holds %d entries", len(page.Entries))
+		}
+		paged = append(paged, cursors(&historypb.ReadSessionEventsResponse{Entries: page.Entries})...)
+		after = page.ThroughCursor
+	}
+	if len(paged) != FollowEntriesLimit+1 || paged[0] != 8 || paged[len(paged)-1] != start {
+		t.Errorf("paged context %v", paged)
 	}
 }

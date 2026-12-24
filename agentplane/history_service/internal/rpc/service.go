@@ -65,6 +65,8 @@ func ReadMethods() []string {
 	return []string{
 		historypb.HistoryService_ReadSessionEvents_FullMethodName,
 		historypb.HistoryService_FollowSession_FullMethodName,
+		historypb.HistoryService_ListSessionTurns_FullMethodName,
+		historypb.HistoryService_ReadEventBodies_FullMethodName,
 		historypb.HistoryService_ReadSessionObservations_FullMethodName,
 		historypb.HistoryService_GetSessionSummary_FullMethodName,
 		historypb.HistoryService_BatchGetSessionSummaries_FullMethodName,
@@ -148,6 +150,14 @@ func serve[Request, Response any](ctx context.Context, s *Service, request *Requ
 
 func (s *Service) ReadSessionEvents(ctx context.Context, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 	return serve(ctx, s, request, (*reads.Reader).ReadSessionEvents)
+}
+
+func (s *Service) ListSessionTurns(ctx context.Context, request *historypb.ListSessionTurnsRequest) (*historypb.ListSessionTurnsResponse, error) {
+	return serve(ctx, s, request, (*reads.Reader).ListSessionTurns)
+}
+
+func (s *Service) ReadEventBodies(ctx context.Context, request *historypb.ReadEventBodiesRequest) (*historypb.ReadEventBodiesResponse, error) {
+	return serve(ctx, s, request, (*reads.Reader).ReadEventBodies)
 }
 
 func (s *Service) ReadSessionObservations(ctx context.Context, request *historypb.ReadSessionObservationsRequest) (*historypb.ReadSessionObservationsResponse, error) {

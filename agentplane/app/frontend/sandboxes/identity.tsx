@@ -1,11 +1,18 @@
-import { Alert, Anchor, Button, Group, Select, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Button, Select, Stack, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";
 
-import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import { followConnect } from "../transport/connect";
+import { environments } from "../transport/environments_client";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import type {
+  EnvironmentDescriptor,
+  GetEnvironmentIdentityRecordResponse,
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
-import { type EnvironmentRef, getEnvironmentIdentityRecord, setEnvironmentIdentity } from "./client";
+import { type EnvironmentRef, setEnvironmentIdentity } from "./client";
 
 // Allows clearing a legacy binding even when there is no UID to select for it.
 const UNVERIFIED_BINDING = "unverified";
@@ -16,15 +23,12 @@ function apiMessage(reason: unknown): string {
 }
 
 export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  // Each status update carries a new descriptor; the record read follows the target, not the object.
+  // Each status update carries a new descriptor; the record watch follows the target, not the object.
   const { name: sandboxName, uid } = sandbox;
   const target = useMemo<EnvironmentRef | undefined>(
     () => (sandboxName && uid ? { name: sandboxName, uid } : undefined),
     [sandboxName, uid]
   );
-  const [record, setRecord] = useState<{ target: string; name: string | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refresh, setRefresh] = useState(0);
   const boundUid = sandbox.identityName ? sandbox.identityUid || UNVERIFIED_BINDING : null;
   const [selection, setSelection] = useState<string | null>(boundUid);
   const [saving, setSaving] = useState(false);
@@ -59,24 +63,24 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
     }
   }
 
-  useEffect(() => {
-    if (!target) return;
-    let active = true;
-    void getEnvironmentIdentityRecord(target).then(
-      (name) => {
-        if (active) {
-          setRecord({ target: key, name });
-          setError(null);
-        }
-      },
-      (reason: unknown) => {
-        if (active) setError(displayableError(reason));
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [key, refresh, target]);
+  const follow = useMemo(
+    () =>
+      target
+        ? (handlers: ValueWatchHandlers<GetEnvironmentIdentityRecordResponse>) =>
+            followConnect(
+              (options) => environments.watchEnvironmentIdentityRecord({ environmentUid: target.uid }, options),
+              {
+                onOpen: handlers.onOpen,
+                onConnection: handlers.onConnection,
+                onFrame: handlers.onValue,
+              }
+            )
+        : null,
+    [target]
+  );
+  const { value: record, connection } = useWatchValue(follow, false, key);
+  useOptionalStreamStatus("Retained identity", target ? connection : null);
+  const stale = connection.phase !== "live";
 
   return (
     <Stack gap="xs" component="section" aria-label="Environment identity">
@@ -132,30 +136,24 @@ export function EnvironmentIdentity({ sandbox }: { sandbox: EnvironmentDescripto
           {saveError}
         </Alert>
       )}
-      <Group justify="space-between">
-        <Title order={4} size="h6">
-          Retained identity record
-        </Title>
-        <Button size="xs" variant="subtle" onClick={() => setRefresh((value) => value + 1)}>
-          Refresh record
-        </Button>
-      </Group>
-      {error ? (
-        <Alert color="red" role="alert">
-          Current credential record unavailable: {error}
-        </Alert>
-      ) : record?.target !== key ? (
+      <Title order={4} size="h6">
+        Retained identity record
+      </Title>
+      {!record ? (
         <Text size="sm" role="status">
           Loading current credential record…
         </Text>
-      ) : record.name ? (
-        <Text size="sm">Credential at last check: {record.name}</Text>
       ) : (
-        <Text size="sm">At last check, no retained credential named an Identity.</Text>
+        <Text size="sm" c={stale ? "dimmed" : undefined} role="status">
+          {stale && "Last seen: "}
+          {record.identity?.name
+            ? "Credential at last check: " + record.identity.name
+            : "At last check, no retained credential named an Identity."}
+        </Text>
       )}
       <Text size="xs" c="dimmed">
         This check reads the current WorkloadCredential. Earlier records are revoked when the environment stops, so this
-        is not a complete history. Refresh to see a later credential.
+        is not a complete history.
       </Text>
     </Stack>
   );

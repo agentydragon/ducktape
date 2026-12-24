@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
-import * as sessionClient from "../sessions/session_client";
+import * as sessionsLive from "../sessions/live";
 import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
@@ -23,6 +23,7 @@ import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
   EnvironmentService,
   VolumeSchema,
+  type Volume,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
   EnvironmentPhase,
@@ -63,7 +64,9 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
+  const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
+    watch.send({ frame: { case: "snapshotComplete", value: {} } })
+  );
   const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
     watch.send({
       frame: {
@@ -78,7 +81,7 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     watch.send({ frame: { case: "snapshot", value: liveSandboxData.snapshot } });
     watch.send({ frame: { case: "snapshotComplete", value: {} } });
   });
-  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route]));
+  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route]));
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
@@ -557,22 +560,72 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
   return button;
 }
 
+async function renderVolumes(volumes: Volume[]) {
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
+    if (inventory.served.length > 1) return;
+    watch.send({ frame: { case: "snapshot", value: { volumes } } });
+    watch.send({ frame: { case: "snapshotComplete", value: {} } });
+  });
+  vi.stubGlobal("fetch", rpcFetch([inventory.route]));
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  return { container, watch: inventory.served[0]!, watches: inventory.served };
+}
+
+it("invalidates an open confirmation when another client attaches a volume", async () => {
+  const volume = create(VolumeSchema, {
+    request: { uid: "workspace", purpose: "Workspace" },
+    claimUid: "claim",
+    backingState: "Bound",
+  });
+  const { container, watch } = await renderVolumes([volume]);
+  await act(async () => volumeButton(container, "Delete volume workspace").click());
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (b) => b.textContent === "Delete volume"
+  )!;
+  expect(confirm.disabled).toBe(false);
+  await act(async () => watch.send({ frame: { case: "upsert", value: { ...volume, environmentUid: "other" } } }));
+  expect(confirm.disabled).toBe(true);
+  expect(container.textContent).toContain("Attached");
+});
+
+it("keeps the last rows read-only until the full replacement arrives", async () => {
+  vi.useFakeTimers();
+  try {
+    const volume = create(VolumeSchema, { request: { uid: "disk" }, claimUid: "claim", backingState: "Bound" });
+    const { container, watch, watches } = await renderVolumes([volume]);
+    await act(async () => watch.drop());
+    expect(container.textContent).toContain("Last seen volumes");
+    expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    const replacement = create(VolumeSchema, { request: { uid: "new" }, claimUid: "other", backingState: "Bound" });
+    await act(async () => watches[1]!.send({ frame: { case: "snapshot", value: { volumes: [replacement] } } }));
+    expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+    expect(container.textContent).not.toContain("new");
+    await act(async () => watches[1]!.send({ frame: { case: "snapshotComplete", value: {} } }));
+    expect(container.textContent).not.toContain("disk");
+    expect(volumeButton(container, "Delete volume new").disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("links a detached Session instead of offering its retained store for deletion", async () => {
-  vi.spyOn(sessionClient, "listIdentitySessions").mockResolvedValue([
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
     create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } }),
   ]);
-  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
+  const { container } = await renderVolumes([
     create(VolumeSchema, {
       request: { uid: "store", purpose: "HarnessStore" },
       claimUid: "owned",
       backingState: "Bound",
     }),
   ]);
-  const container = await renderWithMantine(
-    <MemoryRouter>
-      <VolumesPage />
-    </MemoryRouter>
-  );
   expect(container.querySelector('a[href="/threads/detached"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Delete volume store"]')).toBeNull();
 });
@@ -581,7 +634,7 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
   const rows = ["Pending", "Bound", "Lost", "Missing", "Unknown", "Replaced", "Provisioning", "Terminating"].map(
     (backingState) => create(VolumeSchema, { request: { uid: backingState }, claimUid: "pinned", backingState })
   );
-  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
+  const { container } = await renderVolumes([
     ...rows,
     create(VolumeSchema, {
       request: { uid: "attached" },
@@ -591,33 +644,57 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
     }),
     create(VolumeSchema, { request: { uid: "no-pin" }, backingState: "Bound" }),
   ]);
-  const container = await renderWithMantine(
-    <MemoryRouter>
-      <VolumesPage />
-    </MemoryRouter>
-  );
   expect([...container.querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(
     ["Pending", "Bound", "Lost", "Missing"].map((uid) => "Delete volume " + uid)
   );
 });
 
-it("refreshes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
+it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
+    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } }),
+  ]);
+  const workspace = create(VolumeSchema, {
+    request: { uid: "workspace", purpose: "Workspace" },
+    claimUid: "pinned",
+    backingState: "Bound",
+  });
+  const store = (uid: string) =>
+    create(VolumeSchema, {
+      request: { uid, purpose: "HarnessStore" },
+      claimUid: uid,
+      backingState: "Bound",
+    });
+  const protectedRows = [
+    store("keep"),
+    { ...workspace, request: { ...workspace.request!, uid: "attached" }, environmentUid: "sandbox" },
+    { ...store("uncertain"), backingState: "Replaced" },
+    { ...store("retry"), deleting: true, backingState: "Terminating" },
+  ];
+  const { container } = await renderVolumes([workspace, ...protectedRows, store("unused")]);
+  const remove = vi
+    .spyOn(sandboxClient, "deleteVolume")
+    .mockRejectedValueOnce(new Error("Now attached"))
+    .mockResolvedValue(undefined);
+  const bulk = [...container.querySelectorAll("button")].find((b) => b.textContent === "Delete unused (2)")!;
+  await act(async () => bulk.click());
+  expect(remove).not.toHaveBeenCalled();
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (b) => b.textContent === "Delete 2 volumes"
+  )!;
+  await act(async () => confirm.click());
+  expect(remove.mock.calls).toEqual([["workspace"], ["unused"]]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("workspace. Now attached");
+  expect(sandboxClient.listVolumes).not.toHaveBeenCalled();
+});
+
+it("observes claim changes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
   const request = { uid: "volume-a", purpose: "Workspace" };
-  vi.mocked(sandboxClient.listVolumes)
-    .mockResolvedValueOnce([create(VolumeSchema, { request, claimUid: "pinned", backingState: "Bound" })])
-    .mockResolvedValueOnce([
-      create(VolumeSchema, { request, claimUid: "pinned", backingState: "Terminating", deleting: true }),
-    ])
-    .mockResolvedValue([]);
+  const volume = create(VolumeSchema, { request, claimUid: "pinned", backingState: "Bound" });
+  const { container, watch } = await renderVolumes([volume]);
   const remove = vi
     .spyOn(sandboxClient, "deleteVolume")
     .mockRejectedValueOnce(new Error("PVC still terminating"))
     .mockResolvedValue(undefined);
-  const container = await renderWithMantine(
-    <MemoryRouter>
-      <VolumesPage />
-    </MemoryRouter>
-  );
   const confirm = () =>
     [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
       (button) => button.textContent === "Delete volume"
@@ -629,10 +706,14 @@ it("refreshes after an unconfirmed delete and lets the operator finish it explic
   expect(remove).toHaveBeenCalledExactlyOnceWith("volume-a");
   expect(container.querySelector('input[type="search"]')).toBe(search);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("PVC still terminating");
+  await act(async () =>
+    watch.send({ frame: { case: "upsert", value: { ...volume, backingState: "Terminating", deleting: true } } })
+  );
   await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
   await act(async () => confirm().click());
   expect(remove).toHaveBeenCalledTimes(2);
-  expect(sandboxClient.listVolumes).toHaveBeenCalledTimes(2);
+  expect(sandboxClient.listVolumes).not.toHaveBeenCalled();
+  await act(async () => watch.send({ frame: { case: "removed", value: { uid: request.uid } } }));
   expect(container.textContent).toContain("No retained volumes.");
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });

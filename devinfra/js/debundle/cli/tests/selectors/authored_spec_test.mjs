@@ -45,6 +45,12 @@ function certified({ status, verdict }, expected = 0) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 
+// An inherited method lookup has no host-free proof, so only up-to-stop evidence can cross it.
+const hostFixture = fixture.replace('(events || "") + event;', '[events, event].join("");');
+const hostSource = path.join(tmp, "host/main.js");
+mkdirSync(path.dirname(hostSource), { recursive: true });
+writeFileSync(hostSource, hostFixture);
+
 // Moving text/describe hoists label past record("start"). Even a normal
 // reference run cannot upgrade this exchange from up-to-stop.
 function refusedExchange({ status, verdict, out }) {
@@ -498,26 +504,30 @@ chunk_imports: {main: [{module: right}]}
 });
 
 test("the full authored layout is a preview as one batch", () => {
-  const batch = run("authored");
+  // Without the inherited lookup, the local call has an exact proof.
+  const local = run("authored-local", { flags: ["--equivalence-only"] });
+  assert.equal(local.status, 0, JSON.stringify(local.verdict));
+  const entry = hostSource;
+  const batch = run("authored", { entry });
   refusedExchange(batch);
   const { namedUnits } = batch.verdict.allOutcomesFailure;
   assert.deepEqual(
-    namedUnits.map(({ source }) => fixture.slice(...source.range)),
+    namedUnits.map(({ source }) => hostFixture.slice(...source.range)),
     ['record("start");', 'label = "area"']
   );
-  const strict = run("authored-equivalence", { flags: ["--equivalence-only"] });
+  const strict = run("authored-equivalence", { entry, flags: ["--equivalence-only"] });
   assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
   assert.equal(existsSync(strict.out), false);
   const failure = strict.verdict.refusal.scheduleFailure;
   assert.equal(failure.exactExchange, batch.verdict.allOutcomesFailure.reason);
   assert.deepEqual(failure.namedUnits, namedUnits);
-  const detailed = run("authored-exchanges", { flags: ["--equivalence-only", "--report-exchanges"] });
+  const detailed = run("authored-exchanges", { entry, flags: ["--equivalence-only", "--report-exchanges"] });
   assert.equal(detailed.status, 1, JSON.stringify(detailed.verdict));
   assert.equal(existsSync(detailed.out), false);
   assert.equal(detailed.verdict.guarantee, "up-to-stop");
   assert.deepEqual(detailed.verdict.allOutcomesFailure.namedUnits, namedUnits);
   const flags = ["--placement-only"];
-  const { out, status, verdict } = run("authored-preview", { flags });
+  const { out, status, verdict } = run("authored-preview", { entry, flags });
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.mode, "placement-only");
   assert.equal(verdict.certificateStartup, undefined);
@@ -576,23 +586,25 @@ test("Window preview reports machine coverage for the staged declarations", () =
   assert.equal(existsSync(unused.out), false);
 });
 
-test("Window replay checks a weak preview without certifying it", () => {
+test("Window replay certifies a local call and refuses an inherited method lookup", () => {
   const deployment = path.join(tmp, "weak-window.json");
   const flags = ["--lower-all", "--deployment", deployment];
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
-  refusedExchange(run("weak-window-strict", { flags }));
+  refusedExchange(run("weak-window-strict", { entry: hostSource, flags }));
 
   const preview = [...flags, "--placement-only"];
-  const { status, verdict, out } = run("weak-window-preview", { flags: preview });
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "placement-only");
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(observe(path.join(out, "main.js")), observe(source));
+  // Replay in the Window world has no rule for this crossing either.
+  const weak = run("weak-window-preview", { entry: hostSource, flags: preview });
+  assert.equal(weak.status, 1, JSON.stringify(weak.verdict));
+  assert.equal(weak.verdict.status, "rejected");
+  assert.equal(existsSync(weak.out), false);
+
+  const local = run("local-window", { flags });
+  certified(local);
+  assert.deepEqual(observe(path.join(local.out, "main.js")), observe(source));
 
   writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
-  const unused = run("weak-window-unused", { flags: preview });
+  const unused = run("local-window-unused", { flags: preview });
   assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
   assert.equal(unused.verdict.previewMachineGuarantee, undefined);
   assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
@@ -722,7 +734,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
     'let order = ""; export function mark(name) { order += name; return order; }'
   );
   writeFileSync(path.join(dir, "before.js"), 'import { mark } from "./events.js"; mark("before:");');
-  const providerSource = fixture.replace('record("start");', 'record(mark("start"));');
+  const providerSource = hostFixture.replace('record("start");', 'record(mark("start"));');
   writeFileSync(path.join(dir, "lib/input.js"), 'import { mark } from "../events.js";\n' + providerSource);
   const entry = path.join(dir, "main.js");
   const first = 'import "./before.js";';
@@ -1447,7 +1459,7 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   );
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
   assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
-  const refused = trial(["--trial-only", ...row, source]);
+  const refused = trial(["--trial-only", ...row, hostSource]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure.exactExchange);
 });

@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -147,21 +148,10 @@ func TestFollowSessionFilteredCursorReconnectHasNoGapOrDuplicate(t *testing.T) {
 	}
 }
 
-func TestFollowSessionStartsBackAndAtTail(t *testing.T) {
+func TestFollowSessionStartsAtTail(t *testing.T) {
 	server := newServer(t, time.Minute)
 	sessionID, _ := server.record(t)
 	appendFollowEntries(t, server, sessionID, testEntry(1), testEntry(2), testTurnCompletedEntry(3), testEntry(4))
-
-	back := server.follow(t, &historypb.FollowSessionRequest{
-		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{
-			Kind: historypb.EventKind_EVENT_KIND_HARNESS_STDERR, Count: 2,
-		}},
-	})
-	back.wantEntries(2, 3, 4)
-	back.wantCaughtUp(4)
-	if _, err := back.stream.Recv(); err != io.EOF {
-		t.Fatalf("non-following back read should end after caught_up, got %v", err)
-	}
 
 	tail := server.follow(t, &historypb.FollowSessionRequest{
 		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Tail{Tail: &emptypb.Empty{}}, Follow: true,
@@ -199,12 +189,6 @@ func TestFollowSessionRejectsMissingHistoryAndInvalidInputs(t *testing.T) {
 			request: &historypb.FollowSessionRequest{
 				SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 0}, Kinds: []historypb.EventKind{historypb.EventKind_EVENT_KIND_UNSPECIFIED},
 			},
-			want: codes.InvalidArgument,
-		},
-		"zero back count": {
-			request: &historypb.FollowSessionRequest{SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{
-				Kind: historypb.EventKind_EVENT_KIND_HARNESS_STDERR,
-			}}},
 			want: codes.InvalidArgument,
 		},
 	}
@@ -602,4 +586,78 @@ func TestFollowSessionBoundsEntryFramesAndAllowsOneOversizedEntry(t *testing.T) 
 	if _, err := byBytes.stream.Recv(); err != io.EOF {
 		t.Fatalf("byte bounded read should end after caught_up, got %v", err)
 	}
+}
+
+func testItemEntry(cursor uint64, observation *eventpb.Event) *eventlogpb.EventEntry {
+	entry := testEntry(cursor)
+	entry.Event = observation
+	return entry
+}
+
+func testReasoningDelta(cursor uint64, text string) *eventlogpb.EventEntry {
+	return testItemEntry(cursor, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "test-reasoning", Text: text}}})
+}
+
+func TestFollowSessionSendsAFollowedItemsHeldBackEntriesFirst(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID,
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+			ItemId: "test-reasoning", Kind: eventpb.ItemKind_ITEM_KIND_REASONING,
+		}}}),
+		testReasoningDelta(2, "abc"), testReasoningDelta(3, "def"), testEntry(4))
+	view := &historypb.ViewFilter{
+		Bodies:      []*historypb.BodyBudget{{Field: historypb.BodyField_BODY_FIELD_TEXT, MaxBytes: 2, PrefixBytes: 2}},
+		FollowItems: []*historypb.FollowedItem{{ItemId: "test-reasoning", HeldThroughCursor: 2}},
+	}
+	follow := server.follow(t, &historypb.FollowSessionRequest{
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 4}, View: view, Follow: true,
+	})
+	held := follow.receive()
+	if entries := held.GetContext().GetEntries(); len(entries) != 1 || entries[0].GetCursor() != 3 ||
+		entries[0].GetEvent().GetTextDelta().GetText() != "def" || held.GetThroughCursor() != 4 {
+		t.Fatalf("want the held-back delta whole in a context frame through 4, received %v", held)
+	}
+	follow.wantCaughtUp(4)
+	// The followed item's live deltas come whole too.
+	appendFollowEntries(t, server, sessionID, testReasoningDelta(5, "ghi"))
+	if live := follow.wantEntries(5); live.GetEntries().GetEntries()[0].GetEvent().GetTextDelta().GetText() != "ghi" || len(live.GetEntries().GetCuts()) != 0 {
+		t.Fatalf("followed live delta came cut: %v", live)
+	}
+	follow.wantCaughtUp(5)
+}
+
+func contextCursors(response *historypb.FollowSessionResponse) []uint64 {
+	var cursors []uint64
+	for _, entry := range response.GetContext().GetEntries() {
+		cursors = append(cursors, entry.GetCursor())
+	}
+	return cursors
+}
+
+func TestFollowSessionSendsWindowContextBeforeTheEntriesNeedingIt(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID,
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-old-item"}}}),
+		testItemEntry(2, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "test-turn", Model: "test-model"}}}),
+		testItemEntry(3, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "test-reasoning"}}}),
+		testReasoningDelta(4, "abc"), testEntry(5))
+	follow := server.follow(t, &historypb.FollowSessionRequest{
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 5}, Follow: true,
+		View: &historypb.ViewFilter{WindowContext: true},
+	})
+	if window := follow.receive(); !slices.Equal(contextCursors(window), []uint64{2, 3, 4}) || window.GetThroughCursor() != 5 {
+		t.Fatalf("want the open turn and its running item in a context frame through 5, received %v", window)
+	}
+	follow.wantCaughtUp(5)
+	// A live entry naming an item from before the start comes after that item's ItemStarted.
+	appendFollowEntries(t, server, sessionID, testItemEntry(6, &eventpb.Event{Observation: &eventpb.Event_ConversationReconciled{
+		ConversationReconciled: &eventpb.ConversationReconciled{Items: []*eventpb.ItemRecovery{{ItemId: "test-old-item"}}},
+	}}))
+	if dependency := follow.receive(); !slices.Equal(contextCursors(dependency), []uint64{1}) || dependency.GetThroughCursor() != 5 {
+		t.Fatalf("want the old item's ItemStarted in a context frame through 5, received %v", dependency)
+	}
+	follow.wantEntries(6)
+	follow.wantCaughtUp(6)
 }

@@ -46,7 +46,10 @@ func (s *Service) FollowSession(request *historypb.FollowSessionRequest, stream 
 	if err != nil {
 		return err
 	}
-	call := &followCall{service: s, reader: reader, stream: stream, sessionID: sessionID, request: request, through: after}
+	call := &followCall{
+		service: s, reader: reader, stream: stream, sessionID: sessionID, request: request, through: after,
+		view: storage.NewFollowView(request.GetView(), after),
+	}
 	initial := true
 	for {
 		if leased.Err() != nil {
@@ -81,6 +84,7 @@ type followCall struct {
 	sessionID uuid.UUID
 	request   *historypb.FollowSessionRequest
 	through   uint64
+	view      *storage.FollowView
 	// removedThrough is the position of the last removal this stream reported.
 	removedThrough uint64
 }
@@ -115,17 +119,28 @@ func (c *followCall) reconnect() error {
 }
 
 func (c *followCall) catchUp(ctx context.Context, initial bool) error {
+	if initial {
+		if err := c.sendContext(ctx); err != nil {
+			return err
+		}
+	}
 	startThrough := c.through
 	sentFrame := false
 	for {
 		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
-		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()))
+		page, err := c.reader.History.ReadFollowEntries(readCtx, c.sessionID, c.through, c.request.GetKinds(), wantsSettlements(c.request.GetKinds()), c.view)
 		if err != nil {
 			err = failure(readCtx, err)
 		}
 		cancel()
 		if err != nil {
 			return err
+		}
+		for _, frame := range storage.ContextFrames(page.Context, page.ContextCuts) {
+			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Context{Context: frame}}); err != nil {
+				return err
+			}
+			sentFrame = true
 		}
 		for _, settled := range page.Settlements {
 			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Settled{Settled: settled}}); err != nil {
@@ -134,7 +149,7 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 			sentFrame = true
 		}
 		if len(page.Entries) > 0 {
-			response := &historypb.FollowSessionResponse{ThroughCursor: page.ThroughCursor, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: page.Entries}}}
+			response := &historypb.FollowSessionResponse{ThroughCursor: page.ThroughCursor, Frame: &historypb.FollowSessionResponse_Entries{Entries: &historypb.Entries{Entries: page.Entries, Cuts: page.Cuts}}}
 			if err := c.write(ctx, response); err != nil {
 				return err
 			}
@@ -163,6 +178,28 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	c.removedThrough = removed.Position
 	if initial || c.through != startThrough || sentFrame {
 		return c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
+	}
+	return nil
+}
+
+// sendContext sends what the view needs from at or before the stream's start, in context frames.
+func (c *followCall) sendContext(ctx context.Context) error {
+	for after := uint64(0); after < c.through; {
+		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
+		page, err := c.reader.History.ReadFollowContext(readCtx, c.sessionID, c.request.GetKinds(), c.view, after, c.through)
+		if err != nil {
+			err = failure(readCtx, err)
+		}
+		cancel()
+		if err != nil {
+			return err
+		}
+		for _, frame := range storage.ContextFrames(page.Entries, page.Cuts) {
+			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Context{Context: frame}}); err != nil {
+				return err
+			}
+		}
+		after = page.ThroughCursor
 	}
 	return nil
 }

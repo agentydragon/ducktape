@@ -14,7 +14,7 @@ Correctness requirements:
   failed or never-completed item needs no future completion to remain readable.
 - `ReadSessionEvents` and `FollowSession` return the same ordered entries and watermarks whether
   the requested cursor lies inside a block, in an unpacked tail, or between storage forms.
-  Kind filtering and `StartBack` count logical entries. Follow's event/byte limits apply to the
+  Kind filtering and `ListSessionTurns`' counts count logical entries. Follow's event/byte limits apply to the
   reconstructed response; an oversized entry is still returned alone.
 - Observation pagination and native/evidence lookups retain their original cursor identities.
   The fold consumes exactly the same events. Batched sequence reads decompress a selected block

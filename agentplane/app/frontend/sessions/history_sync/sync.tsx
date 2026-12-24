@@ -1,0 +1,244 @@
+/**
+ * The thread view's rows and bodies, folded in the browser from History's Events.
+ *
+ * Opening a thread lists its newest turns, then follows its Events from the oldest turn that fills
+ * a screen, or folds the Events this browser saved of it and follows on from where they end. A
+ * reader who leaves a thread keeps its window, suspended, and comes back to it following on.
+ */
+import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { Code, ConnectError } from "@connectrpc/connect";
+
+import { displayableError } from "../../transport/client";
+import { Listeners } from "../../transport/listeners";
+import { backoff } from "../../transport/stream_reader";
+import { followSessionSummaries } from "../../transport/history_service_client";
+import { historyReads } from "./reads";
+import type { ThreadEntity, ThreadPayloadReference } from "../../../../history_service/api/history/history_service_pb";
+import { ThreadCache } from "../thread_cache";
+import type { Payload, PayloadExtent, ThreadState, ThreadSync } from "../thread_sync";
+import { HistoryWindow, NO_WINDOW, opening, type HistoryReads } from "./window";
+
+interface SessionState {
+  window: HistoryWindow | null;
+  error: string | null;
+}
+
+/** A thread's window, once History has the Session and the window has opened. */
+class ThreadSession extends Listeners {
+  readonly #threadId: string;
+  readonly #reads: HistoryReads;
+  #state: SessionState = { window: null, error: null };
+  #opening = new AbortController();
+  #retry: number | undefined;
+  #attempts = 0;
+  // Until History has the Session, its summary watch says when to look again.
+  #stopWatch: (() => void) | null = null;
+  #reading = false;
+  // Whether a summary changed while a read was out, which the read may predate.
+  #stale = false;
+  #suspended = false;
+  #closed = false;
+
+  constructor(threadId: string, reads: HistoryReads) {
+    super();
+    this.#threadId = threadId;
+    this.#reads = reads;
+    void this.#open();
+  }
+
+  getState = (): SessionState => this.#state;
+
+  suspend(): void {
+    this.#suspended = true;
+    this.#state.window?.suspend();
+    this.#stopOpening();
+  }
+
+  resume(): void {
+    this.#suspended = false;
+    if (this.#state.window !== null) this.#state.window.resume();
+    else void this.#open();
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#stopOpening();
+    this.#state.window?.close();
+  }
+
+  #stopOpening(): void {
+    this.#opening.abort();
+    this.#opening = new AbortController();
+    window.clearTimeout(this.#retry);
+    this.#stopWatch?.();
+    this.#stopWatch = null;
+  }
+
+  async #open(): Promise<void> {
+    if (this.#reading) {
+      this.#stale = true;
+      return;
+    }
+    this.#reading = true;
+    this.#stale = false;
+    const signal = this.#opening.signal;
+    try {
+      const { listing, cacheAccount } = await this.#reads.listSessionTurns(this.#threadId, signal);
+      if (signal.aborted || this.#closed) return;
+      // A Session without Events is no thread yet, whatever its runner reports.
+      if (listing.throughCursor === 0n) return this.#awaitSession();
+      const cache = await ThreadCache.open(cacheAccount, this.#threadId);
+      const saved = (await cache?.read()) ?? null;
+      if (signal.aborted || this.#closed) return;
+      this.#stopWatch?.();
+      this.#stopWatch = null;
+      window.clearTimeout(this.#retry);
+      this.#attempts = 0;
+      this.#set({
+        window: new HistoryWindow(this.#threadId, this.#reads, cache, opening(listing, saved)),
+        error: null,
+      });
+    } catch (error) {
+      if (signal.aborted || this.#closed) return;
+      // The app can know the Thread before History records the Session.
+      if (error instanceof ConnectError && error.code === Code.NotFound) return this.#awaitSession();
+      this.#set({ ...this.#state, error: displayableError(error) });
+      this.#retry = window.setTimeout(() => void this.#open(), backoff(this.#attempts++));
+    } finally {
+      this.#reading = false;
+      if (this.#stale && this.#stopWatch !== null && !this.#suspended && !this.#closed) void this.#open();
+    }
+  }
+
+  #awaitSession(): void {
+    if (this.#stopWatch !== null) return;
+    // Every connection starts with a changed frame, which closes the race with the read that
+    // found no Session.
+    this.#stopWatch = followSessionSummaries(
+      {},
+      {
+        onFrame: (frame) => {
+          if (frame.observation.case !== "changed" && frame.observation.case !== "reconnectRequired")
+            throw new Error(`History sent a ${frame.observation.case} frame on an unselected summary watch.`);
+          if (!this.#suspended && !this.#closed) void this.#open();
+        },
+        onConnection: () => undefined,
+      }
+    );
+  }
+
+  #set(state: SessionState): void {
+    this.#state = state;
+    this.notify();
+  }
+}
+
+const NO_SESSION: SessionState = { window: null, error: null };
+
+const noSubscription = (): (() => void) => () => undefined;
+
+const ThreadContext = createContext<ThreadSession | null>(null);
+
+function useSession(): SessionState {
+  const thread = useContext(ThreadContext);
+  return useSyncExternalStore(thread?.subscribe ?? noSubscription, thread?.getState ?? (() => NO_SESSION));
+}
+
+function useWindow(): HistoryWindow {
+  const { window: shown } = useSession();
+  if (shown === null) throw new Error("thread rows are read inside a Thread, once its window is open");
+  return shown;
+}
+
+// How many threads a reader can leave and come back to without their windows being read again.
+const RETAINED_THREADS = 8;
+
+/** The threads a reader has left, least recently left first, each suspended. */
+class RetainedThreads {
+  readonly #left = new Map<string, ThreadSession>();
+
+  constructor(private readonly reads: HistoryReads) {}
+
+  /** The thread's retained session, resumed, or else a new one. */
+  open(threadId: string): ThreadSession {
+    const retained = this.#left.get(threadId);
+    if (retained === undefined) return new ThreadSession(threadId, this.reads);
+    this.#left.delete(threadId);
+    retained.resume();
+    return retained;
+  }
+
+  leave(threadId: string, session: ThreadSession): void {
+    session.suspend();
+    this.#left.get(threadId)?.close();
+    this.#left.delete(threadId);
+    this.#left.set(threadId, session);
+    for (const [evicted, forgotten] of this.#left) {
+      if (this.#left.size <= RETAINED_THREADS) break;
+      forgotten.close();
+      this.#left.delete(evicted);
+    }
+  }
+}
+
+/** A thread sync over `reads`, with a cache of left threads' windows of its own, so instances (a
+ * test's, say) share none. */
+export function createThreadSync(reads: HistoryReads = historyReads): ThreadSync {
+  const retained = new RetainedThreads(reads);
+
+  function Thread({ threadId, children }: { threadId: string; children: ReactNode }): JSX.Element {
+    const [session, setSession] = useState<ThreadSession | null>(null);
+    useEffect(() => {
+      const next = retained.open(threadId);
+      setSession(next);
+      return () => retained.leave(threadId, next);
+    }, [threadId]);
+    return <ThreadContext.Provider value={session}>{children}</ThreadContext.Provider>;
+  }
+
+  return { Thread, useThread, useCommandRows, usePayload };
+}
+
+function useThread(): ThreadState {
+  const thread = useContext(ThreadContext);
+  const { window: shown, error } = useSession();
+  const state = useSyncExternalStore(shown?.subscribe ?? noSubscription, shown?.getState ?? (() => NO_WINDOW));
+  return {
+    window:
+      thread === null || shown === null
+        ? null
+        : {
+            rows: state.rows as ThreadEntity[],
+            caughtUp: state.caughtUp,
+            olderAvailable: state.olderAvailable,
+            loadingOlder: state.loadingOlder,
+            loadOlder: shown.loadOlder,
+            connection: state.connection,
+            error: state.error,
+            retry: shown.retry,
+          },
+    error,
+  };
+}
+
+function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+  const shown = useWindow();
+  const { held } = useSyncExternalStore(shown.subscribe, shown.getState);
+  const key = [...new Set(commandIds)].sort().join("\u0000");
+  useEffect(() => {
+    if (key) shown.selectCommands(key.split("\u0000"));
+  }, [key, shown]);
+  const selected = new Set(commandIds);
+  return held.filter((row) => row.entity.case === "command" && selected.has(row.entityId));
+}
+
+function usePayload(reference: ThreadPayloadReference, extent: PayloadExtent): Payload {
+  const shown = useWindow();
+  useSyncExternalStore(shown.subscribe, shown.getState);
+  useEffect(() => {
+    if (extent === "whole") shown.want(reference);
+  }, [extent, reference, shown]);
+  return { ...shown.payload(reference), retry: () => shown.retryBody(reference) };
+}
+
+export const threadSync: ThreadSync = createThreadSync();

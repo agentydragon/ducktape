@@ -123,7 +123,7 @@ func run() error {
 		after uint64
 		limit uint32
 	}{{0, 1000}, {17, 11}} {
-		response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: id.String(), AfterCursor: page.after, Limit: page.limit})
+		response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: id.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: page.after}, Limit: page.limit})
 		if err != nil {
 			return err
 		}

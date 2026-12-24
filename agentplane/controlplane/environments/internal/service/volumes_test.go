@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
@@ -175,6 +176,67 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 		got, err = rpc.CreateVolume(ctx, r)
 		if err != nil || got.BackingState != "Missing" || got.ClaimUid != string(pvc.UID) {
 			t.Fatalf("missing: %v %v", got, err)
+		}
+	}
+}
+
+func TestWatchVolumes(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.ActionsURI), 15*time.Second)
+	defer cancel()
+	create := func() *pb.Volume {
+		t.Helper()
+		volume, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return volume
+	}
+	first := create()
+	stream, err := rpc.WatchVolumes(ctx, &pb.WatchVolumesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() *pb.WatchVolumesResponse {
+		t.Helper()
+		frame, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return frame
+	}
+	if rows := next().GetSnapshot().GetVolumes(); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
+		t.Fatalf("snapshot: %v", rows)
+	}
+	if frame := next(); frame.GetSnapshotComplete() == nil {
+		t.Fatalf("missing checkpoint: %v", frame)
+	}
+	// Backing changes without a record write must reach the same stream.
+	var pvc corev1.PersistentVolumeClaim
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: first.ClaimName}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.objects.Delete(ctx, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	if row := next().GetUpsert(); row.GetBackingState() != "Missing" || row.Request.Uid != first.Request.Uid {
+		t.Fatalf("claim removal: %v", row)
+	}
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: first.Request.Uid}); err != nil {
+		t.Fatal(err)
+	}
+	for next().GetRemoved().GetUid() != first.Request.Uid {
+		// A deleting update may precede retirement.
+	}
+	second := create()
+	for {
+		row := next().GetUpsert()
+		if row.GetRequest().GetUid() != second.Request.Uid {
+			t.Fatalf("unexpected update: %v", row)
+		}
+		if row.BackingState == "Bound" {
+			break
 		}
 	}
 }

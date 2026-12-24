@@ -1,5 +1,5 @@
 import { Alert, Box, Code, Group, Stack, Text } from "@mantine/core";
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, Suspense } from "react";
 
 import { serviceAccountKey } from "../connections/service_accounts";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
@@ -93,16 +93,16 @@ function actionCallerDetails(caller: ActionCaller): string {
  * The card's one Raw switch sits beside its status or decision controls, at the top of the card so
  * it stays under the pointer while switching changes the height of what follows. It governs the
  * whole card, and shows only when something on the card renders other than as its stored JSON. */
-export function ActionCall({
-  request,
-  status,
-  headerActions,
-  raw,
-  onRawChange,
-  prettyResult,
-  combinedCall: providedCombinedCall,
-  detailsOnly = false,
-}: {
+export function ActionCall(props: ActionCallProps): JSX.Element {
+  return (
+    // Shows once the Action renderers have loaded.
+    <Suspense fallback={null}>
+      <RenderedCall {...props} />
+    </Suspense>
+  );
+}
+
+interface ActionCallProps {
   request: ActionRequest;
   /** The history summary already presents identity, intent, status and Raw controls. */
   detailsOnly?: boolean;
@@ -114,7 +114,18 @@ export function ActionCall({
   prettyResult: boolean;
   /** Precomputed by history so it can hide a result already shown in this view. */
   combinedCall?: RenderedActionCall | null;
-}): JSX.Element {
+}
+
+function RenderedCall({
+  request,
+  status,
+  headerActions,
+  raw,
+  onRawChange,
+  prettyResult,
+  combinedCall: providedCombinedCall,
+  detailsOnly = false,
+}: ActionCallProps): JSX.Element {
   const rendering = useActionRendering();
   const action = actionIdentity(request);
   const args = actionArguments(request);

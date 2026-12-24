@@ -14,7 +14,6 @@ public import Checker.FreshGlobal
 public import Checker.Move
 public import Checker.NodeVm
 public import Checker.Reference
-public import Checker.Registration.Config
 
 public section
 
@@ -104,9 +103,6 @@ theorem _root_.Debundle.Checker.Deployment.startup_eq_window {deployment : Deplo
 structure CheckContext where
   goal : PublicationGoal
   deployment : Deployment
-  callback : Option RegistrationConfig.Config
-  authored : Bool
-  expected : Option (List Nat)
 
 structure ReportSink extends CheckContext where
   budgetMs : UInt32
@@ -125,8 +121,7 @@ def ReportSink.exactFinal (sink : ReportSink) : Bool :=
   sink.goal == .equivalence && !sink.reportExchanges
 
 private def CheckContext.worldName (context : CheckContext) : String :=
-  if context.callback.isSome then "callback-registration"
-  else if context.deployment.json?.isSome then "deployment" else "reference"
+  if context.deployment.json?.isSome then "deployment" else "reference"
 
 def CheckContext.normalStartup (context : CheckContext) : Json :=
   Json.mkObj [("world", .str context.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
@@ -183,12 +178,9 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
     (run : ReferenceRun ps before display w referenceFuel)
     (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
     IO (StartupReport sink.toCheckContext proof (StartupAt ps before after display w referenceFuel)) := do
   let strength := proof.strength
-  if sink.callback.isSome && registration.isNone then
-    throw (IO.userError "callback registration requires a checked graph")
   let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof) (proofEvidence proof)
   sink.report.set (some { report with
     allOutcomesFailure := if sink.goal.skipStartup && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
@@ -226,8 +218,7 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
     (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
-    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
-    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
     IO (StartupReport sink.toCheckContext proof (MatchedStartup ps before after display)) := do
   let original ← IO.ofExcept link
   if equiv : sink.goal = .equivalence then
@@ -242,15 +233,11 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     return ⟨by simp [skip], Thunk.mk fun _ => .ok ⟨by simp [skip]⟩, Thunk.mk fun _ => do
       let installed ← candidate.toOption
       (CheckedSchedule.mk ⟨original, installed⟩ proof).preview?⟩
-  let base := match registration with
-    | some ⟨host, _⟩ => host.runtime
-    | none => sink.deployment.world ps
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base display
-  let checked ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
+  let run ← ReferenceRun.bounded original sink.budgetMs ps (sink.deployment.world ps) display
+  let checked ← sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure
   return ⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩
 
-/-- Run and retain the ordinary deployment source result in one pass. A
-callback registration uses its own runtime world and cannot supply this value. -/
+/-- Run and retain the ordinary deployment source result in one pass. -/
 private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
     (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
@@ -266,12 +253,10 @@ private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) 
   return (⟨fun strict => ⟨_, _, checked.matched strict⟩, checked.forFiles, checked.preview⟩,
     retained.deploymentSource? sink.goal.skipStartup checked.matched)
 
-/-- Keep registration tied to the state passed to the selector and output checks. -/
-structure GraphReport (context : CheckContext) (state : GraphState)
-    extends StartupReport context state.layout.proof
-      (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay) where
-  registered : ∀ config, context.callback = some config →
-    ∃ v : RegistrationConfig.Checked state config, context.authored = true → v.Shared
+/-- Tie the startup report to the state passed to the selector and output checks. -/
+abbrev GraphReport (context : CheckContext) (state : GraphState) :=
+  StartupReport context state.layout.proof
+    (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay)
 
 structure ReportedGraph (context : CheckContext) where
   val : GraphState
@@ -283,31 +268,14 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
     IO (GraphReport sink.toCheckContext state × Option (DeploymentSource state.promises state.installed
       state.layout.installed state.startupDisplay ((CoreJS.HostPromise.premisesFor state.promises).startupWorld
       (sink.deployment.world state.promises)))) := do
-  let check registration := sink.check state.startupDisplay state.layout.proof
-    (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure registration
-  match h : sink.callback with
+  match sink.deployment.startup? with
   | none =>
-    match sink.deployment.startup? with
-    | none =>
-      let matched ← check none
-      return (⟨matched, by simp [h]⟩, none)
-    | some _ =>
-      let result ← sink.checkForDeployment state.startupDisplay state.layout.proof
-        (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
-      return (⟨result.1, by simp [h]⟩, result.2)
-  | some config =>
-    let v ← IO.ofExcept (RegistrationConfig.validate state config)
-    let ⟨shared⟩ ← show IO (PLift (sink.authored = true → v.Shared)) from do
-      if authored : sink.authored = true then
-        let ⟨eq⟩ ← IO.ofExcept v.checkShared
-        return ⟨fun _ => eq⟩
-      else return ⟨fun h => False.elim (authored h)⟩
-    let ⟨host, same⟩ := v.host
-    let matched ← check (some ⟨host, by rw [same, h]⟩)
-    return (⟨matched, by
-      intro other same
-      cases Option.some.inj (same.symm.trans h)
-      exact ⟨v, shared⟩⟩, none)
+    let matched ← sink.check state.startupDisplay state.layout.proof
+      (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
+    return (matched, none)
+  | some _ =>
+    sink.checkForDeployment state.startupDisplay state.layout.proof
+      (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
 
 end Debundle.Cli
 

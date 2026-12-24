@@ -1,5 +1,7 @@
 // The Vite config every `vite_script` uses. <vite_script.bzl> sets these variables.
 
+import tailwindcss from "@tailwindcss/vite";
+
 const { NODE_ENV, VITE_SCRIPT_ENTRY, VITE_SCRIPT_JS, VITE_SCRIPT_CSS } = process.env;
 
 /** Bazel drops a file that the target does not declare, without a message. */
@@ -15,7 +17,7 @@ const declaredOutputsOnly = {
 };
 
 export default {
-  plugins: [declaredOutputsOnly],
+  plugins: [tailwindcss(), declaredOutputsOnly],
   publicDir: false,
   build: {
     target: "es2022",

@@ -43,8 +43,9 @@ Direct archive readers use the History Connect facade's `ReadSessionEvents` page
 receive 64-bit integers as decimal strings. Readers advance only
 through the returned entries and reported settlement/removal ranges; the page's global watermark
 can be ahead of a full page. Completion predicates belong to the reader: waiting for a successful
-turn requires its exact input command's admission and durable terminal event in a covered prefix. Native backend
-clients can use History's `FollowSession` gRPC stream.
+turn requires its exact input command's admission and durable terminal event in a covered prefix. The
+facade also serves History's `FollowSession` as a Connect server stream; native backend clients call it
+over gRPC.
 
 ## Browser RPC transport
 

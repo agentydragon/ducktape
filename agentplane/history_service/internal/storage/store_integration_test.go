@@ -583,6 +583,47 @@ func TestFilteredPageCountsMatchesAndReportsOnlyActualRemovals(t *testing.T) {
 	}
 }
 
+func TestBeforeCursorReadsTheNewestEntriesBelowIt(t *testing.T) {
+	db := testDB(t)
+	store := NewStore(db, Options{})
+	sessionID := opened(t, store)
+	appendEntries(t, store, sessionID, entry(1), entry(2), nativeEntry(3, "first"), entry(4), entry(5), nativeEntry(6, "second"))
+	removeEntries(t, db, sessionID, 2, 5)
+	native := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
+	for _, test := range []struct {
+		before      uint64
+		limit       int
+		kinds       []historypb.EventKind
+		wantCursors []uint64
+		wantRemoved [][2]uint64
+	}{
+		{7, 2, nil, []uint64{4, 6}, [][2]uint64{{5, 5}}},
+		{4, 10, nil, []uint64{1, 3}, [][2]uint64{{2, 2}}},
+		{6, 1, nil, []uint64{4}, [][2]uint64{{5, 5}}},
+		{1, 10, nil, nil, nil},
+		// The window starts at the newest match, above the removed cursor.
+		{7, 1, native, []uint64{6}, nil},
+		{6, 10, native, []uint64{3}, [][2]uint64{{2, 2}, {5, 5}}},
+	} {
+		page, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{
+			Select: &historypb.ReadSessionEventsRequest_BeforeCursor{BeforeCursor: test.before}, Limit: uint32(test.limit), Kinds: test.kinds,
+		})
+		if err != nil {
+			t.Fatalf("before %d: %v", test.before, err)
+		}
+		if !reflect.DeepEqual(cursors(page), test.wantCursors) || !slices.Equal(rangeBounds(page.Removed), test.wantRemoved) || page.LastCursor != 6 {
+			t.Errorf("before %d limit %d kinds %v: cursors %v removed %v last %d, want %v and %v",
+				test.before, test.limit, test.kinds, cursors(page), rangeBounds(page.Removed), page.LastCursor, test.wantCursors, test.wantRemoved)
+		}
+	}
+	for _, before := range []uint64{0, 8} {
+		_, err := store.ReadSelectedPage(t.Context(), sessionID, &historypb.ReadSessionEventsRequest{
+			Select: &historypb.ReadSessionEventsRequest_BeforeCursor{BeforeCursor: before}, Limit: 1,
+		})
+		assertError(t, err, ErrInvalidArgument)
+	}
+}
+
 func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})
@@ -597,7 +638,8 @@ func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 	}{
 		{0, 10, []uint64{1, 2, 4}, [][2]uint64{{3, 3}, {5, 5}}},
 		{0, 2, []uint64{1, 2}, nil},
-		{2, 1, []uint64{4}, [][2]uint64{{3, 3}}},
+		// The page holds the last stored entry, so it reaches the removed tail too.
+		{2, 1, []uint64{4}, [][2]uint64{{3, 3}, {5, 5}}},
 		{4, 1, nil, [][2]uint64{{5, 5}}},
 		{5, 1, nil, nil},
 	} {
@@ -1018,7 +1060,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	assertError(t, err, ErrNotFound)
 	_, err = successorStore.ReadObservations(t.Context(), sessionID, nil, nil, 1)
 	assertError(t, err, ErrNotFound)
-	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true)
+	_, err = successorStore.ReadFollowEntries(t.Context(), sessionID, 0, nil, true, nil)
 	assertError(t, err, ErrNotFound)
 	attached := &sessionpb.Attached{SessionId: sessionID.String(), LastCursor: 1}
 	if err := store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: attached}); err != nil {

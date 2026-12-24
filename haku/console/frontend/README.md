@@ -1,16 +1,16 @@
 # haku/console/frontend — dashboard SPA
 
-React + Mantine + Tailwind SPA, esbuild-bundled, one `ts_library` per file, modeled on
+React + Mantine + Tailwind SPA, bundled with Vite, one `ts_library` per file, modeled on
 `finance/augur/frontend` (dependencies in the root [`package.json`](../../../package.json),
 `//:node_modules/*`; no per-package `package.json`). Production
-serves the fingerprinted bundle from the baked `haku-console-static` nginx image with
+serves the content-hashed bundle from the baked `haku-console-static` nginx image with
 route-specific cache headers.
 
 - `main.tsx` → `app.tsx` → `haku_ui_embed.tsx`: persistent shell. The cross-origin iframe stays
   mounted while content switches between Haku UI and Settings, preserving bridge and in-frame
   state.
-- `routing.ts` — trusted Settings page at `/_console/settings`; fingerprinted assets at
-  `/_console/assets/*`. Every other path is mirrored into Haku UI; the last frame path is remembered
+- `routing.ts` — trusted Settings page at `/_console/settings`; content-hashed files at
+  `/_console/chunks/*`. Every other path is mirrored into Haku UI; the last frame path is remembered
   per tab across console-page detours.
 - `shell_chrome.tsx` — fixed-width left icon rail: bridge capability-request drawer, page icons,
   and location-sharing, screenshot-capture, and session-expiry indicators with trusted controls.
@@ -21,11 +21,9 @@ route-specific cache headers.
   `//haku/console:export_schema_bin`; Pydantic models are the wire contract), with config, operator,
   deployment, agent enrollment, and launch-routine helpers.
 - `confirm_dialog.tsx` — trusted top-layer confirmations for bridge launches and off-whitelist opens.
-- `styles.src.css` — production Tailwind + `@mantine/core` CSS → `@tailwindcss/cli` →
-  `generated/styles.css` → `dist/assets/styles-<hash>.css`. **Deviation:** the `@source` content
-  index is a generated file (`tailwind_content_index`) listing the shipped shell sources, since
-  Bazel sandboxes inputs. Renderer-only styles and utility classes are added by
-  `preview_styles.src.css` for the per-server preview targets.
+- `styles.css` — production Tailwind + `@mantine/core` CSS, imported by `main.tsx`. Vite's Tailwind
+  plugin takes class names from the bundle's inputs. `preview_styles.css` adds the renderer-only
+  styles for the per-server preview targets.
 - `tool_call_card.tsx` + `tool_rendering/` — development preview for historical calls. The sole
   custom widget displays `haku_routine.launch_routine` instructions, validated by the
   [historical request schema](tool_rendering/index.tsx). Other arguments and completed results use
@@ -33,8 +31,8 @@ route-specific cache headers.
 - `icons.tsx` — shell icon defaults and renderer exports. Use
   [individual Tabler imports](../../../util/frontend/README.md#tabler-icons).
 - `periodic_refresh.ts` — shared 30 s polling interval for Settings resources.
-- `index.html` — docroot template; `spa_bundle(fingerprint = True)` rewrites placeholders to hashed
-  JS/CSS/logo URLs under `/_console/assets/`.
+- `index.html` — the page Vite starts from; `vite_bundle(hash_entry = True)` rewrites its script and
+  logo to `/_console/chunks/` and adds the stylesheet.
 
 ```bash
 bbr build //haku/console/frontend/...      # compile + type-check

@@ -68,15 +68,6 @@ from quieter formatting markers. Ordinary Action titles and descriptions still r
 thread tool call's one-line summaries other than a shell command's (the model's description, a
 tool's JSON); decide whether they also need inline markers or an approval-card warning.
 
-## Bound reading thread bodies ahead by size
-
-**Deferred until the browser [moves from Electric to a History-owned API](../../plans/task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream).**
-Then revisit byte limits for prefetch and memory retained across Threads.
-
-A fresh Electric window reads ahead up to 20 bodies per request, even for unopened tool outputs.
-`ThreadPayloadReference` carries only a chunk count. The fold manifest already stores `content_bytes`.
-Consider exposing a size estimate in the replacement API so the client can fetch large bodies on demand.
-
 ## Multi-operator Action outcome notifications
 
 - Consider notifying when an Action is allowed if Agentplane becomes a multi-operator/multi-user system, so operators other than the approver can see that another person approved it.

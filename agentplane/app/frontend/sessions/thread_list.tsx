@@ -3,10 +3,10 @@
  * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
-import { ActionIcon, Button, Menu, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconDotsVertical, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
-import { type JSX, useLayoutEffect, useRef, useState } from "react";
+import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
+import { type JSX, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
@@ -277,6 +277,8 @@ export function ThreadList({
   const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useThreadListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
+  const filtersId = useId();
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const threads = data?.threads ?? [];
@@ -289,7 +291,7 @@ export function ThreadList({
     current
   );
   const archived = data?.archived_count ?? 0;
-  const archivedFilterLabel = `Show archived (${archived})`;
+  const hasArchiveFilter = archived > 0 || listing.includeArchived;
   const notices = useThreadNotices(
     threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
   );
@@ -324,46 +326,54 @@ export function ThreadList({
     if (!signal.aborted) void navigate(id ? threadPath(id, session) : `/threads/${encodeURIComponent(session)}`);
   }
 
-  function setIncludeArchived(includeArchived: boolean): void {
-    setListing({ ...listing, includeArchived, limit: THREAD_PAGE });
-  }
+  const archiveFilter = (
+    <div className="agentplane-thread-list-archived-toggle">
+      <Text size="xs">Show archived ({archived})</Text>
+      <Switch
+        size="xs"
+        checked={listing.includeArchived}
+        onChange={(event) =>
+          setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
+        }
+        aria-label="Show archived threads"
+      />
+    </div>
+  );
 
   return (
     <div className="agentplane-thread-list">
       <div className="agentplane-thread-list-filters">
-        <TextInput
-          className="agentplane-thread-list-search"
-          size="xs"
-          placeholder="Search threads"
-          aria-label="Search threads"
-          leftSection={<IconSearch size={12} />}
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.currentTarget.value)}
-        />
-        {(archived > 0 || listing.includeArchived) &&
+        <div className="agentplane-thread-list-search-row">
+          <TextInput
+            className="agentplane-thread-list-search"
+            size="xs"
+            placeholder="Search threads"
+            aria-label="Search threads"
+            leftSection={<IconSearch size={12} />}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.currentTarget.value)}
+          />
+          {!detailed && hasArchiveFilter && (
+            <ActionIcon
+              size="input-xs"
+              variant="subtle"
+              color="gray"
+              aria-label="Thread filters"
+              aria-expanded={filtersExpanded}
+              aria-controls={filtersId}
+              onClick={() => setFiltersExpanded((expanded) => !expanded)}
+            >
+              <IconChevronDown size={16} style={{ rotate: filtersExpanded ? "180deg" : undefined }} />
+            </ActionIcon>
+          )}
+        </div>
+        {hasArchiveFilter &&
           (detailed ? (
-            <div className="agentplane-thread-list-archived-toggle">
-              <Text size="xs">{archivedFilterLabel}</Text>
-              <Switch
-                size="xs"
-                checked={listing.includeArchived}
-                onChange={(event) => setIncludeArchived(event.currentTarget.checked)}
-                aria-label="Show archived threads"
-              />
-            </div>
+            archiveFilter
           ) : (
-            <Menu position="bottom-end" shadow="md">
-              <Menu.Target>
-                <ActionIcon size="input-xs" variant="subtle" color="gray" aria-label="Thread filters">
-                  <IconDotsVertical size={16} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item onClick={() => setIncludeArchived(!listing.includeArchived)}>
-                  {listing.includeArchived ? "Hide archived" : archivedFilterLabel}
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+            <section id={filtersId} aria-label="Thread filters" hidden={!filtersExpanded}>
+              {filtersExpanded && archiveFilter}
+            </section>
           ))}
       </div>
       <div className="agentplane-thread-list-results">

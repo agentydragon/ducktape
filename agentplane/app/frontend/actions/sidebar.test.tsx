@@ -13,6 +13,7 @@ import {
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
+import { ActionRenderingChunk, ActionRenderingContext } from "./rendering/dispatch";
 import { actionRequest, installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
 
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -152,6 +153,35 @@ it("expands a compact action preview and only offers a decision on the compact c
   if (!podDetails) throw new Error("missing separate action-details arrow");
   await act(async () => podDetails.click());
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${pod.id}`);
+});
+
+it("offers a reload above compact cards whose decision buttons did not load", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  const missing = new ActionRenderingChunk(() => Promise.reject(new Error("chunk removed by a rollout")));
+  const container = await mount(
+    <ActionsTestApp>
+      <ActionRenderingContext.Provider value={missing}>
+        <ActionsSidebarSection />
+      </ActionRenderingContext.Provider>
+    </ActionsTestApp>
+  );
+  const pod = actionRequest(ActionState.DECISION_PENDING, 1, "kubernetes_admin", "pods_list_in_namespace", {
+    arguments: { namespace: "test-namespace" },
+    title: "List pods in namespace test-namespace",
+  });
+
+  await sendActionRequests([pod]);
+
+  const reloadButton = await vi.waitFor(() => {
+    const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === "Reload");
+    if (!button) throw new Error("missing Reload button");
+    return button;
+  });
+  expect(container.querySelector(`button[aria-label="Approve ${pod.title}"]`)).toBeNull();
+  expect(container.querySelector(`a[aria-label="View details for ${pod.title}"]`)).not.toBeNull();
+  await act(async () => reloadButton.click());
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it.each([

@@ -73,7 +73,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.litellm import endpoint as litellm
-from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
+from cluster.cdk8s.litellm.credentials import AGENTPLANE_AGENTS_ALL_MODELS_KEY, CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
@@ -126,6 +126,7 @@ _API_SERVER_TOKEN_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 # construct that creates it, so renaming or dropping a policy is a change in one file.
 BASIC_POLICY = "basic"
 PACKAGES_POLICY = "packages"
+INFERENCE_ALL_MODELS_POLICY = "inference-all-models"
 INFERENCE_EXPERIMENTS_POLICY = "inference-experiments"
 GITHUB_AGENTYDRAGON_AGENT_POLICY = "github-agentydragon-agent"
 GITHUB_CLONE_POLICY = "github-clone"
@@ -184,6 +185,7 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
 
 _GITHUB_PAT_CREDENTIAL = "github-pat"
 _OLLAMA_CREDENTIAL = "ollama"
+_LITELLM_ALL_MODELS_CREDENTIAL = "litellm-all-models"
 _LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
 
 
@@ -247,6 +249,12 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
         ),
+        (
+            _LITELLM_ALL_MODELS_CREDENTIAL,
+            AGENTPLANE_AGENTS_ALL_MODELS_KEY,
+            f"Opt-in inference with every model served by LiteLLM at {litellm.API_BASE}. "
+            "This virtual key has no spending cap.",
+        ),
     ):
         EgressCredential(
             scope,
@@ -283,6 +291,33 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
             ],
         }
     )
+
+
+def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[PolicySetSpecForProviderRules]:
+    return [
+        Rule.egress(
+            hosts=[host],
+            cluster_internal=cluster_internal,
+            methods=[PolicySetSpecForProviderRulesMethods.GET],
+            paths=["/v1/models", "/models", "/model/info"],
+            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+        ),
+        Rule.egress(
+            hosts=[host],
+            cluster_internal=cluster_internal,
+            methods=[PolicySetSpecForProviderRulesMethods.POST],
+            paths=[
+                "/v1/chat/completions",
+                "/v1/completions",
+                "/v1/responses",
+                "/v1/messages",
+                "/v1/messages/count_tokens",
+                "/v1/embeddings",
+                "/v1/audio/transcriptions",
+            ],
+            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+        ),
+    ]
 
 
 def _egress_policies(
@@ -324,34 +359,24 @@ def _egress_policies(
                         ],
                         credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
-                    Rule.egress(
-                        hosts=[litellm_host],
-                        cluster_internal=litellm_cluster_internal,
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
-                        paths=["/v1/models", "/models", "/model/info"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
-                    ),
-                    Rule.egress(
-                        hosts=[litellm_host],
-                        cluster_internal=litellm_cluster_internal,
-                        methods=[PolicySetSpecForProviderRulesMethods.POST],
-                        paths=[
-                            "/v1/chat/completions",
-                            "/v1/completions",
-                            "/v1/responses",
-                            "/v1/messages",
-                            "/v1/messages/count_tokens",
-                            "/v1/embeddings",
-                            "/v1/audio/transcriptions",
-                        ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
-                    ),
+                    *_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL),
                 ]
             ),
             reference_policies=follow_git_credentials(_OLLAMA_CREDENTIAL, _LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
+    PolicySet(
+        scope,
+        "egresspolicy-inference-all-models",
+        metadata=ApiObjectMetadata(name=INFERENCE_ALL_MODELS_POLICY, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_ALL_MODELS_CREDENTIAL)
+            ),
+            reference_policies=follow_git_credentials(_LITELLM_ALL_MODELS_CREDENTIAL),
+        ),
+    )
     PolicySet(
         scope,
         "public-internet-policy",

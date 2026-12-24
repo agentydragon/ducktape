@@ -57,10 +57,10 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
           intro fuel w _ d
           let start := {linkState w d s with region := id+1}
           have read := receiver.derivation.replay (s := start) (by simp [StableIntrinsic.Worlds])
-            (fun _ _ => rfl) (fun _ _ => rfl)
+            (fun _ _ => rfl) (fun f _ => f.same fun _ => rfl)
           rw [address] at read
           have result := value.derivation.replay (s := start) (by simp [StableIntrinsic.Worlds])
-            (fun _ _ => rfl) (fun _ _ => rfl)
+            (fun _ _ => rfl) (fun f _ => f.same fun _ => rfl)
           refine budget (id := id) (s := linkState w d s) (t := {start with heap}) read result ?_ fuel
           intro n
           have obj : start.objAt a = some o := found

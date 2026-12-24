@@ -79,9 +79,11 @@ func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       false,
 		environmentpb.EnvironmentService_GetEnvironmentByName_FullMethodName:                 false,
 		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                false,
+		environmentpb.EnvironmentService_WatchRuntimeDiagnostics_FullMethodName:              false,
 		environmentpb.EnvironmentService_GetEnvironmentResources_FullMethodName:              true,
 		environmentpb.EnvironmentService_BatchGetEnvironmentResourceSummaries_FullMethodName: true,
 		environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName:         false,
+		environmentpb.EnvironmentService_WatchEnvironmentIdentityRecord_FullMethodName:       false,
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName:                     false,
 		environmentpb.EnvironmentService_ListRuntimeAssignments_FullMethodName:               false,
 		environmentpb.EnvironmentService_GetRuntimeAssignment_FullMethodName:                 false,
@@ -95,6 +97,7 @@ func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                         true,
 		environmentpb.EnvironmentService_GetVolume_FullMethodName:                            true,
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                          true,
+		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                         true,
 		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                         true,
 	}
 	if len(upstream) != len(want) {

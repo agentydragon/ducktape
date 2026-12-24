@@ -8,11 +8,6 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(
-    ["logo.svg"],
-    visibility = ["//haku/console/frontend:__pkg__"],
-)
-
 py_library(
     name = "config",
     srcs = ["config.py"],

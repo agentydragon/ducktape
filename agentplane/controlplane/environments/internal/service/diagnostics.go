@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -71,4 +72,29 @@ func (s *Service) diagnosticEnvironment(ctx context.Context, target *sandboxread
 		return sandboxreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	return view, nil
+}
+
+// WatchRuntimeDiagnostics samples the live process only while a reader is attached.
+// Wait after each send so a slow Runtime never builds up outstanding reads.
+func (s *Service) WatchRuntimeDiagnostics(request *environmentpb.GetRuntimeDiagnosticsRequest, stream grpc.ServerStreamingServer[environmentpb.GetRuntimeDiagnosticsResponse]) error {
+	ctx := stream.Context()
+	for {
+		if err := auth.RevalidateStream(ctx); err != nil {
+			return err
+		}
+		read, cancel := context.WithTimeout(ctx, 10*time.Second)
+		snapshot, err := s.GetRuntimeDiagnostics(read, request)
+		cancel()
+		if err != nil {
+			return err
+		}
+		if err := sendEnvironmentWatch(ctx, stream.Send, snapshot); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
 }

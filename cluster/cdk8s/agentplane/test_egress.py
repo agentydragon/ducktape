@@ -34,6 +34,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.egress import (
     BASIC_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
+    INFERENCE_ALL_MODELS_POLICY,
     INFERENCE_EXPERIMENTS_POLICY,
     KUBERNETES_HOST,
     PROXY_PORT,
@@ -448,6 +449,29 @@ def test_inference_is_granted_separately_from_platform_operations(staging_manife
         secret = find_resource(staging_manifests, "ExternalSecret", source["name"])
         assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
         assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}
+
+
+def test_all_models_grants_only_the_existing_litellm_endpoints(staging_manifests: list[dict[str, Any]]) -> None:
+    experiments = find_resource(staging_manifests, "PolicySet", INFERENCE_EXPERIMENTS_POLICY)
+    all_models = find_resource(staging_manifests, "PolicySet", INFERENCE_ALL_MODELS_POLICY)
+    expected = [
+        {**rule, "credentialRef": {"name": "litellm-all-models"}}
+        for rule in experiments["spec"]["forProvider"]["rules"]
+        if rule.get("credentialRef") == {"name": "litellm-cheap-experiments"}
+    ]
+    assert expected
+    assert all_models["spec"]["forProvider"]["rules"] == expected
+    credential = find_resource(staging_manifests, "EgressCredential", "litellm-all-models")
+    source = credential["spec"]["forProvider"]["source"]["secretRef"]
+    secret = find_resource(staging_manifests, "ExternalSecret", source["name"])
+    assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
+    assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}
+    for policy in staging_manifests:
+        if policy["kind"] == "PolicySet" and policy != all_models:
+            assert all(
+                rule.get("credentialRef") != {"name": "litellm-all-models"}
+                for rule in policy["spec"]["forProvider"]["rules"]
+            )
 
 
 if __name__ == "__main__":

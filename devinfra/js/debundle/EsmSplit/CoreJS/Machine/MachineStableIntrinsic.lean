@@ -62,13 +62,6 @@ structure Result (d : StableIntrinsic) (e : Expr) where
   | .read direct => ⟨_, 7, fun hw _ _ => Machine.Evaluates.intrinsic hw direct⟩
   | .registry direct same text =>
     ⟨_, 13, fun hw _ _ => Machine.Evaluates.registry hw direct same text⟩
-  | .divide direct (bits := bits) number denominator =>
-    ⟨.num (Float.ofBits bits / denominator), 11, by
-      intro w hw s env
-      have left := Machine.Evaluates.intrinsic (env := env) (s := s) hw direct
-      rw [number] at left
-      exact Machine.Evaluates.binary left (i := 7) (j := 1) (y := .num denominator)
-        (fun _ _ => rfl) (fun _ => rfl)⟩
 
 end CoreJS.StableIntrinsic
 

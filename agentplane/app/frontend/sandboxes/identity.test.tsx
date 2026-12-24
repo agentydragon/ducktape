@@ -2,19 +2,22 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { act } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 
-import { EnvironmentDescriptorSchema } from "../../../controlplane/environments/v1/environment_service_pb";
+import { stubRpcWatchFetch } from "../testing/rpc_watch";
+import {
+  EnvironmentService,
+  EnvironmentDescriptorSchema,
+} from "../../../controlplane/environments/v1/environment_service_pb";
 import { EnvironmentIdentity } from "./identity";
 
 const calls = vi.hoisted(() => ({
-  get: vi.fn(async () => null as string | null),
   set: vi.fn(async (_target: unknown, _identity: { name: string; uid: string } | null) => {}),
   identities: [{ identity: { name: "next-identity", uid: "next-uid" } }],
 }));
-vi.mock("./client", () => ({ getEnvironmentIdentityRecord: calls.get, setEnvironmentIdentity: calls.set }));
+vi.mock("./client", () => ({ setEnvironmentIdentity: calls.set }));
 vi.mock("../policy/watch", () => ({
   useIdentities: () => ({ identities: calls.identities, error: null }),
 }));
@@ -45,23 +48,31 @@ function identityField(container: HTMLDivElement): HTMLInputElement | null {
   return label?.control instanceof HTMLInputElement ? label.control : null;
 }
 
+beforeEach(() => {
+  stubRpcWatchFetch(EnvironmentService.method.watchEnvironmentIdentityRecord, (watch) => watch.send({}));
+});
 afterEach(async () => {
   await cleanupMounted();
-  calls.get.mockClear();
+  vi.unstubAllGlobals();
   calls.set.mockReset();
   calls.identities = [{ identity: { name: "next-identity", uid: "next-uid" } }];
 });
 
 it("shows the requested identity and checked credential without a running change control", async () => {
-  calls.get.mockResolvedValueOnce("prior-identity");
+  const { served } = stubRpcWatchFetch(EnvironmentService.method.watchEnvironmentIdentityRecord, (watch) =>
+    watch.send({ identity: { name: "prior-identity" } })
+  );
   const { container } = await mountWithMantine(<EnvironmentIdentity sandbox={sandbox(false)} />);
   expect(container.textContent).toContain("Current: prior-identity");
   expect(container.textContent).toContain("Credential at last check: prior-identity");
+  await act(async () => served[0]!.send({}));
+  expect(container.textContent).toContain("no retained credential");
+  await act(async () => served[0]!.send({ identity: { name: "next-identity" } }));
+  expect(container.textContent).toContain("Credential at last check: next-identity");
   expect(identityField(container)).toBeNull();
 });
 
 it("warns before a stopped change and preserves an admission refusal after the stop state changes", async () => {
-  calls.get.mockResolvedValue(null);
   calls.set.mockRejectedValueOnce(
     new ConnectError("spec.identity changes only while nothing runs", Code.FailedPrecondition)
   );

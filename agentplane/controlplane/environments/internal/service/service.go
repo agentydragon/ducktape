@@ -23,8 +23,10 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -67,6 +69,7 @@ type Service struct {
 	hostResources          hostresources.Reader
 	guestResources         GuestResources
 	workloadInspector      requester.Inspector
+	registrationWatch      policypb.PolicyServiceClient
 	minimumIdleSuspend     time.Duration
 }
 
@@ -97,6 +100,7 @@ func New(
 		hostResources:          options.HostResources,
 		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
+		registrationWatch:      options.RegistrationWatch,
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
@@ -120,6 +124,7 @@ type Options struct {
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.
 	WorkloadInspector requester.Inspector
+	RegistrationWatch policypb.PolicyServiceClient
 	ServiceReaders    sets.Set[string]
 	ServiceManagers   sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
@@ -682,4 +687,34 @@ type environmentRequest interface {
 
 func (s *Service) requestTarget(ctx context.Context, request environmentRequest) (*identitypb.EnvironmentTarget, error) {
 	return s.exactTarget(ctx, request.GetEnvironmentUid())
+}
+
+// WatchEnvironmentIdentityRecord projects only the subject owned by this exact Environment.
+func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.GetEnvironmentIdentityRecordRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentIdentityRecordResponse]) error {
+	ctx := stream.Context()
+	target := &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()}
+	environment, err := s.GetEnvironment(ctx, target)
+	if err != nil {
+		return err
+	}
+	if s.registrationWatch == nil {
+		return status.Error(codes.Unavailable, "Environment credentials are not served here")
+	}
+	owner := &policypb.WorkloadRegistrationOwner{Namespace: s.namespace, Name: environment.Name, EnvironmentUid: environment.Uid}
+	records, err := s.registrationWatch.WatchSandboxWorkloadIdentity(ctx, &policypb.InspectWorkloadRegistrationRequest{Owner: owner})
+	if err != nil {
+		return watchFailure(ctx, err)
+	}
+	for {
+		record, err := records.Recv()
+		if err != nil {
+			return watchFailure(ctx, err)
+		}
+		if _, err := s.GetEnvironment(ctx, target); err != nil {
+			return err
+		}
+		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.GetEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {
+			return err
+		}
+	}
 }

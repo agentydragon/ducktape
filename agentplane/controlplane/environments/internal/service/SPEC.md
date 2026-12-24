@@ -88,11 +88,17 @@ mutation-time checks.
 
 ## Independent Volumes
 
-Direct service managers can create, get, list and delete Volumes without a Sandbox.
-The App lists these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
+Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
 shows the Environment name and UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
+
+`WatchVolumes` subscribes to committed record changes and Kubernetes PVC changes
+before listing the initial inventory in chunks. After snapshot completion it sends
+individual upserts and removals keyed by Volume UID. Each change triggers a new read
+of the record, reservation and pinned claim. An interrupted source ends the stream;
+reconnecting starts a replacement snapshot.
 
 The CLI uses `agentplane environments volumes list` (continue with `--after`),
 `get UID` and `create UID --purpose Workspace --storage-class CLASS --bytes SIZE`.
@@ -153,6 +159,10 @@ the Volume. If removal remains unconfirmed, a manager can retry the same Volume 
 
 ## Runtime diagnostics
 
+`WatchRuntimeDiagnostics` sends an immediate observation and repeats the fenced read
+five seconds after each delivery while the App stream is open. Each read has a ten-second
+timeout. A failed read ends the stream. Neither diagnostic RPC wakes a Sandbox.
+
 `GetRuntimeDiagnostics` is the App-only live diagnostic read described in the
 [Environments contract](../../SPEC.md#live-runtime-diagnostics). It uses replica-local fenced
 Runtime transport and uncached Sandbox incarnation checks, separately from inventory and lifecycle
@@ -190,9 +200,8 @@ connection itself.
 demand. It returns an Identity subject only when the registration's holder is the exact Sandbox
 UID. A missing registration, one without an Identity, or one held by another workload gives an
 empty record; read failures are reported as unavailable. Credentials are revoked as workloads
-stop, and no retained series is available, so this endpoint is not historical proof. The
-Environment watches do not subscribe to registration changes; clients refresh this read
-explicitly to see a later credential.
+stop, and no retained series is available, so this endpoint is not historical proof. `WatchEnvironmentIdentityRecord` follows the same projection through PolicyService,
+including changes independent of Sandbox status. Each observation rechecks the exact target.
 `WatchEnvironment` sends an initial `WatchEnvironmentResponse.environment` and subsequent complete
 snapshots when descriptor facts change. Changes only to `observed_at` or unprojected Kubernetes
 metadata do not emit a new snapshot. There is no readiness predicate or server-side readiness wait.

@@ -59,10 +59,10 @@ it("keeps payloads and native evidence in sync with the selected archive", async
   const page = await client.readSessionObservations({ afterCursor: 0n, limit: 1 });
   expect(page.observations).toMatchObject([{ cursor: 31n, kind: EventKind.HARNESS_STDERR }]);
   const { cursor } = page.observations[0];
-  const gap = await client.readSessionEvents({ afterCursor: cursor, limit: 1 });
+  const gap = await client.readSessionEvents({ select: { case: "afterCursor", value: cursor }, limit: 1 });
   expect(gap.entries.map((entry) => entry.cursor)).toEqual([34n]);
   expect(gap.removed).toMatchObject([{ first: 32n, last: 33n }]);
-  const raw = await client.readSessionEvents({ afterCursor: cursor - 1n, limit: 1 });
+  const raw = await client.readSessionEvents({ select: { case: "afterCursor", value: cursor - 1n }, limit: 1 });
   expect(raw.entries).toMatchObject([{ cursor, event: { observation: { case: "harnessStderr" } } }]);
   expect((await client.readEntityEvidence({ limit: 1 })).observations).toMatchObject([
     { observationCursor: cursor, hasNative: true },

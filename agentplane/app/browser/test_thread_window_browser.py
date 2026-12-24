@@ -1,18 +1,14 @@
-"""Real-browser acceptance for a thread's window: one shape, paged back into, resumed after a gap."""
+"""Real-browser acceptance for a thread's window: one stream, paged back into, resumed after a gap."""
 
 import asyncio
-import base64
-import hashlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
-import pytest
 import pytest_bazel
-from playwright.async_api import CDPSession, Page, Request, Route, TimeoutError as PlaywrightTimeoutError, expect
+from playwright.async_api import Page, Request, Route, TimeoutError as PlaywrightTimeoutError, expect
 
 from agentplane.app.frontend.testing.history_interactions import (
     capture_reading_anchor,
@@ -21,61 +17,46 @@ from agentplane.app.frontend.testing.history_interactions import (
     wheel_and_capture_anchor_at_scrollend,
 )
 from agentplane.app.testing import thread_view_marks
-from agentplane.app.testing.history_requests import older_page_bound
-from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, message_composer
+from agentplane.app.testing.history_requests import older_page_bound, window_read
+from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, append_messages, message_composer
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import event_log_pb2, event_pb2
+from agentplane.proto import event_log_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
+
+HISTORY = "**/upstream/history/agentplane.history_service.HistoryService/"
 
 
 def _append_uneven_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
     """Alternates a one-line message with one many times taller, so a page of them diverges wildly
     from VirtualizedHistory's fixed 180px `estimateSize` -- unlike append_items's mild 1x-4x
     variance, this maximizes the gap scrollToIndex's estimate has to correct for an unmounted row."""
-    latest = None
-    for number in numbers:
-        item_id = f"{prefix}-{number:03d}"
-        text = (
+    return append_messages(
+        thread_browser,
+        prefix,
+        numbers,
+        lambda number: (
             f"Short {number:03d}"
             if number % 3
             else f"Tall message {number:03d}\n\n" + "A much longer measured paragraph of reading text. " * 20
-        )
-        thread_browser.source.append(
-            event_pb2.Event(
-                item_started=event_pb2.ItemStarted(item_id=item_id, kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT)
-            )
-        )
-        latest = thread_browser.source.append(
-            event_pb2.Event(item_completed=event_pb2.ItemCompleted(item_id=item_id, text=text))
-        )
-    assert latest is not None
-    return latest
+        ),
+    )
 
 
-def _handles(urls: list[str]) -> set[str]:
-    """The entity shape handles a set of requests named."""
-    return {
-        handle for url in urls if "/sync/entities?" in url for handle in parse_qs(urlsplit(url).query).get("handle", [])
-    }
+def _follows(requests: list[Request]) -> list[history_service_pb2.FollowSessionRequest]:
+    return [
+        read
+        for request in requests
+        if isinstance(read := window_read(request), history_service_pb2.FollowSessionRequest)
+    ]
 
 
-async def _scopes(requests: list[Request]) -> list[history_service_pb2.ReadThreadEntitiesResponse]:
-    """Generated History scope reads, independent of the Electric row-window requests."""
-    scopes = []
-    for request in requests:
-        if request.url.endswith("/ReadThreadEntities"):
-            assert request.method == "POST"
-            query = history_service_pb2.ReadThreadEntitiesRequest.FromString(request.post_data_buffer or b"")
-            assert query.HasField("range")
-            assert query.range.limit == 1
-            response = await request.response()
-            # A reload or disconnect can abort an in-flight read before it has a response.
-            if response is not None:
-                assert response.ok
-                scopes.append(history_service_pb2.ReadThreadEntitiesResponse.FromString(await response.body()))
-    return scopes
+def _openings(requests: list[Request]) -> list[Request]:
+    """The turn listings that opened a window."""
+    return [
+        request for request in requests if isinstance(window_read(request), history_service_pb2.ListSessionTurnsRequest)
+    ]
 
 
 def _recording_requests(page: Page) -> list[Request]:
@@ -110,92 +91,14 @@ async def _holding_older_pages(page: Page) -> AsyncIterator[_HeldPages]:
         await held.release.wait()
         await route.continue_()
 
-    await page.route("**/sync/entities?*", hold)
+    await page.route(HISTORY + "ReadSessionEvents", hold)
     try:
         yield held
     finally:
         held.release.set()
         # Keep the released route until page close, like test_thread_browser.route_once.
-        # Removing the last route disables Chromium interception while the next live GET
+        # Removing the last route disables Chromium interception while the next live request
         # starts, which can leave that request paused forever (see PR #10094).
-
-
-@dataclass
-class _EntityStream:
-    """The current entity SSE response, retained by Chromium rather than a fetch wrapper."""
-
-    session: CDPSession
-    request_id: str | None = None
-    url: str | None = None
-
-    def response_received(self, event: dict[str, Any]) -> None:
-        response = event["response"]
-        if "/sync/entities?" in response["url"] and response["mimeType"] == "text/event-stream":
-            self.request_id = event["requestId"]
-            self.url = response["url"]
-
-    async def capture(self) -> None:
-        if self.request_id is None or self.url is None:
-            raise AssertionError("Chromium observed no entity SSE response")
-        result = await self.session.send("Network.streamResourceContent", {"requestId": self.request_id})
-        body = base64.b64decode(result["bufferedData"], validate=True)
-        if len(body) > 1_048_576:
-            raise AssertionError("Entity SSE buffer exceeds the diagnostic byte limit")
-        # Inspect bytes only in memory. CI artifacts retain cursor evidence, never entity text/state.
-        revisions = []
-        changes = 0
-        malformed = 0
-        frames = body.replace(b"\r\n", b"\n").split(b"\n\n")
-        for raw_frame in frames[:-1]:
-            try:
-                frame = raw_frame.decode()
-                data = "\n".join(
-                    line.removeprefix("data:").lstrip() for line in frame.splitlines() if line.startswith("data:")
-                )
-                if not data:
-                    continue
-                message = json.loads(data)
-                if not isinstance(message, dict):
-                    raise ValueError("Expected an SSE message object")
-                value = message.get("value", {})
-                headers = message["headers"]
-                if not isinstance(value, dict) or not isinstance(headers, dict):
-                    raise ValueError("Expected SSE row and header objects")
-                if "operation" in headers:
-                    changes += 1
-                if value.get("entity_kind") == "view_state":
-                    revisions.append(int(value["revision_cursor"]))
-            except ValueError, KeyError, TypeError:
-                # A bad frame is evidence too; retain the other cursors and whole-buffer digest.
-                malformed += 1
-        query = parse_qs(urlsplit(self.url).query)
-        (undeclared_outputs_dir() / "thread-window-entity-stream.json").write_text(
-            json.dumps(
-                {
-                    "request_id": self.request_id,
-                    "handle": query.get("handle"),
-                    "offset": query.get("offset"),
-                    "bytes": len(body),
-                    "sha256": hashlib.sha256(body).hexdigest(),
-                    "changes": changes,
-                    "view_revisions": revisions,
-                    "malformed_frames": malformed,
-                    "trailing_bytes": len(frames[-1]),
-                }
-            )
-        )
-
-
-@pytest.fixture
-async def entity_stream(thread_browser: ThreadBrowser) -> AsyncIterator[_EntityStream]:
-    session = await thread_browser.page.context.new_cdp_session(thread_browser.page)
-    stream = _EntityStream(session)
-    session.on("Network.responseReceived", stream.response_received)
-    try:
-        await session.send("Network.enable", {"maxResourceBufferSize": 1_048_576, "maxTotalBufferSize": 2_097_152})
-        yield stream
-    finally:
-        await session.detach()
 
 
 async def open_without_saved_history(page: Page) -> None:
@@ -207,8 +110,8 @@ async def open_without_saved_history(page: Page) -> None:
     await page.goto(url)
 
 
-async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_reader_s_place(
-    thread_browser: ThreadBrowser, entity_stream: _EntityStream
+async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_reader_s_place(
+    thread_browser: ThreadBrowser,
 ) -> None:
     page = thread_browser.page
     thread_browser.opened.replay.set()
@@ -217,7 +120,7 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
     latest = append_items(thread_browser, "window-item", appended)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
-    # Opened now, the thread is longer than its eager initial load: older rows are still a page away.
+    # Opened now, the thread is longer than its opening: older turns are still a page away.
     requests = _recording_requests(page)
     await open_without_saved_history(page)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
@@ -226,11 +129,9 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
     await composer.fill("Draft retained while the thread grows")
     # Virtualization keeps only the measured viewport and overscan mounted, not every row appended.
     assert await page.locator("[data-thread-anchor]").count() < len(appended)
-    # Opening eagerly loads a couple of screens' worth up front -- itself some of these
-    # same-shaped requests -- but settles there; nothing more loads before the reader scrolls up.
+    # The opening's turns fill more than a screen: nothing more loads before the reader scrolls up.
     await frames(page)
-    eager = len([request for request in requests if older_page_bound(request) is not None])
-    assert eager > 0
+    assert not [request for request in requests if older_page_bound(request) is not None]
 
     history = page.get_by_role("region", name="Thread history", exact=True)
     loading = history.get_by_role("status").filter(has_text="Loading earlier…")
@@ -252,8 +153,8 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
         await expect(loading).to_have_count(0)
         await expect_reading_anchor(page, anchor)
 
-    # The tail grows by more than a page while the reader stays back in the thread: its rows
-    # arrive on the same shape, and the row the reader is at does not move.
+    # The tail grows by more than a screen while the reader stays back in the thread: its rows
+    # arrive on the same stream, and the row the reader is at does not move.
     latest = append_items(thread_browser, "window-item", range(130, 165))
     try:
         await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
@@ -261,45 +162,21 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
         # Best-effort evidence must neither wedge the test nor replace its browser assertion.
         try:
             async with asyncio.timeout(10):
-                thread_id = thread_browser.source.session_id
-                summary = await thread_browser.content.session_summary(thread_id)
+                summary = await thread_browser.content.session_summary(thread_browser.source.session_id)
                 if summary is None:
                     raise AssertionError("History has no Session summary for the seeded thread")
-                view = await thread_browser.content.reader.read_thread_entities(
-                    history_service_pb2.ReadThreadEntitiesRequest(
-                        session_id=str(thread_id),
-                        keys=history_service_pb2.EntityKeys(
-                            keys=[
-                                history_service_pb2.EntityKey(
-                                    entity_kind=history_service_pb2.THREAD_ENTITY_KIND_VIEW_STATE, entity_id="current"
-                                )
-                            ]
-                        ),
-                    )
-                )
-                shape = await page.request.post(
-                    f"{thread_browser.ingress.url}/threads/{thread_id}/sync/entities"
-                    f"?projection_epoch={summary.projection_epoch}&offset=now",
-                    data={"where": "entity_kind = 'view_state'", "order_by": "entity_index DESC", "limit": 1},
-                    headers={"Origin": thread_browser.ingress.url},
-                )
                 browser_cursor = await page.locator("[data-projection-cursor]").get_attribute("data-projection-cursor")
                 (undeclared_outputs_dir() / "thread-window-projection-gap.json").write_text(
                     json.dumps(
                         {
                             "expected": latest.cursor,
                             "committed": summary.committed_cursor,
-                            "folded": summary.folded_through,
-                            "view": [row.revision_cursor for row in view.entities],
                             "browser": browser_cursor,
-                            "electric_status": shape.status,
-                            "electric_body": await shape.text(),
+                            "follows": [following.after_cursor for following in _follows(requests)],
                         }
                     )
                 )
                 error.add_note("Projection diagnostics saved to thread-window-projection-gap.json")
-                await entity_stream.capture()
-                error.add_note("Chromium entity SSE cursor evidence saved to thread-window-entity-stream.json")
         except Exception as diagnostic_error:
             error.add_note(f"Projection diagnostics unavailable ({type(diagnostic_error).__name__})")
         raise
@@ -308,24 +185,19 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
     assert abs(await restored.evaluate("row => row.getBoundingClientRect().top") - anchor["top"]) <= 2
     await expect(composer).to_have_value("Draft retained while the thread grows")
 
-    # History may reread the epoch after summary notifications. The window stays on one epoch
-    # and one shape since the reload, moving by loading more into it, at
-    # least one further page for the one time the reader reached its top -- on top of the eager
-    # initial load. Not pinned to exactly eager + 1: loadOlderAtTop keeps asking for another page
-    # while scrollTop is within a full screen of the top, so a taller viewport can settle one page
-    # further before the buffer clears that (viewport-height-relative) threshold.
-    urls = [request.url for request in requests]
-    scopes = await _scopes(requests)
-    assert scopes
-    assert len({scope.projection_epoch for scope in scopes}) == 1
-    assert scopes[0].projection_epoch
-    assert len(_handles(urls)) == 1
-    assert len([request for request in requests if older_page_bound(request) is not None]) >= eager + 1
+    # The window opened once since the reload and moved only by following on and loading older
+    # pages into it: at least one for the one time the reader reached its top. Not pinned to
+    # exactly one: loadOlderAtTop keeps asking for another page while scrollTop is within a full
+    # screen of the top.
+    assert len(_openings(requests)) == 1
+    after = [following.after_cursor for following in _follows(requests)]
+    assert after == sorted(after)
+    assert [request for request in requests if older_page_bound(request) is not None]
     await page.screenshot(path=undeclared_outputs_dir() / "thread-window-retained-reader.png")
 
 
 async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(thread_browser: ThreadBrowser) -> None:
-    """test_a_growing_thread_stays_one_shape... releases the held older-page response only after
+    """test_a_growing_thread_stays_one_stream... releases the held older-page response only after
     the scroll-up gesture has already settled (scrollend fired). A real fast scroll can instead
     have that response land while the browser is still between the scroll and its later
     scrollend -- the race a live report described as the view jumping while scrolling up to see
@@ -346,7 +218,7 @@ async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(thread
         await page.mouse.wheel(0, -10_000)
         async with asyncio.timeout(30):
             await held.asked.wait()
-        # Unlike test_a_growing_thread_stays_one_shape..., release before the gesture settles: the
+        # Unlike test_a_growing_thread_stays_one_stream..., release before the gesture settles: the
         # response lands while the browser is still between the scroll and its later scrollend.
         anchor = await capture_reading_anchor(history)
         held.release.set()
@@ -377,8 +249,8 @@ async def test_scrolling_up_continuously_through_a_landing_older_page_does_not_j
     history = page.get_by_role("region", name="Thread history", exact=True)
     await history.hover()
     async with _holding_older_pages(page) as held:
-        # The eager initial load holds 3x as many rows as before (INITIAL_ROWS vs the old PAGE-sized
-        # load) -- three times as far to scroll through to cross the top-of-loaded trigger.
+        # The opening holds the newest turns of about 90 rows: this far to scroll through to cross
+        # the top-of-loaded trigger.
         await page.mouse.wheel(0, -9_000)
         async with asyncio.timeout(30):
             await held.asked.wait()
@@ -409,11 +281,12 @@ async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_r
     page = thread_browser.page
     thread_browser.opened.replay.set()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
-    # Generously larger than 6 cycles' worth of pages: loadOlderAtTop keeps fetching older pages
-    # until a full screen is buffered above the reader, so a taller viewport settles further into
-    # the backlog per cycle. Too small a backlog runs out mid-loop -- the last cycle's wheel then
-    # has nothing left to scroll into, so it never fires the scrollend this test waits on.
-    latest = _append_uneven_items(thread_browser, "uneven-item", range(600))
+    # Generously larger than 6 cycles' worth of pages (300 entries, about 140 of these messages):
+    # loadOlderAtTop keeps fetching older pages until a full screen is buffered above the reader, so
+    # a taller viewport settles further into the backlog per cycle. Too small a backlog runs out
+    # mid-loop -- the last cycle's wheel then has nothing left to scroll into, so it never fires the
+    # scrollend this test waits on.
+    latest = _append_uneven_items(thread_browser, "uneven-item", range(900))
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
     await open_without_saved_history(page)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
@@ -472,40 +345,40 @@ async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scro
     assert not [request for request in requests if older_page_bound(request) is not None]
 
 
-async def test_a_long_offline_gap_resumes_the_same_shape_without_losing_the_draft(
+async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_draft(
     thread_browser: ThreadBrowser,
 ) -> None:
-    page, store = thread_browser.page, thread_browser.store
+    page, store, source = thread_browser.page, thread_browser.store, thread_browser.source
     thread_browser.opened.replay.set()
     await page.get_by_text("Test retained prefix", exact=True).wait_for(state="visible")
     (thread,) = await store.list_threads()
     composer = message_composer(page)
     await composer.fill("Draft retained across a long offline gap")
     document = await page.evaluate_handle("document")
-    before = _handles(await page.evaluate("() => performance.getEntriesByType('resource').map(entry => entry.name)"))
-    assert len(before) == 1
+    await expect(page.locator(f'[data-projection-cursor="{source.entries[-1].cursor}"]')).to_have_count(1)
+    reached = source.entries[-1].cursor
     requests = _recording_requests(page)
-    scope_before = await thread_browser.content.session_summary(thread.id)
-    assert scope_before is not None
-    assert scope_before.HasField("projection_epoch")
+
+    def following(request: Request) -> bool:
+        return isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
 
     await page.context.set_offline(True)
     try:
-        # Offline fails only new requests; the live SSE response ends with its connection.
-        async with page.expect_event("requestfailed", predicate=lambda request: "/sync/entities?" in request.url):
+        # Offline fails only new requests; the live stream ends with its connection.
+        async with page.expect_event("requestfailed", predicate=following):
             await thread_browser.ingress.drop_connections()
         latest = append_items(thread_browser, "offline-item", range(70))
         await thread_browser.history.service.folded(thread.id, latest.cursor)
         await expect(composer).to_have_value("Draft retained across a long offline gap")
-        async with page.expect_response(lambda response: "/sync/entities?" in response.url and response.ok):
+        async with page.expect_response(lambda response: following(response.request) and response.ok):
             await page.context.set_offline(False)
         await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
         await expect(page.get_by_text("Window message 069", exact=False)).to_be_visible()
         await expect(composer).to_have_value("Draft retained across a long offline gap")
         assert await document.evaluate("original => original === document")
-        # The gap is read from the shape's log, from the offset the reader had reached.
-        assert _handles([request.url for request in requests]) == before
-        assert all(scope.projection_epoch == scope_before.projection_epoch for scope in await _scopes(requests))
+        # The gap is followed from the cursor the reader had reached, without opening the window again.
+        assert {read.after_cursor for read in _follows(requests)} == {reached}
+        assert not _openings(requests)
         await page.screenshot(path=undeclared_outputs_dir() / "thread-long-offline-recovery.png")
     finally:
         await page.context.set_offline(False)

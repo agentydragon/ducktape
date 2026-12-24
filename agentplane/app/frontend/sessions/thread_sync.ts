@@ -12,7 +12,7 @@ import type { ThreadEntity, ThreadPayloadReference } from "../../../history_serv
 export interface ThreadWindow {
   /** The thread's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
-  /** Whether `rows` reach the thread as it was when the window opened. */
+  /** Whether `rows` reach the thread as it was when the window opened, or when a reader came back to it. */
   caughtUp: boolean;
   /** Whether rows exist before the oldest held; `loadOlder` loads the next page of them. */
   olderAvailable: boolean;
@@ -48,13 +48,17 @@ export interface Payload {
   retry: () => void;
 }
 
+/** How much of a body a view shows: `preview`, what the thread sent with its row, which a budget can
+ * cut short; `whole`, all of it, read on demand where it was cut. */
+export type PayloadExtent = "preview" | "whole";
+
 export interface ThreadSync {
   /** Syncs `threadId` while mounted. The hooks read the nearest enclosing `Thread`. */
   Thread: (props: { threadId: string; children: ReactNode }) => JSX.Element;
   useThread: () => ThreadState;
   /** The command rows among `commandIds`, pending or settled, however old. */
   useCommandRows: (commandIds: readonly string[]) => ThreadEntity[];
-  usePayload: (reference: ThreadPayloadReference) => Payload;
+  usePayload: (reference: ThreadPayloadReference, extent: PayloadExtent) => Payload;
 }
 
 export const ThreadSyncContext: Context<ThreadSync | null> = createContext<ThreadSync | null>(null);

@@ -107,10 +107,13 @@
 
 .agentplane-sidebar-body .agentplane-thread-list-filters {
   flex: none;
-  flex-direction: row;
+  padding: 8px 8px 0;
+}
+
+.agentplane-sidebar-body .agentplane-thread-list-search-row {
+  display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 8px 0;
 }
 
 .agentplane-sidebar-body .agentplane-thread-list-search {

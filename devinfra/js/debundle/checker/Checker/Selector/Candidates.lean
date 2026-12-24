@@ -209,7 +209,9 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
     (features : List Feature) (position : Nat) : Std.HashMap Feature (Array Nat) := Id.run do
   let mut postings := postings
   for feature in features do
-    postings := postings.insert feature ((postings.getD feature #[]).push position)
+    -- Let push reuse the array. A separate lookup keeps it live in the map
+    -- and copies the entire posting list for each occurrence of a common feature.
+    postings := postings.alter feature fun previous => some ((previous.getD #[]).push position)
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
@@ -489,8 +491,6 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
           | none => pure ()
           | some state => rows ← appendMatch context targets exports state rows
   else
-    if claim && !(patternParts.back? matches some (.item _)) then
-      throw "claim_statement requires a fixed final statement"
     let normalized := normalizeParts patternParts
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
     let alignments ← if useIndex then
@@ -542,13 +542,16 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
   let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] {why}"
-  if claimStatement && template.body.size > 1 &&
-      !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
-    throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
   let parts ← patternParts pattern
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
+  if claimStatement then
+    -- Only normalization may add the trailing search gap that claimUnit skips.
+    unless parts.back? matches some (.item _) do
+      throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
+    if template.body.size > 1 && !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
+      throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
   -- Rust collects template free identifiers in a sorted set. Preserve that
   -- order in diagnostics as well as reference classification.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
@@ -563,10 +566,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
-  let mode := match sourceMatch.kind with
-    | .bindings _ => .alpha
-    | .claimStatement true .. => .exact
-    | .claimStatement false .. => .alpha
+  let mode := Selector.Alpha.Mode.alpha
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
@@ -606,7 +606,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
-      | .claimStatement _ comment => comment
+      | .claimStatement comment => comment
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)

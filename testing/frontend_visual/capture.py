@@ -19,7 +19,6 @@ from types import TracebackType
 from typing import Literal, Self
 from urllib.parse import urlencode
 
-from more_itertools import one
 from playwright.async_api import BrowserContext, Locator, Page, Playwright, Route
 from pydantic import JsonValue, TypeAdapter
 from python.runfiles import Runfiles
@@ -180,10 +179,7 @@ class HarnessConfig:
 
     @property
     def bundle_script(self) -> str:
-        """The bundle's JavaScript: the file itself, or the one `.js` an esbuild directory output holds."""
-        return (one(self.harness_path.glob("*.js")) if self.harness_path.is_dir() else self.harness_path).read_text(
-            encoding="utf-8"
-        )
+        return self.harness_path.read_text(encoding="utf-8")
 
 
 def inline_page_html(page: InlinePage, *, bundle_script: str, window_globals: Mapping[str, JsonValue] | None) -> str:

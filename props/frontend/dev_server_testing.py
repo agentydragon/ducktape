@@ -19,7 +19,8 @@ def dev_server(
     binary = Runfiles.CreateOrRaise().root() / os.environ["PROPS_DEV_RLOCATION"]
     log_path = undeclared_outputs_dir() / "dev-server.log"
     with (
-        httpx.Client(base_url="http://localhost:5173", trust_env=False) as client,
+        # Vite reads the whole import graph before it answers the first module request.
+        httpx.Client(base_url="http://localhost:5173", trust_env=False, timeout=30) as client,
         log_path.open("w") as log,
         subprocess.Popen([binary, *args], env=env, stdout=log, stderr=subprocess.STDOUT) as process,
     ):

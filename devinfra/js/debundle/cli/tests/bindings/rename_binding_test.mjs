@@ -308,11 +308,10 @@ test("a renamed callback in a local registrar receives certified startup and liv
   );
 });
 
-test("configured registration retains a renamed live export for later callback writes", async () => {
+test("an equivalent split retains a renamed live export for later callback writes", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-configured-registrar-"));
   const entry = path.join(tmp, "entry.mjs");
   const ops = path.join(tmp, "operations.json");
-  const settings = path.join(tmp, "registration.json");
   const out = path.join(tmp, "out");
   writeFileSync(
     entry,
@@ -321,7 +320,6 @@ test("configured registration retains a renamed live export for later callback w
       "register(read); let snapshot = live;\n" +
       "export { live, read as callback, snapshot };\n"
   );
-  writeFileSync(settings, JSON.stringify({ binding: "register", callback: "callback", first: true, late: "snapshot" }));
   writeFileSync(
     ops,
     JSON.stringify([
@@ -335,25 +333,11 @@ test("configured registration retains a renamed live export for later callback w
       { op: "rename", module: "callback.mjs", binding: "live", to: "active" },
     ])
   );
-  const run = spawnSync(process.env.DEBUNDLE, ["--callback-registration", settings, entry, ops, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
+  const run = operations(entry, ops, out, ["--equivalence-only"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.reference.end, "normal");
-  assert.deepEqual(verdict.certificateStartup, {
-    world: "callback-registration",
-    end: "normal",
-    candidateCertifiedNormal: true,
-  });
-  assert.deepEqual(verdict.callbackRegistration, {
-    binding: "register",
-    callback: "callback",
-    late: "snapshot",
-    first: true,
-  });
+  assert.equal(verdict.mode, "equivalence-only");
+  assert.equal(verdict.guarantee, "all-outcomes");
   const emitted = ["callback.mjs", "entry.mjs"]
     .map((module) => readFileSync(path.join(out, module), "utf8"))
     .join("\n");
@@ -398,6 +382,47 @@ test("configured registration retains a renamed live export for later callback w
     live: false,
     snapshot: true,
   });
+});
+
+test("a moved writer updates its renamed live export before throwing", async () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-throwing-writer-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(
+    entry,
+    "let flag = false;\n" +
+      "let spare = false;\n" +
+      'function commit() { flag = true; throw "written"; }\n' +
+      "export { flag as selected, spare as backup, commit };\n"
+  );
+  writeFileSync(
+    ops,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "cells.mjs",
+        units: [0, 1, 2],
+        importOrder: [],
+        imports: { "entry.mjs": ["cells.mjs"] },
+      },
+      { op: "rename", module: "cells.mjs", binding: "flag", to: "changed" },
+    ])
+  );
+  const run = operations(entry, ops, out);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(readFileSync(path.join(out, "cells.mjs"), "utf8"), /changed = true/);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const api = await import(pathToFileURL(file));
+    assert.equal(api.commit.name, "commit");
+    assert.equal(api.selected, false);
+    assert.throws(
+      () => api.commit(),
+      (reason) => reason === "written"
+    );
+    assert.equal(api.selected, true);
+    assert.equal(api.backup, false);
+  }
 });
 
 test("a moved default export keeps its public key but an anonymous class takes the binding name", async () => {

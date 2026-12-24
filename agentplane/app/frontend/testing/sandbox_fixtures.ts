@@ -34,7 +34,7 @@ import {
   SessionActivitySchema,
   type SessionActivity,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
+import { FeedStatus, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 import type { ThreadView } from "../sessions/client";
 import { identities } from "./identities";
 import { interleavedRows } from "./thread_rows";
@@ -51,7 +51,7 @@ const VM_SIDECARS: string[] = [
 export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([["ready-sandbox", "sandbox-policy-identity"]]);
 
 export type SandboxThreadFixtureState = {
-  threadEntityRows: (threadId: string) => Record<string, unknown>[];
+  threadEntityRows: (threadId: string) => ThreadEntity[];
   mapThread: (thread: ThreadView) => ThreadView;
 };
 

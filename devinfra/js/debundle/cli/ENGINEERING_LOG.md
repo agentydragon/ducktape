@@ -1045,8 +1045,7 @@ lookup separately.
 
 [ExternalCall.machine_one](../EsmSplit/CoreJS/ExternalCall.lean) starts
 the conversation after converting one argument with an undefined
-receiver. [Startup](../checker/Checker/Callback/Startup.lean) and the
-[linked call](../checker/Checker/Machine/DirectCall.lean) still establish the
+receiver. The [linked call](../checker/Checker/Machine/DirectCall.lean) still establishes the
 route and remaining budget. The [regression](../EsmSplitTest/CallbackHandleTest.lean)
 seeds the table with a duplicate, echoes the original object, throws a
 new one and returns the original through the older alias. The

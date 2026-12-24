@@ -109,6 +109,9 @@ out of the permutation, and extend its facts only through the current
 local rows preceding the requested exchange. -/
 private def replayFrom (laws : Laws s R) {pre} (base : LinkedExchange.Checkpoint s pre)
     (xs ys : List LinkedUnit) (steps : ExchangeScript.Plan) :=
+  -- The first local scope usually serves every shortened prefix of a rotation.
+  -- ScopeIndex.of checks the actual bindings again at every row.
+  let scope := xs.head?.map fun u => (ScopeIndex.of u.env.vars none).val
   MachineExchange.foldPositions (R := fun a b => R (pre ++ a) (pre ++ b))
     (S := fun a b => R (pre ++ a) (pre ++ b))
     (fun ordered => laws.lift fun w d n => MachineExchange.afterPrefix _ _ _ _ _
@@ -116,7 +119,7 @@ private def replayFrom (laws : Laws s R) {pre} (base : LinkedExchange.Checkpoint
     laws.trans (fun localPre a b tail => by
       rw [← List.append_assoc, ← List.append_assoc]
       exact laws.pair (pre ++ localPre) a b tail (Thunk.mk fun _ =>
-        base.extend localPre (analyze base.cut.facts none localPre))) xs ys steps
+        base.extend localPre (finalFacts base.cut.facts scope localPre))) xs ys steps
 
 /-- A failed coarse scan is not a verdict. Attach a conflict only when
 the local proof fails on that very inversion. Opaque actions merely lack
@@ -172,9 +175,16 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
   | k :: more, pre, xs, ys, facts, valid => do
     let a := xs.take k
     let b := ys.take k
-    let path := analyze facts none a
     let some slots := Schedule.inventory? a b | throw ("invalid occurrence interval" : ExactProjectedSwap.ExchangeRefusal)
-    let first ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
+    let (path,first) ← (show Except ExactProjectedSwap.ExchangeRefusal
+        (FinalFacts facts a × R (pre.get ++ a) (pre.get ++ b)) from do
+      if slots.val.rank 0 == 1 then
+        if let .ok ⟨ordered⟩ := MachineExchange.checkOrdered a b then
+          return (finalFacts facts none a, laws.lift fun w d n =>
+            MachineExchange.afterPrefix _ _ _ _ _ fun mid _ => congrFun (ordered.runs w n) mid)
+      let path := analyze facts none a
+      let proof ← (certify laws slots pre a b facts valid path).mapError (remaining (xs.drop k) (ys.drop k))
+      return (path.toFinalFacts,proof))
     let rest ← intervals laws more (Thunk.mk fun _ => pre.get ++ a) (xs.drop k) (ys.drop k) path.final (by
       intro w d n t h
       change Machine.runUnits _ (pre.get ++ a) _ = _ at h
@@ -185,7 +195,7 @@ private def intervals (laws : Laws s R) : List Nat → (pre : Thunk (List Linked
 
 def close (laws : Laws s R) (pre xs ys : List LinkedUnit) (slots : Schedule.Inventory) :
     Except ExactProjectedSwap.ExchangeRefusal (R (pre ++ xs) (pre ++ ys)) :=
-  let path := analyze (Facts.linked s) none pre
+  let path := finalFacts (Facts.linked s) none pre
   intervals laws (widths slots) (Thunk.mk fun _ => pre) xs ys path.final (fun _ d _ _ h =>
     path.holds (Facts.afterPrefix (pre := []) (fuel := 0) ⟨d,rfl⟩ rfl) h)
 
