@@ -493,3 +493,35 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.equal(api.calls, 2);
   assert.equal(api.target, 1);
 });
+
+const startupChunks = ["effect=effect.mjs", "provider=provider.mjs"];
+
+test("a startup prefix crosses static imports without moving their edges", async () => {
+  const { entry, ast, importOutput } = runSpec("bindings_prefix_import", { chunks: startupChunks });
+  const requests = (file) => ast(file).body.filter((node) => node.type === "ImportDeclaration");
+  assert.deepEqual(
+    requests("entry.mjs").map((node) => node.source.value),
+    ["./effect.mjs", "./provider.mjs", "./main/startup.mjs"]
+  );
+  assert.deepEqual(
+    requests("main/startup.mjs").map((node) => node.source.value),
+    ["../provider.mjs"]
+  );
+  // The side-effect import writes 1 before the moved calls append 2 and 3.
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual(api.result, [12, 123, 123]);
+  }
+  const startup = await importOutput("main/startup.mjs");
+  assert.deepEqual([startup.first, startup.second], [12, 123]);
+});
+
+for (const [config, reason] of [
+  ["missing.yaml", /startup\.mjs: imports: missing provider\.mjs/],
+  ["no-effect.yaml", /missing effect\.mjs .*side-effect import/],
+  ["reordered.yaml", /move changes executable source order/],
+]) {
+  test(`a startup prefix still checks imported reads and side effects with ${config}`, () => {
+    const { verdict } = runSpec("bindings_prefix_import", { chunks: startupChunks, config, expected: 1 });
+    assert.match(verdict.reason, reason);
+  });
+}

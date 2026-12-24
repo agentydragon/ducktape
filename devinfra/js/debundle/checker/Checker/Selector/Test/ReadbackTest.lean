@@ -69,9 +69,28 @@ private def structuralWitness : IO Unit := do
   unless why.contains "differs from structural decisions" do throw (IO.userError why)
   -- Preserve the target and ordinal; change both dependent records together.
   let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
-  unless swapped.all (SelectorResolution.placed wrong) do throw (IO.userError "expected matching placement")
+  unless swapped.all (SelectorResolution.placed input wrong) do throw (IO.userError "expected matching placement")
   if swapped.all (SelectorResolution.witnessed input entry) then
     throw (IO.userError "accepted binding b at ordinal 0 which declares a")
+
+private def prefixWitness : IO Unit := do
+  let modules : Array SelectorCandidates.ModuleSpec := #[{
+    path := "startup"
+    spec := { imports := some #[], throughMatch := some "const last = 3;" }
+  }]
+  let source := "const a = 1, b = 2; import './effect.mjs'; const c = 3; const d = 4;"
+  let (input, chunk, receipt) ← IO.ofExcept (resolve source modules)
+  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  let taken := SelectorResolution.claimed input entry checked.index [] receipt.hits
+  unless taken.size == 3 && [0, 1, 3].all taken.contains && checked.remaining == [4] do
+    throw (IO.userError "prefix claims must exclude static imports and stop at the matched ordinal")
+  -- A forged placement cannot move the import or leave a declaration behind.
+  for (i, owner) in [(2, some "startup"), (1, none)] do
+    let units := chunk.placement.ownership.units.set! i ⟨i, owner⟩
+    let wrong := { chunk with placement := { chunk.placement with ownership := { chunk.placement.ownership with units } } }
+    let .error why := SelectorResolution.certify input modules wrong receipt |
+      throw (IO.userError "accepted incorrect startup prefix ownership")
+    unless why.contains "differs from structural decisions" do throw (IO.userError why)
 
 private def anonymousWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
@@ -296,6 +315,7 @@ public def main : IO Unit := do
   Debundle.Checker.explicitOrInferred
   Debundle.Checker.unclaimedWitness
   Debundle.Checker.structuralWitness
+  Debundle.Checker.prefixWitness
   Debundle.Checker.anonymousWitness
   Debundle.Checker.omissions
   Debundle.Checker.controls

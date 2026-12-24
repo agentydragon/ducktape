@@ -157,6 +157,22 @@ public def main : IO Unit := do
   check (throughChunk.ownership.units.map (·.owner) == throughPlacement.ownership.units.map (·.owner))
     "resolveChunk did not preserve through_match prefix ownership"
 
+  let importedCall : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource
+      "const ready = true; import { log } from './vendor.js'; log(ready);")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "log(ready);", imports := some #[] } }]
+  }
+  let called ← IO.ofExcept (resolveChunk importedCall)
+  check (called.ownership.units.map (·.owner) == #[some "startup", none, some "startup"])
+    "through_match must preserve the import between a declaration and its use"
+
+  let importEnd : ChunkProgram := { throughInput with
+    program := (← IO.ofExcept (NativeJs.resolveSource "const early = 0; import './effect.mjs';")).program
+    modules := #[{ path := "startup", spec := { throughMatch := some "import './effect.mjs';", imports := some #[] } }]
+  }
+  let .error why := resolveOutput importEnd | throw (IO.userError "accepted a static import as the prefix endpoint")
+  check (why.contains "startup: through_match: static import at unit 1") why
+
   let simpleThroughProgram ← IO.ofExcept (NativeJs.resolveSource
     "const early = 0; opaque().install(); tail();")
   let simpleThrough : ChunkProgram := { throughInput with

@@ -581,8 +581,13 @@ Use `operations_selector_candidates_test` for indexed versus exhaustive matching
 `authored_spec_test` for chunk coverage and `operations_machine_capture_axioms_test`
 for the remaining intrinsic capture proofs.
 
-`corpus_bindings_test` checks helper closure. Pair it with `selector_resolution_test`
-and `selector_readback_axioms_test` for the receipt from the prepared chunk.
+`corpus_bindings_test` checks helper closure and startup prefixes across
+static imports. Check the emitted edges and initialization order, then omit
+the provider, drop a side-effect request or run the prefix too early.
+`checker_selector_readback_test` rejects a moved import or a missing prefix
+declaration. Audit `Checked.prefixRow` with `selector_resolution_axioms_test`.
+Keep `selector_resolution_test` and `selector_readback_axioms_test` for the
+receipt from the prepared chunk.
 
 Compare replay with full settlement in `//devinfra/js/debundle/selectors:deferred_test`,
 including nonconsecutive dependents and a disjoint invalid reference.

@@ -384,6 +384,14 @@ private def applyThroughMatches (settled : SettledChunk) (placement : Selector.E
         throw s!"{where_}: structural match points outside the source unit table"
       for ordinal in [:endpoint + 1] do
         let some row := units[ordinal]? | throw s!"{where_}: source unit {ordinal} is missing"
+        let some unit := settled.candidates.context.units[ordinal]? |
+          throw s!"{where_}: source unit {ordinal} has no selector metadata"
+        if unit.kind == .import_ then
+          if ordinal == endpoint then
+            throw s!"{where_}: static import at unit {ordinal} cannot end a startup prefix"
+          if row.owner.isSome then
+            throw s!"{where_}: static import at unit {ordinal} must stay in the source module"
+          continue
         match row.owner with
         | none =>
           units := units.set! ordinal { row with owner := some candidate.identity.canonicalModulePath }
@@ -435,7 +443,6 @@ structure Matched where
   target : MatchTarget
   ordinal : Nat
   binding : Option String
-  throughLeading : Bool := false
 
 open Selector.Resolution
 
@@ -453,7 +460,7 @@ def project (id : Identity) (places : List Place) : List Matched :=
   id.targets.toList.zipWith (fun target place =>
     let names := target.binding.map (·, target.exportName)
     ⟨⟨id.canonicalModulePath, id.selectorIndex, id.selectorPreview, names, id.kind == .throughMatch⟩,
-      place.unit.toNat, place.binding, id.kind == .throughMatch⟩) places
+      place.unit.toNat, place.binding⟩) places
 
 /-- Require a single whole candidate row, not unrelated per-position
 witnesses. Compare ordinals and bindings without relying on BEq for Place. -/

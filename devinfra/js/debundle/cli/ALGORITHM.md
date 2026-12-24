@@ -776,6 +776,14 @@ a trailing gap so that skipping the implicit trailing search gap always
 leaves the target position. After alignment, `claimUnit` checks that this
 statement is anonymous and occupies one unit. Only that unit enters the row.
 
+**Startup prefixes.** For `through_match`, take the last split ordinal
+of the unique matched statement. Leave static imports in place and assign
+the other units through that ordinal to the startup owner. Reject an import
+endpoint. `Checked.prefixRow` checks the ownership of each ordinal against
+the graph's split nodes independently of the selector index. Original claims
+and private helper expansion use the same graph rows. The usual request
+and schedule checks still apply to the moved code.
+
 **Prepared chunks.** Project source subjects and match structural templates once.
 Private helper expansion extends the pins, reclassifies references and replays
 guards against the saved source. Require the original targets, ordinals and

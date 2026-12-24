@@ -65,10 +65,15 @@ through_match: "EXPR().install();"
 ```
 
 `through_match` uses the same structural template matcher as
-`source_matches[]`. The template must resolve to one source location. The
-module claims every source unit from ordinal zero through the last unit
-produced by that statement. A final statement with multiple variable
-declarators includes all of its split units, through the last declarator.
+`source_matches[]`. The template must resolve to one source location.
+The module claims the prefix through the final matched statement, including
+all its split declarators. Static imports inside the prefix stay in the
+original file. Choose a statement other than an import as the endpoint.
+
+Keep the original side-effect requests in `chunk_imports`. If a moved
+statement reads an imported binding, include its provider in the startup
+module's `imports` too. See the [startup fixture](../cli/fixtures/cli/bindings_prefix_import/config.yaml).
+
 Missing or ambiguous matches, and prefixes that overlap units claimed by a
 different module, fail closed. The selector does not depend on generated
 binding names.

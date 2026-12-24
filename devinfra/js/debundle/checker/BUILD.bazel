@@ -6060,6 +6060,7 @@ lean_proof_test(
         "Debundle.Checker.SelectorResolution.Checked.authorized",
         "Debundle.Checker.SelectorResolution.Checked.binding",
         "Debundle.Checker.SelectorResolution.Checked.matched",
+        "Debundle.Checker.SelectorResolution.Checked.prefixRow",
         "Debundle.Checker.SelectorResolution.Checked.remaining_iff",
         "Debundle.Checker.SelectorResolution.Checked.residual",
         "Debundle.Checker.SelectorResolution.Checked.witness",
