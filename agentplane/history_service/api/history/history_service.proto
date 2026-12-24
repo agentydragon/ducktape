@@ -94,6 +94,14 @@ message ViewFilter {
   // Items whose bodies and deltas come whole whatever their budget: disclosures the reader has open.
   // At most 32.
   repeated FollowedItem follow_items = 3;
+  // FollowSession only: context frames first send, under the kinds and budgets, what a view needs
+  // from at or before the start. That is the latest ModelChanged, ReasoningEffortChanged and harness
+  // lifecycle entry (HarnessStarted, HarnessExited or HarnessLost); the latest TurnStarted and the
+  // latest one naming a model, each with what ended it (its TurnCompleted, or the harness exiting or
+  // being lost); the confirmed inputs of a turn still open; the ItemStarted and later entries of items
+  // started since the latest TurnStarted and not completed; the admissions of commands still open,
+  // among the last 256 admitted; and the admissions of the commands these entries settle.
+  bool window_context = 4;
 }
 
 message FollowedItem {
@@ -221,6 +229,8 @@ message Entries {
 message WindowContext {
   // Ascending cursors; at most 128 entries or 1 MiB per frame, one oversized entry alone.
   repeated .agentplane.proto.EventEntry entries = 1;
+  // The bodies of these entries that the view's budgets cut.
+  repeated BodyCut cuts = 2;
 }
 
 message FollowSessionResponse {
@@ -234,7 +244,7 @@ message FollowSessionResponse {
     // Cleanup correction; later catch-ups may report a removed range below the starting cursor.
     CursorRange removed = 4;
     // Entries at or below through_cursor that the view needs, sent before the stream's entries:
-    // followed items' entries after their held cursors.
+    // followed items' entries after their held cursors, and with window_context the window context.
     WindowContext context = 7;
     // Planned renewal when an idle stream's lease expires or the service drains: resume after through_cursor with
     // fresh auth. If either ends during a write, the stream ends without this frame.

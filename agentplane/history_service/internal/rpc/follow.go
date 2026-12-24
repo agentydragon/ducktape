@@ -120,7 +120,7 @@ func (c *followCall) reconnect() error {
 
 func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	if initial {
-		if err := c.sendFollowedContext(ctx); err != nil {
+		if err := c.sendContext(ctx); err != nil {
 			return err
 		}
 	}
@@ -176,12 +176,11 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 	return nil
 }
 
-// sendFollowedContext sends the followed items' entries after their held cursors through the stream's start, in
-// context frames.
-func (c *followCall) sendFollowedContext(ctx context.Context) error {
+// sendContext sends what the view needs from at or before the stream's start, in context frames.
+func (c *followCall) sendContext(ctx context.Context) error {
 	for after := uint64(0); after < c.through; {
 		readCtx, cancel := context.WithTimeout(ctx, c.service.requestTimeout)
-		page, err := c.reader.History.ReadFollowedContext(readCtx, c.sessionID, c.request.GetKinds(), c.view, after, c.through)
+		page, err := c.reader.History.ReadFollowContext(readCtx, c.sessionID, c.request.GetKinds(), c.view, after, c.through)
 		if err != nil {
 			err = failure(readCtx, err)
 		}
@@ -190,7 +189,7 @@ func (c *followCall) sendFollowedContext(ctx context.Context) error {
 			return err
 		}
 		if len(page.Entries) > 0 {
-			frame := &historypb.FollowSessionResponse_Context{Context: &historypb.WindowContext{Entries: page.Entries}}
+			frame := &historypb.FollowSessionResponse_Context{Context: &historypb.WindowContext{Entries: page.Entries, Cuts: page.Cuts}}
 			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: frame}); err != nil {
 				return err
 			}
