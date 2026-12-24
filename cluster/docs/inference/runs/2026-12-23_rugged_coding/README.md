@@ -805,3 +805,145 @@ The first run started with 6.23 GiB GPUReclaim. Two seconds later
 GPUReclaim was zero and GPUActive had risen from 0.74 to 9.51 GiB.
 For further resident MiniCPM5 runs allow half of that pool up to 5 GiB
 toward startup. Check actual history and coding before recommending it.
+
+## 20:19–20:33 · MiniCPM5 coding and retrieval
+
+Reuse one resident server with the preceding 131,072-position settings.
+When the previous allocation left at least 8 GiB GPUReclaim, allow up
+to 60% of the pool, capped at 5.5 GiB, toward the startup threshold
+only with 10 GiB available, 19 GiB combined and 3 GiB free compressed
+swap. This run began with 10.58 GiB available and 9.59 GiB GPUReclaim.
+It took 10.29 s to load. Performance mode throughout, MMIO 22–27 W.
+
+- **JSON Lines and CLI** passed all eight checks in 44.04 s with 13
+  requests. Both turns ran in the same isolated OpenCode session.
+- **Fleet billing** started from a fresh seven-file checkout. The first
+  request asks for a fix to interval totals including overlapping, nested
+  and duplicate records, without enumerating minutes. The second asks
+  for a keyword-only threshold, matching CLI flag and error handling.
+  Preserve the tests and independently check the final files.
+- With temperature 0.2, top-p 0.95 and seed 753, the model fixed the
+  original calculation. Public checks and the hidden default, large
+  integer and empty-input cases passed. It kept issuing identical
+  successful writes to `fleet/windows.py`. The repetition guard stopped
+  it in the first turn at 15 requests and 106.40 s. Score the session
+  incomplete. It never received the second request.
+
+Used the same direct retrieval recipe as Ornith, with the MiniCPM5
+tokenizer. All nine completed requests reported zero truncation.
+The small and larger follow-ups processed 131 and 516 new tokens.
+
+|  Input | Reused | Retrieval | Retrieval TTFT | Small TTFT | Small decode | Larger TTFT | Larger decode |
+| -----: | -----: | --------: | -------------: | ---------: | -----------: | ----------: | ------------: |
+| 15,992 |      2 |       3/3 |        46.23 s |     0.95 s |  30.37 tok/s |      3.32 s |   31.89 tok/s |
+| 32,403 | 15,962 |       3/3 |       105.23 s |     1.30 s |  26.91 tok/s |      4.15 s |   26.50 tok/s |
+| 63,661 | 32,372 |       3/3 |       327.26 s |     2.14 s |  12.32 tok/s |      7.94 s |   17.22 tok/s |
+
+The 96k request had processed about 8,192 new tokens when host memory
+PSI reached 24.01%. The guard stopped the server. At that point 8.79 GiB
+was available and disk swap had decreased. The 64k result establishes
+retrieval on this probe. It does not show the model can reliably edit
+code after that much history.
+
+[PR #27600](https://github.com/agentydragon/ducktape/pull/27600) merged
+at `6872a3daa5`. Verified both files on devel and confirmed the live
+service still had the older runtime and preset at 20:18.
+
+## 20:33–20:43 · Fleet billing on the dense models
+
+Same task, independent verifier, isolated OpenCode 2.5.0, direct tools,
+8 KiB / 200-line tool output limits, seed 753, temperature 0.2 and
+top-p 0.95. Allow up to 16 steps per user turn and 24 model requests
+across the session. Use the Nix b13676 package on Vulkan in performance
+mode, Q4_K_M weights, Q4_0 K/V, batch and microbatch 512, one slot,
+thinking off and `-lm dio`. Ornith used 163,840 positions with its
+embedded template. Qwen3.5 used 139,264 with the stable history template.
+
+| Model         | Wall time | Requests | Last verified state                                                                     |
+| ------------- | --------: | -------: | --------------------------------------------------------------------------------------- |
+| Ornith 1.5 9B |  308.69 s |       24 | Public checks failed. Only test integrity and empty input passed.                       |
+| Qwen3.5 9B    |  229.37 s |       24 | Public checks and all CLI cases passed. The Python API accepted a positional threshold. |
+
+Both received the second request. Both hit the request cap while still
+making tool calls. Score the files actually present at the limit. Ornith
+set the running end to at least the new interval's end before subtracting,
+making every length zero. Qwen3.5 correctly merged intervals and rejected
+negative values. Its signature was `totals(lines, minimum=0)` rather than
+the requested `totals(lines, *, minimum=0)`. Neither passed the full task.
+The earlier, simpler JSON Lines change did not expose this difference.
+
+## 20:46 · Published coding evidence
+
+Stop local agent trials. The MiniCPM5 retry with the publisher's
+non-thinking sampler stopped after six completed requests and has no
+score. The two local fixtures document concrete integration and failure
+cases. A single observed success or failure cannot rank model ability.
+Use matched external evaluations to choose candidates. Spend laptop
+time on load, memory, I/O, tool format, prompt reuse and throughput at
+depth. The following comparisons are separate because the harness,
+benchmark generation and reasoning settings change the results.
+
+### Independent coding evaluations
+
+| Model                                                                                                                       | Terminal-Bench 4.1 | FrontierCode-AA 2.0 |
+| --------------------------------------------------------------------------------------------------------------------------- | -----------------: | ------------------: |
+| [Qwen4 35B-A3B](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png)                                     |              21.2% |               16.1% |
+| [MiniCPM5 15B-A2.5B](https://cdn.sanity.io/images/6vfeftx9/articles/0188cf4902dc597d2d15aed0af750984393a62d3-2432x3428.png) |                 0% |                  3% |
+
+[Qwen credits Artificial Analysis for both scores](https://huggingface.co/Qwen/Qwen4-35B-A3B#benchmark-results).
+The [MiniCPM5 article](https://artificialanalysis.ai/articles/openbmb-s-minicpm5-15b-a2-5b-scores-the-highest-of-any-open-weights-model-under-4b-active-parameters)
+reports the other row, rounded to whole percentages. This gives Qwen4
+priority for difficult coding if it can run well on the laptop.
+[Artificial Analysis](https://artificialanalysis.ai/models/qwen4-35b-a3b)
+also reports 278k output tokens per Intelligence Index task at xhigh
+effort. MiniCPM5 averaged 84k at the time of its report. These are
+multi-step totals. Neither benchmark establishes the performance of
+a local 3-bit quant or the cost of turning thinking off.
+
+### Within each publisher's harness
+
+- [OpenBMB](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B)
+  tested MiniCPM5 and Qwen3.5 9B in thinking mode with mini-swe-agent
+  2.4.6. MiniCPM5 led on Terminal-Bench 2.1 (50.2 vs 29.2),
+  SWE-bench Verified (68.4 vs 59.8) and SWE-bench Pro Verified
+  (52.2 vs 35.2). Qwen3.5 led on LongBench v2 128K (56.1 vs 51.1).
+  The speed advantage measured on Rugged makes MiniCPM5 interesting
+  even if Qwen4 and Flint prove too large.
+- [Ornith](https://huggingface.co/ornith-ai/Ornith-1.5-9B) reports
+  46.2 vs 21.3 for Qwen3.5 9B on Terminal-Bench 2.1 and 70.6 vs 53.2
+  on SWE-bench Verified. The different Qwen3.5 baselines illustrate
+  why sorting all models by a single column above is unreliable.
+- [Recursive](https://huggingface.co/RecursiveSI/flint-v1.1) reports
+  pass@1 averaged over five attempts for Flint 1.1, with Terminus 2 on
+  Terminal-Bench 2.1 (64.5) and mini-swe-agent on SWE-bench Verified
+  (76.6). On 200 coding tasks in each of six harnesses it reports
+  91.0–93.5% solved. Keep Flint a priority. The simulated NVFP4 result
+  cannot establish how the downloaded UD-IQ3_XXS performs.
+
+### Evidence closer to the quantized laptop setup
+
+[SLM Gauntlet](https://github.com/TysAIs/slm-gauntlet/blob/42ad9cae4bbcadb3e9e4bae9f8549e8a66471758/SCOREBOARD.md)
+compares both dense 9B models at Q4_K_M. On the 320-task screen with
+32,768 positions and Q4_0 KV, Qwen3.5 scored 86.2 and Ornith 83.9.
+With Q8_0 KV they scored 84.5 and 83.1. On a separate 25-task battery
+with roughly 92k-token prompts, they passed 16 and 15 respectively.
+The [method](https://github.com/TysAIs/slm-gauntlet/blob/42ad9cae4bbcadb3e9e4bae9f8549e8a66471758/README.md)
+disables thinking. Only ten tasks in the short screen are specifically
+coding. These small differences give little reason to switch the
+installed dense model for non-thinking use. KV precision and benchmark
+quality do not have a simple monotonic relationship here.
+
+[Superbash](https://www.superbash.ai/benchmarks/qwen-4-35b-a3b-local-ud-iq3-xxs/)
+tried Qwen4's exact quant family on a MacBook. The small set of browser
+app examples cannot establish retention of coding benchmark performance.
+
+## 20:48–20:50 · MiniCPM5 with Q8_0 KV
+
+Repeat the 131,072-position MiniCPM5 direct server screen with both K
+and V at Q8_0. Under a performance hold, the device KV buffer grew
+from 1,008 to 1,904 MiB. The 4,078-token input took 5.64 s to first
+token at 41.29 tokens/s decode. After 15,992 tokens, the next 131 and
+516 input tokens took 0.80 and 2.56 s, at 34.06 and 33.22 tokens/s
+decode. A host memory pressure reading of 25.44% stopped the 32k
+request. The higher precision costs 896 MiB and has no demonstrated
+speed benefit. Keep Q4_0 for the next depth measurements.

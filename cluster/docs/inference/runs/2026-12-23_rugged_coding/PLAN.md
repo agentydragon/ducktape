@@ -10,18 +10,18 @@ have both been checked.
 
 Choose a model that can make a correct change, handle tools and continue
 the task after a large amount of history. Give priority to coding ability,
-usable context and sustained generation speed. For configurations that
-solve the same task, compare time to the independently verified result,
-including retries. Keep a faster option and a stronger option if they serve
+usable context and sustained generation speed. Use [published evaluations](README.md#2046--published-coding-evidence)
+with matched benchmark versions and harnesses to compare coding ability.
+Use this laptop to measure inference. Keep a faster option and a stronger option if they serve
 different needs. Power consumption is secondary.
 
-| Measure        | Working target                                            | How to check                                                                                                                                                    |
-| -------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coding         | Correct files and behavior across turns                   | Use published coding evaluations to shortlist. Score generated files in isolation with untouched fixtures and tests. Count retries and false completion claims. |
-| Usable history | At least 64k, preferably 128k or more                     | Subtract OpenCode's effective compaction reserve. Check actual processed tokens, truncation, recall and a follow-up at depth.                                   |
-| Decode         | At least 15 tokens/s sustained                            | Record server decode rate by occupied context depth, including cached requests.                                                                                 |
-| Response       | Fresh 4k under 20 s, small cached follow-up under 5 s     | Report load separately. Time to first reasoning token, visible text or tool call can differ.                                                                    |
-| Agent          | No compaction on a short task and no unbounded retry loop | Check OpenCode session events, repeated actions and tool results. Apply a step cap and an independent request limit during tests.                               |
+| Measure        | Working target                                            | How to check                                                                                                                  |
+| -------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Coding         | Correct files and behavior across turns                   | Compare published results within each harness. Flag reasoning modes, quant differences and missing evidence.                  |
+| Usable history | At least 64k, preferably 128k or more                     | Subtract OpenCode's effective compaction reserve. Check actual processed tokens, truncation, recall and a follow-up at depth. |
+| Decode         | At least 15 tokens/s sustained                            | Record server decode rate by occupied context depth, including cached requests.                                               |
+| Response       | Fresh 4k under 20 s, small cached follow-up under 5 s     | Report load separately. Time to first reasoning token, visible text or tool call can differ.                                  |
+| Agent          | No compaction on a short task and no unbounded retry loop | Review completed integration checks only. Local examples carry no weight in model rankings.                                   |
 
 These are targets for comparing tradeoffs. A fast model that fails to
 edit the workspace cannot qualify on speed. The installed 32k profile
@@ -38,14 +38,14 @@ server at a time. Move tests earlier when weights become available and
 stop spending time on combinations that have lost on both speed and
 quality.
 
-| Original window | Work                                               | Progress at 20:17 PST                                                                                                                                                          |
-| --------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                             |
-| Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. 9B history reuse verified through the router. See #27600. |
-| Hours 3–5       | Screen coding models                               | Started early. Ornith passed a two-turn task. Resident MiniCPM5 leads on short throughput. Qwen4 and Flint are downloading. MiMo is queued.                                    |
-| Hours 5–8       | Tune finalists                                     | In progress. Prefix reuse, KV, batch and power screens are in the log. Sparse placement and alternate weight quants remain open.                                               |
-| Hours 8–11      | Qualify long history and actual OpenCode behavior  | Small resumed edits done. Bounded tool output checked. Ornith retrieved 2/3 at both 64k and 96k. The guard interrupted 128k. Focus remaining agent time on multi-file coding.  |
-| Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                          |
+| Original window | Work                                               | Progress at 20:50 PST                                                                                                                                                             |
+| --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hours 0–1       | Baseline, isolation, verifier and pinned downloads | Done. The installed model passed the frozen task and a failing control established that the verifier detects an unchanged starter.                                                |
+| Hours 1–3       | Compare runtimes with identical Qwen3.5 9B weights | Initial comparison done. Vulkan b13676 leads at the large allocation. Source build and router passed. #27582 merged. 9B history reuse verified through the router. #27600 merged. |
+| Hours 3–5       | Screen coding models                               | Compare matched external coding evaluations. MiniCPM5 leads on speed. Prioritize Qwen4 and Flint for coding.                                                                      |
+| Hours 5–8       | Tune finalists                                     | Measure the context cost of resident MiniCPM5 and the I/O cost of larger MoEs. Check actual expert placement.                                                                     |
+| Hours 8–11      | Qualify long history and actual OpenCode behavior  | OpenCode checks closed. Continue direct server measurements at depth. Separate configured and occupied context.                                                                   |
+| Hours 11–12     | Repeat finalists and prepare the recommendation    | Pending. Repeat important pairs in reverse order, include a sustained performance hold, check desktop impact and validate the selected configuration.                             |
 
 ## Model coverage
 
@@ -57,16 +57,14 @@ first wave should answer a different question with each model.
   and a usable fallback. Verified that a template change fixes live
   resume without breaking tool parsing.
 - **Qwen3 4B Instruct 2507** tests the fastest installed option at 96k.
-  **Eliminated for coding.** Twice it reported a change without touching
-  the files. Do not spend further runs on model-specific instructions
-  to compensate for basic failures to act.
-- **Ornith 1.5 9B Q4_K_M** tests whether further training improves agent
-  behavior at the same memory cost. Prioritize a long-context run, then
-  increase KV or weight precision if quality warrants it.
+  Keep as a speed control. Two observed false completion reports
+  are integration incidents. Stop work on per-model instructions.
+- **Ornith 1.5 9B Q4_K_M** has similar memory costs and mixed
+  evidence across thinking modes. Keep the existing depth results.
 - **MiniCPM5 15B-A2.5B Q4_K_M** is the smaller sparse candidate. Check
   its tool format, long-context cost and resident vs streamed experts.
-- **Flint 1.1 UD-IQ3_XXS** tests whether stronger published coding
-  results survive a small quant. Check reasoning replay, actual memory
+- **Flint 1.1 UD-IQ3_XXS** has strong published coding results at
+  higher precision. Check reasoning replay, actual memory
   headroom and the cost of expert misses before increasing context.
 - **Qwen4 35B-A3B UD-IQ3_XXS** was deferred in the original plan because
   of memory pressure. The SSD experiment brings it into this wave. Check
@@ -85,8 +83,7 @@ does not qualify a local setup.
 ## Runtime experiments
 
 Use direct streaming requests for inference measurements. Replay captured
-fixture requests to isolate formatting changes. Reserve live OpenCode
-sessions for client and agent behavior. Change one variable at a time in
+fixture requests to isolate formatting changes. Change one variable at a time in
 the final comparisons. Label exploratory combinations.
 
 | Axis                   | Covered                                                                                                                                                                                                                                | Remaining decision                                                                                                                                                                                                                                                                                                                               |
@@ -98,28 +95,17 @@ the final comparisons. Label exploratory combinations.
 | CPU and cache          | Automatic scheduling, explicit thread counts, one combined polling, checkpoint and RAM-cache trial                                                                                                                                     | Isolate any useful settings. Measure prefix retention after tool output, a new user request, restart and a model switch.                                                                                                                                                                                                                         |
 | Sparse inference       | Confirmed MiniCPM5 direct I/O under a 6 GiB limit with the upstream [expert cache](https://github.com/ggml-org/llama.cpp/blob/b13676/docs/moe-cache.md) and checked the [Basalt reference](../2026-12-15_basalt_long_agents/README.md) | Resident MiniCPM5 leads the 3 GiB direct cache. Mapped reads stopped on pressure. Check CPU or hybrid placement. Distinguish cold startup, prefill and steady decode. Check server placement, cache hits, actual physical reads, memory pressure and throughput.                                                                                 |
 | Speculation            | Low n-gram acceptance on synthetic text                                                                                                                                                                                                | Check edited code with repeated spans. Try compatible MTP or draft weights when available and memory permits. Require measured acceptance and a net speed gain.                                                                                                                                                                                  |
-| Reasoning and sampling | Disabled and bounded reasoning, recorded reasoning replay                                                                                                                                                                              | Test publisher settings and controlled alternatives. Include thinking time, actual tool calls, output limits and correctness.                                                                                                                                                                                                                    |
+| Reasoning and sampling | Disabled and bounded reasoning, recorded reasoning replay                                                                                                                                                                              | Record the mode used for published scores. Measure token costs with direct requests. No more local coding trials.                                                                                                                                                                                                                                |
 
 ## OpenCode and coding checks
 
-Use the [existing evaluation infrastructure](../../../../../x/local_llm/eval/README.md)
-and an isolated work directory with no external network or credentials.
-Keep the daily launcher's normal permissions separate from the evaluation
-agent's permissions. Do not copy private sessions into the PR.
-
-- **Done** — run the frozen failing JSON Lines starter, implement the
-  transformation, resume in the same home and add a CLI in a second
-  module. Check file contents, unchanged tests, exit status, stdout and
-  line-number diagnostics outside the agent.
-- **Done in small sessions** — compare direct tools and JavaScript
-  availability. Require actual execution for the JavaScript probe. Track
-  recovery from invalid calls and repeated unchanged tool output.
-- **Controls checked** — diagnose a failing interval billing calculation, locate the relevant
-  code and make coordinated edits. Continue after substantial history
-  and verify earlier requirements still hold.
-- **Closed** — tool output limits and first-request overhead measured.
-  Stop tuning the client. Use a fixed harness to verify the coding
-  finalists. Keep an explicit selector for the previous model.
+Closed at 20:46. The [existing evaluation infrastructure](../../../../../x/local_llm/eval/README.md)
+and isolated fixtures covered two-turn file edits, CLI behavior, JavaScript
+execution, direct tools, request limits, resume and tool-output size.
+The billing retry was cancelled after six requests. Keep the failure
+examples and observed costs in the log. Do not infer success rates from
+individual attempts. No further agent runs, prompt changes or client
+tuning are planned. Preserve the existing model selector for rollback.
 
 ## Controls and handoff
 

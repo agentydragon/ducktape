@@ -9,6 +9,20 @@ identify their sample counts and limitations. Host config lives in
 
 ## December 23 coding experiments
 
+The installed long-context fallback is
+`RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline`.
+It has room for substantially more history than the 32k default.
+Choose models using the [published coding evaluations](runs/2026-12-23_rugged_coding/README.md#2046--published-coding-evidence).
+Qwen4 35B-A3B leads MiniCPM5 in two matching Artificial Analysis coding
+evaluations. Flint 1.1 looks promising on a different benchmark suite.
+Neither result establishes quality at UD-IQ3_XXS. Treat the local
+OpenCode examples as individual integration checks.
+
+MiniCPM5 15B-A2.5B Q4_K_M is the fastest challenger tested so far.
+With all layers on Arc it generated 42.8 tokens/s after a 4k prompt.
+At 64k, cached follow-ups ran at 12–17 tokens/s. This is still
+an experiment.
+
 The installed Qwen3.5 9B 128k profile completed the frozen OpenCode
 coding task in 92 seconds with direct tools. In a separate session it
 completed the task and a second CLI change in 129 seconds. Both changes
