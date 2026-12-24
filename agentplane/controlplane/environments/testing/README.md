@@ -17,6 +17,8 @@ Controller manager and deployment wiring.
   operations separately. `wait_for_runner` probes `list_sessions` through this peer.
   [`run_dispatcher_with_environment`](../../session_dispatcher/testing/dispatcher_process.py) starts the Session
   Dispatcher on a separate listener alongside it.
+- The fixture's Sandbox Controller never asks a Runtime to quiesce, so a stop seals nothing and goes on at once.
+  The exception is a connected Runtime the test is already quiescing: the stop waits until it reports `QUIESCED`.
 - Use one [`EnvironmentInventory`](environment_inventory.py) per `WatchEnvironments` stream. It collects the
   snapshot before publishing an inventory and checks UIDs on removals. Start fresh after reconnecting.
 
