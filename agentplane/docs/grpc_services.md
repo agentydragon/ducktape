@@ -79,8 +79,66 @@ follows it; code that differs converges on it.
   with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
   bounds a Go server's write under transport backpressure.
   After a write timeout or cancellation, return from the handler to release any outstanding
-  send. Leased watches that define a reconnect frame can send it when the lease ends or the
-  server drains while idle.
+  send. A watch's planned end follows [Watch RPCs](#watch-rpcs).
+
+## Watch RPCs
+
+A `Watch<Things>` RPC streams state: the state when the stream opens, then its changes. No watch
+sends only changes, and none only announces a change for the caller to re-read: watch the data
+itself. Never pair a watch with a List or Get to load the starting state; a one-shot reader stops at
+the first `caught_up` or value. A Get for an item the view lacks yet, as
+[`identitycache`](../policy/identitycache/cache.go) does for an Identity another service just
+created, is not a starting read.
+
+**Collections** use one typed frame per message:
+
+```proto
+message WatchThingsResponse {
+  oneof frame {
+    Thing upsert = 1;
+    ThingRemoval removed = 2;
+    google.protobuf.Empty caught_up = 3;
+    google.protobuf.Empty reconnect_required = 4;
+  }
+  // Only on a resumable watch.
+  string resume_token = 5;
+}
+```
+
+- The stream opens with one `upsert` per current item, then `caught_up`. A client starting fresh
+  builds a new view and replaces the old one at that `caught_up`. Changes follow, and `caught_up`
+  may repeat as a checkpoint.
+- An `upsert` carries the item's complete value, never a field diff. The server may skip
+  intermediate values.
+- `removed` names the item's key, and its UID where a name can be reused; a client applies it only
+  to that incarnation. A kind whose records are never deleted has no `removed`: its terminal state is
+  an `upsert`.
+- A client that patches its view with a mutation's answer needs a version on the item, so an older
+  `upsert` still in flight cannot undo the answer.
+- Offer `resume_token` only where a caller keeps its view across reconnects. It is opaque, binds the
+  request's scope and filter, and is set on every frame; empty starts fresh. A resumed stream sends
+  what changed after the token, then `caught_up`. A token the server cannot honor, because it has
+  expired or is ahead of the server's records, fails `OUT_OF_RANGE`: the client drops its view and
+  starts fresh. A malformed token, or one from another scope or filter, fails `INVALID_ARGUMENT`.
+  Without a token, every connection starts fresh.
+
+**One object:** each message is the object's complete current value, the first one its value when
+the stream opens. The server may skip intermediate values; a reconnect starts with the current
+value.
+
+**Ending:** a collection or log watch that the serving service ends on purpose (lease expiry, drain
+while idle) sends `reconnect_required` last. The frame, not the OK status, shows the end was planned:
+a proxy in between, such as the App's, can end a stream with OK too. Any other end is a failure,
+and the client reconnects with backoff. A one-object watch has no such frame: its client reconnects
+after any end.
+
+**Serving:** subscribe to changes before reading the starting state, so that no commit falls
+between them. Send on change. Poll only a source without a change feed, such as resource readings.
+
+**Exception, logs:** `FollowSession`, `WatchMailbox` and the Thread service's `WatchThread` send
+entries in order after a cursor the request names. Every entry arrives once, never coalesced or
+skipped. `caught_up` marks the committed tail, and the ending and error rules above apply, with the
+cursor in place of the token.
 
 ## Clients
 
