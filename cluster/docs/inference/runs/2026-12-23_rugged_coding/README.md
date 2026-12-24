@@ -1503,3 +1503,41 @@ tokens and took 1.89 s at 10.41 tokens/s. Peak GPU active was
 16.09 GiB and full PSI reached 17.41%. This slower sample overlapped
 the background download. Verified all models unloaded after the
 check. The system service was left alone.
+
+### 01:54–02:03 · Profile selection and power transition
+
+Deferred the second Qwen4 attempt after five minutes below the
+headroom target. MiniCPM5 restored 122,978 cached tokens in 565 ms
+before AC disconnected at 02:01 PST. The power guard stopped the
+extension before any completed timing. The performance hold released.
+The live service still had eight profiles, all unloaded.
+
+[Flint #27688](https://github.com/agentydragon/ducktape/pull/27688) and
+[OpenCode cleanup #27691](https://github.com/agentydragon/ducktape/pull/27691)
+merged. The first adds an experimental option. The second removes
+Qwen2.5-Coder 7B and Qwen3 8B from the picker and daily and evaluation
+launchers. Both had tool use disabled with only 32k allocated. Kept the
+router API and blobs. Checked that both removed selectors exit 2 before
+starting OpenCode and that the default and remaining aliases survive.
+The merged Flint weight was copied into the router cache with a reflink,
+verified by size and SHA-256, then linked without replacing an existing
+file. No NixOS activation was made.
+
+### 02:05 · Paused until AC
+
+Only Qwen2.5-Coder 7B completed the battery comparison. Use the
+nine-profile Nix b13676 preset with local copies of the pinned files on
+a separate router. Load took 5.28 s. At performance and 27 W MMIO PL1
+the 512-token request took 2.57 s to start and generated 14.00 tokens/s.
+The next request reused 26 of 4,097 tokens and took 22.48 s at 12.87
+tokens/s. The follow-up reused 4,192 of 4,320 tokens and took 2.23 s
+at 12.92 tokens/s. Moving the worktree to merged source exposed an
+extra artifact before the E4B start. Pinned the comparison to its
+original manifest. Stopped E4B at the pause with no submitted requests.
+No other model completed this comparison. Keep this sample separate
+from AC timings.
+
+Confirmed balanced mode, no test listener, the original router alone
+with all eight profiles unloaded, and no queued inference. The low
+priority Muse transfer remains independent. Check both file lengths
+and digests before inference. Resume only on AC.

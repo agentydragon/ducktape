@@ -6,24 +6,30 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Resumed December 24 at 01:19 PST
+## Paused December 24 at 02:05 PST
 
-Qwen4 and MiMo passed full size and SHA-256 checks. See the [power controls](README.md#december-24)
-for the battery attempt and return to AC. Keep direct inference measurements separate from
-the published model evaluations.
+[Checkpoint](README.md#0205--paused-until-ac). Wait for AC before
+resuming inference. The Muse download can continue independently.
+Flint and the two OpenCode selector removals merged in #27688 and
+#27691. Both new model blobs are cached. Activation is separate.
 
-1. Qwen4 measured with resident experts and 5 and 9 GiB caches.
-   Extend the resident measurement to at least 64k actual input with
-   reasoning enabled and check prefix reuse.
-2. Flint reached 32k. Resume from its saved slot and test 64k and
-   deeper while tracking host memory pressure and decode speed.
-3. MiMo passed the direct tool check at low memory cost. Defer deeper
-   trials given the 4k latency and published results.
-4. Add [Muse Glimmer 1.5](README.md#0140--muse-glimmer-15).
+1. Recheck AC, profile, available RAM and the merged picker settings.
+   Run the same short b13676 requests on AC across the original
+   nine presets. Keep the one battery result separate. The two
+   retired profiles still have router aliases.
+2. Qwen4 ran with resident experts and 5 and 9 GiB caches. Retry
+   the resident reasoning run with an 8k checkpoint. Check prefix reuse
+   and throughput through at least 64k when memory permits.
+3. Flint reached 82,725 input tokens. Resume the 82,820-token slot.
+   MiniCPM5 can resume from 122,978 cached tokens. Keep the pressure
+   guards. Check follow-up cost through 128k if possible.
+4. Verify [Muse Glimmer 1.5](README.md#0140--muse-glimmer-15).
    Compare Meta's INT4 model with and without its DFlash-2 drafter.
    Include load time, prefill, proposal acceptance and pressure.
 5. Compare the finalists with the published evidence and direct server
-   timings. Keep local agent trials closed.
+   timings. MiMo passed the direct tool check at low memory cost.
+   Defer deeper trials given the 4k latency and published results.
+   Keep local agent trials closed.
 
 ## What to optimize
 
