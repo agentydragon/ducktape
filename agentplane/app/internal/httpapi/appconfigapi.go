@@ -10,6 +10,7 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
@@ -53,7 +54,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}
 	sets, err := h.policySetNames.ListPolicySetNames(ctx, &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Policy access is unavailable", err)
 	}
 	configured := h.config.Settings.GetNewSandboxDefaults()
 	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}

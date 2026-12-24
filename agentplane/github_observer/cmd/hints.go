@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -47,7 +48,7 @@ func (s *hintServer) Nudge(ctx context.Context, h *readspb.RefreshHint) (*readsp
 	}
 	if s.state != nil {
 		if err := s.state.Nudge(ctx, s.appID, h.Repository.Owner+"/"+h.Repository.Name, kind, key, feedback); err != nil {
-			return nil, status.Error(codes.Unavailable, "cannot schedule GitHub refresh")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot schedule GitHub refresh", err)
 		}
 	}
 	return &readspb.NudgeResponse{}, nil

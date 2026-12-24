@@ -8,6 +8,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/internal/resumetoken"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -109,7 +110,7 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 	// Subscribe before reading so a commit cannot fall between the read and subscription.
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.SessionNotifyChannel, w.key)
 	if err != nil {
-		return status.Error(codes.Unavailable, "record watch listener unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "record watch listener unavailable", err)
 	}
 	defer unsubscribe()
 	if s.WatchLease <= 0 {

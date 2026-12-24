@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/env/runtime/execution/typedbackend",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

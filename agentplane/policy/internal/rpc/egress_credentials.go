@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -50,7 +51,7 @@ func (s *Service) GetEgressCredential(ctx context.Context, req *policypb.GetEgre
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "invalid stored credential definition")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.GetEgressCredentialResponse{Record: out}, nil
 }
@@ -66,7 +67,7 @@ func (s *Service) CreateEgressCredential(ctx context.Context, req *policypb.Crea
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "invalid stored credential definition")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.CreateEgressCredentialResponse{Record: out}, nil
 }
@@ -95,7 +96,7 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	}
 	out, err := credentialMessage(record, s.namespace)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "invalid stored credential definition")
+		return nil, rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
 	}
 	return &policypb.UpdateEgressCredentialResponse{Record: out}, nil
 }
@@ -122,7 +123,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		}
 		stored, err := storedAs[*recordspb.EgressCredential](record)
 		if err != nil {
-			return status.Error(codes.Internal, "invalid stored credential definition")
+			return rpcerror.Withhold(ctx, codes.Internal, "invalid stored credential definition", err)
 		}
 		if len(stored.GetOwnerReferences()) != 0 {
 			return errOwnedCredential

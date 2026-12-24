@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
@@ -206,7 +207,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 	}
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.ProviderNotifyChannel, req.Provider)
 	if err != nil {
-		return status.Error(codes.Unavailable, "provider watch unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "provider watch unavailable", err)
 	}
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)

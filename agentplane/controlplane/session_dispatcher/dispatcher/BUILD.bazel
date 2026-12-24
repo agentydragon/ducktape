@@ -46,6 +46,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/dispatcher/internal/resumetoken",
         "//agentplane/controlplane/session_dispatcher/internal/placement",
         "//agentplane/controlplane/session_dispatcher/internal/store",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "//agentplane/grpc/svidclient",
         "//agentplane/harness_host",

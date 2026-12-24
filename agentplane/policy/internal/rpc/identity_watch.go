@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
@@ -64,7 +65,7 @@ func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.Wat
 	// Subscribed before the first read, so no change between that read and the wait is missed.
 	changes, unsubscribe, err := s.policies.Subscribe()
 	if err != nil {
-		return status.Error(codes.Internal, "policy watch could not subscribe")
+		return rpcerror.Withhold(ctx, codes.Internal, "policy watch could not subscribe", err)
 	}
 	defer unsubscribe()
 	view := &identityView{ctx: ctx, store: s.policies, namespace: s.namespace}

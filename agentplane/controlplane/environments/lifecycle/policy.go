@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -275,7 +276,7 @@ func (s *Policy) EligibilityFor(ctx context.Context, view *sandboxapi.Sandbox, c
 	case AccountWakeCaller:
 		live, err := s.callerAccountCurrent(ctx, caller.Account)
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, "caller ServiceAccount state is unavailable")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "caller ServiceAccount state is unavailable", err)
 		}
 		if !live {
 			return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_EXECUTION_ACCOUNT_CHANGED), nil
@@ -302,7 +303,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 	}
 	live, err := s.callerIdentityCurrent(ctx, caller)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "caller Identity state is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "caller Identity state is unavailable", err)
 	}
 	if !live {
 		return denied(environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_EXECUTION_ACCOUNT_CHANGED), nil
@@ -311,7 +312,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
 	if err := s.policyReady(); err != nil {
-		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "environment policy is unavailable", err)
 	}
 	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
@@ -325,7 +326,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *sandboxapi.Sandb
 			Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
 		})
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, "target Identity state is unavailable")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "target Identity state is unavailable", err)
 		}
 		granted = found && bound != nil && view.Spec.Identity.Matches(bound.GetName(), bound.GetUid())
 	}
@@ -434,7 +435,7 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 		Namespace: target.Namespace, Name: target.Name, Uid: target.Uid,
 	})
 	if err != nil {
-		return false, status.Error(codes.Unavailable, "target Identity state is unavailable")
+		return false, rpcerror.Withhold(ctx, codes.Unavailable, "target Identity state is unavailable", err)
 	}
 	if !found {
 		return false, nil
@@ -473,7 +474,7 @@ func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*sandboxapi.Sa
 	if err := s.records.Reader().Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	} else if err != nil {
-		return nil, status.Error(codes.Unavailable, "Sandbox state is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Sandbox state is unavailable", err)
 	}
 	if string(object.UID) != target.Uid || object.DeletionTimestamp != nil {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")

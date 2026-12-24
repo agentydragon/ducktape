@@ -8,6 +8,7 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
@@ -234,7 +235,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	}
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.MailboxNotifyChannel, r.SessionId)
 	if err != nil {
-		return status.Error(codes.Unavailable, "subscription watch unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "subscription watch unavailable", err)
 	}
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
@@ -273,7 +274,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 				for _, b := range data {
 					view := new(notificationspb.Subscription)
 					if err := proto.Unmarshal(b, view); err != nil {
-						return status.Error(codes.DataLoss, "invalid provider status")
+						return rpcerror.Withhold(ctx, codes.DataLoss, "invalid provider status", err)
 					}
 					snapshot.Subscriptions = append(snapshot.Subscriptions, view)
 				}

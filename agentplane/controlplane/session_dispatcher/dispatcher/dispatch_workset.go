@@ -24,7 +24,7 @@ func (s *Service) watchDispatchWorkset(
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
-	changed, unsubscribe, err := s.subscribeDispatches(sessionID)
+	changed, unsubscribe, err := s.subscribeDispatches(ctx, sessionID)
 	if err != nil {
 		return err
 	}

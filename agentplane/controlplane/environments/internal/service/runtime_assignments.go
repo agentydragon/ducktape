@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
@@ -67,7 +68,7 @@ func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environme
 	}
 	rows, next, err := s.records.List(ctx, s.namespace, request.GetPageToken(), int64(request.GetLimit()))
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "Runtime assignment inventory is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Runtime assignment inventory is unavailable", err)
 	}
 	response := &environmentpb.ListRuntimeAssignmentsResponse{
 		Items:         make([]*environmentpb.RuntimeAssignment, 0, len(rows)),

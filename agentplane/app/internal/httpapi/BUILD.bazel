@@ -16,6 +16,7 @@ go_library(
         "//agentplane/app/internal/journalcache",
         "//agentplane/app/internal/settings",
         "//agentplane/app/internal/status",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:session_go_proto",
         "@com_connectrpc_connect//:connect",

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/access"
@@ -252,7 +253,7 @@ func (s *Service) authorizeIdentityPlacement(
 		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
 	}
 	if err := s.PolicyReady(); err != nil {
-		return nil, status.Error(codes.Unavailable, "environment policy is unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "environment policy is unavailable", err)
 	}
 	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
 	if !ok {
@@ -260,14 +261,14 @@ func (s *Service) authorizeIdentityPlacement(
 	}
 	environment, found, err := environmentReader.GetEnvironment(ctx, sandbox)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "sandbox environment unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "sandbox environment unavailable", err)
 	}
 	if !found || environment.GetName() != sandbox.Name || environment.GetUid() != sandbox.UID {
 		return nil, status.Error(codes.NotFound, "sandbox not found")
 	}
 	identity, identityFound, err := s.executionIdentity(ctx, sandbox)
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 	}
 	if !identityFound || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
 		environment.GetIdentityName() != identity.GetName() || environment.GetIdentityUid() != identity.GetUid() {
@@ -329,7 +330,7 @@ func (s *Service) requireLiveIdentity(ctx context.Context, session *store.Sessio
 	}
 	identity, found, err := s.executionIdentity(ctx, sandbox)
 	if err != nil {
-		return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+		return rpcerror.Withhold(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 	}
 	if !found || !store.SameIdentity(identity, session.ExecutionIdentity) {
 		return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
@@ -397,7 +398,7 @@ func required(values ...string) error {
 func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, error) {
 	current, found, err := s.Sandboxes.GetSandbox(ctx, name)
 	if err != nil {
-		return SandboxSnapshot{}, status.Error(codes.Unavailable, "sandbox inventory unavailable")
+		return SandboxSnapshot{}, rpcerror.Withhold(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
 	}
 	if !found {
 		return SandboxSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
@@ -549,7 +550,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		}
 		items, err := catalog.ListSandboxes(ctx)
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, "sandbox inventory unavailable")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
 		}
 		for _, item := range items {
 			if item.UID == target.Uid {
@@ -592,7 +593,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	} else {
 		identity, identityFound, err := s.executionIdentity(ctx, current)
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 		}
 		if !identityFound {
 			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity unavailable")
@@ -623,7 +624,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 				}
 				identityNow, found, err := s.executionIdentity(ctx, latest)
 				if err != nil {
-					return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+					return rpcerror.Withhold(ctx, codes.Unavailable, "sandbox execution identity unavailable", err)
 				}
 				if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
 					return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")

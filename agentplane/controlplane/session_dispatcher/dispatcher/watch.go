@@ -9,6 +9,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/internal/resumetoken"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -29,7 +30,7 @@ func sendWatchDispatch(
 
 // subscribeDispatches registers before the initial read. A reconnect wakes both
 // kinds of subscription so each watch can handle a gap in notifications.
-func (s *Service) subscribeDispatches(sessionID string) (<-chan struct{}, func(), error) {
+func (s *Service) subscribeDispatches(ctx context.Context, sessionID string) (<-chan struct{}, func(), error) {
 	if s.Hub == nil {
 		return nil, nil, status.Error(codes.Unavailable, "dispatcher watch listener unavailable")
 	}
@@ -42,7 +43,7 @@ func (s *Service) subscribeDispatches(sessionID string) (<-chan struct{}, func()
 		changed, unsubscribe, err = s.Hub.SubscribeKey(store.NotifyChannel, sessionID)
 	}
 	if err != nil {
-		return nil, nil, status.Error(codes.Unavailable, "dispatcher watch subscription unavailable")
+		return nil, nil, rpcerror.Withhold(ctx, codes.Unavailable, "dispatcher watch subscription unavailable", err)
 	}
 	return changed, unsubscribe, nil
 }
@@ -88,7 +89,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 	}
 	filterBytes, err := store.Wire(filter)
 	if err != nil {
-		return status.Error(codes.Internal, "cannot encode watch filter")
+		return rpcerror.Withhold(ctx, codes.Internal, "cannot encode watch filter", err)
 	}
 	digest := resumetoken.Digest(append([]byte("dispatches\x00"), filterBytes...))
 	last, err := resumetoken.Decode(request.GetResumeToken(), digest)
@@ -97,7 +98,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 	}
 	resuming := request.GetResumeToken() != ""
 	// Notifications carry the Session ID; only Sandbox scope needs every key.
-	changed, unsubscribe, err := s.subscribeDispatches(filter.GetSessionId())
+	changed, unsubscribe, err := s.subscribeDispatches(ctx, filter.GetSessionId())
 	if err != nil {
 		return err
 	}
