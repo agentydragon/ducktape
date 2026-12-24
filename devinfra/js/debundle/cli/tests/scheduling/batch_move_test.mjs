@@ -349,24 +349,14 @@ test("a refused effect order leaves the earlier batch available to a corrected b
   const kept = certified("keep-batches", log, entry, ["--keep-going"]);
   assert.deepEqual(kept.verdict.accepted, [1, 3]);
   assert.deepEqual(
-    kept.verdict.guarantees.map(({ operation, level }) => [operation, level]),
-    [
-      [1, "all-outcomes"],
-      [3, "all-outcomes"],
-    ]
+    kept.verdict.guarantees.map(({ operation }) => operation),
+    [1, 3]
   );
   const [failure] = kept.verdict.refused;
   assert.equal(failure.operation, 2);
   assert.equal(failure.reason, stopped.verdict.refusal.reason);
   assert.deepEqual(failure.request, early);
-  assert.deepEqual(
-    failure.scheduleFailure.movedUnits.map(({ id }) => id),
-    [3]
-  );
-  assert.deepEqual(
-    failure.scheduleFailure.crossedUnits.map(({ id }) => id),
-    [2]
-  );
+  assert.deepEqual(failure.scheduleFailure.units.map(({ id }) => id).toSorted(), [2, 3]);
   const strict = certified("ordered-batches", [prefix, ordered]);
   assert.deepEqual(tree(kept.out), tree(strict.out));
 });

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { cpSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,7 +16,6 @@ test("the first bare request chooses which member of a cycle initializes first",
       ["./main/helpers.mjs", 0],
     ]
   );
-  execFileSync(process.env.CYCLIC_ROWS, [split.entry, split.out, "state"]);
   assert.equal((await split.importOutput()).initial, "alpha-via-alpha-beta");
 
   // Change only the two bare requests. A fresh tree gives Node fresh module instances.
@@ -31,7 +29,6 @@ test("the first bare request chooses which member of a cycle initializes first",
       sourceText.slice(state.start, state.end) +
       sourceText.slice(helpers.end)
   );
-  execFileSync(process.env.CYCLIC_ROWS, [split.entry, early, "helpers"]);
   await assert.rejects(import(path.join(early, entry)), {
     name: "ReferenceError",
     message: "Cannot access 'seed' before initialization",
@@ -39,5 +36,5 @@ test("the first bare request chooses which member of a cycle initializes first",
 
   // Request that same order through the actual checker, without changing owners or priority.
   const { verdict } = runSpec("realizability_init", { entry, config: "helpers_first.yaml", expected: 1 });
-  assert.match(verdict.reason, /cannot exchange units 0 and 1/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

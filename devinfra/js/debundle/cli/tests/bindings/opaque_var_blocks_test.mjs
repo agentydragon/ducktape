@@ -17,7 +17,6 @@ test("the fixture observes vars declared in if, try and their writers", () => {
 test("move an if with its writer and the constants that retained if and try blocks read", () => {
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const verdict = previewAfterRefusal([entry, path.join(fixture, "operations.json"), out], {
-    level: "all-outcomes",
     stop: "JSON",
   });
   assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);

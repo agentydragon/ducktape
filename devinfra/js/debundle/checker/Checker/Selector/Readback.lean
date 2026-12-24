@@ -26,14 +26,10 @@ def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
 @[expose] def execute (initial : GraphState) (existing : List String) (steps : List Step) :
-    Except LogRefusal (Selection initial existing × Array (Option Level)) :=
-  match ran : applyAll (leveled (·.layout.strength) (·.apply · existing))
-      (initial, #[]) (operations steps) with
+    Except LogRefusal (Selection initial existing) :=
+  match ran : applyAll (·.apply · existing) initial (operations steps) with
   | .error why => .error why
-  | .ok (state, levels) =>
-    .ok (⟨steps.toArray, state, by
-      rw [List.toList_toArray]
-      exact GraphState.applyAll_accepted ran⟩, levels)
+  | .ok state => .ok ⟨steps.toArray, state, by rw [List.toList_toArray]; exact ran⟩
 
 abbrev Facts := GraphModule → RenameFacts
 

@@ -3,7 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { assertRefusedAdvance, placement } from "../../check_move.mjs";
+import { placement } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "symbol_keys");
 
@@ -15,7 +15,7 @@ function split(operations, { entry = path.join(fixture, "entry.mjs"), flags = []
   const verdict = placement([...flags, entry, log, out], expected);
   if (expected === 1) {
     assert.equal(verdict.refusal.operation, 1);
-    assertRefusedAdvance(verdict, operations[0].units.at(-1));
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   }
   return { out, verdict };
 }
@@ -37,11 +37,7 @@ test("the symbol-keys fixture iterates, counts and tags the class", () => {
 });
 
 test("a class with symbol and computed keys stays behind while the units around it move", () => {
-  accept(JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")), [
-    "empty.mjs",
-    "entry.mjs",
-    "names.mjs",
-  ]);
+  accept(JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")), ["entry.mjs", "names.mjs"]);
 });
 
 test("the class moves with the constants its computed keys read", () => {
@@ -75,26 +71,6 @@ test("refuse moving the class ahead of the constants its definition reads", () =
 });
 
 const standard = ["--host-promise", "ecmascript"];
-
-test("an intrinsic iterator method key can run ahead of a logging prologue", () => {
-  const entry = path.join(fixture, "advance.mjs");
-  const operations = [
-    {
-      source: "advance.mjs",
-      target: "catalog.mjs",
-      units: [1],
-      importOrder: [],
-      imports: { "advance.mjs": ["catalog.mjs"] },
-    },
-  ];
-  const { out, verdict } = split(operations, { entry, flags: standard });
-  assert.deepEqual(verdict.modules.toSorted(), ["advance.mjs", "catalog.mjs"]);
-  const before = observeModule(entry);
-  assert.deepEqual(before, { output: "before\npng,avif [Symbol.iterator]\n", exports: {} });
-  assert.deepEqual(observeModule(path.join(out, "advance.mjs")), before);
-
-  split(operations, { entry, expected: 1 });
-});
 
 test("a shadowed Symbol getter still runs where the class is initialized", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-symbol-"));

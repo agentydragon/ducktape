@@ -32,13 +32,12 @@ private def retainedLog : IO Unit := do
   -- Reuse the stand-in's original empty row, without redeclaring it after the refusal.
   let phases := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩,
     ⟨entry, "d.mjs", [4], .declared ["c.mjs"]⟩] [(entry, [dep, "d.mjs"])] .preserve
-  let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
-  match run : applyKeepGoing step (initial, #[]) [batch, rewrite, phases] with
-  | ((next, levels), [bad]) =>
+  match run : applyKeepGoing (·.apply · []) initial [batch, rewrite, phases] with
+  | (next, [bad]) =>
     have _sources := GraphState.applyKeepGoing_sources run
     unless bad.operation == 2 && bad.refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
       throw (IO.userError (toString bad))
-    unless levels.size == 2 && next.layout.installed.evalOrder ==
+    unless next.layout.installed.evalOrder ==
         [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
       throw (IO.userError "lost an accepted placement from the log")
     let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
@@ -70,7 +69,7 @@ private def retainedProvider : IO Unit := do
   let third : MoveOperation := ⟨entry, "third.mjs", [3], .declared ["first.mjs"]⟩
   let .error reordered := state.apply (.move third) []
     | throw (IO.userError "silently kept the entry's request for first.mjs")
-  unless reordered.reason.contains "cannot exchange units 1 and 2" do throw (IO.userError reordered.reason)
+  unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
   state ← IO.ofExcept ((state.apply (.batch [third] [(entry, order)]) []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")

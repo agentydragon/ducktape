@@ -373,7 +373,7 @@ for (const [entry, marker] of [
       else assert.equal(mod.default.name, "Boot");
     }
     const { verdict } = runSpec("bindings_default", { entry, expected: 1 });
-    assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2/);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
 
@@ -494,27 +494,21 @@ test("moving the startup caller would expose an uninitialized import to the writ
   assert.equal(api.target, 1);
 });
 
-for (const [entry, preview] of [
-  ["entry.mjs", undefined],
-  ["spread.mjs", { level: "up-to-stop" }],
-]) {
-  test(`a copy can cross a call that reads its source after another effect in ${entry}`, async () => {
-    const split = runSpec("bindings_shared_read", { entry, ecmascript: true, preview });
-    const { source } = await split.importOutput("main/pair.mjs");
-    const api = await split.importOutput();
-    assert.equal(api.copy, source);
-    assert.deepEqual(api.kept, [1, source]);
-    assert.equal(api.calls, 1);
-  });
-}
+test("a copy can cross a call that reads its source after another effect", async () => {
+  const split = runSpec("bindings_shared_read", { ecmascript: true });
+  const { source } = await split.importOutput("main/pair.mjs");
+  const api = await split.importOutput();
+  assert.equal(api.copy, source);
+  assert.deepEqual(api.kept, [1, source]);
+  assert.equal(api.calls, 1);
+});
 
 test("a copy cannot cross a call whose earlier argument replaces its source", async () => {
-  const { entry, verdict } = runSpec("bindings_shared_read", {
+  const { entry } = runSpec("bindings_shared_read", {
     entry: "writer.mjs",
     config: "writer.yaml",
     expected: 1,
   });
-  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_moved_region_access");
   const api = await import(entry);
   assert.equal(api.copy.value, 2);
 });

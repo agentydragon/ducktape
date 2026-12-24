@@ -42,8 +42,20 @@ async function checkPublished({ verdict, root }, expected) {
 // Writing an array's `length` stops the model in every world.
 const truncating = {
   "entry.mjs":
-    "const early = { k: 1 }; const registry = [1]; registry.length = 0; const late = { k: 2 };" +
-    " export const result = [early, registry, late];",
+    "const early = { k: 1 }; const registry = [1]; registry.length = 0;" + " export const result = [early, registry];",
+};
+
+// "first.mjs" stops the run, so both statements of the entry come after the stop.
+const afterStop = (stop) => ({
+  "first.mjs": stop,
+  "entry.mjs":
+    'import "./first.mjs"; const early = { k: 1 }; const late = { k: 2 }; export const result = [early, late];',
+});
+const lowered = ["--placement-only", "--lower-all"];
+const afterStopLeaf = {
+  target: "values.mjs",
+  importOrder: [],
+  imports: { "entry.mjs": ["first.mjs", "values.mjs"] },
 };
 
 test("a run that ends normally covers every move", async () => {
@@ -70,11 +82,11 @@ test("the reference world runs the modeled property definition", () => {
 });
 
 test("a model stop: a move after it is not covered", () => {
-  const verdict = split(truncating, [3], valuesLeaf);
+  const verdict = split(afterStop("const registry = [1]; registry.length = 0;"), [2], afterStopLeaf, lowered);
   assert.equal(verdict.reference.unansweredHostRef, undefined);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
-    { end: "stopped", cause: "model", ordinal: 2 }
+    { end: "stopped", cause: "model", ordinal: 1 }
   );
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });
@@ -260,7 +272,7 @@ test("an unanswered lookup in a chained reaction prevents publication even with 
   assert.equal(await api.result, 42);
   assert.equal(existsSync(path.join(root, "out")), false);
   assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.phase, "jobs");
   assert.equal(verdict.reference.cause, "reference-world");
@@ -280,7 +292,7 @@ test("thenable job stops on an unsupported opaque resolution", () => {
   assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
   assert.equal(verdict.reference.cause, "model");
   // The synchronous operation completed before the job stopped.
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.match(verdict.reference.reason, /thenable semantics/);
 });
 
@@ -328,17 +340,10 @@ test("a startup failure points to the original statement or individual declarato
 });
 
 test("a host binding other than an intrinsic is declined", () => {
-  const verdict = split(
-    {
-      "entry.mjs":
-        'const early = { k: 1 }; console.log("x"); const late = { k: 2 }; export const result = [early, late];',
-    },
-    [2],
-    valuesLeaf
-  );
+  const verdict = split(afterStop('console.log("x");'), [2], afterStopLeaf, lowered);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, ordinal: verdict.reference.ordinal },
-    { end: "stopped", cause: "reference-world", ordinal: 1 }
+    { end: "stopped", cause: "reference-world", ordinal: 0 }
   );
   assert.equal(verdict.guarantees[0].coverage, "after-stop");
 });

@@ -43,28 +43,25 @@ const prologue =
 
 // `SELF` is the name the class body sees: the declared name, or a class expression's own name.
 const shapes = [
-  { name: "plain class", crossesEffects: true, heritage: "", body: '{ m() { return note("m"); } }' },
+  { name: "plain class", heritage: "", body: '{ m() { return note("m"); } }' },
   {
     name: "self-referencing class",
-    crossesEffects: true,
     heritage: "",
     body: "{ static make() { return new SELF(); } }",
   },
   {
     name: "subclass using super",
-    crossesEffects: true,
     heritage: "extends Base",
     body: '{ m() { return super.m() + "!"; } static t() { return super.s() + SELF.name; } }',
   },
   {
     name: "class with static fields and a static block",
-    crossesEffects: false,
     readsSelfDuringDefinition: true,
     heritage: "",
     body: '{ static f = note("field"); static { note("block"); this.g = SELF.f; } }',
   },
-  { name: "subclass of a heritage call", crossesEffects: false, heritage: "extends pick()", body: "{}" },
-  { name: "class with a computed key", crossesEffects: false, heritage: "", body: '{ [note("key")]() { return 1; } }' },
+  { name: "subclass of a heritage call", heritage: "extends pick()", body: "{}" },
+  { name: "class with a computed key", heritage: "", body: '{ [note("key")]() { return 1; } }' },
 ];
 
 // `X` is the module binding; a named class expression's own name `Inner` is visible only in its body.
@@ -113,26 +110,14 @@ for (const form of forms) {
       assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
     });
 
-    // An effect between the prologue and the class stays behind. Only a class
-    // whose definition just allocates runs ahead of it. Its heritage may be a
-    // class that the effect cannot reach.
-    const source = `${prologue} log.push("effect"); ${definition} ${observe}`;
-    if (!shape.crossesEffects) {
-      test(`refuse moving a ${shape.name} as a ${form.name} ahead of an effect`, () => {
-        const { out, run } = split(source, [0, 1, 2, 3, 5]);
-        assert.equal(run.status, 1, run.stdout + run.stderr);
-        assert.match(JSON.parse(run.stdout).reason, /cannot exchange units 4 and 5/);
-        assert.equal(existsSync(out), false);
-      });
-    } else {
-      // Crossing the effect proves only up-to-stop, which certified startup refuses.
-      test(`move a ${shape.name} as a ${form.name} ahead of an effect`, () => {
-        const { entry, out, run } = split(source, [0, 1, 2, 3, 5], ["--placement-only"]);
-        assert.equal(run.status, 0, run.stdout + run.stderr);
-        assert.equal(JSON.parse(run.stdout).guarantee, "up-to-stop");
-        assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
-      });
-    }
+    // The checker has no summary for `log.push`, so nothing may pass it.
+    test(`refuse moving a ${shape.name} as a ${form.name} ahead of an effect`, () => {
+      const source = `${prologue} log.push("effect"); ${definition} ${observe}`;
+      const { out, run } = split(source, [0, 1, 2, 3, 5]);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.ok(JSON.parse(run.stdout).refusal.scheduleFailure, JSON.parse(run.stdout).reason);
+      assert.equal(existsSync(out), false);
+    });
   }
 }
 

@@ -107,13 +107,13 @@ structure Refusal where
   planned : Bool := false
   backEdges : List BackEdge := []
   missingDependencies : Option (List DependencyRow) := none
-  /-- Additional evidence from a failed linked-schedule obligation. Diagnostics only. -/
+  /-- Which statements could not change places, and why. -/
   scheduleFailure : Option ScheduleFailure := none
 
 /-- Stable, machine-readable summary of the refusal's primary cause. When
 back-edge evidence exists, use the most upstream standing among dependencies;
-otherwise report a direct checker refusal. Schedule evidence remains available
-separately in `scheduleFailure`. -/
+otherwise report a direct checker refusal. `scheduleFailure` keeps the statements that
+could not change places. -/
 def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
   let rows := refusal.missingDependencies.getD []
   if rows.any (fun row => match row.standing with | .unclaimed => true | _ => false) then .unclaimed

@@ -51,7 +51,7 @@ Identical requests may be refused and accepted at different positions. -/
   (acceptedNumbers ops.length refused).filterMap fun n => ops[n - 1]?
 
 /-- Appending a refusal preserves the entire accumulated state, including
-the installed layout, its live cells and the levels recorded so far. -/
+the installed layout and its live cells. -/
 theorem applyKeepGoing_append (step : σ → α → Except ε σ) (init : σ) (ops : List α) (op : α) :
     applyKeepGoing step init (ops ++ [op]) =
       let (state, refused) := applyKeepGoing step init ops
@@ -94,8 +94,7 @@ private theorem acceptedOperations_refusal (ops : List α) (rs : List (IndexedFa
   have lt := List.mem_range.mp hi
   simp [List.any_append, Nat.ne_of_gt lt]
 
-/-- Strict replay at the reported positions recovers the whole state.
-This also applies when the CLI pairs its graph with the accumulated levels. -/
+/-- Strict replay at the reported positions recovers the whole state. -/
 theorem applyKeepGoing_replay {step : σ → α → Except ε σ} {init final : σ}
     {ops : List α} {refused : List (IndexedFailure ε)}
     (run : applyKeepGoing step init ops = (final, refused)) :

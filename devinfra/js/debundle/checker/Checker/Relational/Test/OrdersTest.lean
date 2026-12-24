@@ -1,0 +1,148 @@
+module
+
+import Checker.Relational.Certify
+
+open CoreJS CoreJS.LinkedBehavior Debundle.Checker Debundle.Checker.Relational
+
+private def arrow (params : List Name) (body : List Stmt) : Expr :=
+  .func (.mk (.fixed "") .arrow false params body none)
+
+private def const (x : Name) (e : Expr) : Stmt := .decl .const x e
+private def call (f : Name) (args : List Expr := []) : Expr := .call (.var f) args
+private def host (args : List Expr := []) : Expr := .call (.host "external") args
+private def record (n : Float) : Expr := .obj [.init (.str "v") (.num n)]
+private def read (x : Name) : Expr := .get (.var x) (.str "v")
+private def run (e : Expr) : Stmt := .expr e
+private def set (x : Name) (e : Expr) : Stmt := .expr (.assign (.var x) e)
+private def put (x : Name) (e : Expr) : Stmt := .expr (.assign (.member (.var x) (.str "v")) e)
+
+private inductive Verdict where
+  | equal
+  | withPromise
+  /-- The orders run different unknown statements. -/
+  | order
+  | memory
+  | lost
+  | throws
+  | steps
+  | other
+  deriving BEq, Repr
+
+private def result (ps : List HostPromise) (body : List Stmt) (order : List Nat) : IO (Except Refusal Bool) := do
+  let rows := (List.range body.length).zip body
+  let program (rows : List (Nat × Stmt)) := Program.mk "main" [⟨"main", [], rows, []⟩]
+  unless order.mergeSort == List.range body.length do throw (IO.userError "not a permutation")
+  let pair ← IO.ofExcept (checkProbePair (program rows) (program (order.filterMap (rows[·]?))))
+  return (certify ps pair).map (·.1)
+
+private def verdict : Except Refusal Bool → Verdict
+  | .ok false => .equal
+  | .ok true => .withPromise
+  | .error r => match r.why with
+    | .order => .order
+    | .memory _ => .memory
+    | .lost _ => .lost
+    | .throws => .throws
+    | .steps => .steps
+    | .scope _ | .exports _ | .work => .other
+
+public def main : IO Unit := do
+  let wrong ← IO.mkRef #[]
+  let check (name : String) (expected : Verdict) (body : List Stmt) (order : List Nat) (ps : List HostPromise := []) := do
+    let result ← result ps body order
+    let got := verdict result
+    -- For review: what a user reads.
+    if let .error r := result then IO.println s!"{name}: {r.explain fun id => s!"statement {id+1}"}\n"
+    unless got == expected do wrong.modify (·.push s!"{name}: {repr got} instead of {repr expected}")
+  let one := const "one" (.num 1)
+  let two := const "two" (.str "two")
+  let counter := Stmt.decl .let_ "calls" (.num 0)
+  let start := const "start" (host)
+  -- Stage 1: run both orders to the end and compare memory and fuel.
+  check "two literals" .equal [one, two] [1, 0]
+  check "unchanged order" .equal [one, two] [0, 1]
+  check "reversed literals" .equal [one, two, const "three" .null, const "four" (.bool true)] [3, 2, 1, 0]
+  check "same final value" .equal [counter, set "calls" (.num 1), set "calls" (.num 2), set "calls" (.num 1)] [0, 2, 1, 3]
+  check "last write differs" .memory [counter, set "calls" (.num 1), set "calls" (.num 2)] [0, 2, 1]
+  check "read before the write" .memory [counter, set "calls" (.num 1), const "seen" (.var "calls")] [0, 2, 1]
+  -- Stage 2: every statement the interpreter follows, by its effect alone.
+  let box := const "box" (record 1)
+  let count := const "count" (arrow [] [set "calls" (.binary .add (.var "calls") (.num 1)), .ret (.num 7)])
+  let twice := const "twice" (arrow ["x"] [.ret (.binary .add (.var "x") (.var "x"))])
+  let cls := Stmt.decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
+    [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)])
+  check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
+  check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
+  check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]
+  check "count read between" .memory [counter, count, const "a" (call "count"), const "seen" (.var "calls")] [0, 1, 3, 2]
+  check "property read beside a literal" .equal [box, const "seen" (read "box"), one] [2, 0, 1]
+  check "property written first" .memory [box, put "box" (.num 2), const "seen" (read "box")] [0, 2, 1]
+  check "unreachable statements" .equal [one, .throw (.str "stop"), two, box] [0, 1, 3, 2]
+  check "moves before a throw" .equal [one, two, box, .throw (.str "stop")] [2, 1, 0, 3]
+  -- Startup leaves `two` uninitialized in one order only.
+  check "ahead of a throw" .memory [one, .throw (.str "stop"), two] [0, 2, 1]
+  check "different throws" .throws [.throw (.str "a"), .throw (.str "b")] [1, 0]
+  -- Stage 3: synchronize at every statement that neither order can follow.
+  check "after the host" .equal [start, one, two] [0, 2, 1]
+  check "between host calls" .equal [one, two, start, box, twice, const "again" (host), cls, const "last" (.arr [])]
+    [1, 0, 2, 4, 3, 5, 7, 6]
+  check "local calls after the host" .equal [counter, count, start, const "a" (call "count"), one] [0, 1, 2, 4, 3]
+  check "two host calls" .order [start, const "again" (host)] [1, 0]
+  check "ahead of the host" .memory [start, one] [1, 0]
+  check "exchanged across the host" .memory [one, start, two] [2, 1, 0]
+  -- A refusal names the statement that moved, the one it cannot pass, and where memory differs.
+  match ← result [] [start, two, one] [1, 0, 2] with
+  | .error r =>
+    let stopped (s : Option Stop) := s.any fun s => s.id == 0 && s.obstacle matches .unknown _
+    unless r.onlyLeft == [] && r.onlyRight == [1] && stopped r.left && stopped r.right && r.name == some "two" do
+      wrong.modify (·.push "refusal names other statements")
+  | .ok _ => wrong.modify (·.push "refusal expected")
+  -- The host sees equal memory, so both orders may differ before it.
+  let shared := Stmt.decl .var "shared" (.num 1)
+  let look := const "start" (host [arrow [] [.ret (.var "shared")]])
+  check "different work before the host" .equal [shared, set "shared" (.num 2), set "shared" (.num 3), set "shared" (.num 2), look]
+    [0, 2, 3, 1, 4]
+  check "different memory at the host" .memory [shared, set "shared" (.num 2), look] [0, 2, 1]
+  -- A declaration already holds undefined, so this write changes nothing.
+  let reset := Stmt.decl .var "later" .undef
+  check "write without effect" .equal [start, reset] [1, 0]
+  check "write without effect after its use" .memory [reset, start, set "later" (.num 1)] [2, 1, 0]
+  check "write the host may see" .memory [const "start" (host [arrow [] [set "later" (.num 1)]]), reset] [1, 0]
+  -- The moved statement changes nothing, but needs more fuel than reaching the host.
+  let idle := run ((List.range 20).foldl (fun e _ => .binary .add (.num 1) e) (.num 1))
+  check "longer before the host" .steps [start, idle] [1, 0]
+  check "longer beside a literal" .equal [start, idle, one] [0, 2, 1]
+  -- What the host can reach is no longer known, but its value can be passed on.
+  let leak := const "start" (host [.var "box", arrow [] [set "shared" (.num 3)]])
+  let after (rows : List Stmt) := [box, shared, leak] ++ rows
+  check "copy of an unknown value" .equal (after [const "copy" (.var "shared"), one]) [0, 1, 2, 4, 3]
+  check "copies in both orders" .equal (after [const "copy" (.var "shared"), const "kept" (.obj [.init (.str "v") (.var "shared")]),
+    const "again" (.var "copy")]) [0, 1, 2, 4, 3, 5]
+  check "unknown value overwritten" .memory (after [const "copy" (.var "shared"), set "shared" (.num 5)]) [0, 1, 2, 4, 3]
+  check "object the host kept" .memory (after [const "seen" (read "box"), one]) [0, 1, 2, 4, 3]
+  check "moved copy across a second call" .memory (after [const "copy" (.var "shared"), const "again" (host)]) [0, 1, 2, 4, 3]
+  -- A second unknown statement cannot reach local state either.
+  check "local calls after two host calls" .equal
+    [counter, count, start, const "again" (host), const "a" (call "count"), one] [0, 1, 2, 3, 5, 4]
+  -- The host keeps `box`, so it can reach whatever is stored there later.
+  let store := run (.assign (.member (.var "box") (.str "v")) (.var "inner"))
+  let inner := const "inner" (record 1)
+  let seen := const "seen" (read "inner")
+  check "object stored in an escaped object" .memory
+    (after [inner, store, const "again" (host), seen, one]) [0, 1, 2, 3, 4, 5, 7, 6]
+  check "local object beside an escaped one" .equal
+    (after [inner, const "again" (host), seen, one]) [0, 1, 2, 3, 4, 6, 5]
+  -- Exact host answers hold until the first unknown statement.
+  let min := const "min" (.get (.prim (.globalRef "Math") []) (.str "min"))
+  check "promised read" .withPromise [min, one] [1, 0] [.ecmascript]
+  check "read without a promise" .memory [min, one] [1, 0]
+  check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
+  -- Shapes from real refusals, with invented names. Most need a later stage.
+  -- The enum needs a promise that `Object.prototype` has no `On`.
+  let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
+  let enum := const "Mode" (.call (arrow ["e"] [run (.assign (.member (.var "e") (.str "On")) (.str "on")), .ret (.var "e")]) [.obj []])
+  check "enum initializer" .memory [one, enum] [1, 0] [.ecmascript]
+  check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
+  check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
+  check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]
+  unless (← wrong.get).isEmpty do throw (IO.userError ("\n".intercalate (← wrong.get).toList))

@@ -12,12 +12,5 @@
     "units": [3],
     "importOrder": [],
     "imports": { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs"] }
-  },
-  {
-    "source": "entry.mjs",
-    "target": "limit.mjs",
-    "units": [8],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs", "limit.mjs"] }
   }
 ]

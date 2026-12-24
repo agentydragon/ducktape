@@ -12,7 +12,7 @@ async function ordered(entry, config = "config.yaml") {
 // Grouping c with a moves it before b. Both layouts keep b in its own module.
 function refuseGrouping(entry, config = "grouped.yaml") {
   const { verdict } = runSpec("proxy_constructor", { entry, ecmascript: true, config, expected: 1 });
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 }
 
 for (const [entry, kind] of [

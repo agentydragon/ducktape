@@ -77,7 +77,6 @@ test("move a generator function expression with the constant it reads", () => {
     movedLeaf
   );
   const verdict = previewAfterRefusal([entry, operation, out], {
-    level: "all-outcomes",
     reason: "resuming a generator requires suspension semantics",
   });
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
@@ -104,39 +103,11 @@ for (const [kind, declaration, first, b] of [
     refuse(
       `${prologue} const a = 1; log.push("effect"); ${declaration} export { log, b };`,
       [0, 1, 2, 3, 5],
-      /cannot exchange units 4 and 5; unit 5 may throw ahead of units it follows/,
+      /statement 4 of entry\.mjs and statement 5 of entry\.mjs \(`b`\) may change places/,
       movedLeaf
     );
   });
 }
-
-test("an exchange refusal names each unit's module and schedule position, and the module orders", () => {
-  refuse(
-    `${prologue} const a = 1; log.push("effect"); const b = new C(a); export { log, b };`,
-    [0, 1, 2, 3, 5],
-    new RegExp(
-      String.raw`unit 5 may throw ahead of units it follows in the source, including unit 4 \(` +
-        String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
-        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`moved\.mjs\` at 4; ` +
-        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`moved\.mjs\`, \`entry\.mjs\`\]\)`
-    ),
-    movedLeaf
-  );
-});
-
-test("the throwing initializer crosses a different unit from the failed exact exchange", () => {
-  const source = `Object.freeze({});
-    var box = Object.freeze({ n: 4 });
-    var spare = { flag: false };
-    var check = "name" in Error ? Error : null;
-    export const result = check ? box.n : 0;`;
-  const { scheduleFailure } = refuseMove(source, [2, 3], movedLeaf).refusal;
-  assert.match(scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
-  assert.equal(scheduleFailure.pivotUnit, 3);
-  assert.match(scheduleFailure.obligation, /unit 3 may throw ahead.*including unit 1/);
-  const crossed = scheduleFailure.namedUnits.find(({ id }) => id === 1);
-  assert.equal(source.slice(...crossed.source.range), "box = Object.freeze({ n: 4 })");
-});
 
 test("refuse an effect moved ahead of a retained declaration's effect", () => {
   const source = `
@@ -147,7 +118,8 @@ test("refuse an effect moved ahead of a retained declaration's effect", () => {
     export { b, c };
   `;
   const { entry, operation, out } = stageMove(source, [2], movedReadingEntry);
-  assert.match(strictRefusal([entry, operation, out]).reason, /cannot exchange units/);
+  const refused = strictRefusal([entry, operation, out]);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
   assert.deepEqual(observeModule(entry), { output: "", exports: { b: [null], c: 2, last: 2 } });
 });
 

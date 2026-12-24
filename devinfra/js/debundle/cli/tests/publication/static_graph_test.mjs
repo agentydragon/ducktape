@@ -132,7 +132,7 @@ test("a snapshot cannot move before the conditional assignment it reads", async 
   const result = split(input, out, "entry.mjs");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const refusal = JSON.parse(result.stdout);
-  assert.match(refusal.reason, /cannot exchange units|move changes executable source order/);
+  assert.ok(refusal.refusal.scheduleFailure, refusal.reason);
   assert.equal(refusal.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

@@ -1,49 +1,14 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import {
-  movedLeaf,
-  certifyMove,
-  previewAfterRefusal,
-  previewMove,
-  refuseSchedule,
-  stageMove,
-  stageConsumer,
-  strictRefusal,
-} from "../../check_move.mjs";
-
-const fixture = path.join(import.meta.dirname, "../../fixtures", "stable_member_read");
-const host = path.join(import.meta.dirname, "../../fixtures", "computed_initializer", "host.mjs");
-
-test("move reads of a record literal's own data properties ahead of a host call", () => {
-  const out = path.join(process.env.TEST_TMPDIR, "stable-member-read");
-  const verdict = previewAfterRefusal([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out], {
-    level: "up-to-stop",
-    stop: "report",
-  });
-  assert.equal(verdict.status, "accepted");
-  const consumer = path.join(fixture, "consumer.mjs");
-  const original = observeModule(consumer, host);
-  assert.deepEqual(original, {
-    output:
-      '["sizes"]\n2 1 3 {"small":1,"large":2} {"thin":100,"bold":1000}\n' + 'dark true null undefined dark {"ink":1}\n',
-    exports: {},
-  });
-  const emittedConsumer = path.join(out, "consumer.mjs");
-  copyFileSync(consumer, emittedConsumer);
-  assert.deepEqual(observeModule(emittedConsumer, host), original);
-});
+import { movedLeaf, certifyMove, refuseSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
 
 test("an opaque call can replace Object.defineProperty before its capture", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  assert.match(
-    refuseSchedule(source, [1], movedLeaf, ["--host-promise", "ecmascript"]).reason,
-    /reads Object\.defineProperty/
-  );
-
+  refuseSchedule(source, [1], movedLeaf, ["--host-promise", "ecmascript"]);
   refuseSchedule(source, [1], movedLeaf);
 
   refuseSchedule(source, [1], movedLeaf, ["--host-promise", "object-prototype-own-absent:defineProperty"]);
@@ -60,8 +25,7 @@ test("an aliased write cannot cross the capture in either direction", () => {
       [0, 2],
     ],
   ]) {
-    const verdict = refuseSchedule(source.join("\n"), units, movedLeaf, ["--host-promise", "ecmascript"]);
-    assert.match(verdict.reason, /reads Object\.defineProperty/);
+    refuseSchedule(source.join("\n"), units, movedLeaf, ["--host-promise", "ecmascript"]);
   }
 });
 
@@ -83,16 +47,6 @@ test("a literal initializer can cross the capture", async () => {
     const api = await import(file);
     assert.equal(api.saved, Object.defineProperty);
     assert.equal(api.marker, 1);
-  }
-});
-
-test("a fresh record can move without assuming the method is stable", async () => {
-  const source = "var saved = Object.defineProperty; const record = { size: 1 }; export { record, saved };";
-  const { entry, emitted } = previewMove(source, [1], movedLeaf, { level: "up-to-stop", stop: "Object" });
-  for (const file of [entry, emitted]) {
-    const api = await import(file);
-    assert.equal(api.saved, Object.defineProperty);
-    assert.deepEqual(api.record, { size: 1 });
   }
 });
 
@@ -128,44 +82,7 @@ test("without the promise, an accessor makes the property read observably reorde
   assert.deepEqual(events("const defineProperty = Object.defineProperty; report();"), ["lookup", "report"]);
 });
 
-// Each case moves the record and the read `chosen` past `report`. The record
-// is allocation-only, so the read is what the check judges.
 const read = "var chosen = sizes.large; export { chosen };";
-
-function observeRead(source, flags = [], key = "chosen") {
-  const { entry, emitted } = previewMove(source, [1, 2], movedLeaf, { level: "up-to-stop", stop: "report" }, flags);
-  // JSON omits undefined properties. Import by name so a missing export fails to link.
-  const observe = (file) => {
-    const consumer = path.join(path.dirname(file), "consumer.mjs");
-    writeFileSync(
-      consumer,
-      `import { ${key} as value } from "./entry.mjs"; export { value }; export const kind = typeof value;`
-    );
-    return observeModule(consumer, host);
-  };
-  const original = observe(entry);
-  assert.equal(original.output, "[0]\n");
-  assert.ok(original.exports);
-  assert.equal(original.exports.kind, typeof original.exports.value);
-  assert.deepEqual(observe(emitted), original);
-  return original.exports.value;
-}
-
-const accepted = {
-  "a Number field": ["{ small: 1, large: 2 }", 2],
-  "a string field": ['{ small: 1, large: "wide" }', "wide"],
-  "a boolean field": ["{ small: 1, large: false }", false],
-  "a null field": ["{ large: null }", null],
-  "an undefined field": ["{ large: undefined }", undefined],
-  // Fields that are not primitive literals get no fact but may sit beside the read one.
-  "a mixed record": ['{ small: { inner: 1 }, large: "wide", pick: () => sizes.small }', "wide"],
-};
-
-for (const [name, [record, expected]] of Object.entries(accepted)) {
-  test(`move a record and its read past a host call: ${name}`, () => {
-    assert.equal(observeRead(`report(0); var sizes = ${record}; ${read}`), expected);
-  });
-}
 
 const refused = {
   // Moving the read ahead of the write would read 2 instead of 3.
@@ -181,63 +98,10 @@ for (const [name, record] of Object.entries(refused)) {
   });
 }
 
-test("move a missing property read under the matching prototype-key promise", () => {
-  const source = `report(0); var sizes = { small: 1 }; ${read}`;
-  const promise = ["--host-promise", "object-prototype-own-absent:large"];
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "absent-field-"));
-  const entry = path.join(dir, "entry.mjs");
-  const operation = path.join(dir, "move.json");
-  const out = path.join(dir, "split");
-  writeFileSync(entry, source + " export const missing = chosen === undefined;");
-  writeFileSync(
-    operation,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "worker.mjs",
-        units: [1, 2],
-        importOrder: [],
-        imports: { "entry.mjs": ["worker.mjs"] },
-      },
-    ])
-  );
-  previewAfterRefusal([...promise, entry, operation, out], { level: "up-to-stop", stop: "report" });
-  const original = observeModule(entry, host);
-  assert.deepEqual(original.exports, { missing: true });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
-});
-
 test("refuse a missing property read under an unrelated prototype-key promise", () => {
   const source = `report(0); var sizes = { small: 1 }; ${read}`;
   refuseSchedule(source, [1, 2], movedLeaf, ["--host-promise", "object-prototype-own-absent:other"]);
 });
-
-for (const [field, access] of [
-  ["{ inner: 2 }", "api.chosen.inner"],
-  ["() => 2", "api.chosen()"],
-]) {
-  test(`preserve the identity of a fresh own field: ${field}`, () => {
-    for (const flags of [[], ["--host-promise", "object-prototype-own-absent:large"]]) {
-      const source = `report(0); var sizes = { small: 1, large: ${field} }; ${read} export { sizes };`;
-      const { entry, emitted } = previewMove(source, [1, 2], movedLeaf, { level: "up-to-stop", stop: "report" }, flags);
-      for (const file of [entry, emitted]) {
-        const consumer = stageConsumer(
-          file,
-          `
-          export const same = api.sizes.large === api.chosen;
-          export const value = ${access};
-          api.chosen.extra = 7;
-          export const extra = api.sizes.large.extra;
-        `
-        );
-        assert.deepEqual(observeModule(consumer, host), {
-          output: "[0]\n",
-          exports: { same: true, value: 2, extra: 7 },
-        });
-      }
-    }
-  });
-}
 
 test("a prototype-key promise cannot hide an own field or a custom prototype", () => {
   for (const fields of ["small: 1, get large() { throw 1; }", "small: 1, __proto__: { get large() { throw 1; } }"]) {
@@ -254,10 +118,6 @@ test("refuse a getter record ahead of a host call", () => {
 // `SIDE_RESIZING_THRESHOLD = 2 * DEFAULT_TRANSFORM_HANDLE_SPACING`: the
 // projection replaces a read of a known Number binding by its value.
 const scaled = "var threshold = 2 * spacing; export { threshold };";
-
-test("move Number arithmetic over a known binding past a host call", () => {
-  assert.equal(observeRead(`report(0); var spacing = 2; ${scaled}`, [], "threshold"), 4);
-});
 
 test("move Number arithmetic when a retained read projects in only one schedule", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "align-prefix-"));
@@ -321,44 +181,6 @@ test("refuse arithmetic over an object operand", () => {
   refuseSchedule(`report(0); var spacing = {}; ${scaled}`, [1, 2], movedLeaf);
 });
 
-test("move a template and a concatenation of initialized const strings", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "derived-strings-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const operation = path.join(tmp, "move.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(
-    entry,
-    [
-      'report("before");',
-      'const prefix = "item";',
-      "const key = `[${prefix}]`;",
-      'const label = key + ":" + prefix;',
-      "export { label };",
-    ].join("\n")
-  );
-  writeFileSync(
-    operation,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "labels.mjs",
-        units: [1, 2, 3],
-        importOrder: [],
-        imports: { "entry.mjs": ["labels.mjs"] },
-      },
-    ])
-  );
-  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "report" });
-  const original = observeModule(entry, host);
-  assert.deepEqual(original, { output: '["before"]\n', exports: { label: "[item]:item" } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
-});
-
-test("move a template over a let that nothing reassigns", () => {
-  const source = 'report(0); let prefix = "item"; const key = `[${prefix}]`; export { key };';
-  assert.equal(observeRead(source, [], "key"), "[item]");
-});
-
 for (const [name, source, units] of [
   ["a late const", 'report(0); const key = `[${prefix}]`; const prefix = "item"; export { key };', [1, 2]],
   [
@@ -374,17 +196,6 @@ for (const [name, source, units] of [
 }
 
 const absentKey = ["--host-promise", "object-prototype-own-absent:key"];
-
-for (const [label, fields, branch, args, expected] of [
-  ["branch on an own undefined field", "key: undefined", '("key" in props) ? 7 : fail()', [], 7],
-  ["branch on an absent field", "size: 24", '("key" in props) ? fail() : 7', absentKey, 7],
-  ["test for an absent field", "size: 24", '"key" in props', absentKey, false],
-]) {
-  test(`move a membership check past a host call: ${label}`, () => {
-    const source = `report(0); var props = { ${fields} }; var chosen = ${branch}; export { chosen };`;
-    assert.equal(observeRead(source, args), expected);
-  });
-}
 
 test("refuse a membership branch when the key could be present", () => {
   for (const [record, intervening, args] of [

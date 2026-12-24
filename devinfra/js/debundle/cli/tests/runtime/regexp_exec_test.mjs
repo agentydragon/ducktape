@@ -44,7 +44,7 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
     return;
   }
   assert.equal(verdict.mode, "certified-startup");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "matcher.mjs", "provider.mjs"]);

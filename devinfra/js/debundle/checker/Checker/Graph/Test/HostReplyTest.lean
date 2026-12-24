@@ -48,13 +48,8 @@ private def checkSite {p : Program} (link : CheckedLink p World.probe []) : IO U
       (branch.stmt matches .ite _ _ _) do
     throw (IO.userError "expected a nullary initializer followed by the reply branch")
 
-private def checkReply {p q : Program} (schedule : SameScheduleFrom 2 p q)
-    (mutant : Program) (answer : Option Bool) : IO Unit := do
+private def checkReply (p q mutant : Program) (answer : Option Bool) : IO Unit := do
   let world := replyWorld answer
-  have _before : beforeJobs world [] 24 p = beforeJobs world [] 24 q :=
-    schedule.before world [] (by decide)
-  have _sameMachine : Machine.runProgram world [] 24 p = Machine.runProgram world [] 24 q :=
-    schedule.run world [] (by decide)
   let some [("result", result)] := exports world p
     | throw (IO.userError "missing source result export")
   let expected := match answer with
@@ -87,28 +82,15 @@ def test : IO Unit := do
     ("function unused() { return 0; } export const result = oracle(); " ++
       "if (result) throw 'normal reply'; else throw 'false reply';")
   let op : Operation := .move ⟨graph.entry, "worker.mjs", [0], .exact []⟩
-  match accepted : graph.apply op [] with
-  | .error why => throw (IO.userError why.reason)
-  | .ok moved =>
-    match moved.layout.proof with
-    | .ordered saved =>
-      let some ⟨ev⟩ := saved.machine | throw (IO.userError "missing ordered machine evidence")
-      have log := applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted
-      have evidence : OrderedMachine.Evidence graph.installed moved.layout.installed := by
-        rw [← (GraphState.applyAll_context log).1]
-        exact ev
-      let pair : CheckedProbePair graph.installed moved.layout.installed :=
-        ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept moved.layout.link⟩
-      checkSite pair.before
-      checkSite pair.after
-      have schedule := evidence.schedule pair 2 (.inl (by decide))
-      let mutant := changedFalseBranch moved.layout.installed
-      for answer in [some true, some false, none] do
-        checkReply schedule mutant answer
-      for allowExchange in [false, true] do
-        if (checkMoveSchedule [] graph.installed mutant allowExchange).isOk then
-          throw (IO.userError "the checker accepted a changed false-reply branch")
-    | _ => throw (IO.userError "the graph move did not establish ordered links")
+  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  checkSite graph.originalLink
+  checkSite moved.layout.link
+  let mutant := changedFalseBranch moved.layout.installed
+  for answer in [some true, some false, none] do
+    checkReply graph.installed moved.layout.installed mutant answer
+  let changed ← IO.ofExcept (checkProbePair graph.installed mutant)
+  if (Relational.certify [] changed).isOk then
+    throw (IO.userError "the checker accepted a changed false-reply branch")
 
 end Debundle.Checker
 

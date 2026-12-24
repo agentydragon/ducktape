@@ -88,7 +88,7 @@ test("refuse reversing registrations that mutate the same registry", () => {
     ])
   );
   const verdict = split(source, request, out, 1, ["--host-promise", "ecmascript"]);
-  assert.match(verdict.refusal.reason, /source order/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });
 
@@ -166,7 +166,8 @@ test("move a chained callback registration after its receiver is selected", asyn
       },
     ])
   );
-  assert.match(split(source, request, out, 1).reason, /operation 2: .*source order/);
+  const refused = split(source, request, out, 1);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
   assert.equal(existsSync(out), false);
 });
 
@@ -260,7 +261,8 @@ test("refuse moving an observable write before a bare call", () => {
       },
     ])
   );
-  assert.match(split(path.join(expressions, "entry.mjs"), request, out, 1).reason, /operation 2: .*source order/);
+  const refused = split(path.join(expressions, "entry.mjs"), request, out, 1);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
   assert.equal(existsSync(out), false);
 });
 

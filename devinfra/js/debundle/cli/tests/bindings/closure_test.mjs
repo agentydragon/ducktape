@@ -6,14 +6,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import {
-  movedLeaf,
-  movedReadingEntry,
-  certify,
-  previewAfterRefusal,
-  stageMove,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { movedLeaf, movedReadingEntry, certify, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const pairLeaf = { target: "pair.mjs", importOrder: [], imports: { "entry.mjs": ["pair.mjs"] } };
 
@@ -161,28 +154,10 @@ test("move an initializer across a deferred closure only when it runs after init
 
 const crossedCapture = path.join(import.meta.dirname, "../../fixtures", "crossed_capture");
 
-test("advance a var initializer past a deferred reader and independent startup effects", () => {
-  const source = path.join(crossedCapture, "entry.mjs");
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
-  previewAfterRefusal([source, path.join(crossedCapture, "operations.json"), out], {
-    stop: "console",
-    level: "up-to-stop",
-  });
-  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
-  assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
-
-  const consumer = path.join(crossedCapture, "consumer.mjs");
-  const emittedConsumer = path.join(out, "consumer.mjs");
-  copyFileSync(consumer, emittedConsumer);
-  const original = observeModule(consumer);
-  assert.deepEqual(original, { output: "before\nbetween\n10 3 helper observer\n", exports: {} });
-  assert.deepEqual(observeModule(emittedConsumer), original);
-});
-
 for (const interaction of ["observer(4);", "register(observer);"]) {
   test(`refuse to advance the captured var across ${interaction}`, () => {
     const source = readFileSync(path.join(crossedCapture, "entry.mjs"), "utf8");
-    rejectMove(source.replace('console.log("between");', interaction), [4], /moved region/, movedLeaf);
+    rejectMove(source.replace('console.log("between");', interaction), [4], /may move past statement 0/, movedLeaf);
   });
 }
 
@@ -196,34 +171,9 @@ console.log(alias === observer, alias(5));
 export { alias, helper };`;
 }
 
-test("advance a var initializer past a deferred reader and its immediate alias", () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-alias-"));
-  const source = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operation.json");
-  const out = path.join(root, "out");
-  writeFileSync(source, crossedAliasProgram('console.log("between");'));
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "helper.mjs",
-        units: [4],
-        importOrder: [],
-        imports: { "entry.mjs": ["helper.mjs"] },
-      },
-    ])
-  );
-
-  previewAfterRefusal([source, operations, out], { stop: "console", level: "up-to-stop" });
-  const original = observeModule(source);
-  assert.equal(original.output, "before\nbetween\ntrue 10\n");
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
-});
-
 for (const interaction of ["alias(4);", "register(alias);"]) {
   test(`refuse to advance the captured var across ${interaction}`, () => {
-    rejectMove(crossedAliasProgram(interaction), [4], /moved region/, movedLeaf);
+    rejectMove(crossedAliasProgram(interaction), [4], /may move past statement 0/, movedLeaf);
   });
 }
 
@@ -267,7 +217,7 @@ test("refuse to move a function away from a retained constant it reads", () => {
     "const scale = 3; function total(x) { return x * scale; } export { total };",
     "const scale = 3; const total = (x) => x * scale; export { total };",
   ]) {
-    rejectMove(input, [1], /entry exports do not resolve to the same live cells/, movedReadingEntry);
+    rejectMove(input, [1], /entry exports resolve to different linked cells/, movedReadingEntry);
   }
 });
 
@@ -284,7 +234,7 @@ test("keep arrow initialization ordered for an earlier reader even when the sour
   rejectMove(
     "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
-    /changes executable source order/,
+    /may move past statement 1/,
     movedLeaf
   );
 });
@@ -293,7 +243,7 @@ test("refuse to move an initializer ahead of a crossed callback invocation", () 
   rejectMove(
     "const reader = () => value; const result = reader(); const value = 6; export { reader, result, value };",
     [2],
-    /moved region|may not complete ahead|TDZ/,
+    /gives `result` a different content|may move past statement 1/,
     movedLeaf
   );
 });
@@ -302,7 +252,7 @@ test("refuse to move an initializer ahead of handing its deferred closure to a h
   rejectMove(
     "const reader = () => value; opaqueHost(reader); const value = 6; export { reader, value };",
     [2],
-    /moved region|may not complete ahead|TDZ/,
+    /gives `result` a different content|may move past statement 1/,
     movedLeaf
   );
 });

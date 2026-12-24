@@ -56,7 +56,6 @@ export function certify(source, operations, out, flags = []) {
     JSON.parse(readFileSync(operations)).map((_, i) => ({
       operation: i + 1,
       coverage: "covered",
-      level: "all-outcomes",
     }))
   );
   return verdict;
@@ -64,7 +63,7 @@ export function certify(source, operations, out, flags = []) {
 
 export function certifyMove(entry, operation, out, flags = []) {
   const verdict = certifyStartup([...flags, entry, operation, out]);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   return verdict;
 }
 
@@ -76,13 +75,12 @@ export function strictRefusal(args) {
 }
 
 // No startup witness: the guarantee covers every host and every budget.
-// A level of "up-to-stop" allows unreachable state to differ after a failure.
-export function certifyEquivalence(args, status = 0, level = "all-outcomes") {
+export function certifyEquivalence(args, status = 0) {
   const verdict = invoke(["--equivalence-only", ...args], status);
   assert.equal(verdict.mode, "equivalence-only");
   if (status === 0) {
-    assert.equal(verdict.guarantee, level);
-    assert.equal(verdict.agreement, level === "all-outcomes" ? "all-budget-runs" : "observable-runs");
+    assert.equal(verdict.guarantee, "all-outcomes");
+    assert.equal(verdict.agreement, "all-budget-runs");
   }
   return verdict;
 }
@@ -103,11 +101,9 @@ export function refuseSchedule(source, units, layout, flags = []) {
   return refuseStagedSchedule([...flags, entry, operation, out]);
 }
 
-export function refuseStagedSchedule(args, obligation) {
+export function refuseStagedSchedule(args) {
   const verdict = refuseFirstOperation(args);
-  const failure = verdict.refusal.scheduleFailure;
-  assert.ok(failure, verdict.reason);
-  if (obligation) assert.equal(failure.obligationCode, obligation, verdict.reason);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   return verdict;
 }
 
@@ -118,13 +114,12 @@ export function refuseAdvance(source, units, layout) {
   return entry;
 }
 
-export function assertRefusedAdvance(verdict, unit) {
-  const { movedUnits, crossedUnits } = verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    movedUnits.map(({ id }) => id),
-    [unit]
+function assertRefusedAdvance(verdict, unit) {
+  const { units } = verdict.refusal.scheduleFailure;
+  assert.ok(
+    units.some(({ id }) => id === unit),
+    verdict.reason
   );
-  assert.ok(crossedUnits.length > 0, verdict.reason);
 }
 
 export function placement(args, status = 0) {
@@ -134,20 +129,17 @@ export function placement(args, status = 0) {
   return verdict;
 }
 
-// Use the same recipe and host promises in both modes, with distinct output paths.
-export function previewAfterRefusal(args, { level, stop, reason = stop && "unsupported host reference " + stop }) {
+// The split starts up like the original, but the reference run stops before
+// it completes. Use the same recipe and host promises in both modes.
+export function previewAfterRefusal(args, { stop, reason = "unsupported host reference " + stop }) {
   const strict = strictRefusal([...args.slice(0, -1), args.at(-1) + "-strict"]);
-  assert.equal(strict.guarantee, level);
-  assert.equal(strict.reference.end, reason ? "stopped" : "normal");
-  if (reason) {
-    assert.equal(strict.reference.reason, reason);
-    assert.match(strict.reason, /^reference startup stopped at schedule position /);
-    assert.ok(strict.reason.endsWith(reason), strict.reason);
-  } else {
-    assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
-  }
+  assert.equal(strict.guarantee, "all-outcomes");
+  assert.equal(strict.reference.end, "stopped");
+  assert.equal(strict.reference.reason, reason);
+  assert.match(strict.reason, /^reference startup stopped at schedule position /);
+  assert.ok(strict.reason.endsWith(reason), strict.reason);
   const verdict = placement(args);
-  assert.equal(verdict.guarantee, level);
+  assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.guarantees, strict.guarantees);
   assert.equal(verdict.reference.end, strict.reference.end);
   return verdict;

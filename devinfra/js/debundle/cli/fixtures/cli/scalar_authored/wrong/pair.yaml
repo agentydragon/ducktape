@@ -1,6 +1,0 @@
-members:
-  - name: a
-    selector: { binding: { name: a, kind: variable_declarator } }
-  - name: b
-    selector: { binding: { name: b, kind: variable_declarator } }
-imports: []

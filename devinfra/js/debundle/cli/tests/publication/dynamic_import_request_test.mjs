@@ -46,7 +46,7 @@ test("move units out of an import-free module around a subclass that requests im
   const out = path.join(tmp, "vendor");
   const result = split("vendor.mjs", path.join(fixture, "vendor_operations.json"), out);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["base.mjs", "limit.mjs", "vendor.mjs"]);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["base.mjs", "vendor.mjs"]);
   serveSibling(out);
   const original = observe(fixture, "vendor.mjs");
   assert.equal(
@@ -62,28 +62,6 @@ test("move units out of an import-free module around a subclass that requests im
       "\n"
   );
   assert.equal(observe(out, "vendor.mjs"), original);
-});
-
-test("move a unit of a graph entry around its subclass that requests import() and calls super", () => {
-  const out = path.join(tmp, "entry");
-  const result = split("entry.mjs", path.join(fixture, "entry_operations.json"), out);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "size.mjs", "vendor.mjs"]);
-  serveSibling(out);
-  const original = observe(fixture, "entry.mjs");
-  assert.equal(
-    original,
-    "vendor derived base /static/x.js 3\nentry widget derived base 7\n" +
-      JSON.stringify({
-        name: "widget derived base",
-        parentName: "base",
-        marker: "sibling",
-        opened: "sibling",
-        size: 4,
-      }) +
-      "\n"
-  );
-  assert.equal(observe(out, "entry.mjs"), original);
 });
 
 test("move the subclass that requests import() and calls super into another directory", () => {

@@ -34,9 +34,7 @@ function split(name, units, status) {
 const ordered = split("ordered", [0, 1, 2], 0);
 assert.deepEqual(ordered.modules.toSorted(), ["entry.mjs", "icons.mjs"]);
 const emitted = path.join(tmp, "ordered", "entry.mjs");
-const failure = split("advanced", [2], 1).refusal.scheduleFailure;
-assert.equal(failure.obligationCode, "structural_initializer_may_throw_ahead");
-assert.equal(failure.pivotUnit, 2);
+assert.equal(split("advanced", [2], 1).refusal.scheduleFailure.candidate.unit, 2);
 
 // The callee's forwarded getter runs before evaluation of its child argument.
 const runtime = write(

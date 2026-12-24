@@ -206,6 +206,15 @@ test("a host promise before --repl applies to every trial and is listed", { time
     dereference: true,
   });
   const assumedEntry = path.join(assumedRoot, "assumed.mjs");
+  // Reading the global Math could run code that sees `start`, unless a promise rules that out.
+  writeFileSync(assumedEntry, "const angle = Math.PI / 12; const start = 5; export { start, angle };");
+  const layout = path.join(assumedRoot, "assumed.yaml");
+  writeFileSync(
+    layout,
+    readFileSync(layout, "utf8")
+      .replace("[angle, start]", "[start, angle]")
+      .replace("{ module: angle }, { module: start }", "{ module: start }, { module: angle }")
+  );
   for (const [flags, status, promises] of [
     [[], "rejected", undefined],
     [["--host-promise", "ecmascript"], "provisional", ["ecmascript"]],
@@ -221,7 +230,7 @@ test("a host promise before --repl applies to every trial and is listed", { time
         id: status,
         op: "try",
         snapshot: session.snapshot,
-        spec: path.join(assumedRoot, "assumed.yaml"),
+        spec: layout,
         modules: path.join(assumedRoot, "modules"),
         manifest,
         chunks: ["main=assumed.mjs"],

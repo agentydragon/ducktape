@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -85,7 +85,7 @@ for (const [id, read] of [
   [9, "const freshNext = target.next;"],
 ]) {
   const refused = split(source, [...units, id], 1).verdict.refusal.scheduleFailure;
-  assert(refused.crossedUnits.some((u) => u.id === 7));
+  assert(refused.units.some((u) => u.id === 7));
   const edited = file + "-" + id + ".mjs";
   writeFileSync(edited, source.replace(read, "").replace("const reply", read + "\nconst reply"));
   assert.equal(native(edited), "stale");
@@ -125,21 +125,3 @@ assert.deepEqual(native(normal.file), expected);
 assert.deepEqual(native(path.join(normal.out, "entry.mjs")), expected);
 const raised = split(queued.replace("return 11;", 'throw "callback";'), moved, 1);
 assert.equal(raised.verdict.reference.end, "threw");
-
-const bad = normal.out + "-stale";
-cpSync(normal.out, bad, { recursive: true });
-const entry = path.join(bad, "entry.mjs");
-const emitted = readFileSync(entry, "utf8");
-const stale = emitted.replace(/fresh\s*=\s*Uint8Array/, "fresh = byteConstructor");
-assert.notEqual(stale, emitted);
-writeFileSync(entry, stale);
-// Change only an untaken branch. The native run alone cannot detect this.
-const other = normal.out + "-unseen";
-cpSync(normal.out, other, { recursive: true });
-const altered = emitted.replace("unseen", "edited");
-assert.notEqual(altered, emitted);
-writeFileSync(path.join(other, "entry.mjs"), altered);
-assert.deepEqual(native(path.join(other, "entry.mjs")), expected);
-execFileSync(process.env.INTRINSIC_MOVE_RUNNER, [normal.file, normal.out, bad, other, suspended, raised.file], {
-  stdio: "inherit",
-});

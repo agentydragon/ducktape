@@ -5,12 +5,5 @@
     "units": [0],
     "importOrder": [],
     "imports": { "entry.mjs": ["names.mjs"] }
-  },
-  {
-    "source": "entry.mjs",
-    "target": "empty.mjs",
-    "units": [3],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["names.mjs", "empty.mjs"] }
   }
 ]

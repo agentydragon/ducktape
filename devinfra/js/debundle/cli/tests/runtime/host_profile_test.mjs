@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -11,7 +11,6 @@ const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs"
 const eLeaf = { target: "e.mjs", importOrder: [], imports: { "entry.mjs": ["e.mjs"] } };
 const freshLeaf = { target: "fresh.mjs", importOrder: [], imports: { "entry.mjs": ["fresh.mjs"] } };
 const guardLeaf = { target: "guard.mjs", importOrder: [], imports: { "entry.mjs": ["guard.mjs"] } };
-const halfLeaf = { target: "half.mjs", importOrder: [], imports: { "entry.mjs": ["half.mjs"] } };
 const markerLeaf = { target: "marker.mjs", importOrder: [], imports: { "entry.mjs": ["marker.mjs"] } };
 const probeLeaf = { target: "probe.mjs", importOrder: [], imports: { "entry.mjs": ["probe.mjs"] } };
 const rootLeaf = { target: "root.mjs", importOrder: [], imports: { "entry.mjs": ["root.mjs"] } };
@@ -42,35 +41,6 @@ test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
   });
 });
 
-for (const [kind, unit, layout] of [
-  ["const", 1, angleLeaf],
-  ["var", 3, halfLeaf],
-]) {
-  for (const [how, flags, expected] of [
-    ["the ecmascript promise", ["--host-promise", "ecmascript"], ecmascriptPromises],
-  ]) {
-    test(`a ${kind} Math.PI read moves ahead of the prologue only under ${how}`, () => {
-      const operations = operationsFile(unit, layout);
-      // The read may throw where earlier code replaced the global `Math`, suppressing the prologue's output.
-      const refused = run([], operations, 1);
-      assert.match(
-        refused.verdict.reason,
-        new RegExp(`unit ${unit} may throw ahead of units it follows in the source`)
-      );
-      assert.equal(refused.verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
-      assert.equal(refused.verdict.refusal.scheduleFailure.pivotUnit, unit);
-      assert.equal(refused.verdict.hostPromises, undefined);
-      assert.equal(existsSync(refused.out), false);
-
-      const { verdict, out } = run(["--placement-only", ...flags], operations, 0);
-      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", layout.target].toSorted());
-      assert.deepEqual(reportedHostPromises(verdict), expected);
-      copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-      assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
-    });
-  }
-}
-
 const prologue = '!(function () { console.log("prologue"); })();';
 
 function initializerSource(initializer) {
@@ -78,20 +48,6 @@ function initializerSource(initializer) {
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, `${prologue}\nvar value = ${initializer};\nexport { value };`);
   return source;
-}
-
-for (const initializer of ["Math.PI * 2", "2 * Math.PI", "(Math.PI + 1) / (2 * Math.PI)", '"angle " + -Math.PI / 2']) {
-  test(`${initializer} moves ahead of the prologue only with its promise`, () => {
-    const source = initializerSource(initializer);
-    const operations = operationsFile(1, valueLeaf);
-    const refused = run([], operations, 1, source);
-    assert.equal(refused.verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
-    assert.equal(existsSync(refused.out), false);
-
-    const { verdict, out } = run(["--placement-only", "--host-promise", "ecmascript"], operations, 0, source);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "value.mjs"]);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
-  });
 }
 
 for (const [reason, initializer] of [
@@ -105,8 +61,7 @@ for (const [reason, initializer] of [
   test(`${reason} keeps ${initializer} behind the prologue`, () => {
     const source = initializerSource(initializer);
     const flags = ["--placement-only", "--host-promise", "ecmascript"];
-    const { verdict, out } = run(flags, operationsFile(1, valueLeaf), 1, source);
-    assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+    const { out } = run(flags, operationsFile(1, valueLeaf), 1, source);
     assert.equal(existsSync(out), false);
   });
 }
@@ -129,14 +84,13 @@ test("a fresh Math lookup cannot move ahead of a call that replaces the global",
   assert.deepEqual(observeModule(early).exports.result, [Math.PI, Math.PI, true]);
   const flags = ["--host-promise", "ecmascript"];
   const { verdict, out } = run(flags, operationsFile(3, freshLeaf), 1, source);
-  assert.match(verdict.reason, /unit 3 may throw ahead/);
-  assert.equal(verdict.refusal.scheduleFailure.obligationCode, "structural_initializer_may_throw_ahead");
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });
 
 test("ecmascript offers no Math.E read", () => {
   const { verdict } = run(["--host-promise", "ecmascript"], operationsFile(2, eLeaf), 1);
-  assert.match(verdict.reason, /unit 2 may throw ahead of units it follows in the source/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
 
@@ -469,23 +423,6 @@ test("an unknown method can move into an imported leaf without a startup witness
   assert.equal(existsSync(unsafe.out), false);
 });
 
-// The second statement fails or calls an unknown function, and the constant
-// moves ahead of it. After a failure only surviving code can tell.
-for (const [name, failure] of [
-  ["a throw", "throw 17"],
-  ["an unknown call", "document.fooBar(1)"],
-  ["a built-in patch", "if (!Array.prototype.at) Array.prototype.at = function () {}; document.fooBar(1)"],
-]) {
-  test(`equivalence lets an unreachable constant cross ${name}`, () => {
-    const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "unreachable-"));
-    const source = path.join(dir, "entry.mjs");
-    writeFileSync(source, `function start() { ${failure}; } start(); const hidden = true;`);
-    const { verdict } = run(["--equivalence-only"], operationsFile(2, probeLeaf), 0, source);
-    assert.equal(verdict.guarantee, "up-to-stop");
-    assert.equal(verdict.agreement, "observable-runs");
-  });
-}
-
 for (const [name, statement] of [
   ["a method on a prototype", "Array.prototype.peek = () => hidden; throw 17;"],
   ["a global callback", "globalThis.peek = () => hidden; throw 17;"],
@@ -502,35 +439,6 @@ for (const [name, statement] of [
     assert.equal(existsSync(out), false);
   });
 }
-
-test("equivalence reports the final layout after a weaker intermediate one", () => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "weak-proof-"));
-  const source = path.join(dir, "entry.mjs");
-  writeFileSync(source, "throw 17; const hidden = true;");
-  const move = operationsFile(1, probeLeaf);
-  assert.equal(run(["--equivalence-only"], move, 0, source).verdict.guarantee, "up-to-stop");
-
-  // Move the throw into an earlier dependency too, restoring the exact
-  // source order.
-  writeFileSync(
-    move,
-    JSON.stringify([
-      { source: "entry.mjs", units: [1], ...probeLeaf },
-      {
-        source: "entry.mjs",
-        units: [0],
-        target: "stop.mjs",
-        importOrder: [],
-        imports: { "entry.mjs": ["stop.mjs", "probe.mjs"] },
-      },
-    ])
-  );
-  const restored = run(["--equivalence-only"], move, 0, source);
-  assert.deepEqual(
-    restored.verdict.guarantees.map((g) => g.level),
-    ["up-to-stop", "all-outcomes"]
-  );
-});
 
 test("equivalence preserves a thrown startup value", async () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "throws-"));

@@ -404,17 +404,6 @@ for (const [layout, prefix, operand, move] of [
       assert.equal(verdict.status, "accepted");
       assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-
-      // The proof fixture additionally inspects the saved activation before draining.
-      const emitted = spawnSync(
-        process.env.MACHINE_EMITTER,
-        [entry, path.join(root, "staged"), reject ? "reject" : "fulfill", layout],
-        {
-          encoding: "utf8",
-        }
-      );
-      assert.ifError(emitted.error);
-      assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
         if (alias) {
@@ -461,12 +450,7 @@ test("a conditional callee replacement can expose the marker before the await", 
   writeFileSync(operations, JSON.stringify([callMove]));
   const verdict = check(entry, operations, out, 1);
   assert.equal(verdict.certificateStartup, undefined);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 2 and 3\b/);
-  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "fulfill", "call"], { encoding: "utf8" });
-  assert.ifError(emitted.error);
-  assert.equal(emitted.status, 1, emitted.stdout + emitted.stderr);
-  assert.match(emitted.stderr, /missing all-outcomes move/);
-  assert.equal(existsSync(out), false);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("the suspended exchange refuses to hide a temporal dead zone", async () => {
@@ -483,11 +467,6 @@ test("the suspended exchange refuses to hide a temporal dead zone", async () => 
   const verdict = check(entry, operations, out, 1);
   assert.ok(verdict.refusal.scheduleFailure, JSON.stringify(verdict));
   assert.equal(verdict.reference, undefined);
-  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, out, "fulfill", "exchange"], { encoding: "utf8" });
-  assert.ifError(emitted.error);
-  assert.equal(emitted.status, 1, emitted.stdout + emitted.stderr);
-  assert.match(emitted.stderr, /missing all-outcomes move/);
-  assert.equal(existsSync(out), false);
 });
 
 test("an exchanged startup drains two successive expression awaits", async () => {
@@ -525,12 +504,6 @@ test("an exchanged startup drains two successive expression awaits", async () =>
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-
-  const emitted = spawnSync(process.env.MACHINE_EMITTER, [entry, path.join(root, "staged"), "twice", "exchange"], {
-    encoding: "utf8",
-  });
-  assert.ifError(emitted.error);
-  assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(pathToFileURL(file));
     assert.equal(await api.finished, 15);

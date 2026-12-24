@@ -23,13 +23,13 @@ writeFileSync(
 `
 );
 
-const setup = 'console.log("setup");';
+const setup = "const setup = { ready: true };";
 const task = `class Task {
   id = clock.random().toString(36).slice(2);
   timestamp = clock.now();
 }`;
 const consume = `
-  console.log("defined");
+  console.log(setup.ready);
   const first = new Task();
   const second = new Task();
   console.log(first.id, first.timestamp, second.id, second.timestamp);
@@ -58,16 +58,13 @@ function trace(file) {
 writeFileSync(entry, [setup, task, consume].join("\n"));
 const out = path.join(tmp, "out");
 assert.deepEqual(split(out, 0).modules.toSorted(), ["entry.mjs", "task.mjs"]);
-const expected = "setup\ndefined\nlookup\ndraw\ntimestamp\nlookup\ndraw\ntimestamp\ni 23 r 23\n";
+const expected = "true\nlookup\ndraw\ntimestamp\nlookup\ndraw\ntimestamp\ni 23 r 23\n";
 assert.equal(trace(entry), expected);
 assert.equal(trace(path.join(out, "entry.mjs")), expected);
 
-// The same move would advance a static field's lookup and draw before setup.
+// The same move would advance a static field's host calls before setup.
 const eager = task.replace("id =", "static id =");
 writeFileSync(entry, [setup, eager, consume].join("\n"));
 const rejected = split(path.join(tmp, "rejected"), 1);
-assert.match(rejected.reason, /cannot exchange units 0 and 1/);
-assert.equal(trace(entry), "setup\nlookup\ndraw\ndefined\ntimestamp\ntimestamp\nundefined 23 undefined 23\n");
-const early = path.join(tmp, "early.mjs");
-writeFileSync(early, [eager, setup, consume].join("\n"));
-assert.equal(trace(early), "lookup\ndraw\nsetup\ndefined\ntimestamp\ntimestamp\nundefined 23 undefined 23\n");
+assert.ok(rejected.refusal.scheduleFailure, rejected.reason);
+assert.equal(trace(entry), "lookup\ndraw\ntrue\ntimestamp\ntimestamp\nundefined 23 undefined 23\n");

@@ -33,28 +33,6 @@ function split(source, units, flags, status) {
   return { dir, entry, out, verdict };
 }
 
-test("move a call of the native freeze method on a fresh record", () => {
-  const observe = [
-    'const field = Object.getOwnPropertyDescriptor(options, "enabled");',
-    "console.log(field.value, field.enumerable, field.writable, field.configurable, Object.isExtensible(options));",
-    "try { options.enabled = false; } catch (error) { console.log(error.name); }",
-    "try { options.extra = true; } catch (error) { console.log(error.name); }",
-    "export { options };",
-  ].join("\n");
-  const { entry, out, verdict } = split([prologue, initializer, observe].join("\n"), [1], native, 0);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "options.mjs"]);
-  assert.deepEqual(
-    verdict.hostPromises.map(({ id }) => id),
-    ["native-object-freeze"]
-  );
-  const before = observeModule(entry);
-  assert.deepEqual(before, {
-    output: "before\ntrue true false false false\nTypeError\nTypeError\n",
-    exports: { options: { enabled: true, mode: "basic" } },
-  });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
-});
-
 for (const flags of [[], ["--host-promise", "ecmascript"]]) {
   test(`a replaced freeze method can report the reordered call (${flags.at(-1) || "no promise"})`, () => {
     const { dir, entry } = split([prologue, initializer].join("\n"), [1], flags, 1);

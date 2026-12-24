@@ -264,10 +264,10 @@ async def test_operations_split_editor(
     """Exercise the files accepted by the equivalence gate."""
     proc = await asyncio.create_subprocess_exec(str(resolve(runfiles, os.environ["EQUIVALENT_SPLIT"])), "--browser")
     assert await proc.wait() == 0
-    report = json.loads((Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "verdict-112-251-assuming.json").read_text())
+    report = json.loads((Path(os.environ["TEST_UNDECLARED_OUTPUTS_DIR"]) / "verdict-112-0.json").read_text())
     assert report["status"] == "accepted", report
-    assert report["guarantee"] == "up-to-stop"
-    tree = Path(os.environ["TEST_TMPDIR"]) / "split-112-251-assuming"
+    assert report["guarantee"] == "all-outcomes"
+    tree = Path(os.environ["TEST_TMPDIR"]) / "split-112-0"
     replacements = {move["source"] for move in report["moves"]}
     targets = {move["target"] for move in report["moves"]}
     overlay = {name: tree / name for name in replacements | targets}

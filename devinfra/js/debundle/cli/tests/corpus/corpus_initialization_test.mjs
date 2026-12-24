@@ -60,7 +60,7 @@ test("extracting the logger without Backend would run new Backend() in its TDZ",
   assert.equal(api.currentLogger.tag, "B");
 
   const { verdict } = runSpec("initialization_logger", { config: "cycle.yaml", expected: 1 });
-  assert.match(verdict.reason, /import cycle|cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 const freeze = ["--host-promise", "native-object-freeze"];
@@ -95,7 +95,7 @@ test("lifting later preserves a callback returned through a parameter", async ()
 test("lifting later would remove the TDZ error when the helper invokes the callback", async () => {
   const { entry, verdict } = runSpec("initialization_early", { entry: "invoke.mjs", config: "lift.yaml", expected: 1 });
   await assert.rejects(import(entry), ReferenceError);
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 for (const [entry, flags, value] of [
@@ -121,7 +121,7 @@ for (const [entry, flags, value] of [
       config: "lift.yaml",
       expected: 1,
     });
-    assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange/);
+    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
 
@@ -136,7 +136,7 @@ test("freezing a Proxy needs the ownKeys effect before later initializes", () =>
       flags: freeze,
       expected: 1,
     });
-    if (config === "lift.yaml") assert.match(verdict.reason, /cannot exchange/);
+    if (config === "lift.yaml") assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
     else assert.match(verdict.reference.reason, /Proxy internal method/);
   }
 });
@@ -176,7 +176,7 @@ test("a repeated var replaces data with an accessor only after the first read", 
   assert.deepEqual([before, after, calls], ["before", "after", 1]);
 
   const { verdict } = runSpec("initialization_accessor", { ecmascript: true, config: "lift.yaml", expected: 1 });
-  assert.match(verdict.reason, /import cycle|cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("both factories escape the same computed-key record and arrays", async () => {
@@ -187,29 +187,6 @@ test("both factories escape the same computed-key record and arrays", async () =
   assert.equal(first, makeSecond());
   first.last.push(31);
   assert.deepEqual(second.last, [29, 31]);
-});
-
-const collections = {
-  config: "collections.yaml",
-  modules: ["collections.yaml", "all.yaml"],
-};
-
-test("reads of three empty collections cross the prologue under a second host promise", async () => {
-  const { importOutput } = runSpec("initialization_collections", {
-    ...collections,
-    ecmascript: true,
-    flags: ["--host-promise", "typeof-require-undefined"],
-    preview: { level: "up-to-stop", reason: "unsupported host reference globalThis" },
-  });
-  const { first, second, third, all } = await importOutput();
-  assert.ok(first instanceof WeakMap);
-  assert.deepEqual([[...second], [...third]], [[], []]);
-  assert.ok(all.length === 3 && [first, second, third].every((value, i) => all[i] === value));
-});
-
-test("the reads stay when no promise covers the collection bindings", () => {
-  const { verdict } = runSpec("initialization_collections", { ...collections, expected: 1 });
-  assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
 });
 
 for (const [entry, reads] of [

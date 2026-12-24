@@ -48,13 +48,7 @@ test("move units around pinned import() and import.meta units; the lazy module s
   const out = path.join(tmp, "split");
   const result = split(path.join(fixture, "operations.json"), out);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), [
-    "entry.mjs",
-    "limit.mjs",
-    "shared.mjs",
-    "state.mjs",
-    "table.mjs",
-  ]);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "shared.mjs", "state.mjs", "table.mjs"]);
   assert.equal(existsSync(path.join(out, "lazy.mjs")), false);
   // The deployment serves the lazy module beside the output, unchanged.
   copyFileSync(path.join(fixture, "lazy.mjs"), path.join(out, "lazy.mjs"));
@@ -88,7 +82,7 @@ test("move the lazy loader and the async function that awaits import() into anot
         target: "loaders/load.mjs",
         units: [4, 5],
         importOrder: [],
-        imports: { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs", "loaders/load.mjs", "limit.mjs"] },
+        imports: { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs", "loaders/load.mjs"] },
       },
     ])
   );
@@ -97,7 +91,6 @@ test("move the lazy loader and the async function that awaits import() into anot
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), [
     "entry.mjs",
-    "limit.mjs",
     "loaders/load.mjs",
     "shared.mjs",
     "state.mjs",

@@ -170,7 +170,7 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
   ]);
   assert.deepEqual(
     verdict.guarantees,
-    [2, 3].map((operation) => ({ operation, level: "all-outcomes", coverage: "covered" }))
+    [2, 3].map((operation) => ({ operation, coverage: "covered" }))
   );
 
   assert.deepEqual(verdict.checks, [

@@ -1,9 +1,0 @@
-[
-  {
-    "source": "tables.mjs",
-    "target": "sidebar.mjs",
-    "units": [1, 2, 3],
-    "importOrder": [],
-    "imports": { "tables.mjs": ["sidebar.mjs"], "entry.mjs": ["tables.mjs", "later.mjs"] }
-  }
-]

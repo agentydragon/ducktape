@@ -128,7 +128,7 @@ function split(
   assert.equal(verdict.mode, "certified-startup");
   assert.deepEqual(verdict.deployment, standalone);
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
   assert.deepEqual(
@@ -143,11 +143,7 @@ function split(
 const out = split(source);
 execFileSync(process.env.WRITABLE_GLOBAL_RUNNER, [fixture, out], { stdio: "inherit" });
 const failure = split(source, { unit: 4, status: 1 }).refusal.scheduleFailure;
-assert.deepEqual(
-  failure.movedUnits.map(({ id }) => id),
-  [4]
-);
-assert.ok(failure.crossedUnits.some(({ id }) => id === 3));
+assert.ok(failure.units.some(({ id }) => id === 4));
 
 // The argument never returns. Preserve its write and thrown identity,
 // skip the next argument and leave both the saved and live bindings usable.

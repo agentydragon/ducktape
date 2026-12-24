@@ -25,22 +25,18 @@ const exact = "const x = 42; export { x };";
 
 test("physical preview reports machine coverage without a startup certificate", () => {
   const preview = run(exact, { flags: ["--placement-only"], status: 0 });
-  assert.equal(preview.previewMachineGuarantee, "all-outcomes");
-  assert.equal(preview.guarantee, preview.previewMachineGuarantee);
   assert.equal(preview.scope, "files");
-  assert.equal(preview.agreement, "preview-observation");
+  assert.equal(preview.agreement, "all-budget-runs");
   assert.equal(preview.certificateStartup, undefined);
 });
 
 test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
-  assert.equal(verdict.previewMachineGuarantee, undefined);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.scope, "files");
   assert.equal(verdict.agreement, "all-budget-checkpoints");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
-  assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
 test("super(...arguments) checks the live array iterator next method", () => {
@@ -1009,21 +1005,6 @@ for (const [label, change, thrown] of [
   });
 }
 
-test("an unsupported RegExp binding takes priority over a weak layout proof", () => {
-  const source = `
-    var pattern = new RegExp("needle", "gi");
-    var read = (value) => value.length;
-    export { pattern, read };
-  `;
-  const verdict = run(source, { units: [1], status: 1 });
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.reason, "reference startup stopped at schedule position 0: unsupported host reference RegExp");
-  assert.notEqual(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.certificateStartup, undefined);
-  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
-  assert.notEqual(preview.guarantee, "all-outcomes");
-});
-
 test("a literal record can move ahead of a closure that captures it", () => {
   const source = `
     var code = () => codes.A;
@@ -1277,133 +1258,6 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
     assert.notEqual(refused.reference.end, "normal");
     assert.equal(refused.certificateStartup, undefined);
   }
-});
-
-function located(source, units) {
-  return units.map(({ source: { range, ...location }, ...unit }) => ({
-    ...unit,
-    source: location,
-    code: source.slice(...range),
-  }));
-}
-
-test("a primitive throw across a fresh binding certifies only the preview", () => {
-  const source = "throw 17; const hidden = true;";
-  const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
-  assert.equal(preview.reference.end, "threw");
-  assert.equal(preview.guarantee, "up-to-stop");
-  assert.equal(preview.previewMachineGuarantee, "up-to-stop");
-  assert.equal(preview.certificateStartup, undefined);
-  const verdict = run(source, { units: [1], status: 1 });
-  assert.equal(verdict.reference.end, "threw");
-  assert.equal(verdict.previewMachineGuarantee, undefined);
-});
-
-test("a weaker layout refuses even when the source finishes", () => {
-  const source = "/*😀*/const a = new WeakMap([]), b = { k: 2 }; export const result = [a, b];";
-  const host = ["--host-promise", "ecmascript"];
-  const verdict = run(source, { units: [1], flags: host, status: 1 });
-  assert.equal(verdict.previewMachineGuarantee, undefined);
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.equal(verdict.startupBlocker, "schedule-proof");
-  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
-  assert.deepEqual(located(source, verdict.allOutcomesFailure.namedUnits), [
-    {
-      id: 0,
-      code: "a = new WeakMap([])",
-      source: { module: "entry.mjs", position: 0 },
-      candidate: { module: "entry.mjs", position: 1 },
-    },
-    {
-      id: 1,
-      code: "b = { k: 2 }",
-      source: { module: "entry.mjs", position: 1 },
-      candidate: { module: "moved.mjs", position: 0 },
-    },
-  ]);
-  const preview = run(source, { units: [1], flags: [...host, "--placement-only"], status: 0 });
-  assert.equal(preview.mode, "placement-only");
-  assert.equal(preview.certificateStartup, undefined);
-  assert.equal(preview.allOutcomesFailure, undefined);
-  assert.equal(preview.guarantee, "up-to-stop");
-  assert.equal(preview.previewMachineGuarantee, "up-to-stop");
-});
-
-test("report the refused adjacent exchange and the untested suffix", () => {
-  const source = `
-    const first = new WeakMap([]);
-    const second = new WeakMap([]);
-    const record = { k: 2 };
-    export const result = [first, second, record];
-  `;
-  const host = ["--host-promise", "ecmascript"];
-  const control = run(source, { units: [2], flags: host, status: 1 });
-  assert.equal(control.allOutcomesFailure.exchangeInventory, undefined);
-
-  const verdict = run(source, { units: [2], flags: [...host, "--report-exchanges"], status: 1 });
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(verdict.allOutcomesFailure.reason, control.allOutcomesFailure.reason);
-  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 1 and 2/);
-  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, control.allOutcomesFailure.namedUnits);
-  const { units, ...inventory } = verdict.allOutcomesFailure.exchangeInventory;
-  assert.deepEqual(
-    { ...inventory, units: located(source, units) },
-    {
-      checked: 1,
-      refusals: [[1, 2]],
-      untested: [[0, 2]],
-      units: [
-        {
-          id: 1,
-          code: "second = new WeakMap([])",
-          source: { module: "entry.mjs", position: 1 },
-          candidate: { module: "entry.mjs", position: 2 },
-        },
-        {
-          id: 2,
-          code: "record = { k: 2 }",
-          source: { module: "entry.mjs", position: 2 },
-          candidate: { module: "moved.mjs", position: 0 },
-        },
-        {
-          id: 0,
-          code: "first = new WeakMap([])",
-          source: { module: "entry.mjs", position: 0 },
-          candidate: { module: "entry.mjs", position: 1 },
-        },
-      ],
-    }
-  );
-});
-
-test("count the successful crossing before the refusal without naming it as a failure", () => {
-  const source = `
-    const first = new WeakMap([]);
-    const second = new WeakMap([]);
-    const scalar = 1;
-    const record = { k: 2 };
-    export const result = [first, second, scalar, record];
-  `;
-  const verdict = run(source, {
-    units: [3],
-    flags: ["--host-promise", "ecmascript", "--report-exchanges"],
-    status: 1,
-  });
-  const { namedUnits, exchangeInventory } = verdict.allOutcomesFailure;
-  assert.deepEqual(
-    namedUnits.map((unit) => unit.id),
-    [1, 3]
-  );
-  const { units, ...inventory } = exchangeInventory;
-  assert.deepEqual(inventory, { checked: 2, refusals: [[1, 3]], untested: [[0, 3]] });
-  assert.deepEqual(units.slice(0, 2), namedUnits);
-  assert.deepEqual(
-    units.map((unit) => unit.id),
-    [1, 3, 0]
-  );
 });
 
 test("a normal run must establish the selected host premises", () => {

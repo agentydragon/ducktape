@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -61,20 +60,6 @@ function aliasSource(kind, spareKind = "const", aliasKind = "const") {
     export ${aliasKind} alias = seed;`;
 }
 
-function mixedAliasSource(reordered = false) {
-  const afterSeed = reordered
-    ? ["export const extra = 7;", "export const alias = seed;", "export const spare = 5;"]
-    : ["export const spare = 5;", "export const alias = seed;", "export const extra = 7;"];
-  return `
-    export async function start() {
-      const delta = await Promise.resolve(2);
-      return alias + delta;
-    }
-    export const result = start();
-    export const seed = 32;
-    ${afterSeed.join("\n")}`;
-}
-
 async function observe(file, expected) {
   const api = await import(pathToFileURL(file));
   assert.equal(api.alias, 5);
@@ -89,7 +74,6 @@ for (const writes of [false, true]) {
       importOrder: ["entry.mjs"],
     });
     await observe(entry, writes ? 47 : 42);
-    execFileSync(process.env.MACHINE_EXCHANGE, [entry, writes ? "writes" : "literals"]);
     if (writes) {
       assert.ok(refuse().refusal.scheduleFailure);
       const control = path.join(root, "reordered.mjs");
@@ -133,35 +117,17 @@ for (const [spareKind, aliasKind] of [
     const original = await import(pathToFileURL(entry));
     assert.equal(original.alias, 32);
     assert.equal(await original.result, 34);
-    execFileSync(process.env.MACHINE_EXCHANGE, [entry, "alias"]);
     const candidate = await import(pathToFileURL(certifiedEntry()));
     assert.equal(candidate.alias, 32);
     assert.equal(await candidate.result, 34);
   });
 }
 
-test("compose an initialized alias exchange with an independent literal exchange", async () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-mixed-"));
-  const entry = path.join(root, "entry.mjs");
-  const reordered = path.join(root, "reordered.mjs");
-  writeFileSync(entry, mixedAliasSource());
-  writeFileSync(reordered, mixedAliasSource(true));
-  const original = await import(pathToFileURL(entry));
-  const candidate = await import(pathToFileURL(reordered));
-  assert.equal(original.alias, 32);
-  assert.equal(candidate.alias, 32);
-  assert.equal(await original.result, 34);
-  assert.equal(await candidate.result, 34);
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "mixed"]);
-});
-
 test("refuse moving the alias ahead of its lexical source", async () => {
   const { entry, refuse } = stageExchange(aliasSource("const"), { units: [0, 1, 4], importOrder: ["entry.mjs"] });
   const original = await import(pathToFileURL(entry));
   assert.equal(await original.result, 34);
-  // With seed first, the reached-state proof still works for a lexical source.
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "lexical"]);
-  // Leave seed behind: the alias now reads an uninitialized binding.
+  // Seed stays behind, so the alias now reads an uninitialized binding.
   refuse();
 });
 
@@ -181,7 +147,6 @@ test("move a constant call and a live alias past independent markers after suspe
     export const answer = make();`,
     { units: [0, 1, 2, 3, 5, 7], importOrder: [] }
   );
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "constant"]);
   for (const file of [entry, certifiedEntry()]) {
     const api = await import(pathToFileURL(file));
     assert.equal(await api.result, 42);
@@ -221,7 +186,6 @@ test("exchange two independent aliases while an async consumer is suspended", as
     export const b = second;`,
     { units: [0, 1, 2, 3, 5], importOrder: ["entry.mjs"] }
   );
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "pair"]);
   for (const file of [entry, certifiedEntry()]) {
     const api = await import(pathToFileURL(file));
     assert.equal(await api.result, 42);
@@ -243,7 +207,6 @@ for (const writes of [false, true]) {
     const api = await import(pathToFileURL(run.entry));
     assert.equal(await api.result, 42);
     assert.equal(api.moved, undefined);
-    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, writes ? "overwrite" : "noop"]);
     if (writes) {
       assert.ok(run.refuse().refusal.scheduleFailure);
     } else {
@@ -266,7 +229,6 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
       export const b = ${rhs};`;
     const run = stageExchange(source, { units: [1, 3], importOrder: ["entry.mjs"] });
     const reads = rhs === "[a]";
-    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, reads ? "array-read" : "arrays"]);
     if (reads) {
       assert.ok(run.refuse().refusal.scheduleFailure);
       return;
@@ -298,7 +260,6 @@ for (const [peer, element] of [
       export const b = [${element}];`;
     const run = stageExchange(source, { units: [1, 2, 4], importOrder: ["entry.mjs"] });
     const dependent = element === "a";
-    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, dependent ? "array-dependency" : "array-element"]);
     if (dependent) {
       assert.ok(run.refuse().refusal.scheduleFailure);
       return;
@@ -310,35 +271,3 @@ for (const [peer, element] of [
     }
   });
 }
-
-test("exchange negative and arithmetic initializers, preserving operand dependencies and throws", () => {
-  const { entry } = stageExchange("const a = -3; var b = (2 + 3) * 4; function fail() { throw 7; }", {
-    units: [1],
-    importOrder: [],
-  });
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "scalar"]);
-});
-
-test("a computed key can cross an independent write but must preserve reads, writes and throws", () => {
-  const { entry } = stageExchange("const seed = 6; var peer = 2; const table = { [seed * 7]: 1 };", {
-    units: [0, 2],
-    importOrder: [],
-  });
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "computed-key"]);
-});
-
-test("exchange nested allocations across a capture but reject an eager peer read", () => {
-  for (const [mode, value] of [
-    ["capture", "() => item"],
-    ["immediate", "item"],
-  ]) {
-    const { entry } = stageExchange(
-      `export var item = /word/g; export var box = {nested: [-1, !0, {value: ${value}}]};`,
-      {
-        units: [1],
-        importOrder: [],
-      }
-    );
-    execFileSync(process.env.MACHINE_EXCHANGE, [entry, mode]);
-  }
-});

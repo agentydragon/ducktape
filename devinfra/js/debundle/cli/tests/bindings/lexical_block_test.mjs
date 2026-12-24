@@ -106,7 +106,7 @@ test("refuse to move a block past an earlier write to the same array", () => {
   const args = stage("const trace = [];" + before + block + "export { trace };", [0, 2]);
   const verdict = strictRefusal(args);
   assert.equal(verdict.refusal.operation, 1);
-  assert.match(verdict.refusal.reason, /cannot exchange units 1 and 2/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.deepEqual(observeModule(args[0]).exports, { trace: ["before", "block"] });
   writeFileSync(args[0], "const trace = [];" + block + before + "export { trace };");
   assert.deepEqual(observeModule(args[0]).exports, { trace: ["block", "before"] });

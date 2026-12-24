@@ -22,8 +22,7 @@ namespace EditorInit
 
 private def traceGraph (state : GraphState) (origin : String) (replay : StartupReplay) : IO Json := do
   let world := page origin replay
-  let original ← IO.ofExcept state.originalLink
-  let link := original.link.forWorld world []
+  let link := state.originalLink.forWorld world []
   let units := unitsOf link.linked
   let traced := machineTrace referenceFuel 0 units link.ready
   let report ← IO.ofExcept (state.reportTrace units traced)

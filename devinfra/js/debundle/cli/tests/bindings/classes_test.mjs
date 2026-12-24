@@ -73,7 +73,7 @@ test("refuse moving a subclass ahead of the parent that stays behind", () => {
     "class Base { method() { return 1; } } class Derived extends Base {} console.log(new Derived().method());",
     [1],
     ["entry.mjs"],
-    /cannot exchange units 0 and 1/
+    /entry exports resolve to different linked cells/
   );
 });
 

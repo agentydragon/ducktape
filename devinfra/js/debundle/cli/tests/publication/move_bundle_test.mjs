@@ -89,15 +89,7 @@ test("standalone moves keep two calls to a shared counter in order", async () =>
   assert.equal(run.status, 1, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.status, "rejected");
-  const { movedUnits, crossedUnits } = verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    movedUnits.map(({ id }) => id),
-    [4]
-  );
-  assert.deepEqual(
-    crossedUnits.map(({ id }) => id),
-    [3]
-  );
+  assert.equal(verdict.refusal.scheduleFailure.binding, "result");
   assert.equal(existsSync(out), false);
 });
 

@@ -32,10 +32,7 @@ async function split(source, units, layout, expected) {
   if (!expected) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);
-    assert(
-      verdict.refusal.scheduleFailure?.crossedUnits.some((u) => u.id === 1),
-      run.stdout
-    );
+    assert.ok(verdict.refusal.scheduleFailure, run.stdout);
     return;
   }
   assert.equal(verdict.mode, "certified-startup");

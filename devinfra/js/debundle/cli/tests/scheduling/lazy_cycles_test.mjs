@@ -80,7 +80,7 @@ test("entering the cycle at a.mjs runs b.mjs first, which the schedule check ref
     "two_module",
     "two-module-entered-early",
     twoModule(["log.mjs", "a.mjs"], ["log.mjs", "b.mjs"]),
-    /source order|cannot exchange/
+    /may change places|a different content/
   );
 });
 
@@ -99,15 +99,14 @@ test("an earlier consumer chooses the cycle entry before the facade reaches its 
     "two_module",
     "indirect-reversed",
     viaResult(["a.mjs", "b.mjs"]),
-    /cannot exchange units 2 and 4/
+    /statement 2 of entry\.mjs and statement 4 of entry\.mjs may change places/
   );
   // Locate both effects in the source and in the candidate's reversed schedule.
-  const { candidateOrder, namedUnits, pivotUnit } = scheduleFailure;
-  assert.equal(pivotUnit, 4);
+  const { candidateOrder, original, candidate, units } = scheduleFailure;
   const source = readFileSync(path.join(fixtures, "two_module", "entry.mjs"), "utf8");
   assert.deepEqual(
-    namedUnits
-      .filter(({ id }) => id === 2 || id === pivotUnit)
+    units
+      .filter(({ id }) => id === original.unit || id === candidate.unit)
       .map((unit) => [source.slice(...unit.source.range), unit.candidate.module, unit.candidate.position]),
     [
       ['log.push("a ready");', "a.mjs", 4],
@@ -167,7 +166,7 @@ for (const [run, entry, a, b] of [
       "eager",
       run,
       batch({ "entry.mjs": entry }, [move("a.mjs", [0, 2], a), move("b.mjs", [1], b)]),
-      /throw|source order|cannot exchange/
+      /may change places|a different content/
     );
   });
 }
@@ -181,7 +180,7 @@ const initReversed = () =>
   batch({ "entry.mjs": ["b.mjs", "a.mjs"] }, [move("b.mjs", [0], ["a.mjs"]), move("a.mjs", [1, 2], ["b.mjs"])]);
 
 test("a top-level call into the cycle ahead of its callee's declaration is refused", () => {
-  refused("init_call", "init-call-reversed", initReversed(), /throw|source order|cannot exchange/);
+  refused("init_call", "init-call-reversed", initReversed(), /may change places|a different content/);
 });
 
 test("--max-import-depth refuses an output whose import chain is deeper, before publishing", () => {

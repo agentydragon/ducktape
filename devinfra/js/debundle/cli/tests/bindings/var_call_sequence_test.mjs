@@ -91,7 +91,7 @@ test("strictly accept a var exchange across a three-call chain after an effectfu
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.ok(existsSync(path.join(out, "moved.mjs")));

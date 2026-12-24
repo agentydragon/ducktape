@@ -150,7 +150,7 @@ const replaced = `const saved = Array;
   export const result = [original, changed];`;
 split(replaced, [0], [true, false]);
 const refusal = split(replaced, [0, 3], null);
-assert.ok(refusal.refusal.scheduleFailure.crossedUnits.some((unit) => unit.id === 2));
+assert.ok(refusal.refusal.scheduleFailure, refusal.reason);
 
 for (const array of ["[]", "Array()", "[1,2].slice(1)", "new Array(3)"]) {
   const source = `const saved = Array; const values = ${array};

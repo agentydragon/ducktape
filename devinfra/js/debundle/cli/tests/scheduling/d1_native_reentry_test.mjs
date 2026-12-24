@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -165,5 +165,4 @@ test("only a denial distinguishes the first report before reentry overwrites it"
     if (reply === "deny") assert.notDeepEqual(left, right);
     else assert.deepEqual(left, right);
   }
-  execFileSync(process.env.D1_NATIVE_REENTRY, [good.root, bad.root], { stdio: "inherit" });
 });

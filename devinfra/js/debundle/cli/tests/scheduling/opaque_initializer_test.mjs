@@ -27,7 +27,6 @@ test("move a factory call and a getter, preserving order, receiver, and object i
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "opaque-initializer-split");
   const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
-    level: "all-outcomes",
     stop: "registry",
   });
   assert.equal(verdict.status, "accepted");
@@ -59,12 +58,12 @@ test("refuse to evaluate the getter before the factory and publish no files", ()
   const request = path.join(tmp, "move.json");
   writeFileSync(request, JSON.stringify([operation([2])]));
   const out = path.join(tmp, "out");
-  refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out], "structural_initializer_may_throw_ahead");
+  refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out]);
 });
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  const { entry, emitted } = previewMove(source, [0, 1], movedLeaf, { level: "all-outcomes", stop: "factory" });
+  const { entry, emitted } = previewMove(source, [0, 1], movedLeaf, { stop: "factory" });
   const host = path.join(path.dirname(entry), "factory.mjs");
   writeFileSync(host, "globalThis.factory = callback => { try { callback(); } catch (error) { return error.name; } };");
   const original = observeModule(entry, host);

@@ -82,13 +82,16 @@ for (const [name, options] of [
     assert.equal(verdict.refusal.operation, 3, JSON.stringify(verdict));
     const { scheduleFailure } = verdict.refusal;
     assert.deepEqual(
-      scheduleFailure.namedUnits.map(({ id }) => id),
-      [2, 3],
+      scheduleFailure.units.map(({ id }) => id),
+      [0, 1],
       JSON.stringify(verdict.refusal)
     );
     assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "alias.mjs").firstImporter, "entry.mjs");
     const entry = (failure) => failure.candidateOrder.find((row) => row.module === "entry.mjs");
-    assert.deepEqual(entry(scheduleFailure).requests, [{ index: 1, module: "alias.mjs" }]);
+    assert.deepEqual(entry(scheduleFailure).requests, [
+      { index: 0, module: "key.mjs" },
+      { index: 1, module: "alias.mjs" },
+    ]);
   });
 }
 
@@ -102,42 +105,13 @@ test("requesting table first exposes the later barrier before alias", () => {
   assert.equal(existsSync(out), false);
   const { scheduleFailure } = verdict.refusal;
   assert.deepEqual(
-    scheduleFailure.namedUnits.map(({ id }) => id),
+    scheduleFailure.units.map(({ id }) => id),
     [2, 3]
   );
   const alias = scheduleFailure.candidateOrder.find(({ module }) => module === "alias.mjs");
   assert.equal(alias.firstImporter, "entry.mjs");
   const entry = scheduleFailure.candidateOrder.find(({ module }) => module === "entry.mjs");
   assert.deepEqual(entry.requests, [{ index: 2, module: "alias.mjs" }]);
-});
-
-test("declared imports can require a weaker order", () => {
-  const { out, status, verdict } = splitLastUse({ imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } });
-  assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.guarantee, "up-to-stop", JSON.stringify(verdict));
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
-  assert.equal(existsSync(out), false);
-});
-
-test("a batch declaring key before alias produces a preview only", async () => {
-  const plan = { batch: true, imports: { "entry.mjs": ["key.mjs", "alias.mjs"] } };
-  const strict = splitLastUse(plan);
-  assert.equal(strict.status, 1, JSON.stringify(strict.verdict));
-  assert.equal(strict.verdict.reference.end, "normal");
-  assert.equal(strict.verdict.guarantee, "up-to-stop");
-  assert.match(strict.verdict.reason, /startup requires all-outcomes/);
-  assert.equal(existsSync(strict.out), false);
-
-  const preview = splitLastUse({ ...plan, flags: ["--placement-only"] });
-  assert.equal(preview.status, 0, JSON.stringify(preview.verdict));
-  assert.equal(preview.verdict.mode, "placement-only");
-  assert.equal(preview.verdict.guarantees.at(-1).level, "up-to-stop");
-  assert.equal(preview.verdict.certificateStartup, undefined);
-  const { pair } = await import(path.join(preview.out, "entry.mjs"));
-  assert.equal(pair[0].id, 7);
-  assert.equal(pair[1].has(pair[0]), false);
 });
 
 for (const [name, options] of [
@@ -153,14 +127,9 @@ for (const [name, options] of [
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.guarantee, "all-outcomes");
     assert.deepEqual(
-      verdict.guarantees.map(({ operation, level }) => [operation, level]),
-      [
-        [1, "all-outcomes"],
-        [2, "all-outcomes"],
-        [3, "all-outcomes"],
-      ]
+      verdict.guarantees.map(({ operation }) => operation),
+      [1, 2, 3]
     );
-    assert.equal(verdict.allOutcomesFailure, undefined);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /"\.\/table\.mjs"[\s\S]*"\.\/key\.mjs"/);
     for (const file of [entry, path.join(out, "entry.mjs")]) {

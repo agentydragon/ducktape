@@ -1,6 +1,6 @@
 module
 
-import Checker.Startup.Transfer
+import Checker.Startup.Checkpoint
 import Checker.Graph.Trace
 import Checker.Reference
 public import Checker.Selector.Coverage
@@ -102,7 +102,7 @@ private def omissions : IO Unit := do
   for subset in [#[direct], #[structural]] do
     let (_, other, _) ← IO.ofExcept (resolve source subset)
     let steps ← IO.ofExcept (Resolved.steps input [other] [])
-    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     if (SelectorCoverage.check [checked] run).isOk then
       throw (IO.userError "accepted a partial selector layout")
   let (_, partialChunk, emptyReceipt) ← IO.ofExcept (resolve source #[direct])
@@ -121,7 +121,7 @@ private def controls : IO Unit := do
     | .ok _ => throw (IO.userError "planner accepted a misaligned member table")
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let (batch, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let batch ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   let ops := operations steps
   let _ ← IO.ofExcept (check [chunk] batch.moves ops batch.state)
   unless batch.moves.map (·.operation.units) == [[0], [1]] do
@@ -145,7 +145,7 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chosen] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   let edits := renames run.moves
   let facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
   let names ← IO.ofExcept ((edits.foldlM Names.push (unchanged run.state facts (renameClaims edits))).mapError
@@ -165,17 +165,14 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     let actual := ConstructedOutput.decodeConstructedOutput restored state.checked.program
     let ⟨read⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual state.checked.program)
     let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
-    if exactRun : state.layout.strength = .allOutcomes then
-      let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
-      let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises (display := state.startupDisplay)).certificate
-      let target ← IO.ofExcept state.layout.link
-      let ⟨matched⟩ ← IO.ofExcept (checkStartup completed ⟨⟨link, target⟩, state.layout.proof⟩ exactRun)
-      have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
-      let ops := operations steps
-      let _ ← IO.ofExcept (check [chosen] run.moves ops state)
-      return (check [expected] run.moves ops state).map fun _ => ()
-    else
-      throw (IO.userError "expected exact startup evidence")
+    let ⟨completed⟩ ← IO.ofExcept
+      (ReferenceRun.of state.originalLink state.promises (display := state.startupDisplay)).certificate
+    have matched := completed.transfer
+      (state.layout.certified.before _ completed.1 state.startupDisplay referenceFuel)
+    have _startup := state.readback (placementOnly := false) read installed (fun _ => ⟨_, _, matched⟩)
+    let ops := operations steps
+    let _ ← IO.ofExcept (check [chosen] run.moves ops state)
+    return (check [expected] run.moves ops state).map fun _ => ()
   match verdict with
   | .ok () => unless shouldPass do throw (IO.userError "swapped owners were published")
   | .error reason =>

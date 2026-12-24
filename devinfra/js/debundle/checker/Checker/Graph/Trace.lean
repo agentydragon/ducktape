@@ -52,8 +52,7 @@ structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
     reinstall actual state.templates = .ok candidate →
       MatchedStartup state.promises state.installed candidate state.startupDisplay
 
-/-- Transfer the witness through the installation equality, including for
-exact exchanges that don't preserve executable order. -/
+/-- Transfer the witness through the installation equality. -/
 theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
     (read : actual = .ok state.checked.program)
     (installed : reinstall actual state.templates = .ok state.layout.installed)
@@ -90,19 +89,15 @@ theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
     (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
   Except.ok.inj (checked.installed.symm.trans checked.files.installed)
 
-/-- Strict files retain the normal startup witness and all-fuel machine equality
-on the actual reinstalled output, for ordered and behavioral layouts alike. -/
-structure GraphState.PublishedStartup (state : GraphState) (actual : Except String Program) : Prop
-    extends state.Readback false actual where
-  family : ∀ output, reinstall actual state.templates = .ok output →
-    MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed output
+/-- The program read back from the published files starts up like the original. -/
+structure GraphState.Published (state : GraphState) (placementOnly : Bool) (actual : Except String Program) : Prop
+    extends state.Readback placementOnly actual where
+  same : ∀ output, reinstall actual state.templates = .ok output →
+    Relational.Certified (HostPromise.Worlds state.promises) state.installed output
 
-theorem GraphState.Readback.publishStartup {state : GraphState} {actual}
-    (files : state.Readback false actual) (family : MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed state.layout.installed) :
-    state.PublishedStartup actual := by
-  refine ⟨files, fun output installed => ?_⟩
-  have certified : state.CertifiedOutput actual output := ⟨files, installed⟩
-  rwa [certified.target]
+theorem GraphState.Readback.publish {state : GraphState} {placementOnly : Bool} {actual}
+    (files : state.Readback placementOnly actual) : state.Published placementOnly actual :=
+  ⟨files, fun _ installed => Except.ok.inj (files.installed.symm.trans installed) ▸ state.layout.certified⟩
 
 /-- Strict readback retains the checked checkpoint for this installation.
 The selected world and fuel stay scoped to that startup witness. -/

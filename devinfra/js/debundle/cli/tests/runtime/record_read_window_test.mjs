@@ -16,5 +16,5 @@ for (const entry of ["entry.mjs", "several.mjs"]) {
 
 test("extracting the record cannot initialize an earlier read of its binding", () => {
   const { verdict } = runSpec("record_read_window", { entry: "blocked.mjs", expected: 1 });
-  assert.match(verdict.reason, /cannot exchange|initializ|may throw/i);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });

@@ -13,7 +13,6 @@ open Debundle.Request Debundle.Checker
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
-open CoreJS.LinkedBehavior (Strength)
 
 namespace Debundle.Cli
 
@@ -47,24 +46,25 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
     match GraphState.init promises entry input with
     | .error why => .error why
     | .ok init => .ok ⟨init, rfl⟩)
+  let accepted (refused : List LogRefusal) := (requests.zipIdx 1).filterMap fun (request, n) =>
+    if refused.any (·.operation == n) then none else some (n, request)
   if partialLog : keepGoing then
-    match run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
-    | ((state, levels), refused) =>
+    match run : applyKeepGoing (·.apply · existing) start.val requests with
+    | (state, refused) =>
       -- Preserve the decisions even if startup subsequently fails.
       record refused
-      let ⟨report, source⟩ ← timedStage "startup" fun _ => state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      let (⟨report⟩, source) ← timedStage "startup" fun _ => state.report guarantees (accepted refused)
       if !refused.isEmpty && refused.length == requests.length then
         throw (IO.userError "every operation was refused")
-      return ⟨start.val, ⟨state, report, source⟩, refused, start.property,
-        by rw [if_pos partialLog]; exact GraphState.applyKeepGoing_accepted run⟩
+      return ⟨start.val, ⟨state, report, source⟩, refused, start.property, by
+        rw [ite_eq_left partialLog]; exact applyKeepGoing_replay run⟩
   else
-    match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
+    match run : applyAll (·.apply · existing) start.val requests with
     | .error why => ofLog refusal guarantees.finding (.error why)
-    | .ok (state, levels) =>
+    | .ok state =>
       record []
-      let ⟨report, source⟩ ← timedStage "startup" fun _ => state.report guarantees (numberLevels (acceptedNumbers requests.length ([] : List LogRefusal)) levels)
-      return ⟨start.val, ⟨state, report, source⟩, [], start.property,
-        by rw [if_neg partialLog]; exact GraphState.applyAll_accepted run⟩
+      let (⟨report⟩, source) ← timedStage "startup" fun _ => state.report guarantees (accepted [])
+      return ⟨start.val, ⟨state, report, source⟩, [], start.property, by rw [ite_eq_right partialLog]; exact run⟩
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
@@ -102,7 +102,7 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out w
         let ⟨physical⟩ ← GraphRealization.checkSites files initial graph.val tree full (decode full)
         return ⟨fun _ => physical.strict initialized applied⟩
       else return ⟨fun h => False.elim (full h)⟩
-    let ⟨verified⟩ ← graph.val.checkReadback read report.matched
+    let ⟨verified⟩ ← graph.val.checkReadback read report
     pure (PLift.up (And.intro sites verified))
   publishGraph guarantees graph files out work maxImportDepth none initial accepted
     (fun tree _ => files.standIns = [] → GraphRealization.Realized files initial graph.val accepted tree)

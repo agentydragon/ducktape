@@ -69,7 +69,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
@@ -94,7 +94,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     let edits := plan.names

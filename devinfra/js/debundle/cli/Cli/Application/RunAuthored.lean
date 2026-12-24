@@ -24,7 +24,6 @@ open Debundle.Checker
 
 open Lean (Json)
 open EsmSplit.ModuleFiles
-open CoreJS.LinkedBehavior (Strength)
 
 namespace Debundle.Cli
 
@@ -161,8 +160,8 @@ private def verifyAuthored {ps entry}
       (fun full => GraphRealization.checkSites files init names.state tree full (fullDecode full))
     -- Only the full path proved the installation during physical readback.
     let ⟨verified⟩ ← if full : files.standIns = [] then
-        pure (PLift.up ((staged.files full).readback report.matched))
-      else names.state.checkReadback read report.matched
+        pure (PLift.up ((staged.files full).readback report))
+      else names.state.checkReadback read report
     return ⟨⟨consumed, modulesConsumed consumed, inventory, resolved.emitted requests, staged⟩, verified⟩
 
 /-- Immutable source data shared across candidate layouts. Unselected dependencies
@@ -222,12 +221,13 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     | none => RenameFacts.ofNodes file.nodes
   let publish
       (run : SelectorReadback.Selection init existing)
-      (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
+      (plan : SelectorRealization.Plan run facts renameMembers) := do
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
-    let ⟨evidence, source⟩ ← timedStage "startup" fun _ => names.state.report guarantees levels
+    let (⟨report⟩, source) ← timedStage "startup" fun _ => names.state.report guarantees
+      (batch.check.toList.map fun check => (check.ids.head!, check.request))
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
-    publishGraph (comments := comments) guarantees ⟨names.state, evidence, source⟩ files out work maxImportDepth
+    publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       input.parsed.resolvedWithSpans
       init (SelectorReadback.operations run.steps.toList)
       (AuthoredPublication loaded sources chunkModules plan) verify
@@ -244,17 +244,14 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
-  let (run, found) ← ofLog refusal guarantees.finding result
+  let run ← ofLog refusal guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofLog refusal guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
-  if trial then
-    if plan.names.state.layout.strength == .endings then
-      throw (IO.userError "trial requires a proof of no observable difference")
-    return none
-  return some (← publish run plan (numberLevels (batch.check.toList.map (·.ids.head!)) found))
+  if trial then return none
+  return some (← publish run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load
 the entry and its dependencies before it receives the first proposal. -/

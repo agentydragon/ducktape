@@ -164,10 +164,7 @@ test("one layout guarantee for the complete authored graph", () => {
     checks.map((c) => c.ids),
     [[1, 2, 3]]
   );
-  assert.deepEqual(
-    guarantees.map(({ operation, level, coverage }) => [operation, level, coverage]),
-    [1].map((id) => [id, "all-outcomes", "covered"])
-  );
+  assert.deepEqual(guarantees, [{ operation: 1, coverage: "covered" }]);
   f.replay(run);
 });
 

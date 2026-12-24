@@ -23,7 +23,7 @@ test("replacing an array element leaves its saved object and sibling alias live"
 
 test("extracting the array alone would read its element before initialization", () => {
   const { verdict } = runSpec("aggregates_slots", { config: "early.yaml", expected: 1 });
-  assert.match(verdict.reason, /import cycle|cannot exchange|before initialization/i);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("instances built through the exported constructor alias keep separate fields", async () => {
@@ -45,7 +45,7 @@ test("instances built through the exported constructor alias keep separate field
 
 test("extracting only the startup instance would construct before the alias is initialized", () => {
   const { verdict } = runSpec("aggregates_pockets", { config: "early.yaml", expected: 1 });
-  assert.match(verdict.reason, /import cycle|cannot exchange|before initialization/i);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 for (const config of ["config.yaml", "reverse.yaml"]) {

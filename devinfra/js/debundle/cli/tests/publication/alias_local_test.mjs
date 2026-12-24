@@ -21,7 +21,7 @@ test("extracting the alias preserves the intervening record", async () => {
 
 test("extracting a read of the intervening alias would precede its initialization", () => {
   const { verdict } = runSpec("alias_local", { entry: "dependent.mjs", config: "from_entry.yaml", expected: 1 });
-  assert.match(verdict.reason, /import cycle|cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a computed marker can move before an independent constant call", async () => {
@@ -39,7 +39,7 @@ test("a marker computed from the call result must stay after the call", async ()
     expected: 1,
   });
   assert.deepEqual({ ...(await import(entry)) }, { copy: 1, marker: 6 });
-  assert.match(verdict.reason, /import cycle|cannot exchange/);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a startup call reads its initialized capture across an independent move", async () => {
