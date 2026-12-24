@@ -279,20 +279,6 @@ theorem reachFrame_readVar {r R cells A} (away : Away r R A)
   | none => rw [readVar, found]; exact reachFrame_errorValue (.error .reference _) (fun _ hn => by cases hn)
   | some a => exact reachFrame_resolvedReadVar away errors found (safe.lookup found)
 
-/-- A failed resolved read never enters either continuation, including when
-constructing the native ReferenceError stops. -/
-theorem readVar_failed_bind {env : Env} {x : Name} {a : Addr} {s : State W}
-    (found : env.vars.lookup x = some a) (dead : (s.cellAt a).bind Binding.value = none)
-    (f g : Val → M W α) : (readVar env x >>= f) s = (readVar env x >>= g) s := by
-  simp only [readVar, found, M.bind_apply, getState]
-  cases cell : s.cellAt a with
-  | none => cases W.errorRealm <;> rfl
-  | some b =>
-    rcases b with ⟨v, writable⟩
-    simp [cell] at dead
-    subst v
-    exact congrFun ((Error.raiseNative_bind .reference _ f).trans (Error.raiseNative_bind .reference _ g).symm) s
-
 theorem reachFrame_writeVar {r R cells A} (away : Away r R A) (env : Env) (x : Name) (v : Val)
     (safe : Env.Safe A env) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (writeVar env x v : M W Unit) := by

@@ -158,11 +158,6 @@ private def nested? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (e
   | _ => none
 end
 
-/-- Continue an object literal after an independently proved property. -/
-def remaining? (a : Addr) (own : a.region ≠ 0) (s : State World.probe) (env : Env) (ps : List PropDef) :
-    Option (Nested a s env ps) :=
-  nested? a own s env ps
-
 /-- The declaration publishes the finished object. A var declaration
 needs an existing writable binding, checked after allocating the properties. -/
 def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
@@ -395,30 +390,8 @@ def publication? (s : State World.probe) :
   | (id, .decl kind x (.obj ps), env) => (object? true s id kind x ps env).map fun b => ⟨b.val, (b.property rfl).1⟩
   | _ => none
 
-/-- Use the reached budget and operand proof collected by the publication walk. -/
-def budget? (s : State World.probe) (id : Nat) (kind : DeclKind) (x : Name)
-    (ps : List PropDef) (env : Env) : Option
-      {_b : MachineDeclaration.Budget s (id, .decl kind x (.obj ps), env) //
-        ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env (.obj ps)} :=
-  (object? true s id kind x ps env).map fun b => ⟨b.val, (b.property rfl).2⟩
-
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
   | (id, .decl kind x (.obj ps), env) => (object? false s id kind x ps env).map Subtype.val
-  | _ => none
-
-/-- The reader stores one closure; invoking it is not part of the row. -/
-inductive Reader (s : State World.probe) : LinkedUnit → State World.probe → Prop where
-  | stored {id : Nat} {x : Name} {env : Env} {text : JSString} {f : Func} {t : State World.probe}
-      (saved : Publication s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) t) :
-      Reader s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) t
-
-def reader? (s : State World.probe) :
-    (u : LinkedUnit) → Option {b : MachineDeclaration.Budget s u // Reader s u b.next}
-  | (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) => do
-    let some dest := env.vars.lookup x | none
-    guard ((s.cellAt dest).any fun b => b.value.isSome && b.mutable)
-    let ⟨budget, saved⟩ ← publication? s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env)
-    return ⟨budget, .stored saved⟩
   | _ => none
 
 end Debundle.Checker.MachineObject

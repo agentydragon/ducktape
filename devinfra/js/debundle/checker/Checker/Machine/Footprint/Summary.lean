@@ -111,12 +111,6 @@ where
     let (ran, left) ← (statement? answers most u.env u.stmt (active s u)).run (work + most)
     if ran.outcome matches .fuel then none else return work + most - left
 
-/-- Whether a literal has no summary because it needs more than `longest`
-steps. This repeats the evaluation, so use it only to explain a refusal. -/
-def tooLarge (s : State World.probe) (u : LinkedUnit) : Bool :=
-  longest < 8 * parts u &&
-    (attempt? (fun _ => none) s u longest).any (·.outcome matches .fuel)
-
 private theorem in_region {w : World} {m : M w Flow} (id : Nat) (t : State w) :
     CoreJS.inRegion id m t = match m { t with region := id+1 } with
       | .ok f u => .ok f { u with region := 0 }

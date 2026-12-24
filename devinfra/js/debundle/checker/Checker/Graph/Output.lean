@@ -114,23 +114,6 @@ def graphOutput (input : GraphInput) (state : GraphState) (parts : List OutputPa
      standIns := if input.standIns = [] then [] else
        state.checked.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
-/-- Full physical consumers use exactly the verified program for both
-site checks and reinstallation. A stand-in cannot supply these claims. -/
-def stageFull {α : Type} (input : GraphInput) (initial final : GraphState)
-    (out work : System.FilePath) (verify : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      actual = GraphRealization.decode input final tree →
-      GraphRealization.Checked input initial final tree → Except String α) : IO (Except String α) := do
-  let parts ← IO.ofExcept (graphOutputParts final)
-  let layout := (graphOutput input final parts).val
-  layout.stage out work input.absentKeys input.emptyMap fun tree actual read => do
-    let .isTrue full := (inferInstance : Decidable (input.standIns = []))
-      | throw "physical placement requires fully decoded modules"
-    let decoded : GraphRealization.FullDecode input final tree actual := by
-      simpa only [layout, graphOutput, OutputLayout.physical, GraphRealization.FullDecode,
-        GraphRealization.physical, full, ↓reduceIte] using read
-    let ⟨physical⟩ ← GraphRealization.checkSites input initial final tree full decoded
-    verify tree actual decoded.finished physical
-
 end Debundle.Checker
 
 end

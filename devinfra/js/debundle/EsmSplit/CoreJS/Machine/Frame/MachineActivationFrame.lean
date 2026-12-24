@@ -10,13 +10,6 @@ namespace CoreJS.Machine
 
 variable {W : World}
 
-/-- A suspended activation retains the awaited value and the local roots in
-the saved control stack. Only a flow or a pause can complete an async run. -/
-def ActivationSafe (A : HeapNode → Prop) : Ret → Prop
-  | .flow f => FlowSafe A f
-  | .paused v stack => SafeVal A v ∧ ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
-  | _ => False
-
 /-- Both handlers keep the same promise and stack. The rejection bit only
 changes the control used when the activation is resumed. -/
 theorem awaitContinuation_nodes {A : HeapNode → Prop} (functionRoot : A (.obj functionProto))
@@ -41,24 +34,6 @@ value on an empty saved stack. The activation rejects it via mismatch. -/
   | .flow f => FlowSafe A f
   | .paused v stack => SafeVal A v ∧ ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
   | _ => True
-
-/-- A throwing async body can already have queued work. Admit those additions
-at the reached state; rejection then gets its reaction payloads from the promise slot. -/
-def checkRejectedActivation (allow : HeapNode → Bool) {G r R cells P} {s t : State W}
-    {promise reason} (call : Call W) (execute : Config → M W Ret) (c : Config)
-    (frame : ReachFrame G r R cells (fun n => allow n) P (execute c))
-    (access : Access cells (fun n => allow n) s) (active : Runs G r s.region)
-    (roots : CheckpointRoots (fun n => allow n) s) (hp : allow (.obj promise))
-    (ran : execute c s = .throw reason t) :
-    Except String (PLift ((asyncActivation call execute promise c s).StateOutcome
-      (CheckpointRoots (fun n => allow n)))) := do
-  have kept : Preserves r R s t := by simpa only [ran, Res.Preserves] using frame.preserves s access active
-  have reached : SafeVal (fun n => allow n) reason ∧ Access cells (fun n => allow n) t := by
-    simpa only [ran, Res.Accessible] using frame.accessible s access active
-  let ⟨pending⟩ ← roots.checkExtension allow kept.jobs kept.errors
-  return ⟨by
-    simpa only [asyncActivation, attempt, M.bind_apply, ran, AsyncPrefix.complete] using
-      AsyncPrefix.settle_roots pending reached.2 hp reached.1 true⟩
 
 /-- Transfer an activation frame through settlement, suspension, or an
 immediate rejection when resolving the awaited value throws. -/
@@ -108,26 +83,6 @@ theorem asyncActivationInput_frame {G r R cells A} (away : Away r R A)
         · subst hit; exact hf
         · subst hit; exact hr
     all_goals exact reachFrame_unknown r R cells A _ _
-
-/-- Transfer an activation frame through settlement, suspension, or an
-immediate rejection when resolving the awaited value throws. -/
-theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
-    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
-    (functionRoot : A (.obj functionProto)) (promiseRoot : A (.obj promiseProto))
-    {call : Call W} (calls : CallFramed G r R cells A call)
-    (objects : AsyncPrefix.ObjectFramed G r R cells A call)
-    (execute : Config → M W Ret) (promise : Addr) (hp : A (.obj promise)) (c : Config)
-    (frame : ReachFrame G r R cells A (ActivationSafe A) (execute c)) :
-    ReachFrame G r R cells A (SafeVal A) (asyncActivation call execute promise c) := by
-  apply asyncActivationInput_frame away outside functionRoot promiseRoot calls objects execute promise hp c
-  refine ⟨frame.replace, frame.preserves, ?_, frame.checkpoint⟩
-  intro s access runs
-  have result := frame.accessible s access runs
-  cases eq : execute c s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢
-  case ok out _ =>
-    refine ⟨?_, result.2⟩
-    cases out <;> first | exact result.1 | trivial
-  all_goals exact result
 
 end CoreJS.Machine
 

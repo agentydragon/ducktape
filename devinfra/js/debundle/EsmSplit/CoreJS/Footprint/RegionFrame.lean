@@ -212,46 +212,6 @@ theorem frames_worldUnknown (r : Nat) (R : Addr → Prop) (why : String) :
 theorem frames_outOfFuel (r : Nat) (R : Addr → Prop) : Frames r R (outOfFuel : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun _ _ => trivial⟩
 
-theorem Frames.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} (hm : Frames r R m)
-    (hf : ∀ a, (∃ s t, s.region ≠ r ∧ m s = .ok a t) → Frames r R (f a)) :
-    Frames r R (m >>= f) := by
-  constructor
-  · intro s H C hr
-    rw [M.bind_apply, M.bind_apply, hm.replace s H C hr]
-    have hp := hm.preserves s hr
-    cases h : m s with
-    | ok a t =>
-      simp only [h, Res.Preserves] at hp
-      exact (hf a ⟨s, t, hr, h⟩).replace t H C (hp.region ▸ hr)
-    | throw v t => rfl
-    | unknown why t => rfl
-    | fuel => rfl
-    | violated _ => rfl
-  · intro s hr
-    exact Res.Preserves.bind (hm.preserves s hr) (fun a t h hp =>
-      (hf a ⟨s, t, hr, h⟩).preserves t (hp.region ▸ hr))
-
-theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W β} (hm : Frames r R m)
-    (hf : ∀ a, Frames r R (f a)) : Frames r R (m >>= f) :=
-  hm.bind fun a _ => hf a
-
-theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r R m) :
-    Frames r R (CoreJS.attempt m) := by
-  constructor
-  · intro s H C hr
-    unfold CoreJS.attempt
-    rw [hm.replace s H C hr]
-    cases m s <;> rfl
-  · intro s hr
-    exact Res.Preserves.attempt (hm.preserves s hr)
-
-/-- Frame a request that reports either its normal result or its caught throw to the conversation. -/
-theorem Frames.request {r : Nat} {R : Addr → Prop} {α β : Type} {m : M W α}
-    {resume : Except Val α → M W β} (hm : Frames r R m)
-    (hf : ∀ result, Frames r R (resume result)) :
-    Frames r R (CoreJS.attempt m >>= resume) :=
-  hm.attempt.bind' hf
-
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
   ⟨fun _ _ _ _ => rfl, fun _ _ => Preserves.effects _ _ _ _ _⟩
@@ -286,12 +246,6 @@ theorem frames_fromW (r : Nat) (R : Addr → Prop) (v : WVal) : Frames r R (from
   | error => exact frames_pure r R _
   | host | wellKnownSymbol => exact frames_pure r R _
 
-theorem frames_toldOf (r : Nat) (R : Addr → Prop) (result : Except Val Told) :
-    Frames r R (toldOf result : M W Told) := by
-  cases result with
-  | ok told => exact frames_pure r R told
-  | error v => exact (frames_toW r R v).bind' fun _ => frames_pure r R _
-
 /-- Reading another region is unaffected by replacing the protected region. -/
 theorem frames_readCell (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.region ≠ r) :
     Frames r R (readCell a : M W Val) := by
@@ -313,117 +267,6 @@ theorem frames_readCell (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.region 
     | some binding =>
       rcases binding with ⟨value, mutable⟩
       cases value <;> exact Preserves.refl r R s
-
-/-- Equal replacements transfer to another array where the replaced index has the same validity. -/
-theorem set!_congr_view {α : Type} {xs ys : Array α} {r : Nat} {a b : α} (hv : xs[r]? = ys[r]?)
-    (he : xs.set! r a = xs.set! r b) : ys.set! r a = ys.set! r b := by
-  by_cases hr : r < xs.size
-  · have hab : a = b := by
-      have h := congrArg (fun zs => zs[r]?) he
-      simpa only [set!_getElem?, ↓reduceIte, hr, Option.some.injEq] using h
-    rw [hab]
-  · have hy : ¬r < ys.size := fun h => hr ((lt_iff_of_getElem? hv).2 h)
-    apply Array.ext_getElem?
-    intro j
-    rw [set!_getElem?, set!_getElem?]
-    simp [hy]
-
-theorem State.put_congr_view {s t : State W} {r : Nat} {H H' : Array Obj} {C C' : Array Binding}
-    (hh : s.heap[r]? = t.heap[r]?) (hc : s.cells[r]? = t.cells[r]?)
-    (he : s.put r H C = s.put r H' C') : t.put r H C = t.put r H' C' := by
-  have hH := set!_congr_view hh (congrArg State.heap he)
-  have hC := set!_congr_view hc (congrArg State.cells he)
-  simp only [State.put]
-  rw [hH, hC]
-
-/-- The two observations needed for a swap, required only at its starting state. -/
-structure FramesAt (r : Nat) (R : Addr → Prop) (m : M W α) (s : State W) : Prop where
-  replace : ∀ H C, m (s.put r H C) = (m s).put r H C
-  preserves : (m s).Preserves r R s
-
-theorem Frames.atState {r R} {m : M W α} (hf : Frames r R m) (s : State W) (hr : s.region ≠ r) :
-    FramesAt r R m s :=
-  ⟨fun H C => hf.replace s H C hr, hf.preserves s hr⟩
-
-private theorem inRegion_region (id : Nat) (m : M W α) (s : State W) (k : Nat) :
-    inRegion id m { s with region := k } = inRegion id m s := rfl
-
-private theorem inRegion_region_zero {id : Nat} {m : M W α} {s t : State W} {v : α}
-    (ok : inRegion id m s = .ok v t) : t = { t with region := 0 } := by
-  obtain ⟨_, _, rfl⟩ := inRegion_ok_state ok
-  rfl
-
-/-- Running a framed unit ignores a replacement of the protected region at its starting state. -/
-theorem FramesAt.inRegion_replace {r j : Nat} {R : Addr → Prop} {m : M W β}
-    {s : State W} (hf : FramesAt r R m { s with region := j + 1 }) (H : Array Obj)
-    (C : Array Binding) : inRegion j m (s.put r H C) = (inRegion j m s).put r H C := by
-  simp only [inRegion_result]
-  have hs :
-    ({ s.put r H C with region := j + 1 } : State W) = { s with region := j + 1 }.put r H C := rfl
-  rw [hs, hf.replace H C]
-  cases m { s with region := j + 1 } <;> rfl
-
-/-- Running the framed unit preserves the view needed to replay a local unit. -/
-private theorem FramesAt.inRegion_sees {r j : Nat} {R : Addr → Prop} {m : M W β}
-    {s : State W} (hf : FramesAt r R m { s with region := j + 1 }) {t : State W}
-    {f : β} (h : inRegion j m s = .ok f t) :
-    Sees r R { s with region := r } { t with region := r } := by
-  obtain ⟨u, hu, rfl⟩ := inRegion_ok_state h
-  have hp := hf.preserves
-  rw [hu] at hp
-  exact ⟨rfl, rfl, hp.heap.symm, hp.cells.symm, fun c hc => (hp.reads c hc).symm⟩
-
-/-- An allocating local unit commutes past a unit that frames its region and its read bindings. -/
-theorem local_frame_inRegion_commuteOn {i j : Nat} {left : M W α} {right : M W β} {R : Addr → Prop}
-    {P : State W → Prop} (hl : Local (i + 1) R left)
-    (frame : ∀ s, P s → FramesAt (i + 1) R right { s with region := j + 1 }) :
-    CommuteOn P (inRegion i left) (inRegion j right) := by
-  intro s hP u v a b ha hb
-  have hf := frame s hP
-  obtain ⟨u0, hu0, rfl⟩ := inRegion_ok_state ha
-  obtain ⟨H, C, rfl, _⟩ := hl _ _ a u0 (Sees.refl rfl) hu0
-  have hb' : inRegion j right (s.put (i + 1) H C) = .ok b v := by
-    change inRegion j right { s.put (i + 1) H C with region := 0 } = .ok b v at hb
-    rw [inRegion_region] at hb
-    exact hb
-  rw [hf.inRegion_replace] at hb'
-  cases ht : inRegion j right s with
-  | ok b' t =>
-    rw [ht] at hb'
-    cases hb'
-    have hs := hf.inRegion_sees ht
-    obtain ⟨H', C', he, ha'⟩ := hl _ _ a _ hs hu0
-    have hp : t.put (i + 1) H C = t.put (i + 1) H' C' := State.put_congr_view hs.heap hs.cells he
-    refine ⟨t, rfl, ?_⟩
-    have hrun := inRegion_of ha'
-    exact
-      hrun.trans
-        (congrArg (Res.ok a)
-          ((congrArg (fun t : State W => { t with region := 0 }) hp.symm).trans
-            (congrArg (fun t : State W => t.put (i + 1) H C) (inRegion_region_zero ht)).symm))
-  | throw val t =>
-    rw [ht] at hb'; cases hb'
-  | unknown why t =>
-    rw [ht] at hb'; cases hb'
-  | fuel =>
-    rw [ht] at hb'; cases hb'
-  | violated _ =>
-    rw [ht] at hb'; cases hb'
-
-/-- The reverse direction: a framed unit can move after the local allocating unit. -/
-theorem frame_local_inRegion_commuteOn {i j : Nat} {left : M W α} {right : M W β} {R : Addr → Prop}
-    {P : State W → Prop} (hl : Local (i + 1) R left)
-    (frame : ∀ s, P s → FramesAt (i + 1) R right { s with region := j + 1 }) :
-    CommuteOn P (inRegion j right) (inRegion i left) := by
-  intro s hP u v b a hb ha
-  have hf := frame s hP
-  have hs := hf.inRegion_sees hb
-  obtain ⟨v0, hv0, rfl⟩ := inRegion_ok_state ha
-  obtain ⟨H, C, rfl, ha'⟩ := hl _ _ a v0 hs.symm hv0
-  refine ⟨_, inRegion_of ha', ?_⟩
-  rw [inRegion_region, FramesAt.inRegion_replace (s := { s with region := i + 1 }) hf, inRegion_region,
-    hb]
-  exact congrArg (fun t : State W => Res.ok b (t.put (i + 1) H C)) (inRegion_region_zero hb)
 
 end CoreJS
 

@@ -148,27 +148,6 @@ structure Checked (input : GraphInput) (initial final : GraphState) (tree : Read
   writes : LiteralWriterRoute.Accounted tree.writtenImports (physical input final tree) final.checked.program (literalSplit? final.parts)
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
 
-/-- Keep the artifact equality stated in terms of the independent decoder.
-Changing a wrapper before comparison must not silently change this theorem. -/
-theorem Checked.rawDecoded {input initial final tree} (h : Checked input initial final tree) :
-    ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
-      input.profile (some (originals input)) (pinned input) [] input.absentKeys input.emptyMap =
-      .ok final.checked.program := h.decoded
-
-/-- Physical writer evidence is indexed by the same readback for the full
-parser report, raw program equality and locations. Scope and initialization
-are separate obligations before any such write can be allowed. -/
-structure LiteralWriterSite (input : GraphInput) (initial final : GraphState) (tree : Readback)
-    (owner : String) (ordinal : Nat) (target : CoreJS.Name) : Prop extends Checked input initial final tree where
-  written : ∃ actual, decode input final tree = .ok actual ∧
-    ConstructedOutput.LiteralImportWrite tree.writtenImports actual owner ordinal target
-
-def Checked.literalWriterSite {input initial final tree} (h : Checked input initial final tree)
-    (owner : String) (ordinal : Nat) (target : CoreJS.Name) :
-    Except String (PLift (LiteralWriterSite input initial final tree owner ordinal target)) := do
-  let ⟨found⟩ ← ConstructedOutput.checkLiteralImportWrite tree.writtenImports final.checked.program owner ordinal target
-  return ⟨⟨h, final.checked.program, h.rawDecoded, found⟩⟩
-
 /-- Equality to the decoded graph and write accounting are about the same raw
 program and parser report. Retain the finished value for installation. -/
 structure VerifiedDecode (tree : Readback) (raw : Except String Program) (standIns : List CoreJS.Module)
@@ -212,25 +191,6 @@ structure Realized (input : GraphInput) (initial final : GraphState) (accepted :
   installed : reinstall (decode input final tree) final.templates =
     .ok final.layout.installed
 
-/-- Run the decoder and reinstallation used by the realization proof.
-Replay the resulting program, with its equality to the checked layout
-available for transporting observations back to that layout. -/
-def Realized.outputFrom {input initial final ops tree}
-    (proof : Realized input initial final ops tree) (actual : Except String Program)
-    (same : actual = decode input final tree) :
-    Except String { candidate // reinstall (decode input final tree) final.templates = .ok candidate ∧
-      candidate = final.layout.installed } :=
-  match read : reinstall actual final.templates with
-  | .error why => .error why
-  | .ok candidate => .ok ⟨candidate, by rwa [same] at read,
-      Except.ok.inj (by rw [same] at read; exact read.symm.trans proof.installed)⟩
-
-def Realized.output {input initial final ops tree}
-    (proof : Realized input initial final ops tree) :
-    Except String { candidate // reinstall (decode input final tree) final.templates = .ok candidate ∧
-      candidate = final.layout.installed } :=
-  proof.outputFrom (decode input final tree) rfl
-
 theorem Checked.strict {ps entry input initial final ops existing tree}
     (physical : Checked input initial final tree)
     (initialized : GraphState.init ps entry input = .ok initial)
@@ -239,13 +199,6 @@ theorem Checked.strict {ps entry input initial final ops existing tree}
   refine ⟨physical, GraphState.applyAll_placement initialized accepted, ?_⟩
   rw [physical.decoded]
   exact GraphState.applyAll_installation initialized accepted
-
-theorem Checked.keepGoing {ps entry input initial final ops existing tree refused}
-    (physical : Checked input initial final tree)
-    (initialized : GraphState.init ps entry input = .ok initial)
-    (run : applyKeepGoing (·.apply · existing) initial ops = (final, refused)) :
-    Realized input initial final (acceptedOperations ops refused) tree :=
-  physical.strict initialized (applyKeepGoing_replay run)
 
 /-- Follow a replayed assignment through its decoded statement to a
 specific slot in a specific reread file. -/

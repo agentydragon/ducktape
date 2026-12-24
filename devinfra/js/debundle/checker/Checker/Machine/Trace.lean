@@ -27,15 +27,6 @@ theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUni
   exact traceWith_bind (machineUnit fuel) (Machine.runUnits fuel) rfl
     (by rintro ⟨id, stmt, env⟩ rest; rfl) start units s next
 
-theorem machineTrace_normal {w fuel start units s count final}
-    (h : machineTrace (w := w) fuel start units s = .normal count final) :
-    Machine.runUnits fuel units s = .ok () final := by
-  have same := machineTrace_bind fuel start units s (pure ())
-  rw [h] at same
-  change Res.ok () final = (Machine.runUnits fuel units >>= pure) s at same
-  rw [bind_pure] at same
-  exact same.symm
-
 theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
     (machineTrace fuel 0 (unitsOf l.linked) l.ready).thenRun (pure ()) =
       beforeJobs w d fuel p := by
@@ -43,24 +34,6 @@ theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
   change (Machine.runUnits fuel (unitsOf l.linked) >>= pure) l.ready = _
   rw [bind_pure]
   simp only [beforeJobs, M.bind_apply, l.equation]
-
-/-- Only a normal checkpoint accounts for every linked unit. This is
-before the FIFO drain, which can itself throw or stop. -/
-theorem machineTrace_completed {p w d fuel final} (l : CheckedLink p w d) :
-    beforeJobs w d fuel p = .ok () final ↔
-      machineTrace fuel 0 (unitsOf l.linked) l.ready = .normal (unitsOf l.linked).length final := by
-  rw [← machineTrace_beforeJobs l, GraphTrace.normal_iff]
-  constructor
-  · rintro ⟨n, trace⟩
-    simpa [traceWith_count trace] using trace
-  · exact fun trace => ⟨_, trace⟩
-
-/-- A throw during evaluation identifies a failing unit and retains its
-state, including any jobs still pending. A linking failure has no trace. -/
-theorem machineTrace_threw {p w d fuel value final} (l : CheckedLink p w d) :
-    beforeJobs w d fuel p = .throw value final ↔
-      ∃ n unit, machineTrace fuel 0 (unitsOf l.linked) l.ready = .stopped n final unit (.threw value) := by
-  rw [← machineTrace_beforeJobs l, GraphTrace.throw_iff]
 
 /-- A job is a separate execution phase. A stop there has no failing
 module unit, even when that unit registered the suspended activation. -/
@@ -98,26 +71,6 @@ def traceStartup {p w d} (link : CheckedLink p w d) (fuel : Nat) : MachineStartu
     | .fuel => .drain .fuel
     | .violated promise => .drain (.violated promise)
     | .throw value _ => .drain (.threw value)
-
-/-- A job-phase diagnostic requires successful module evaluation and
-the reported failure from the production runner at the same bound.
-A synchronous failure can leave work queued with the very same reason. -/
-theorem traceStartup_drain_iff {p w d fuel} (link : CheckedLink p w d) (reason : GraphTraceStop) :
-    traceStartup link fuel = .drain reason ↔
-      (∃ paused, beforeJobs w d fuel p = .ok () paused) ∧
-      match reason with
-      | .unknown why => ∃ final, Machine.runProgram w d fuel p = .unknown why final
-      | .threw v => ∃ final, Machine.runProgram w d fuel p = .throw v final
-      | .fuel => Machine.runProgram w d fuel p = .fuel
-      | .violated promise => Machine.runProgram w d fuel p = .violated promise := by
-  rw [← machineTrace_beforeJobs link, ← machineTrace_program link fuel]
-  unfold traceStartup
-  split
-  · rename_i _ _ _ stop trace
-    cases stop <;> simp [trace, GraphTrace.thenRun]
-  · rename_i count paused trace
-    split <;> rename_i drain <;> cases reason <;>
-      simp [trace, drain, GraphTrace.thenRun, pure]
 
 /-- A diagnostic without a failing unit covers module evaluation,
 even if the following job checkpoint fails. -/

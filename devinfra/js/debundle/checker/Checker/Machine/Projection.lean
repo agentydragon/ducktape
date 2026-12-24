@@ -79,13 +79,6 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
     Reads s env (.binary op a b) (i + j + 3) v :=
   Evaluates.binary left right operation
 
-theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
-    Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
-      ((if kind == .var then writeVar env name v else initVar env name v) >>= fun _ => pure .normal) s := by
-  change (Machine.run (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
-  rw [M.bind_apply, h, ← M.bind_apply]
-  exact congrFun (SharedPrefix.finish env kind name v n) s
-
 private theorem varBoundary {w : World} {s : State w} {env : Env} {x : Name} {e : Expr}
     {dest : Addr} {old v : Val} {cost : Nat} (bound : env.vars.lookup x = some dest)
     (live : s.cellAt dest = some ⟨some old, true⟩) (read : Reads s env e cost v) (n : Nat) :
@@ -169,21 +162,6 @@ structure Contract (w : World) where
 
 def Contract.empty : Contract w := ⟨fun _ _ => none, [], by simp [StableIntrinsic.Worlds]⟩
 
-def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
-  let constructorRead (binding identity : String) :=
-    (HostPromise.observedBinding? ps binding identity).map fun read => PLift.up (read.down w hw)
-  ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
-
-/-- Specializing the filtered contract to the original admitted world
-cannot restore a constructor whose binding the source overwrites. -/
-theorem Contract.after_write {ps : List HostPromise} (hw : HostPromise.Worlds ps w)
-    {written : List HostRef} {binding : String} (hit : HostRef.binding binding ∈ written)
-    (identity : String) :
-    (Contract.admitted ((HostPromise.withoutReads written ps).2 w hw)).constructorRead
-      binding identity = none := by
-  simp only [Contract.admitted, HostPromise.observedBinding_after_write ps binding identity hit,
-    Option.map_none]
-
 /-- Revalidate at each current prefix. Adjacent cell-only effects preserve
 the heap, but must also leave every read binding unchanged. -/
 structure Projection (s : State w) (env : Env) (e : Expr) where
@@ -261,16 +239,6 @@ theorem Fact.same {ready : State u} {s : State w} (f : Fact) (rows : ∀ a, s.ob
     intro absent
     unfold State.RootOwnAbsent at absent ⊢
     rwa [rows]
-
-/-- Permit object rows and absent prototype keys separately. -/
-@[expose] def Fact.within (objects : Addr → Prop) (absent : String → Prop) : Fact → Prop
-  | .object a => objects a
-  | .rootAbsent key => absent key
-
-instance {objects : Addr → Prop} {absent : String → Prop} [DecidablePred objects] [DecidablePred absent] :
-    DecidablePred (Fact.within objects absent)
-  | .object a => inferInstanceAs (Decidable (objects a))
-  | .rootAbsent key => inferInstanceAs (Decidable (absent key))
 
 /-- The lookup on an ordinary receiver either stops at its own descriptor
 or misses both the receiver and Object.prototype. Other chains are refused. -/

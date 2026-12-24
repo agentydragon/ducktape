@@ -98,12 +98,6 @@ def compareUnits (u v : List LinkedUnit) :
 def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
   (compareUnits u v).toOption
 
-def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
-    Option LinkedScheduleDifference :=
-  match compareUnits source candidate with
-  | .ok _ => none
-  | .error difference => some difference.get
-
 /-- Compare proposals by their original graph-unit identities. Cache the
 scope indices in each schedule's own order, where module units share them. -/
 def unmatchedUnitIds (source candidate : List LinkedUnit) : Std.HashSet Nat := Id.run do

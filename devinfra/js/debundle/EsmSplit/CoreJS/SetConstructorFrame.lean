@@ -97,24 +97,6 @@ theorem Machine.setArgs_keeps {base : State w} (args : Machine.KeepsArgs base en
     | zero => trivial
     | succ n => exact raised err n t ht
 
-/-- Consume the real ambient lookup and the newCallee transition before
-entering the argument list. Budgets below this boundary cannot construct. -/
-theorem Machine.globalSet_keeps {base : State w}
-    (stable : w.StableRead (.binding "Set") (.identity "%Set%")) (args : Machine.KeepsArgs base env es) :
-    Machine.KeepsOperand base env (.new (.prim (.globalRef "Set") []) es) := by
-  intro k values raised n s ext
-  match n with
-  | 0 | 1 | 2 | 3 => trivial
-  | m+4 =>
-    have read := Machine.resumeValue (m := readObservedRef (.binding "Set"))
-      (congrFun (stable.readObservedRef_eq_pure (by decide)) s) (.newCallee env es :: k) m
-    change (((Machine.Next.over (.newCallee env es :: k) <$> Machine.guarded
-      (do Machine.give (.val (← readObservedRef (.binding "Set"))))) >>= Machine.run m) s).Keeps base
-    rw [read]
-    cases m with
-    | zero => trivial
-    | succ j => exact Machine.setArgs_keeps args k values raised j s ext
-
 end CoreJS
 
 end

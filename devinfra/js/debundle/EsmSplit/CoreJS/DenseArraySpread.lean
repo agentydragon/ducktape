@@ -23,28 +23,6 @@ def NativeArrayIteration (s : State W) : Prop :=
   (∃ o, s.objAt arrayIteratorProto = some o ∧ o.proxy = none ∧
     o.props.lookup (.str "next") = some (.data arrayIteratorNextValue true false true))
 
-theorem NativeArrayIteration.extend {s t : State W} (h : NativeArrayIteration s)
-    (keep : ∀ a o, s.objAt a = some o → t.objAt a = some o) : NativeArrayIteration t := by
-  obtain ⟨⟨p, hp, ordinaryP, hm⟩, ⟨q, hq, ordinaryQ, hn⟩⟩ := h
-  exact ⟨⟨p, keep _ _ hp, ordinaryP, hm⟩, ⟨q, keep _ _ hq, ordinaryQ, hn⟩⟩
-
-/-- Prototype access can update internal bookkeeping. Only the own
-descriptors determine whether array iteration is native. -/
-theorem NativeArrayIteration.ofProps {s t : State W} (h : NativeArrayIteration s)
-    (iterator : (t.objAt arrayProto).map Obj.propertySnapshot = (s.objAt arrayProto).map Obj.propertySnapshot)
-    (next : (t.objAt arrayIteratorProto).map Obj.propertySnapshot = (s.objAt arrayIteratorProto).map Obj.propertySnapshot) :
-    NativeArrayIteration t := by
-  have transport (a : Addr) (key : PropertyKey) (p : Property)
-      (equal : (t.objAt a).map Obj.propertySnapshot = (s.objAt a).map Obj.propertySnapshot)
-      (source : ∃ o, s.objAt a = some o ∧ o.proxy = none ∧ o.props.lookup key = some p) :
-      ∃ o, t.objAt a = some o ∧ o.proxy = none ∧ o.props.lookup key = some p := by
-    obtain ⟨o, record, ordinary, found⟩ := source
-    rw [record] at equal
-    obtain ⟨target, atObj, props⟩ := Option.map_eq_some_iff.mp equal
-    have views := Prod.mk.inj props
-    exact ⟨target, atObj, views.1.trans ordinary, by rw [views.2, found]⟩
-  exact ⟨transport _ _ _ iterator h.1, transport _ _ _ next h.2⟩
-
 def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)) :=
   match hp : s.objAt arrayProto, hq : s.objAt arrayIteratorProto with
   | some p, some q =>

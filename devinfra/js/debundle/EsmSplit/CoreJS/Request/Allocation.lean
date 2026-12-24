@@ -178,20 +178,6 @@ theorem reachFrame_objectCreate {r R cells A} (args : List Val)
       | exact fresh _ (by simpa using (safeVal_obj.1 (h ▸ prototype)))
       | exact reachFrame_unknown r R cells A _ _
 
-/-- The largest envelope excluding the protected region and the initializer's read cells.
-Its closure under heap edges is still an obligation on the initial state. -/
-def Unprotected (r : Nat) (R : Addr → Prop) : HeapNode → Prop
-  | .obj a => a.region ≠ r
-  | .cell a => a.region ≠ r ∧ ¬R a
-
-theorem unprotected_away (r R) : Away r R (Unprotected r R) := by
-  constructor
-  · intro n hn
-    cases n with
-    | obj => exact hn
-    | cell => exact hn.1
-  · intro a h; exact h.2
-
 /-- A default prototype is the intrinsic Object.prototype. An explicit prototype comes from a handle. -/
 theorem perform_newObject (r R cells) {A} (call : Call W) (construct : Val → List Val → M W Val)
     (code proto) (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))

@@ -79,11 +79,6 @@ theorem Agree.object {ps : List Point} {s : State w} {t : State w'} (h : Agree �
   have := h _ mem
   simpa only [Point.view, View.fill, View.object.injEq] using this
 
-theorem Agree.bindingCount {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {r : Nat}
-    (mem : .bindingCount r ∈ ps) : (t.cells[r]?).map Array.size = (s.cells[r]?).map Array.size := by
-  have := h _ mem
-  simpa only [Point.view, View.fill, View.count.injEq] using this
-
 theorem Agree.objectCount {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t) {r : Nat}
     (mem : .objectCount r ∈ ps) : (t.heap[r]?).map Array.size = (s.heap[r]?).map Array.size := by
   have := h _ mem
@@ -108,9 +103,6 @@ theorem View.fill_closed {v : View} (h : v.closed = true) (σ : Valuation) : v.f
 theorem Alike.agree {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) : Agree Val.host ps s t :=
   fun p mem => (h p mem).trans (View.fill_same _).symm
 
-theorem Agree.alike {ps : List Point} {s : State w} {t : State w'} (h : Agree Val.host ps s t) : Alike ps s t :=
-  fun p mem => (h p mem).trans (View.fill_same _)
-
 /-- Points without a symbol look the same under every valuation. -/
 theorem Agree.closed {ps : List Point} {s : State w} {t : State w'} (h : Agree σ ps s t)
     (plain : ps.all (·.view s |>.closed) = true) : Alike ps s t :=
@@ -120,9 +112,6 @@ theorem Alike.refl (ps : List Point) (s : State w) : Alike ps s s := fun _ _ => 
 
 theorem Alike.mono {ps qs : List Point} {s : State w} {t : State w'} (h : Alike qs s t)
     (sub : ∀ p ∈ ps, p ∈ qs) : Alike ps s t := fun p mem => h p (sub p mem)
-
-theorem Alike.binding {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {a : Addr}
-    (mem : .binding a ∈ ps) : t.cellAt a = s.cellAt a := View.binding.inj (h _ mem)
 
 theorem Alike.object {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) {a : Addr}
     (mem : .object a ∈ ps) : t.objAt a = s.objAt a := View.object.inj (h _ mem)

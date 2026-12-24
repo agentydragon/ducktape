@@ -27,9 +27,6 @@ structure Agree (N : List Name) (env env' : Env) : Prop where
   home : env.home = env'.home
   vars : ∀ x ∈ N, env.vars.lookup x = env'.vars.lookup x
 
-theorem Agree.refl (N : List Name) (env : Env) : Agree N env env :=
-  ⟨rfl, rfl, fun _ _ => rfl⟩
-
 theorem Agree.mono {N N' : List Name} {env env' : Env} (h : Agree N env env')
     (sub : ∀ x ∈ N', x ∈ N) : Agree N' env env' :=
   ⟨h.this, h.home, fun x hx => h.vars x (sub x hx)⟩
@@ -96,12 +93,6 @@ inductive SameUnits : List LinkedUnit → List LinkedUnit → Prop
   cons {u u' : LinkedUnit} {us us' : List LinkedUnit} :
     SameUnit u u' → SameUnits us us' → SameUnits (u :: us) (u' :: us')
 
-theorem sameUnit_ids {us us' : List LinkedUnit} (h : SameUnits us us') :
-    us.map (·.1) = us'.map (·.1) := by
-  induction h with
-  | nil => rfl
-  | cons hu _ ih => simp [hu.1, ih]
-
 namespace LinkedBehavior
 
 /-- Keep the unit identity, complete statement, receiver and bindings the statement uses. -/
@@ -109,28 +100,6 @@ def captureUnits (us : List LinkedUnit) : List LinkedUnit :=
   us.map fun (id, stmt, env) => (id, stmt, env.capture stmt.free)
 
 end LinkedBehavior
-
-namespace OrderedRegion
-
-open LinkedBehavior
-
-/-- Matching unit identities, statements and bindings imply identical captured
-schedules. This includes the receiver and home object as well as free cells. -/
-theorem sameUnits_capture {left right : List LinkedUnit} (same : SameUnits left right) :
-    captureUnits left = captureUnits right := by
-  induction same with
-  | nil => rfl
-  | @cons u v us vs hu _ ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    obtain ⟨id', stmt', env'⟩ := v
-    obtain ⟨ids, stmts, bindings⟩ := hu
-    dsimp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts bindings
-    subst id'
-    subst stmt'
-    simp only [captureUnits, List.map_cons] at ih ⊢
-    rw [capture_agree bindings, ih]
-
-end OrderedRegion
 
 end CoreJS
 

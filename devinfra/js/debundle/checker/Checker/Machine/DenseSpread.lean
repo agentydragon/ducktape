@@ -311,20 +311,6 @@ private def linked? {s : State World.probe} {u : LinkedUnit} (plan : ArrayStep u
 /-- Arrays and declarations use the same linked statement certificate. -/
 abbrev UnitBudget := MachineDeclaration.Budget
 
-theorem declared {env : Env} {x : Name} {c a : Addr} {vs : List Val}
-    (bound : env.vars.lookup x = some c) (made : alloc (arrayObject vs) s = .ok a t) (n : Nat) :
-    (Machine.run (n+2) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) s =
-      if n = 0 then .fuel else .ok .normal (t.assign c (.obj a)) := by
-  rw [OrderedMachine.arrayValues, declare bound]
-  cases n <;> simp only [Nat.succ_ne_zero, ↓reduceIte, publish, M.bind_apply, made] <;> rfl
-
-theorem discarded {a : Addr} {vs : List Val}
-    (made : alloc (arrayObject vs) s = .ok a t) (n : Nat) :
-    (Machine.run (n+2) (.ret (.vals vs), [.arrayDone, .exprStmt]) >>= Ret.flow?) s =
-      if n = 0 then .fuel else .ok .normal t := by
-  rw [discard]
-  cases n <;> simp only [Nat.succ_ne_zero, ↓reduceIte, M.bind_apply, made] <;> rfl
-
 /-- Extend the successful allocation law down to every shorter run. -/
 theorem budgetOfRun {s next : State World.probe} {u : LinkedUnit} {frames need : Nat}
     (run : ∀ n w d,

@@ -50,32 +50,6 @@ def lower (p : Program) : Program :=
   | none => p
   | some h => h.program
 
-/-- A changed result always carries entry evidence for this very input. -/
-theorem lower_changed {p : Program} (changed : lower p ≠ p) :
-    ∃ h : Local p, check? p = some h ∧ lower p = h.program := by
-  cases eq : check? p with
-  | none => exact False.elim (changed (by simp [lower, eq]))
-  | some h => exact ⟨h, rfl, by simp [lower, eq]⟩
-
-/-- Enter either body in the checked closure's captured scope. Immediately
-after normal startup both targets fail at the same strict PutValue, even
-under a continuation. This does not identify the two raw closure objects. -/
-theorem Local.assignment {p : Program} (h : Local p) (w : World) (d : Display)
-    (args : List Val) (stack : List Machine.Frame) (fuel : Nat) :
-    let src := h.source
-    let run := fun target =>
-      (enterFunction (.mk src.label .normal src.self [] [.expr (.assign target (.num src.m))] src.site)
-          src.closed .undef args >>= fun inner =>
-        Machine.run fuel (.expr inner (.assign target (.num src.m)), stack)) (src.after w d)
-    run (.var src.x) = run (.frozen src.x) := by
-  intro src run
-  have frozen : (enterFunction (.mk src.label .normal src.self []
-      [.expr (.assign (.frozen src.x) (.num src.m))] src.site) src.closed .undef args : M w Env) =
-      pure {src.closed with this := .undef} := src.entry w args
-  simp only [run, frozen, src.entry w args, pure_bind]
-  exact machineAssignment (inner := {src.closed with this := .undef})
-    src.captures (src.initialized w d) src.m stack fuel
-
 end CoreJS.ConstWriterLowering
 
 end

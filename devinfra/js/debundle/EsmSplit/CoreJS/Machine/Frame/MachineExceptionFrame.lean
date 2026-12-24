@@ -18,29 +18,6 @@ theorem afterFinally_roots (body : Except Val Flow) (stack : List Frame) :
     SavedRoots A (.afterFinally body :: stack) ↔ CompletionSafe A body ∧ SavedRoots A stack := by
   simp only [savedRoots_cons, afterFinallyNodes_safe]
 
-/-- Only a normal finalizer reinstates the body completion. -/
-def finishFinally (body : Except Val Flow) : Except Val Flow → Except Val Flow
-  | .ok .normal => body
-  | other => other
-
-theorem stepAfterFinally_frame (h : Hooks W) (stack : List Frame)
-    (body result : Except Val Flow) (roots : SavedRoots A (.afterFinally body :: stack))
-    (safe : CompletionSafe A result) :
-    ReachFrame G r R cells A (fun c => c = (completionControl (finishFinally body result), stack) ∧
-      CompletionSafe A (finishFinally body result) ∧ SavedRoots A stack)
-      (step h (completionControl result, .afterFinally body :: stack)) := by
-  obtain ⟨saved, tail⟩ := (afterFinally_roots body stack).mp roots
-  cases result with
-  | error v => exact reachFrame_pure r R cells A (Control.raise v, stack) ⟨rfl, safe, tail⟩
-  | ok flow =>
-    cases flow
-    case normal =>
-      cases body with
-      | ok f => exact reachFrame_pure r R cells A (Control.ret (.flow f), stack) ⟨rfl, saved, tail⟩
-      | error v => exact reachFrame_pure r R cells A (Control.raise v, stack) ⟨rfl, saved, tail⟩
-    all_goals
-      exact reachFrame_pure r R cells A _ ⟨rfl, safe, tail⟩
-
 /-- Normal flow and unwinding enter the same finalizer with different
 saved completions. Retain every frame below the handler. -/
 theorem stepFinally_frame (h : Hooks W) (env : Env) (finalizer : Stmt)

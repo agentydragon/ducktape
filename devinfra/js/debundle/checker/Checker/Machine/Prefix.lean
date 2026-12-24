@@ -56,15 +56,6 @@ theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
   rw [Machine.runUnits, M.bind_apply, first]
   by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
 
-/-- An exchange behind the same row only needs equality at its reached store. -/
-theorem congrCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
-    {us vs : List LinkedUnit} {short : Prop} [Decidable short]
-    (first : CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) s =
-      if short then .fuel else .ok .normal mid)
-    (tail : Machine.runUnits fuel us mid = Machine.runUnits fuel vs mid) :
-    Machine.runUnits fuel (u :: us) s = Machine.runUnits fuel (u :: vs) s := by
-  rw [runCons u us first, runCons u vs first, tail]
-
 @[expose] def PrefixBudgetFor.prepend {worlds} {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
     (first : MachineDeclaration.BudgetFor worlds s u) (rest : PrefixBudgetFor worlds first.next us) :
     PrefixBudgetFor worlds s (u :: us) :=
@@ -76,13 +67,6 @@ theorem congrCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
     · rw [ite_eq_right h]
       rw [rest.run fuel w hw d]
       simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]⟩
-
-@[expose] def pair {worlds s a b} (first : MachineDeclaration.BudgetFor worlds s a)
-    (last : MachineDeclaration.BudgetFor worlds first.next b) : PrefixBudgetFor worlds s [a,b] :=
-  .prepend first ⟨last.threshold, last.next, by
-    intro fuel w hw d
-    rw [runCons b [] (last.run fuel w hw d)]
-    rfl⟩
 
 /-- Checkpoint replay can reach a barrier after a large provider. Keep
 only the current budget while checking whether the entire prefix runs. -/

@@ -36,29 +36,7 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
 
 open Machine
 
-theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
-    (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
-    (Machine.execStmt (n + 8) env (.decl .const x (.call (.var f) [])) : M w Flow) =
-      Machine.execStmt (n + 8) env' (.decl .const x (.call (.var f) [])) := by
-  apply OrderedGlobalRead.initializeDecl h .const (n+6)
-  have callee : MachineScope.SameExpr w env env' (.var f) :=
-    fun ret => OrderedGlobalRead.Immediate.eval (.named read) ret
-  exact callee.call MachineScope.SameArgs.nil
-
 export CoreJS.Machine (literalStep)
-
-/-- A primitive literal puts its value directly on the declaration frame. -/
-theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
-    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
-      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
-  congrArg (fun action : M w Ret => action >>= Ret.flow?) (literalStep hit env [.declStmt env kind x] n)
-
-theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
-    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt (n+8) env (.decl kind x e) : M w Flow) =
-      (Machine.run (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
-  literalTwo hit env kind x (n+6)
 
 def elements? : List Expr → Option (List Val)
   | [] => some []
@@ -161,60 +139,12 @@ theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
       arrayRun env .const x (arrayObject vs) (n+1) := by
   exact arrayValuesKind .const env x vs n
 
-theorem sparseValues (env : Env) (x : Name) (hs : List Nat) (vs : List Val) (n : Nat) :
-    (Machine.run (n+1) (.ret (.vals vs), [.primArgs (.sparseArray hs), .declStmt env .const x]) : M w Ret) =
-      arrayRun env .const x (sparseArrayObject hs vs) (n+1) := by
-  have sparse (obj : Obj) :
-      (do Machine.give (.val (← Val.obj <$> alloc obj)) : M w Machine.Next) =
-        (do Machine.give (.val (.obj (← alloc obj)))) := by
-    simp only [map_eq_pure_bind, bind_assoc, pure_bind]
-  match vs with
-  | [] | [_] | _ :: _ :: _ => exact arrayStep env .const x n _ _ (sparse _)
-
 /-- Equal environments permit arbitrary statements. Changed environments
 use the same scope checker for ordinary statements and direct calls. -/
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
   | u :: us, v :: vs => (decide (u.env = v.env) || MachineScope.supported u.stmt) && compatible us vs
   | _, _ => false
-
-/-- Adjacent rows of a module share their environment within each schedule.
-Across schedules the environments can be separately allocated but equal, so
-save the full comparison, not just the environments. -/
-structure ScopePair where
-  left : Env
-  right : Env
-  same : Decidable (left = right)
-
-def envEq (a b : Env) : Decidable (a = b) :=
-  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b (fun _ => inferInstance)
-
-def ScopePair.compare (a b : Env) : Option ScopePair → Decidable (a = b)
-  | none => envEq a b
-  | some prev =>
-    match envEq prev.left a, envEq prev.right b with
-    | .isTrue ha, .isTrue hb => ha ▸ hb ▸ prev.same
-    | _, _ => envEq a b
-
-def compatibleFrom (prev : Option ScopePair) : List LinkedUnit → List LinkedUnit → Bool
-  | [], [] => true
-  | u :: us, v :: vs =>
-    let same := ScopePair.compare u.env v.env prev
-    (@decide _ same || MachineScope.supported u.stmt) &&
-      compatibleFrom (some ⟨u.env, v.env, same⟩) us vs
-  | _, _ => false
-
-private theorem compatibleFrom_eq (prev : Option ScopePair) :
-    ∀ us vs, compatibleFrom prev us vs = compatible us vs
-  | [], [] | [], _ :: _ | _ :: _, [] => rfl
-  | u :: us, v :: vs => by
-    rw [compatibleFrom, compatible, compatibleFrom_eq _ us vs,
-      Subsingleton.elim (ScopePair.compare u.env v.env prev) (inferInstance : Decidable (u.env = v.env))]
-
-def compatibleCached := compatibleFrom none
-
-@[csimp] theorem compatible_eq_cached : compatible = compatibleCached :=
-  funext fun us => funext fun vs => (compatibleFrom_eq none us vs).symm
 
 /-- Transfer an ordered schedule at any budget. The caller discharges the
 statement obligation for each corresponding pair of active scopes. -/
@@ -243,11 +173,6 @@ theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
       · rw [eq]
       · exact MachineScope.statement agree shape n
 
-theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
-    (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs :=
-  runTwo same ok (n+6)
-
 def activeRows (full : List LinkedUnit) :=
   full.filter fun u => !u.stmt.inert
 
@@ -272,12 +197,6 @@ structure ScheduleRows {p q : Program} (pair : CheckedProbePair p q) where
 
 def scheduleRows {p q : Program} (pair : CheckedProbePair p q) : ScheduleRows pair :=
   ⟨rows pair.before, rows pair.after⟩
-
-theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := by
-  obtain ⟨a, s, hl⟩ := l
-  obtain ⟨b, t, hr⟩ := r
-  obtain ⟨rfl, rfl⟩ := Res.ok.inj (hl.symm.trans hr)
-  rfl
 
 /-- [BlockDeclarationInstantiation](https://tc39.es/ecma262/#sec-blockdeclarationinstantiation)
 has no work without lexical bindings. A function declaration would
@@ -429,71 +348,12 @@ theorem runUnits_from_two {us vs : List LinkedUnit} {s : State w}
   · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
     exact higher k
 
-/-- The ordered proof covers all checkpoints except a potentially
-different first transition at one tick. -/
-structure Evidence (p q : Program) : Prop where
-  units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
-    (right : CheckedLink q world display) (n : Nat),
-    (n = 1 → sameStart (unitsOf left.linked) (unitsOf right.linked) = true) →
-    Machine.runUnits n (unitsOf left.linked) left.ready =
-      Machine.runUnits n (unitsOf right.linked) right.ready
-
-/-- The probe fixes the actual linked scopes and hoisted captures for all
-worlds and displays. Only the two smallest bounds need a separate check. -/
-theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (ok : compatible (active l) (active r) = true) : Evidence p q := by
-  obtain ⟨pair, ready, root, empty, same, _⟩ := proof
-  rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
-  have units (world : World) (display : Display) (n : Nat) :
-      Machine.runUnits (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
-      Machine.runUnits (n+2) (unitsOf pair.after.linked) (linkState world display pair.before.ready) := by
-    rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
-      filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
-  constructor
-  intro world display left right n bound
-  rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at bound ⊢
-  simp only [CheckedLink.forWorld, ← ready] at bound ⊢
-  exact runUnits_from_two empty (units world display) n bound
-
-/-- Refuse an unsupported scope change before certifying the schedule.
-The structural link proof already checks active order and captured cells. -/
-def certify {p q : Program} {pair : CheckedProbePair p q} (proof : OrderedLinks p q)
-    (rows : ScheduleRows pair) : Option (PLift (Evidence p q)) :=
-  if ok : compatible rows.before.units rows.after.units = true then
-    some ⟨evidence proof pair.before pair.after (by rwa [rows.before.active_eq, rows.after.active_eq])⟩
-  else none
-
-theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (ok : compatible (active l) (active r) = true) (n : Nat) :
-    Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits (n+8) (unitsOf r.linked) r.ready :=
-  (evidence proof l r ok).units l r (n+8) (by omega)
-
 /-- Equality before draining suffices at the very same bound, even when
 one of the queued jobs stops or schedules further work. -/
 theorem run_eq_of_units {p q : Program} {d : Display} (l : CheckedLink p w d) (r : CheckedLink q w d) {n : Nat}
     (same : Machine.runUnits n (unitsOf l.linked) l.ready = Machine.runUnits n (unitsOf r.linked) r.ready) :
     Machine.runProgram w d n p = Machine.runProgram w d n q := by
   simp only [Machine.runProgram, M.bind_apply, l.equation, r.equation, same]
-
-theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (bound : n = 1 → sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
-    Machine.runProgram w d n p = Machine.runProgram w d n q :=
-  run_eq_of_units l r (ev.units l r n bound)
-
-/-- Only one tick requires matching first actions on the full rows. -/
-theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
-    (fuel : Nat) (start : fuel = 1 →
-      sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
-    ∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q := by
-  intro world display
-  have same := ev.units (pair.before.forWorld world display) (pair.after.forWorld world display)
-    fuel start
-  simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
-    link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
 private theorem blockEntry_from_probe (w : World) (d : Display) (env : Env) (ss : List Stmt) :
     WorldIndependent w d (enterBlock env ss) (enterBlock env ss) := by
@@ -569,36 +429,6 @@ def linkedStart (pair : CheckedProbePair p q) : Bool :=
   let vs := unitsOf pair.after.linked
   sameStart us vs || ((exhaustsOne? us pair.before.ready).isSome &&
     (exhaustsOne? vs pair.after.ready).isSome)
-
-theorem Evidence.beforeLinked {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
-    (fuel : Nat) (safe : fuel = 1 → linkedStart pair = true) :
-    ∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q := by
-  by_cases one : fuel = 1
-  · subst fuel
-    rcases Bool.or_eq_true_iff.mp (safe rfl) with old | fresh
-    · exact ev.before pair 1 (fun _ => old)
-    · obtain ⟨l, r⟩ := Bool.and_eq_true_iff.mp fresh
-      obtain ⟨⟨left⟩, _⟩ := Option.isSome_iff_exists.mp l
-      obtain ⟨⟨right⟩, _⟩ := Option.isSome_iff_exists.mp r
-      intro w d
-      simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d]
-      exact (left w d).trans (right w d).symm
-  · exact ev.before pair fuel (fun h => (one h).elim)
-
-/-- The saved ordered proof compares checkpoints from two ticks on.
-On full rows with matching first actions it covers every budget. -/
-theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
-    (cutoff : Nat) (bound : 2 ≤ cutoff ∨
-      sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
-    SameScheduleFrom cutoff p q := by
-  intro world display n
-  exact ev.before pair (n + cutoff) (fun one => bound.resolve_left (by omega)) world display
-
-theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (ok : compatible (active l) (active r) = true) (n : Nat) :
-    Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
-  (evidence proof l r ok).run l r (n+8) (by omega)
 
 end Debundle.Checker.OrderedMachine
 

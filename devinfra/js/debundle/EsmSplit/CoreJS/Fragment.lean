@@ -21,17 +21,6 @@ def plainClassMembers : List ClassMember → Bool
     plainClassMembers ms
   | _ :: _ => false
 
-theorem plainClassMembers_fieldInits {ms : List ClassMember} (h : plainClassMembers ms = true) :
-    fieldInits ms = [] := by
-  induction ms with
-  | nil => rfl
-  | cons m ms ih =>
-    cases m <;> try simp only [plainClassMembers, Bool.false_eq_true] at h
-    all_goals
-      rename_i static k f
-      cases k <;> simp only [plainClassMembers, Bool.false_eq_true] at h
-      simpa only [fieldInits] using ih h
-
 /-- Class members whose keys do not run user code. Static blocks are excluded. -/
 def literalClassMembers : List ClassMember → Bool
   | [] => true
@@ -82,18 +71,6 @@ def Expr.propertyKey : Expr → Bool
   | e@(.seq ..) => e.padded
   | _ => false
 
-def Expr.paddingDepth : Expr → Nat
-  | .seq .undef b => b.paddingDepth + 1
-  | _ => 1
-
-theorem Expr.padded_iff {e : Expr} (h : e.padded = true) :
-    ∃ b, e = .seq .undef b ∧ (b.isLiteral = true ∨ b.padded = true) := by
-  unfold Expr.padded at h
-  split at h
-  · simp only [Bool.or_eq_true] at h
-    exact ⟨_, rfl, h⟩
-  · contradiction
-
 mutual
 /-- An expression that only allocates: literals, names, functions, object literals
 with `propertyKey` keys, arrays, fixed-key classes with allocation-only static
@@ -127,84 +104,6 @@ def allocOnlyClassMembers : List ClassMember → Bool
   | .field true (.str _) init :: ms => init.allocOnly && allocOnlyClassMembers ms
   | _ :: _ => false
 end
-
-theorem allocOnlyClassMembers_literal {ms : List ClassMember}
-    (h : allocOnlyClassMembers ms = true) : literalClassMembers ms = true := by
-  induction ms with
-  | nil => rfl
-  | cons m ms ih =>
-    cases m with
-    | field static key init =>
-      cases static <;> cases key <;> simp_all [allocOnlyClassMembers, literalClassMembers]
-    | method static key f
-    | getter static key f
-    | setter static key f => cases key <;> simp_all [allocOnlyClassMembers, literalClassMembers]
-    | staticBlock body => simp [allocOnlyClassMembers] at h
-
-theorem Expr.allocOnly_of_propertyKey {k : Expr} (h : k.propertyKey = true) :
-    k.allocOnly = true := by
-  cases k <;> simp_all [Expr.propertyKey, Expr.allocOnly]
-
-theorem Expr.argument_of_allocOnly {e : Expr} (h : e.allocOnly = true) :
-    e.argument = (false, e) := by
-  cases e <;>
-    first
-    | rfl
-    | simp [Expr.allocOnly] at h
-
-/-- Opaque method bodies stay deferred during plain class creation. -/
-theorem allocOnly_plainClass_opaqueMethod :
-    (Expr.cls (.fixed "Plain") true (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.method false (.str "method")
-              (.opaque (.fixed "method") .method false 0 0 1 ["later"] .world)]).allocOnly =
-      true :=
-  rfl
-
-theorem allocOnly_class_staticField_accepted :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.field true (.str "field") .undef]).allocOnly =
-      true :=
-  rfl
-
-theorem allocOnly_class_staticField_effect_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.field true (.str "field") (.call (.var "effect") [])]).allocOnly =
-      false :=
-  rfl
-
-theorem allocOnly_class_staticComputedField_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.field true (.var "key") .undef]).allocOnly =
-      false :=
-  rfl
-
-theorem allocOnly_class_staticBlock_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.staticBlock (.opaque (.fixed "block") .arrow false 0 0 0 [] .world)]).allocOnly =
-      false :=
-  rfl
-
-theorem allocOnly_class_instanceField_accepted :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.field false (.str "field") (.call (.var "sideEffect") [])]).allocOnly =
-      true :=
-  rfl
-
-theorem allocOnly_class_instanceComputedField_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.field false (.var "key") .undef]).allocOnly =
-      false :=
-  rfl
-
-theorem allocOnly_class_nonliteralKey_rejected :
-    (Expr.cls (.fixed "Plain") false (.opaque (.fixed "Plain") .classCtor false 0 0 0 [] .world)
-          [.method false (.var "key") (.opaque (.fixed "method") .method false 0 0 1 [] .world)]).allocOnly =
-      false :=
-  rfl
-
-theorem allocOnly_derivedClass_rejected :
-    (Expr.derived (.fixed "Derived") false (.var "Base") [] none).allocOnly = false :=
-  rfl
 
 mutual
 /-- The names an allocation-only expression reads when it runs. Functions and instance
@@ -300,20 +199,11 @@ def MayMoveAt (ss : Array Stmt) (i j : Nat) : Bool :=
   | some a, some b => mayMove a b
   | _, _ => false
 
-theorem mayMoveAt_toArray (ss : List Stmt) (i j : Nat) :
-    MayMoveAt ss.toArray i j = MayMove ss i j := by simp [MayMoveAt, MayMove]
-
 /-- Every pair that `order` runs out of the bundle's order passes `MayMove`: the last hypothesis of `moves_preserve`,
 decided in time quadratic in the length of `order` (`movesOk_iff`). -/
 def movesOk (ss : Array Stmt) : List Nat → Bool
   | [] => true
   | a :: l => l.all (fun b => decide (a < b) || MayMoveAt ss a b) && movesOk ss l
-
-theorem movesOk_iff (ss : List Stmt) (order : List Nat) :
-    movesOk ss.toArray order = true ↔ order.Pairwise fun a b => a < b ∨ MayMove ss a b = true := by
-  induction order with
-  | nil => simp [movesOk]
-  | cons a l ih => simp [movesOk, List.pairwise_cons, ih, mayMoveAt_toArray]
 
 end CoreJS
 

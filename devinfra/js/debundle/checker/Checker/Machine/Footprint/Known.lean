@@ -1,6 +1,5 @@
 module
 
-public import Checker.Machine.Exchange
 public import Checker.Machine.Footprint.Trace
 public import Checker.Machine.Footprint.Visible
 public import Checker.Machine.Region

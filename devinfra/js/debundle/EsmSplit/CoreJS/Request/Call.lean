@@ -64,16 +64,6 @@ theorem perform_construct {r R cells A} (call : Call W) (construct : Val → Lis
         (reachFrame_toW r R cells A v safe).bind fun w _ =>
           reachFrame_pure r R cells A (Told.value w) trivial
 
-theorem CallFramed.getter {r R cells A} {call : Call W} (hf : CallFramed G r R cells A call)
-    (f base : Val) (safe : SafeVal A f) (recv : SafeVal A base) :
-    ReachFrame G r R cells A (SafeVal A) (call f base []) :=
-  hf f base [] safe recv (by simp)
-
-theorem CallFramed.setter {r R cells A} {call : Call W} (hf : CallFramed G r R cells A call)
-    (f base value : Val) (sf : SafeVal A f) (sb : SafeVal A base) (sv : SafeVal A value) :
-    ReachFrame G r R cells A (SafeVal A) (call f base [value]) :=
-  hf f base [value] sf sb fun _ h => List.mem_singleton.mp h ▸ sv
-
 end CoreJS
 
 end

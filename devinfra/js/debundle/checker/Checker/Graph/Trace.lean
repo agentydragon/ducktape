@@ -73,22 +73,6 @@ def GraphState.checkReadback (state : GraphState) {placementOnly : Bool} {actual
   let ⟨installed⟩ ← state.checkInstallation actual
   return ⟨state.readback read installed matched⟩
 
-/-- The program obtained by reinstalling a strict readback. Keep the
-decoder result and the candidate together, even when the caller computed
-the candidate independently. A placement-only readback cannot supply this. -/
-structure GraphState.CertifiedOutput (state : GraphState) (actual : Except String Program)
-    (output : Program) : Prop where
-  files : state.Readback false actual
-  installed : reinstall actual state.templates = .ok output
-
-theorem GraphState.Readback.certified {state : GraphState} {actual}
-    (files : state.Readback false actual) : state.CertifiedOutput actual state.layout.installed :=
-  ⟨files, files.installed⟩
-
-theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
-    (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
-  Except.ok.inj (checked.installed.symm.trans checked.files.installed)
-
 /-- The program read back from the published files starts up like the original. -/
 structure GraphState.Published (state : GraphState) (placementOnly : Bool) (actual : Except String Program) : Prop
     extends state.Readback placementOnly actual where
@@ -98,32 +82,6 @@ structure GraphState.Published (state : GraphState) (placementOnly : Bool) (actu
 theorem GraphState.Readback.publish {state : GraphState} {placementOnly : Bool} {actual}
     (files : state.Readback placementOnly actual) : state.Published placementOnly actual :=
   ⟨files, fun _ installed => Except.ok.inj (files.installed.symm.trans installed) ▸ state.layout.certified⟩
-
-/-- Strict readback retains the checked checkpoint for this installation.
-The selected world and fuel stay scoped to that startup witness. -/
-theorem GraphState.CertifiedOutput.startup {state : GraphState} {actual output}
-    (files : state.CertifiedOutput actual output) :
-    ∃ w fuel, StartupAt state.promises state.installed output state.startupDisplay w fuel :=
-  files.files.startup rfl _ files.installed
-
-/-- Transport a source observation through strict readback without
-rechecking the schedule or executing the candidate. The original module
-must expose an unambiguous namespace for lookup to respect permutation. -/
-theorem GraphState.CertifiedOutput.observe {state : GraphState} {actual output w fuel}
-    (files : state.CertifiedOutput actual output)
-    (startup : StartupAt state.promises state.installed output state.startupDisplay w fuel)
-    (source : CheckedLink state.installed w state.startupDisplay)
-    (target : CheckedLink output w state.startupDisplay)
-    {original : CoreJS.Module} (member : original ∈ state.before.modules)
-    {paused client} (h : CheckpointObservation source original.name fuel paused client) :
-    CheckpointObservation target original.name fuel paused client := by
-  obtain rfl := files.target
-  obtain ⟨hit, rows, resolved, unique, seen⟩ := h
-  obtain ⟨published, found, perm⟩ :=
-    state.preservesPublicExports source target original member rows resolved
-  have keys := (perm.map Prod.fst).nodup_iff.mp unique
-  refine ⟨startup.checkpoint.symm.trans hit, published, found, keys, ?_⟩
-  rwa [← funext (EntryExports.lookup_eq_of_perm perm unique)]
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable

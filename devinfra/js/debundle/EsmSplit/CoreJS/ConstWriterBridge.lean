@@ -57,49 +57,6 @@ def bridge? (src : Source p) (q : Program) : Option (Bridge src q) := do
     return ⟨link, ready, order, found, names, original, by rw [same]; exact exports⟩
   | _, _ => none
 
-namespace Bridge
-
-variable {src : Source p}
-
-def after (h : Bridge src q) (w : World) (d : Display) : State w :=
-  {(linkState w d h.link.ready).assign src.target (.num src.n) with region := 0}
-
-theorem machine (h : Bridge src q) (w : World) (d : Display) (fuel : Nat) :
-    Machine.runProgram w d fuel q =
-      if fuel < 4 then .fuel else .ok () (h.after w d) := by
-  simp only [Machine.runProgram, M.bind_apply, link_from_probe h.link, h.order]
-  match fuel with
-  | 0 | 1 | 2 => rfl
-  | k+3 =>
-    have step : (Machine.execStmt (k+3) src.env (.decl .const src.x (.num src.n)) : M w Flow) =
-        (((Machine.Next.over [] <$> Machine.guarded
-          (do initVar src.env src.x (.num src.n); Machine.give (.flow .normal))) >>=
-            Machine.run k) >>= Machine.Ret.flow?) := by rfl
-    simp only [Machine.runUnits, step, initVar, src.dest]
-    cases k <;> rfl
-
-theorem after_eq (h : Bridge src q) (w : World) (d : Display) :
-    h.after w d = replaceCode src (src.after w d) := by
-  unfold after
-  rw [h.ready]
-  rfl
-
-theorem initialized (h : Bridge src q) (w : World) (d : Display) :
-    (h.after w d).cellAt src.target = some ⟨some (.num src.n), false⟩ := by
-  rw [h.after_eq]
-  exact src.initialized w d
-
-theorem captured (h : Bridge src q) (w : World) (d : Display) :
-    (h.after w d).objAt src.fn =
-      some {src.obj with code := some (.closure (writer src) src.closed [])} :=
-  h.found
-
-theorem sameExports (h : Bridge src q) : SameExports p q := by
-  apply CheckedProbePair.sameExports ⟨src.link, h.link⟩
-  simp [exportsMatchFrom, h.original, h.exports, Except.toOption, compareExports]
-
-end Bridge
-
 end CoreJS.ConstWriterLowering
 
 end
