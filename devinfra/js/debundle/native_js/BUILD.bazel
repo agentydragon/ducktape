@@ -46,29 +46,27 @@ lean_library(
     name = "lexer",
     srcs = ["NativeJs/Lexer.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle:__pkg__"],
-    deps = [
+    private_deps = [
         ":regexp",
         ":unicode",
         "//devinfra/js/debundle:corejs_jsstring",
         "//devinfra/js/debundle:corejs_number",
-        "//devinfra/js/debundle:estree_syntax",
     ],
+    visibility = ["//devinfra/js/debundle:__pkg__"],
+    deps = ["//devinfra/js/debundle:estree_syntax"],
 )
 
 lean_library(
     name = "parser",
     srcs = ["NativeJs/Parser.lean"],
     module_system = True,
+    private_deps = [":lexer"],
     visibility = [
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/cli:__pkg__",
         "//devinfra/js/debundle/selectors:__pkg__",
     ],
-    deps = [
-        ":lexer",
-        "//devinfra/js/debundle:estree_syntax",
-    ],
+    deps = ["//devinfra/js/debundle:estree_syntax"],
 )
 
 lean_library(

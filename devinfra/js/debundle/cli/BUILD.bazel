@@ -1708,8 +1708,8 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Reporting/Guarantee.lean"],
     module_system = True,
+    private_deps = [":cli_reporting_refusal"],
     deps = [
-        ":cli_reporting_refusal",
         "//devinfra/js/debundle:corejs_host_promise",
         "//devinfra/js/debundle/checker:checker_graph_replay",
         "//devinfra/js/debundle/checker:checker_reference",
@@ -1721,8 +1721,8 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Application/Publish.lean"],
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/checker:checker_frame_map"],
     deps = [
-        "//devinfra/js/debundle/checker:checker_frame_map",
         "//devinfra/js/debundle/checker:checker_graph_output",
         "//devinfra/js/debundle/checker:checker_graph_realization",
     ],
@@ -1733,10 +1733,8 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Reporting/Refusal.lean"],
     module_system = True,
-    deps = [
-        "//devinfra/js/debundle/checker:checker_diagnostics_refusal",
-        "//devinfra/js/debundle/checker:checker_schedule_report",
-    ],
+    private_deps = ["//devinfra/js/debundle/checker:checker_schedule_report"],
+    deps = ["//devinfra/js/debundle/checker:checker_diagnostics_refusal"],
 )
 
 lean_library(
@@ -1752,13 +1750,13 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Application/Startup.lean"],
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/checker:checker_execution_budget"],
     deps = [
         ":cli_args",
         ":cli_reporting_guarantee",
         "//devinfra/js/debundle/checker:checker_deployment",
         "//devinfra/js/debundle/checker:checker_deployment_request",
         "//devinfra/js/debundle/checker:checker_deployment_startup",
-        "//devinfra/js/debundle/checker:checker_execution_budget",
         "//devinfra/js/debundle/checker:checker_fresh_global",
         "//devinfra/js/debundle/checker:checker_graph",
         "//devinfra/js/debundle/checker:checker_graph_trace",
@@ -1775,8 +1773,8 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Application/PublishGraph.lean"],
     module_system = True,
+    private_deps = [":cli_application_profile"],
     deps = [
-        ":cli_application_profile",
         ":cli_application_publish",
         ":cli_application_startup",
         "//devinfra/js/debundle/checker:checker_graph_output",
@@ -1793,8 +1791,8 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Application/RunLog.lean"],
     module_system = True,
+    private_deps = [":cli_application_profile"],
     deps = [
-        ":cli_application_profile",
         ":cli_application_publish_graph",
         "//devinfra/js/debundle:estree_units",
         "//devinfra/js/debundle:module_files",
@@ -1808,16 +1806,18 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Application/RunAuthored.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":cli_application_profile",
+        "//devinfra/js/debundle/checker:checker_graph_source_index",
+        "//devinfra/js/debundle/checker:checker_selector_comments",
+    ],
+    deps = [
         ":cli_application_publish_graph",
         "//devinfra/js/debundle:module_files",
         "//devinfra/js/debundle/checker:checker_discover",
-        "//devinfra/js/debundle/checker:checker_graph_source_index",
         "//devinfra/js/debundle/checker:checker_receipt",
         "//devinfra/js/debundle/checker:checker_resolved",
         "//devinfra/js/debundle/checker:checker_selector_candidates",
-        "//devinfra/js/debundle/checker:checker_selector_comments",
         "//devinfra/js/debundle/checker:checker_selector_coverage",
         "//devinfra/js/debundle/checker:checker_selector_output",
         "//devinfra/js/debundle/checker:checker_selector_readback",
@@ -1937,7 +1937,7 @@ lean_library(
     testonly = False,
     srcs = ["Cli/Main.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":cli_application_run_authored",
         ":cli_application_run_log",
         ":cli_args",

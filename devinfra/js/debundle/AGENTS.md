@@ -159,6 +159,11 @@ a multi-module library in `srcs` order and feeds each compile every earlier modu
 modules: splitting cut one edit's critical path 502 s → 144 s (#20549). Group only what cannot stand alone (e.g. a
 generated source). Missing deps fail the compile; extra deps only delay scheduling.
 
+Put the owner of a module imported only with a plain `import` in `private_deps`, and owners of `public import`s in
+`deps`. Lean never opens a dependency's private imports, so a changed private dependency rebuilds your importers only if
+it changes your own public `.olean`. Prefer a private import when only proofs need the module. A public import listed in
+`private_deps` fails importers' compiles; a private import left in `deps` compiles but rebuilds them needlessly.
+
 Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
 include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.
