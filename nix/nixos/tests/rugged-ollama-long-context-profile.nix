@@ -249,8 +249,8 @@ in
         == pinnedManifest.profiles.rugged-gemma4-e2b-it-qat.model_artifact;
     };
     expected = {
-      artifact_count = 10;
-      profile_count = 8;
+      artifact_count = 11;
+      profile_count = 9;
       digests_are_sha256 = true;
       urls_are_pinned = true;
       sizes_are_positive = true;
@@ -314,6 +314,27 @@ in
         line:
         nixosLib.hasPrefix "chat-template-file = " line && nixosLib.hasSuffix "-rugged-qwen35-9b.jinja" line
       ) (sectionLines section);
+    expected = true;
+  };
+
+  test_router_minicpm5_15b_coding_profile = {
+    expr =
+      let
+        section = "rugged-minicpm5-15b-160k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = minicpm5:15b-a2.5b-q4_K_M-160k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 163840"
+        "load-mode = dio"
+        "batch-size = 512"
+        "ubatch-size = 512"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+      ];
     expected = true;
   };
 }

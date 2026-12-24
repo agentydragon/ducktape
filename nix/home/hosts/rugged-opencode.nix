@@ -47,6 +47,13 @@ let
       output = 4096;
       toolCall = true;
     };
+    minicpm5_15b_160k = {
+      id = "minicpm5:15b-a2.5b-q4_K_M-160k";
+      name = "MiniCPM5 15B-A2.5B Q4 | 160k EXP";
+      context = 163840;
+      output = 8192;
+      toolCall = true;
+    };
     gemma4_e4b = {
       id = "gemma4:e4b";
       name = "Gemma4 E4B | 32k | tools OK";
@@ -76,6 +83,7 @@ let
       builtins.removeAttrs offlineModels [
         "qwen35_0_8b_long_256k_experimental"
         "qwen35_9b_128k"
+        "minicpm5_15b_160k"
       ];
   providerModels = builtins.listToAttrs (
     map (model: {
@@ -96,6 +104,7 @@ let
     gemma4-e2b-long-128k-experimental = "gemma4_e2b_long_128k_experimental";
     "qwen3.5-0.8b-long-256k-experimental" = "qwen35_0_8b_long_256k_experimental";
     "qwen3.5-9b-128k" = "qwen35_9b_128k";
+    minicpm5-15b-160k = "minicpm5_15b_160k";
     gemma4-e4b = "gemma4_e4b";
     "qwen2.5-coder-7b" = "qwen2_5_coder_7b";
     qwen3-8b = "qwen3_8b";
