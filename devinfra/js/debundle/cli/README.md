@@ -201,6 +201,56 @@ patterns and overlapping claims before planning. A successful row can
 still fail scheduling, linking, renaming or publication. Use the full
 command with an output directory for a file verdict.
 
+### Try layouts interactively
+
+When the next selector edit depends on the previous verdict, start
+`debundle --repl main.js`. The REPL runs equivalence trials only. It rejects
+host, deployment and publication options. Keep the process open while you edit
+the spec. Once it reports `ready`, the entry and its transitive dependency
+graph are fixed for the session; restart after changing source or analysis
+settings. Use `--renames=on` before `--repl` to enable renames for every trial.
+If graph loading fails, the CLI reports the reason to stderr and exits without
+a `ready` event.
+
+Read the first JSON line on stdout before sending requests. It contains a
+session-specific snapshot:
+
+```json
+{ "event": "ready", "version": 1, "snapshot": "snapshot-123" }
+```
+
+Send one JSON object per line on stdin, including the final newline. Each
+request needs a string `id`, `op: "try"`, the current `snapshot`, a spec path,
+a modules root and a `chunks` array using the same `ID=MODULE` syntax as
+`--chunk`:
+
+```json
+{
+  "id": "42",
+  "op": "try",
+  "snapshot": "snapshot-123",
+  "spec": "config.yaml",
+  "modules": "modules",
+  "chunks": ["main=main.js"]
+}
+```
+
+Each request reloads the spec and selector YAML. By default it searches the
+configured roots under `modules`; add a `manifest` path to name the exact
+selector files. A request may change the layout, selectors and chunk bindings,
+but the entry graph remains the one loaded when the session became ready.
+
+Read one flushed `result` line from stdout per request. It echoes the `id`
+and current snapshot. `provisional` and `rejected` include the full verdict;
+each trial starts from the original graph even after an error or refusal. An
+`error` status indicates malformed JSON, an unknown operation, a stale snapshot
+or another request-shape problem. Read its `reason`, correct the request and
+continue the same session.
+
+Trials skip startup and publish no files. Run the chosen spec with
+`--equivalence-only` and an output directory, then exercise the emitted entry
+before crediting the split.
+
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)
