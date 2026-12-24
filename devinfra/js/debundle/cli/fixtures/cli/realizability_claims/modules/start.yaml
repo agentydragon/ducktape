@@ -4,5 +4,4 @@ members:
 source_matches:
   - match: 'record("before");'
     claim_statement: true
-    exact: true
 imports: []

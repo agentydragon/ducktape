@@ -556,9 +556,9 @@ Such an entry also takes `comment:` (emitted above the statement) and `note:`. T
 numbered by their order among its `claim_statement` entries; ownership subsets
 and diagnostics (`anonymous_statements[i]`) use that index.
 
-With `exact: true`, use the chunk's identifier spellings throughout the
-pattern. Context and gaps work the same way. Prefer structural anchors when
-minified names may change.
+Identifiers in anonymous statement patterns are alpha-matched, so renamed
+locals keep matching. Literals, operators, properties, and tree structure can
+provide stable structural anchors when minified names change.
 
 Do not solve ambiguity with opaque hashes. A selector should be readable
 enough for a reviewer to audit and edit. When an anonymous statement needs

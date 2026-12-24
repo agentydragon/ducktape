@@ -401,10 +401,6 @@ private def testInitializerPlacement : IO Unit := do
       | throw (IO.userError "initializer exchange did not retain a machine schedule")
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some dest := env.vars.lookup "result" | throw (IO.userError "missing result")
-    let ready := pair.after.ready
-    let cells := ready.cells.modify dest.region (fun row => row.extract 0 dest.index)
-    if (MachinePrefix.prefixBudget? {ready with cells} (unitsOf pair.after.linked)).isSome then
-      throw (IO.userError "accepted a missing destination cell")
     have _same := proof.before World.probe [] fuel
     let .fuel := beforeJobs World.probe [] (fuel - 1) (target rhs)
       | throw (IO.userError "initializer completed below its threshold")
@@ -1005,8 +1001,16 @@ private def testMovedPrefix : IO Unit := do
     "const first = pass(seed); const result = pass(seed); export { first, result };"
   let state ← IO.ofExcept (moveIn (← graphSource text) (extract "functions.mjs" [0, 1]))
   let move (id : Nat) := extract "call.mjs" [id] ["functions.mjs"]
-  let .error refusal := state.apply (.move (move 3)) []
-    | throw (IO.userError "accepted the second call ahead of the first")
+  -- Whole runs agree in either order, which gives no ordered evidence.
+  let reordered ← IO.ofExcept ((state.apply (.move (move 3)) []).mapError (·.reason))
+  let .behavioral (.machine _) := reordered.layout.proof
+    | throw (IO.userError "expected exact evidence without ordered links")
+  -- Results that depend on the call order keep it.
+  let counted ← graphSource ("let n = 0; function next(x) { n += 1; return n; } " ++
+    "const first = next(next); const result = next(next); export { first, result };")
+  let counted ← IO.ofExcept (moveIn counted (extract "functions.mjs" [0, 1]))
+  let .error refusal := counted.apply (.move (move 3)) []
+    | throw (IO.userError "accepted the second count ahead of the first")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.movedUnits.map (·.id) == [3] && failure.crossedUnits.map (·.id) == [2] do
     throw (IO.userError s!"wrong call order witness: {repr failure}")

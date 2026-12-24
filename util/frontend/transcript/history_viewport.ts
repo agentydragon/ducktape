@@ -384,6 +384,9 @@ export class HistoryViewport {
       this.touchY === null
     )
       return false;
+    // The verified anchor moves with the reader, so an input before the next verified layout
+    // continues from here rather than from where that layout found them.
+    if (this.lastAnchor) this.lastAnchor = { ...this.lastAnchor, offset: this.lastAnchor.offset - (top - previous) };
     // An unowned downward return uses this view's last committed extent. Unlike an arbitrary
     // historical bottom, it requires actual movement and cannot override an upward gesture.
     if (!movedUp && !gestureUp && (maximum - top <= 24 || close(top, this.lastMaximum))) {
@@ -391,9 +394,7 @@ export class HistoryViewport {
       return true;
     }
     if (this.intent.kind === "following") {
-      const anchor = this.lastAnchor
-        ? { ...this.lastAnchor, offset: this.lastAnchor.offset - (top - previous) }
-        : this.currentAnchor();
+      const anchor = this.lastAnchor ?? this.currentAnchor();
       if (anchor)
         this.setIntent(
           this.pointer || this.touchY !== null
@@ -474,7 +475,9 @@ export class HistoryViewport {
     if (!element) return;
     this.diagnostics?.mark({ kind: "input", source, direction, scrollTop: element.scrollTop });
     if (!canScroll) return;
-    this.acceptMovement(Math.max(0, element.scrollHeight - element.clientHeight));
+    // The browser can scroll for a passive wheel before the page handles it. A downward one that
+    // has already brought the reader to the bottom leaves the history following.
+    if (this.acceptMovement(Math.max(0, element.scrollHeight - element.clientHeight)) && direction === "down") return;
     // A new input can arrive after a DOM resize and before its new plan commits. Continue
     // the verified reading anchor; sampling that intermediate DOM would absorb the resize.
     const anchor = this.intent.kind === "following" ? (this.lastAnchor ?? this.currentAnchor()) : this.intent.anchor;

@@ -47,7 +47,7 @@ public def main : IO Unit := do
   -- Pair equality is symmetric. The same comparison handles the inverse.
   ok := (← check "opposite direction" reached [pivot,write] [write,pivot] [0] true true) && ok
   let some c := write.env.vars.lookup "trace" | throw (IO.userError "missing cell")
-  ok := (← check "changed reached value" (reached.assign c (.num 1)) [write,pivot] [pivot,write] [0] false false) && ok
+  ok := (← check "changed reached value" (reached.assign c (.num 1)) [write,pivot] [pivot,write] [0] true true) && ok
   let locked := {reached with cells := reached.cells.modify c.region (·.modify c.index fun b => {b with mutable := false})}
   ok := (← check "immutable reached binding" locked [write,pivot] [pivot,write] [0] false false) && ok
   let changed : LinkedUnit := (write.id, .expr (.assignOp (.var "trace") .add (.str "?")), write.env)

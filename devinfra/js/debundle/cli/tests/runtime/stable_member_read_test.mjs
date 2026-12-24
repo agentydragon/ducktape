@@ -347,9 +347,18 @@ test("move a template and a concatenation of initialized const strings", () => {
   assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
 });
 
+test("move a template over a let that nothing reassigns", () => {
+  const source = 'report(0); let prefix = "item"; const key = `[${prefix}]`; export { key };';
+  assert.equal(observeRead(source, [], "key"), "[item]");
+});
+
 for (const [name, source, units] of [
   ["a late const", 'report(0); const key = `[${prefix}]`; const prefix = "item"; export { key };', [1, 2]],
-  ["a mutable binding", 'report(0); let prefix = "item"; const key = `[${prefix}]`; export { key };', [1, 2]],
+  [
+    "a binding that a crossed call reassigns",
+    'let prefix = "item"; function rename() { prefix = "other"; } rename(); const key = `[${prefix}]`; export { key };',
+    [0, 1, 3],
+  ],
   ["object coercion", "report(0); const prefix = {}; const key = `[${prefix}]`; export { key };", [1, 2]],
 ]) {
   test(`refuse a template over ${name}`, () => {

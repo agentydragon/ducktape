@@ -51,7 +51,6 @@ members:
 source_matches:
   - match: "subscribe(update);"
     claim_statement: true
-    exact: true
 `
 );
 const registration = { binding: "subscribe", callback: "send", first: true, late: "snapshot" };

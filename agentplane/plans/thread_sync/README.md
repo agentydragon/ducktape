@@ -1,86 +1,290 @@
-# Thread sync — what is left
+# Thread sync over History events
 
-One Electric shape per thread, windowed by subset snapshots, is deployed:
-<../../docs/thread_view_sync.md>. What any implementation owes the browser, with the IDs cited
-below, is <../../docs/thread_sync_requirements.md>. This plan holds the work still open on the
-Electric design, and the path to trying a second implementation beside it.
+**Accepted 2026-12-23 22:53 UTC.** Replace Electric with History's event stream, filtered per
+item, and fold the thread view in the frontend. History stops serving the fold to the browser. No
+schema or data change: the fold tables and their writer stay until the History representation
+change
+([`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals)).
+Operator, 2026-12-23 20:05 UTC: "probably not bundling this together with a representation change
+of the database - we might do that part at some point later". At 22:11 UTC the operator chose
+folding in the frontend over a History API serving fold rows.
 
-The Electric work goes as far as Electric goes without working against it. Where it cannot do what
-following an agent wants, the work stops and the mismatch goes in
-<../../docs/thread_sync_electric_limits.md>; those mismatches are what a second implementation
-would be for.
+Operator, 22:53 UTC: "okay, i will accept this. it's not super optimized, but it does gets us closer
+to being sane". History still persists "this artificial format", but sending it only raw harness
+events would move the conversion "from env runtime into history or into frontend / history's
+clients, and that would be painful. so we will just get rid of electric, and accept the new rpc's
+for now speaking a language that we might want to get rid of later."
 
-## Open on the Electric design
+Requirement IDs (P*, S*, E*, O*, D*) are from [thread sync requirements](../../docs/thread_sync_requirements.md).
+The deployed design is [thread view synchronization](../../docs/thread_view_sync.md); its mismatches
+are [Electric limits](../../docs/thread_sync_electric_limits.md).
 
-1. **Older pending History commands.** Electric loads the newest 200 pending projection rows.
-   They render inside the scrolling transcript. Dispatcher delivery has a bounded workset and
-   paginated [Delivery history](../../app/README.md#replica-safe-command-delivery) for receipts.
-   An older admitted command whose effect is still pending in History needs a separate view of
-   that History state. If this workflow warrants paging, start from the current transcript and
-   Dispatcher surfaces. [#7567](https://github.com/agentydragon/ducktape/pull/7567) explored a
-   keyset page against the earlier frontend and schema.
-2. **Electric's server memory** under history growth, a restart and a stalled reader is still an
-   adoption gate (<../../docs/thread_view_sync.md> § Server memory ownership).
-   `agentplane/app/test_electric_window_traffic.py` records Electric's cgroup and RSS counters over
-   one finite workload; it cannot show a long-running bound. `test_electric_wal_recovery.py`
-   covers restart, lost WAL and resnapshot. Memory under sustained growth and a stalled reader
-   still needs measurement (probes were sketched on closed spike PR #7490).
-3. **Compacting completed bodies (D5).** A body completed with the text that streamed keeps the
-   generation it streamed in: one chunk per appending batch and one manifest per revision.
-   Electric's behaviour is pinned (`test_electric_chunk_compaction.py`). Rewriting chunk 0 to the
-   whole text and deleting the rest in one transaction needs no client change, since the store
-   applies only inserts. Every follower of the field still receives the compacted text once, twice
-   under `replica=full`; that cost is Electric's (<../../docs/thread_sync_electric_limits.md>).
-   Dropping `replica=full` from the chunk shapes halves it, since nothing reads a chunk update's or
-   delete's values. **S1** for intermediate references needs the replaced chunks' lengths, which
-   `thread_payload_chunk` has no column for; without them a compacted body answers only its final
-   reference.
-4. **Measure it on staging.**
-   - The live log's traffic for a reader scrolled away from an active tail (**E5**).
-     `test_electric_window_traffic.py` measures it against a test Electric, without the app proxy
-     or browser compression; no staging number is recorded.
-   - Shapes against `ELECTRIC_MAX_SHAPES`: one entity shape per thread, plus one per payload field
-     in use.
+## Goals
 
-## A second implementation
+Operator, 2026-12-23 19:59 UTC: streaming, range fetches, filtering ("be able to fetch things
+without heavy tool call input and output when not needed"), a cheap jump to the current tail on
+reload from stale content, and syncing the on-device cache.
 
-The [replacement decision](../task_dag.md#thread_sync_without_electric--replace-electric-with-our-own-thread-stream)
-depends on which History representation the operator selects. The measurements above inform the
-cost of keeping Electric. [Representation timing and standard sync patterns](representation_timing.md)
-compares replacing Electric over the fold now with waiting for the journal decision, and outlines
-protobuf, client-cache and recovery contracts to prototype. <seams.md> describes how the fold-based
-candidates would run beside Electric:
+Operator, 21:22 UTC: loading tool output only when asked for "would probably give us most of the
+bang for the buck"; maybe a limited load for visible reasoning, which on Qwen "can also be big and
+stream a lot of bytes"; and "save the streaming if i'm not looking at a ongoing streaming
+reasoning block in expanded view".
 
-- <option_window_poll.md> — the client long-polls a range of positions and fetches bodies by
-  reference. The cheapest to build.
-- <option_moving_window.md> — one watch over a range the client moves, paying only the difference.
-- <option_app_push.md> — the same delta, pushed over SSE.
+| Goal                 | Mechanism                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Streaming            | `FollowSession` with a view filter: Events as they commit, deltas only for items still running                      |
+| Range fetches        | `ReadSessionEvents` by turn ID, item ID or cursor, under the same filter                                            |
+| Filtering            | superseded deltas dropped; byte budgets per field and item kind: whole, a capped prefix, or only a size             |
+| Tail jump from stale | list the newest turn IDs, then read them with the window's context first; then only items the cache held as running |
+| On-device cache sync | the cache holds Events by cursor; it syncs by `after_cursor` and drops settled and removed ranges                   |
 
-<prior_art/README.md> scores other systems against the requirements; Zero is the one to consider if
-a new engine becomes acceptable (**O4**).
+## Why replace Electric
 
-Before either windowed candidate trusts `since`, a test must pin that every mutation advances an
-entity's `revision_cursor`, a body change included, and that a thread's revisions become visible in
-commit order.
+- **Reload replays.** A saved shape offset resumes the thread's whole change log since then,
+  including rows the reader never loaded ([limits](../../docs/thread_sync_electric_limits.md#what-does-not), item 1).
+  A streaming row appears once per append. No request can ask for the tail first.
+- **Server events retire client positions.** On 2026-12-22, History migration 39 held Electric's
+  slot back until Postgres invalidated it four times, and the 05:16 UTC switchover invalidated it
+  again. Each time Electric purged its shapes and open clients re-read their held windows.
+- **Operational weight.** A single-replica `Recreate` Deployment with a 5 GiB `emptyDir`
+  ([exception](../../docs/electric_single_replica.md)), a logical slot pinning History WAL, and
+  `@electric-sql/client` workarounds (limits, item 4).
+- **Eager bodies.** A fresh window reads ahead the bodies of every row it holds. A folded tool-call
+  line reads the call's whole arguments (`TODO` in `app/frontend/sessions/thread_cards.tsx`).
 
-### Fit
+## Why fold in the frontend
 
-`+` meets it, `~` meets it with work or a caveat, `−` fails it. Cells are judgements from the option
-files, not measurements. Rows where every column is `+` are left out.
+Operator, 21:53 UTC: "i'm considering maybe actually moving the fold into the frontend". 22:02 UTC:
+the fold "is really kinda a _view concern_", and "i am still thinking of eventually having history as
+it exists today mostly becoming a debug affordance", where "the relatively raw harness json" matters
+more and friendly display lives mainly in the authored-thread view.
 
-| Req / desire             | Electric (deployed) | Window poll | Moving window | SSE push |
-| ------------------------ | ------------------- | ----------- | ------------- | -------- |
-| P6 disconnect resumes    | +                   | +           | +             | ~        |
-| D6 bounded browser cache | − (accepted)        | +           | +             | +        |
-| E4 scroll loads new      | +                   | −           | +             | +        |
-| E5 no re-transfer        | ~                   | −           | +             | +        |
-| O1 bounded/shared        | +                   | +           | +             | −        |
-| O2 horizontal scale      | ~                   | +           | +             | ~        |
-| O4 few moving parts      | ~                   | +           | +             | ~        |
-| D1 no overlap re-sent    | +                   | −           | +             | +        |
-| D3 incremental           | +                   | +           | +             | ~        |
+- **A fold change ships with the frontend.** No projection epoch, refold or cache reset: the cache
+  holds Events, and a new fold reads them.
+- **Debugging needs Events near at hand.** An item's Events are already in the cache, and its native
+  frames are one read away.
+- **One fold.** The browser's is the only one. Operator, 22:19 UTC: "it's not good to try to do
+  fold-like jobs in two places (actions service and history, be that history's frontend or
+  backend)", and Action Service actions should be "thin wrappers around history grpcs". So
+  `history/read_turns` and its `TurnProjection` go. Agents list turn IDs and read them through thin
+  wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
+  are one schema for Codex, Claude and the Sampler.
+- **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
+  of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
+  port, from the Python fold to Go.
 
-The window poll's `−` cells are one omission — the client never says what it holds — and adding it
-is the moving window. Electric's `−` on D6 is an accepted tradeoff
-(<../../docs/thread_view_sync.md#accepted-browser-cache-state-d6>); its `~` on E5 is
-<../../docs/thread_sync_electric_limits.md> § What does not.
+**Considered: History serving fold rows.** A `WatchThread` stream over today's fold tables, with the
+same byte budgets, opens for about 35 KB (GPT) and 55 KB (Qwen), 20 to 30% less than this plan. It
+keeps the view in History, with a projection epoch and a refold on every fold change. The operator
+chose the frontend fold at 22:11 UTC.
+
+**Later: the translation joins the fold.** Today the Runtime adapters and the Sampler translate
+harness JSON into normalized Events, and History folds those into rows. Operator, 22:44 UTC: producing
+that "universal language" is part of the same "fold these N different harnesses into a roughly
+similar representation shape", "whether it happens in the history backend or if it happens inside
+the app frontend", and "eventually we should send into history basically _just_ the harness-specific
+events". But "actually moving all of this into one place, that would be too big a project. let's
+keep that part for later". So this plan moves only the row fold, and the adapters keep emitting
+Events.
+
+## Staging sizes
+
+Read-only samples of the History database on the standby, 2026-12-23: the newest 90 fold rows of each
+thread active in the last 30 days, uncompressed bytes per 90 rows. The model family comes from the
+model ids in each thread's lifecycle rows: 232 GPT threads, 40 Qwen (local), 4 Claude, 2 Gemini,
+10 unknown. GPT shows only reasoning summaries; Qwen streams its reasoning in full.
+
+Journal entries covering those rows, by kind (22:00 UTC):
+
+| Kind                       | GPT     | Qwen    | Per entry, p50 GPT / Qwen |
+| -------------------------- | ------- | ------- | ------------------------- |
+| `BoundaryRecord`           | 5.89 MB | 9.05 MB | 472 B / 460 B             |
+| `Native`                   | 4.66 MB | 109 KB  | 366 B / 366 B             |
+| `ExecutionProgress`        | 909 KB  | 3.01 MB | 152 B / 152 B             |
+| `ToolArgumentsDelta`       | 406 KB  | none    | 116 B / none              |
+| `TextDelta`                | 73 KB   | 1.65 MB | 133 B / 126 B             |
+| `ItemCompleted`            | 129 KB  | 162 KB  | 286 B / 793 B             |
+| `ToolArguments`            | 23 KB   | 29 KB   | 443 B / 590 B             |
+| `ItemStarted`              | 9 KB    | 9 KB    | 128 B / 113 B             |
+| Output deltas and the rest | 16 KB   | 5 KB    |                           |
+
+The view needs none of the first three kinds. The rest comes to 656 KB for GPT and 1.86 MB for Qwen,
+mostly deltas that the item's completion repeats in full.
+
+Bodies in the fold rows of the same tails (21:36 UTC):
+
+| Body           | GPT    | Qwen   | GPT p50 / p90 / p99     | Qwen p50 / p90 / p99    |
+| -------------- | ------ | ------ | ----------------------- | ----------------------- |
+| Tool output    | 124 KB | 69 KB  | 778 B / 6.4 KB / 34 KB  | 719 B / 5.2 KB / 14 KB  |
+| Tool arguments | 20 KB  | 25 KB  | 333 B / 1.1 KB / 4.0 KB | 482 B / 1.5 KB / 4.6 KB |
+| Reasoning text | 0.5 KB | 81 KB  | 0 B / 41 B / 112 B      | 835 B / 5.7 KB / 21 KB  |
+| Reply text     | 3.3 KB | 5.9 KB | 229 B / 783 B / 2.4 KB  | 129 B / 2.4 KB / 5.9 KB |
+| Command input  | 0.9 KB | 0.3 KB | 139 B / 141 B / 1.2 KB  | 124 B / 139 B / 506 B   |
+| All bodies     | 149 KB | 181 KB |                         |                         |
+
+The largest tail bodies are a 2.6 MB GPT tool output and a 54 KB Qwen reasoning block. Over all
+stored revisions, output is p99 265 KB and at most 50 MB, so body reads need byte bounds. The newest
+fold position across 498 threads is p50 904, p90 7,446, p99 41,147 and at most 115,898.
+
+## Model
+
+- **Position:** the entry cursor. Cursors are sparse: settlements, removals and filtered kinds leave
+  gaps.
+- **Turn:** the entries from a `TurnStarted` to its `TurnCompleted`, and the confirmed inputs that
+  name it. Turns are what a reader lists and reads by ID. Each journal block holds one kind and lists
+  its cursors, so History counts a turn's entries by kind without decoding payloads; the frontend
+  sizes unread turns from those counts. Turn IDs are opaque and come from the translation: Codex's
+  adapter passes the app-server's own turn IDs through; Claude Code has none, so its adapter mints
+  `turn-<uuid>` per input and ends the turn at Claude's `result` frame; the Sampler uses the input
+  command's ID.
+- **Item:** the entries sharing an `item_id`: `ItemStarted`, its deltas, `ToolArguments`,
+  `ItemCompleted`, and `ConversationReconciled` entries that name it. `ItemCompleted` and
+  `ToolArguments` carry the whole content, so a completed item's deltas add nothing. History takes an
+  item's kind from its `ItemStarted`; `ItemCompleted` carries none.
+- **Watermark:** `through_cursor`, as `FollowSession` reports it today.
+- **Held state:** the turn list, the turns held in full under one view filter, their entries, and
+  the items in them that had not completed.
+
+Client rules: entries never change, so a repeated entry is the same entry. Settled and removed
+ranges delete held entries. A cut body is replaced by a read of more of it.
+
+The server keeps nothing between requests. A stream holds its request and the per-item byte counts
+it has sent, so any replica serves any stream (O2), and a reconnect is the same request (P6).
+
+## API
+
+History serves the reads: [`history_service.proto`](../../history_service/api/history/history_service.proto)
+and the [History README](../../history_service/README.md). They are a view-filtered `FollowSession`
+with followed items and window context; `ReadSessionEvents` by cursor, turn, item or command ID,
+with page context; `ListSessionTurns`; and `ReadEventBodies`. The App's `history` caller facade
+serves all four to the browser.
+
+## Cases
+
+Byte figures use the staging sample above, uncompressed, with these budgets: reply text 64 KiB,
+reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
+
+- **Fresh open.** `ListSessionTurns` for the newest 20 turns, then `FollowSession` from the first
+  cursor of the oldest turn that, by the counts, fills about 90 rows, with the view kinds, the budgets,
+  `skip_superseded_deltas`, `window_context` and `follow`. About 49 KB for a GPT thread and 69 KB for
+  a Qwen one (estimated from the per-kind sizes), against 35 and 55 KB for a fold-row API and 164 and
+  196 KB with every body. An item costs two envelopes, start and completion, where a fold row is one.
+  The list costs one more round trip. A newest turn too long to show whole is read from its end with
+  `before_cursor`, then followed.
+- **Reload from a stale cache.** Cached turns at watermark W; the agent has run on. Cached Events
+  fold and show at once, marked as not yet current. `ListSessionTurns` names the new turns; the open
+  follows from the oldest of them it shows. Items the cache held as running come by item ID. Turns
+  between the cache and the tail are sized from their counts and load only if the reader scrolls
+  there (E2, E5).
+- **Scroll back.** `ReadSessionEvents` for the next turn IDs in the list, with the same filter (E4),
+  listing further back with `before_turn_id` when the list runs out. An item split across turns
+  joins in the cache.
+- **Open a large tool output.** The folded row shows its size from `BodyCut`. Opening reads the first
+  64 KiB with `ReadEventBodies`; "show more" reads on from the returned offset; `last_bytes` shows
+  the end of a long command first. A still-running call reopens the stream with it in
+  `follow_items`.
+- **Streaming reasoning.** Folded, a visible reasoning block such as Qwen's streams its first 512 B,
+  enough for its folded line, then only its completion. Expanding it reopens the stream with it in
+  `follow_items`, which sends the deltas past its held cursor and follows it; collapsing it reopens
+  without it.
+- **Reconnect, roll, lease end.** Reopen from `through_cursor` with the same filter, as
+  `FollowSession` callers do today.
+- **Fold change.** A frontend deploy. The new fold reads the cached Events; nothing on the server.
+- **Background refresh.** When the sidebar's summary watch shows a cached thread changed, the client
+  may open the stream and close it at the first `caught_up`. Client policy; off on a metered
+  connection.
+
+## Frontend fold
+
+- `sessions/fold/` ports `threadfold` to TypeScript and emits the same `ThreadEntity` messages, so
+  `thread_cards.tsx` and the row views render unchanged. Vitest specs run the `golden.json` scenarios
+  against it.
+- The fold is incremental: entries apply in cursor order, and an entry outside the held turns (an
+  item read, a window context) applies as the Go fold applies an out-of-order batch.
+- The evidence view takes an item's cursors from the fold. `ReadNativeFrames` reads by observation
+  cursor; its entity key and epoch fields go when `ReadEntityEvidence` does.
+
+## Browser cache
+
+- An entry per Session stores the turn list, the held turns and the view filter they were read with,
+  entries as binary `EventEntry`, body cuts, extra body text read by offset, and the watermark.
+  Folded rows live in memory only.
+- One IndexedDB transaction writes a frame's entries with the watermark they are current to, so a
+  saved watermark never claims entries the cache lacks.
+- A changed default budget leaves held entries valid: a cut body reads more on demand.
+- The format changes, so the client opens a new IndexedDB database and deletes
+  `agentplane-history-v1` without awaiting it. Never delete object stores in `upgradeneeded`: on
+  2026-12-22 that most likely held every thread on "Loading thread…" while a 784 MB cache upgraded.
+- Eviction stays as it is (bodies first, then threads, least recently used) in the
+  `agentplane-history` bucket that logout clears. A client may drop held turns far from the reader.
+  D6 stays deferred.
+
+## App and authorization
+
+- The App sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the browser's first read
+  of a thread, as on `ReadThreadEntities`. The browser uses binary Connect through `followConnect`.
+- `FollowSession` ends with `reconnect_required` at its lease or a drain, so a revoked reader is
+  refused at its next open.
+- Bounds: 100 listed turns, 20 turn reads, 32 item or command reads, 32 followed items, budgets at
+  most 256 KiB, body reads 4 MiB. Frames stay at 128 entries or 1 MiB.
+
+## Rollout
+
+Steps 1 and 2, History's reads and their App routes, have landed. Each remaining step ships alone
+and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
+Electric keeps serving until step 5, which removes the rollback. Operator,
+2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
+incompatible cutover that requires a frontend reload", so the frontend switches in one change with
+no side-by-side period.
+
+3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
+   and returns History's response as is; a new `history/list_session_turns` wraps
+   `ListSessionTurns`. Remove `history/read_turns` and
+   its `ReadTurns` and `TurnProjection` (`action_service/internal/sessionclient/`); the agent guides
+   (`action_service/docs/agents/session_delegation.md`, `action_service/session_delegation/README.md`)
+   and the App's `read_turns` notification and rendering move to `read_session_events`.
+   `wait_for_turn` already wraps `FollowSession`.
+4. **Frontend fold and cutover** (`THREAD_SYNC_WITHOUT_ELECTRIC`): the fold in `sessions/fold/`, passing
+   the golden scenarios, and `sessions/history_sync/`, which replaces `sessions/electric/` as the
+   `ThreadSync` implementation (`sessions/thread_sync.ts`) and folds with it, with the new IndexedDB
+   database; the thread browser tests move with it. The fold may be written first but lands in the
+   same merge as the code that uses it. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". The old cache is discarded. A tab opened before the deploy
+   keeps using Electric until the new-version notice gets it reloaded. On staging, measure reload
+   bytes and time to a usable tail under a slow mobile profile, before and after. Rollback: revert
+   the frontend image while Electric is still deployed.
+5. **Remove Electric** (`ELECTRIC_REMOVAL`) after a short rollback window: the App's `electricproxy` and
+   `/threads/{id}/sync/` route, the Deployment, replication slot and publication, settings and tests.
+   Rewrite `docs/thread_view_sync.md`, delete the Electric limits doc and this plan, remove the last
+   DAG node, update the system overview and README diagrams. Dropping the slot
+   is a staging database change, so that PR states its rollback.
+
+No step migrates data. The running History response-summary rewrite changes boundary-record entries,
+which the view filter leaves out.
+
+## Out of scope
+
+- The History representation change. With it, `thread_entity`, the payload tables,
+  `ReadThreadEntities` and `ReadEntityEvidence` go. The fold writer stays until then anyway:
+  Session summaries come from its `thread_history_summary` and `thread_checkpoint` rows. The Sampler
+  test helper `assert_history_ready` moves off `ReadThreadEntities` with it.
+- Sending streamed text before History commits it (limits, item 2).
+- Run-exact body loading. Steps inside a closed run still get their arguments and reasoning prefix:
+  at most about 15 KB of a 90-row GPT open and 35 KB of a Qwen one. Sending only lone steps' bodies
+  needs an extra round trip or the UI's folding rule in History.
+- Merging an item's start and completion into one message to save an envelope per item.
+- Sending History only harness-specific events, with their translation to normalized Events moved
+  to where the fold runs. The operator deferred it (above);
+  [`JOURNAL_REPRESENTATION_DESIGN`](../task_dag.md#journal_representation_design--history-as-stored-journals)
+  holds it.
+
+## Open questions
+
+- **Default budgets.** Proposed client constants as in Cases; tuned per model family after step 4's
+  measurement, since visible reasoning (Qwen) and hidden reasoning (GPT) differ in size.
+- **Folded tool-call line.** A 2 KiB argument budget covers most calls (p90 1.1 KB for GPT and
+  1.5 KB for Qwen; p99 4.0 and 4.6 KB). A large argument such as a file write shows the tool name and
+  size until opened.
+- **Reopening for `follow_items`.** Opening a still-running output costs one stream reopen; step 4
+  measures whether that is noticeable on a phone.
+- **Gap sizing.** Counts by kind estimate the rows in a gap; the scroll position may shift when the
+  gap loads. Step 4 checks whether that is visible.

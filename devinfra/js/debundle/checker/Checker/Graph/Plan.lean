@@ -87,11 +87,9 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
   let summaries ← part.summaries.get
   let (bundle, plan) := EsmSplit.planFile summaries part.original.exports spec
   let rowsOf := bundle.toArray
+  let lookup (id : Nat) := rows[FileUnitOrdinal.ofNat id]?
   let modules ← plan.mods.mapM fun planned => do
-    -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
-    let m := { moduleOfIndexed [] bundle plan planned with
-      body := planned.stmts.filterMap fun id =>
-        rows[FileUnitOrdinal.ofNat id]?.map fun stmt => (id, stmt) }
+    let m := moduleOfIndexed lookup rowsOf plan planned
     -- A generated module borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
     -- Only generated modules need the names their bodies use: the original module, which

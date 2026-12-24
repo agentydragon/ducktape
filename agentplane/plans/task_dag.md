@@ -488,7 +488,7 @@ flowchart LR
 worker Session so it can learn when the worker finishes or needs attention without polling
 or asking the worker to send progress messages. Define which changes to report and what
 the inbox entry contains. Keep the subscription tied to the Session even if its
-[Thread attachments](thread_feedback.md) change.
+[Thread attachments](../x/feedback/thread_feedback.md) change.
 
 **Exit:** Subscribe to one of two workers, observe an update from that worker in the
 orchestrator's inbox, cancel, and verify later updates stop. Check that the other worker's
@@ -2865,8 +2865,9 @@ implementation node only if the decision selects a protocol change.
 
 The History Service's [`FollowSession`](../history_service/README.md#read-and-follow-one-session)
 reads raw entries from a cursor, the tail or a number of matching observations back, with a kind
-filter and optional live follow. The browser follows Threads through Electric
-([thread sync](thread_sync/README.md)). Remaining consumers and decisions:
+filter and optional live follow. The browser follows Threads through Electric; the accepted
+[thread sync plan](thread_sync/README.md) replaces it; History's reads and their App routes have
+landed, and each remaining step is one node. Remaining consumers and decisions:
 
 ```mermaid
 flowchart TD
@@ -2888,8 +2889,9 @@ flowchart TD
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
-    THREAD_SYNC_WITHOUT_ELECTRIC[Decision, unscheduled: History gRPC stream for the Journal view]
-    JOURNAL_REPRESENTATION_DESIGN -. choose the Journal records first .-> THREAD_SYNC_WITHOUT_ELECTRIC
+    AGENT_HISTORY_THIN_READS[Ready: thin agent History reads, read_turns removed]
+    THREAD_SYNC_WITHOUT_ELECTRIC[In flight: browser thread sync and fold over History events]
+    THREAD_SYNC_WITHOUT_ELECTRIC -. hold: short rollback window .-> ELECTRIC_REMOVAL[Remove Electric]
     NATIVE_HARNESS_INTERFACES_DESIGN[Decision, unscheduled: native harness interfaces past the Runtime]
     JOURNAL_REPRESENTATION_DESIGN -. if (a): journal view before the Runtime stops deriving Events .-> NATIVE_HARNESS_INTERFACES_DESIGN
     SESSION_ACTIVITY_STREAM[Unscheduled: deliver on a Session's idle time, section 7]
@@ -3121,6 +3123,16 @@ beside the `Event`s its adapters derive ([interfaces](native_harness_interfaces.
 History's raw log keeps both; the fold persists the derived projection. So the verbatim logs exist;
 the per-kind journal view, read-time projection and fold retirement do not.
 
+**Operator direction, not a release (2026-12-23 22:44 UTC):** "eventually we should send into history
+basically _just_ the harness-specific events"; producing the normalized Events is part of the same
+"fold these N different harnesses into a roughly similar representation shape", "whether it happens
+in the history backend or if it happens inside the app frontend". Moving it all into one place
+"would be too big a project. let's keep that part for later". Meanwhile
+[thread sync](thread_sync/README.md) moves only the row fold, into the browser. 22:53 UTC: History
+still persists "this artificial format", "rather than computing on the fly / in a view or
+something, whihc is a little not great", and the new reads speak "a language that we might want to
+get rid of later".
+
 **Input side:** [`NATIVE_HARNESS_INTERFACES_DESIGN`](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime);
 the operator, 2026-11-16 06:58 UTC, calls the command translation "kinda the input side of the same
 thing".
@@ -3144,41 +3156,42 @@ half would follow
 journal view. **Open question:** where the neutral-command translator lives long-term; revisit when
 a feature such as driver-hosted tools crosses the common set.
 
+### `AGENT_HISTORY_THIN_READS` — thin agent History reads; remove `read_turns`
+
+**Ready.** Rollout step 3. Operator, 2026-12-23 22:19 UTC: Action
+Service actions should be "thin wrappers around history grpcs". `history/read_session_events`
+passes the selection and view filter through; a new `history/list_session_turns` wraps
+`ListSessionTurns`; `history/read_turns`, `ReadTurns` and `TurnProjection` go, and the agent guides
+and the App's `read_turns` rendering move to `read_session_events`. **Exit:** no Action Service
+code reshapes History responses.
+
 ### `THREAD_SYNC_WITHOUT_ELECTRIC` — replace Electric with our own thread stream
 
-**Direction (operator, 2026-12-20), unscheduled.** Prefer to simplify History toward raw
-Journal records first, then replace Electric with History-owned gRPC reads and a resumable
-server stream through the app's browser watch facade. This task covers the Session inspector.
-The [authored Thread trial](thread_spike.md) can proceed independently.
-Defer [frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size)
-until the browser has migrated.
+**In flight: [#27530](https://github.com/agentydragon/ducktape/pull/27530), out of draft per its
+thread on 2026-12-24 at 01:56 UTC.** Rollout step 4: port `threadfold` to
+`app/frontend/sessions/fold/`, emitting the same `ThreadEntity` messages from normalized Events, and
+`sessions/history_sync/` replaces `sessions/electric/` as the browser's `ThreadSync` and folds with
+it, with a new IndexedDB database. The App sets `Agentplane-Cache-Account` on `ListSessionTurns`, the
+browser's first read of a thread. The port may start now but lands in the same merge as its
+caller. Operator, 2026-12-23 23:28 UTC: "i'd like to not land an unwired ts api first". Operator, 2026-12-23 21:44 UTC: the change may invalidate the frontend's cache
+and be "an incompatible cutover that requires a frontend reload". Rollback: revert the frontend
+image while Electric is still deployed. The [authored Thread trial](thread_spike.md) proceeds
+independently. Defer
+[frontend memory tuning](../app/frontend/TODO.md#bound-reading-thread-bodies-ahead-by-size) until
+this node is done.
 
-Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
-projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
-the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
-other live browser view already follows gRPC watches through the app facade
-([`connect.ts`](../app/frontend/transport/connect.ts)). Its costs are:
+**Exit:** vitest specs pass every `golden.json` scenario; browser tests for authorized backfill, live follow and reconnect across a concurrent
+append, and denial after access is revoked. On staging, reload bytes and time to a usable tail
+under a slow mobile profile, before and after.
 
-- a single-replica `Recreate` Deployment with a 5 GiB `emptyDir` ([exception](../docs/electric_single_replica.md));
-- a logical replication slot on the History database;
-- the mismatches in [Electric limits](../docs/thread_sync_electric_limits.md): every follower gets
-  the shape's whole live log, deltas exist only as committed rows, and compaction is re-sent to
-  followers.
+### `ELECTRIC_REMOVAL` — remove Electric
 
-[Thread sync](thread_sync/README.md) already scores replacements; the moving window meets every
-requirement row where Electric is short. The [timing comparison](thread_sync/representation_timing.md)
-weighs building over the current fold against waiting for the journal decision, and describes the
-standard pagination, protobuf and watch contracts to prototype.
-
-**Decision after [Journal design](#journal_representation_design--history-as-stored-journals):**
-can `ReadSessionEvents` and `FollowSession` serve the inspector with bounded reads and gap-free
-reconnects, or does it need a dedicated window API? Prefer reusing the existing RPCs if they
-meet the [sync requirements](../docs/thread_sync_requirements.md). Keep Electric serving the
-current projection until its readers have migrated.
-
-**Exit:** document the selected contract and demonstrate authorized backfill, live follow and
-reconnect across a concurrent append, including denial after access is revoked. Identify the
-cutover and rollback point before retiring the Electric proxy, deployment and replication slot.
+**Hold after `THREAD_SYNC_WITHOUT_ELECTRIC`: a short rollback window.** Rollout step 5: remove the
+App's `electricproxy` and `/threads/{id}/sync/` route, the Electric Deployment, replication slot and
+publication, settings and tests; rewrite `docs/thread_view_sync.md`, delete the Electric limits doc
+and the thread sync plan, and update the system overview and README diagrams. Dropping the slot is
+a staging database change, so its PR states the rollback. **Exit:** staging runs no Electric and
+holds no Electric replication slot or publication.
 
 ## 13. Delivery boundaries, APIs and harness identity
 

@@ -27,7 +27,6 @@ private def testModule : IO Unit := do
     "        name: selectedLocal",
     "  - match: 'register(local);'",
     "    claim_statement: true",
-    "    exact: true",
     "    comment: Registration call.",
     "  - match: 'use(alpha, beta, gamma);'",
     "    bindings: [alpha,",
@@ -55,8 +54,7 @@ private def testModule : IO Unit := do
       "source binding mapping was decoded incorrectly"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
   match module.sourceMatches[1]!.kind with
-  | .claimStatement exact comment => do
-    check exact "anonymous statement exact flag was not retained"
+  | .claimStatement comment => do
     check (comment == some "Registration call.") "anonymous statement comment was not retained"
   | .bindings .. => throw (IO.userError "anonymous claim was decoded as a binding selector")
   match module.sourceMatches[2]!.kind with
@@ -177,9 +175,13 @@ private def testFailures : IO Unit := do
   match parseModule "source_matches:\n  - match: 'register();'\n    bindings: []\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an empty binding selector")
-  match parseModule "source_matches:\n  - match: 'register();'\n    bindings: [register]\n    exact: true\n" with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "accepted exact matching without a statement claim")
+  for yaml in [
+      "source_matches:\n  - match: 'register();'\n    bindings: [register]\n    exact: true\n",
+      "source_matches:\n  - match: 'register();'\n    claim_statement: true\n    exact: true\n"] do
+    match parseModule yaml with
+    | .error message =>
+      check (message.contains "unsupported field") s!"obsolete exact field was not rejected by the schema: {message}"
+    | .ok _ => throw (IO.userError "accepted the obsolete source_matches exact field")
   match parseModule "author_metadata: true\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown module YAML field")

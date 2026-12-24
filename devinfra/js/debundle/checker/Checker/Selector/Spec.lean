@@ -73,7 +73,7 @@ def SourceBindings.toArray (bindings : SourceBindings) : Array SourceBinding :=
 
 inductive SourceMatchKind where
   | bindings (bindings : SourceBindings)
-  | claimStatement (exact : Bool) (comment : Option String)
+  | claimStatement (comment : Option String)
   deriving Repr, Inhabited, BEq
 
 structure SourceMatch where
@@ -160,7 +160,7 @@ private def parseSourceBinding (value : Yaml) : Except String SourceBinding := d
 
 private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   knownKeys value "source_matches[]"
-    ["match", "bindings", "claim_statement", "exact", "note", "comment"]
+    ["match", "bindings", "claim_statement", "note", "comment"]
   let matchSource ← Yaml.getString value "match"
   let bindings ← match ← Yaml.find? value "bindings" with
     | none => pure #[]
@@ -173,10 +173,7 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   if claimStatement && !bindings.isEmpty then
     throw "source_matches[]: claim_statement cannot be combined with bindings"
   if claimStatement then
-    let exact ← optionalBool value "exact" false
-    pure { matchSource, kind := .claimStatement exact comment, note }
-  else if (← optionalBool value "exact" false) then
-    throw "source_matches[].exact requires claim_statement: true"
+    pure { matchSource, kind := .claimStatement comment, note }
   else if comment.isSome then
     throw "source_matches[].comment requires claim_statement: true"
   else if let some first := bindings[0]? then

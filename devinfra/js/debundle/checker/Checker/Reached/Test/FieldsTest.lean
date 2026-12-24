@@ -35,7 +35,6 @@ private def moved (source : String) : IO (Program × Program) := do
   if (MachinePrivateReset.ownDeclaration? read).isSome then
     throw (IO.userError "treated a dependent read as private")
   let mid := swap.supplier.mid
-  let addr := swap.supplier.fresh
   let dep := swap.dependent
   let .decl .var _ rhs := read.stmt | throw (IO.userError "missing dependent var")
   let owner ← match rhs with
@@ -48,7 +47,7 @@ private def moved (source : String) : IO (Program × Program) := do
     throw (IO.userError "read declaration wrote the wrong value")
   let cells := mid.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   let frozen := {mid with cells}
-  if (RecordRotation.dependentWrite? [] frozen addr call read).isSome then
+  if (RecordRotation.dependentWrite? [] frozen call (Thunk.mk fun _ => .none) read).isSome then
     throw (IO.userError "accepted a frozen dependent destination")
   let .throw (.error .type _) _ := Machine.runUnits 8 [read] frozen
     | throw (IO.userError "frozen dependent destination did not throw")
@@ -176,15 +175,19 @@ private def series : IO Unit := do
 
 /-- The executable checks the actual chosen certificate. A legacy
 fallback returning the same public level would not pass this test. -/
-private def insertion (source : String) (ids : List Nat) (ps : List HostPromise := []) : IO Unit := do
+private def crossing (source : String) (ids : List Nat) (ps : List HostPromise) : IO (Except String Unit) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
   let move := Operation.move ⟨"entry.mjs","worker.mjs",ids,.exact []⟩
-  let next ← IO.ofExcept ((graph.apply move []).mapError fun e => s!"{source}: {e.reason}")
-  let .behavioral (.observation ..) := next.layout.proof
-    | throw (IO.userError s!"expected a saved machine observation for {source}")
+  return do
+    let next ← (graph.apply move []).mapError fun e => s!"{source}: {e.reason}"
+    let .behavioral (.observation ..) := next.layout.proof
+      | throw s!"expected a saved machine observation for {source}"
+
+private def insertion (source : String) (ids : List Nat) (ps : List HostPromise := []) : IO Unit := do
+  IO.ofExcept (← crossing source ids ps)
 
 private def batch (source : String) (ids : List Nat) (expected : Bool)
     (imports : List String := []) : IO Unit := do
@@ -276,8 +279,16 @@ private def allocationFrame : IO Unit := do
     | throw (IO.userError "missing regular expression declaration proof")
   let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
     | throw (IO.userError "regular expression lost the allocation frame")
-  let some ⟨second,next⟩ := HostRotation.allocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
+  let incomplete := roots.resume step.next (saved.visible.erase (target.id+1)) []
+  if (HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some incomplete)).isSome then
+    throw (IO.userError "prepared a write before checking the frame")
+  let some finish := HostRotation.prepareAllocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
     | throw (IO.userError "could not reuse the regular expression's successor frame")
+  let ⟨second,next⟩ := finish ()
+  let .ok () done := Machine.runUnits second.ticks [b] step.next
+    | throw (IO.userError "prepared declaration exhausted its budget")
+  unless (StateMatch.probe second.next done).isSome do
+    throw (IO.userError "deferred write differs from machine execution")
   let some protectedInit := HostRotation.declaration? work [] second.next target
     | throw (IO.userError "missing declaration proof for the hoisted reader's target")
   if (HostRotation.localWindow? protectedInit next.proposal).isSome then
@@ -337,8 +348,84 @@ private def aliasOverwrite : IO Unit := do
   if (← move "obj.x").isOk then
     throw (IO.userError "moved an exported read ahead of its aliased write")
 
+/-- Apply the read rule to the first call and the declaration of `out`,
+in the state the preceding rows leave. An accepted read must finish with
+the derived value at exactly the derived cost. -/
+private def dependent (source : String) (ps : List HostPromise) : IO Bool := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init ps "entry.mjs" input)
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let (pre,call :: tail) := (OrderedMachine.active linked).span (fun u => !(u.stmt matches .expr _))
+    | throw (IO.userError "missing call")
+  let some read := tail.find? (fun u => u.stmt matches .decl _ "out" _) | throw (IO.userError "missing read")
+  let .ok () s := Machine.runUnits 200 pre linked.ready | throw (IO.userError s!"unexpected prefix: {source}")
+  let some h := RecordRotation.dependentWrite? ps s call
+      (Thunk.mk fun _ => ⟨HostPromise.intrinsics ps,fun _ hw => HostPromise.intrinsics_worlds hw⟩) read
+    | return false
+  if (HostPromise.intrinsics ps).isEmpty then
+    let .fuel := Machine.runUnits (h.ticks-1) [read] s | throw (IO.userError s!"read finished early: {source}")
+    let .ok () t := Machine.runUnits h.ticks [read] s | throw (IO.userError s!"read missed its budget: {source}")
+    unless (t.cellAt h.dest).bind Binding.value == some h.value do
+      throw (IO.userError s!"wrong derived value: {source}")
+  return true
+
+/-- The declaration kind selects the write, never which reads are understood.
+Each refusal differs from an accepted read in what the crossed statement
+can reach, or in a lookup that has no proof. -/
+private def crossedReads : IO Unit := do
+  let boxed := "const box = { size: 2, pad: { left: 3 } }; "
+  let accessor := "const box = { get size() { return fail(); } }; "
+  let absent := [HostPromise.objectPrototypeOwnAbsent "other"]
+  for kind in ["const", "let", "var"] do
+    let source (setup call rhs : String) := setup ++ call ++ kind ++ " out = " ++ rhs ++ "; export { out };"
+    for (setup,rhs,ps) in [
+        ("let text = 'item'; ", "`[${text}]:` + text + 1", []),
+        ("let width = 2; ", "-width * 3", []),
+        (boxed, "'left' in box.pad ? box.size * box.pad.left + 1 : fail()", []),
+        (boxed, "box.other ? fail() : 'other' in box.pad", absent),
+        (accessor, "'size' in box", []),
+        ("const width = 2; ", "Math.PI * width", [HostPromise.ecmascript])] do
+      unless ← dependent (source setup "report(0); " rhs) ps do
+        throw (IO.userError s!"missed a preserved read: {source setup "report(0); " rhs}")
+    for (setup,call,rhs,ps) in [
+        -- The call receives the object, an alias, a nested receiver or a writer.
+        (boxed, "report(box); ", "box.size", []),
+        (boxed ++ "const alias = box; ", "report(alias); ", "'size' in box", []),
+        (boxed, "report(box.pad); ", "box.pad.left", []),
+        ("let width = 2; ", "report(() => { width = 3; }); ", "-width * 3", []),
+        ("let text = 'item'; ", "text = 'changed'; ", "`[${text}]`", []),
+        (boxed ++ "function shrink() { delete box.size; } ", "shrink(); ", "'size' in box", []),
+        -- It can observe the destination.
+        (boxed, "report(() => out); ", "'size' in box", []),
+        -- The getter could run code. An inherited or unpromised key has no proof.
+        (accessor, "report(0); ", "box.size", []),
+        ("const box = { __proto__: { size: 2 } }; ", "report(0); ", "'size' in box", []),
+        (boxed, "report(0); ", "'other' in box", []),
+        (boxed, "report(0); ", "box.missing", absent),
+        ("const width = 2; ", "report(0); ", "Math.PI * width", []),
+        -- These reads throw.
+        ("const width = 2; ", "report(0); ", "'size' in width", []),
+        ("", "report(0); ", "later + 1; const later = 2", [])] do
+      if ← dependent (source setup call rhs) ps then
+        throw (IO.userError s!"accepted an unsafe read: {source setup call rhs}")
+    -- The same rule through a complete move.
+    for (setup,rhs,ps) in [
+        ("const text = 'item'; ", "`[${text}]:` + text", []),
+        (boxed, "'size' in box ? box.pad.left : fail()", []),
+        (boxed, "'other' in box", absent),
+        ("const width = 2; ", "Math.PI", [HostPromise.ecmascript])] do
+      insertion (source setup "report(0); " rhs) [0,2] ps
+      let exposed := source setup "report(() => out); " rhs
+      if (← crossing exposed [0,2] ps).isOk then throw (IO.userError s!"moved an observed destination: {exposed}")
+    let trapped := source "const box = new Proxy({ size: 2 }, {}); " "report(0); " "'size' in box"
+    if (← crossing trapped [0,2] [.ecmascript]).isOk then
+      throw (IO.userError "answered a membership test through a proxy")
+
 public def main : IO Unit := do
   aliasOverwrite
+  crossedReads
   peerRoots
   allocationFrame
   wideRecord
@@ -420,7 +507,7 @@ public def main : IO Unit := do
     "export { chosen };") [1,3]
   insertion ("const width = 6, height = 7; const area = scale => width * height * scale; " ++
     "record('start'); const label = 'area'; function describe() { return label; } " ++
-    "var events; function record(event) { events = (events || '') + event; } " ++
+    "var events; function record(event) { events = (events || '') + event; globalThis.seen = event; } " ++
     "export { describe, area, events };") [4,5]
   insertion ("Object.defineProperty(Object.prototype, 'unrelated', { value: 'allowed' }); " ++
     "hook('before'); var Kind = (e => (e.first = 'one', e.second = 'two', e))(Kind || {}); " ++
@@ -558,7 +645,10 @@ public def main : IO Unit := do
   let [supplier,product,_] := OrderedMachine.active linked | throw (IO.userError "unexpected arithmetic schedule")
   let .ok () mid := Machine.runUnits 12 [supplier] linked.ready | throw (IO.userError "supplier failed")
   let .decl .var _ rhs := product.stmt | throw (IO.userError "missing multiplication")
-  let some ⟨val,_,_⟩ := RecordRotation.value? [] mid none product.env rhs | throw (IO.userError "live number refused")
-  unless val == .num 4 do throw (IO.userError "wrong arithmetic result")
-  if (RecordRotation.value? [] linked.ready none product.env rhs).isSome then
+  let some reached := MachineProjection.intrinsic? [] mid product.env rhs | throw (IO.userError "live number refused")
+  unless reached.value == .num 4 do throw (IO.userError "wrong arithmetic result")
+  -- Before its initializer the var is undefined, so the read gives NaN.
+  let some early := MachineProjection.intrinsic? [] linked.ready product.env rhs | throw (IO.userError "missing early read")
+  if early.value == .num 4 ||
+      (RecordRotation.dependentWrite? [] linked.ready supplier (Thunk.mk fun _ => .none) product).isSome then
     throw (IO.userError "accepted multiplication before var's numeric initialization")

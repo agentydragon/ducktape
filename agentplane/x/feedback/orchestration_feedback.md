@@ -1,5 +1,7 @@
 # Agent orchestration feedback
 
+See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
+
 ## 2026-12-23 · Open: review what workers receive at launch
 
 **Reported.** A launching agent put a task constraint in a developer message. When the
@@ -7,11 +9,11 @@ constraint proved wrong, the operator couldn't easily correct it with a user mes
 Separately, a custom briefing may omit useful preset instructions, such as how to follow
 notifications. We don't yet know which launches lost guidance.
 
-**Existing safeguards.** The [delegation guide](../action_service/docs/agents/session_delegation.md)
+**Existing safeguards.** The [delegation guide](../../action_service/docs/agents/session_delegation.md)
 separates standing `additional_instructions` from the first task sent via `sessions__submit_input`.
-The [shared composer](../session_instructions/README.md) preserves platform guidance.
-That alone doesn't establish which [preset instructions](session_delegation_workflows.md#instruction-composition-still-open)
-reached a worker. [Codex receives standing instructions as developer instructions](../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume).
+The [shared composer](../../session_instructions/README.md) preserves platform guidance.
+That alone doesn't establish which [preset instructions](../../plans/session_delegation_workflows.md#instruction-composition-still-open)
+reached a worker. [Codex receives standing instructions as developer instructions](../../env/runtime/docs/session_protocol.md#standing-instructions-across-a-resume).
 
 **Follow-up.** Sample agent launches before and after those safeguards. Compare the launch
 request, applicable preset or equivalent App launch, and first model-visible messages.
@@ -51,8 +53,8 @@ For each example, identify the owning Session, PR, failing head SHA and time of 
 Only then inspect the relevant events around PR creation, failure and follow-up:
 
 1. Did the delivered prompt or guidance tell the agent to subscribe? The
-   [shared PR instructions](../../cluster/cdk8s/agentplane/ducktape_pr_instructions.md)
-   describe opening a PR. The [GitHub guide](../subscriptions/docs/agents/github.md)
+   [shared PR instructions](../../../cluster/cdk8s/agentplane/ducktape_pr_instructions.md)
+   describe opening a PR. The [GitHub guide](../../subscriptions/docs/agents/github.md)
    explains how to subscribe. Check what the agent actually saw at the time.
 2. Did it request a watch for the right PR and Session? Was the subscription accepted,
    still active and covering that check when it failed?
@@ -73,7 +75,7 @@ Identity and GitHub account. Check for an existing watch before acting.
 
 **Longer-term design question.** If each Session had its own Identity and no two Sessions
 shared one, an Identity on an egress request could identify the originating Session.
-Consider this when revisiting [Session identity and shared Environments](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
+Consider this when revisiting [Session identity and shared Environments](../../plans/task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission).
 This would change the authorization model. Shared Environments would need to distinguish
 each Session's requests. Some self-orchestration works without approval today because the
 Sessions share an Identity. Before changing that, work through a parent launching a worker,
@@ -91,9 +93,9 @@ updates without interrupting the operator. The recipient should see who sent eac
 and recognize it as agent correspondence, even when the body sounds like an instruction.
 
 **Proposed direction.** Teach the orchestrator how to follow up wherever it learns to launch
-workers. The [delegation guide](../action_service/docs/agents/session_delegation.md) shows
+workers. The [delegation guide](../../action_service/docs/agents/session_delegation.md) shows
 how to start the first turn with `sessions__submit_input`. The separate
-[messaging guide](../subscriptions/docs/agents/messages.md) describes `agentplane notifications send`:
+[messaging guide](../../subscriptions/docs/agents/messages.md) describes `agentplane notifications send`:
 same-Identity Sessions can use inbox mail without a per-message Action approval.
 
 The operator leans against automatically approving direct user-role input. A model could give
@@ -113,7 +115,7 @@ that each recipient can distinguish the agent messages from operator instruction
 own running Environment without operator intervention. Check the launch preset and
 Dispatcher grants together with the Action approval rule.
 
-**Observed.** An orchestrator followed the [delegation guide](../action_service/docs/agents/session_delegation.md)
+**Observed.** An orchestrator followed the [delegation guide](../../action_service/docs/agents/session_delegation.md)
 to start GPT-6.3 Astra in its own running Environment. The Environment advertised both harnesses
 for `chatgpt-sub/oai-responses/gpt-6.3-astra`. The orchestrator chose a fresh Session ID and a
 separate worktree under the workspace root.
@@ -143,7 +145,7 @@ An Identity has implicit read and control over its own Sessions, which explains 
 submitting input worked after creation.
 
 **Why the agent couldn't tell.** The
-[error mapping](../action_service/internal/serviceexec/result.go) combines authentication
+[error mapping](../../action_service/internal/serviceexec/result.go) combines authentication
 and permission failures, so the refusal alone does not identify a missing grant.
 
 **How to verify a fix.** Start a fresh public-coder Environment with the normal preset.

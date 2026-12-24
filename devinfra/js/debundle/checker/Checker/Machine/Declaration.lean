@@ -81,7 +81,8 @@ def update? (s : State u) : (row : LinkedUnit) → Option (Update s row)
     -- Projections also handle own data properties, including in selected arms.
     let rhs ← MachineProjection.derive? (fun _ => True) [] s env e
     return Update.declaration bound access rhs.cells (fun _ => True) rhs.value rhs.cost
-      (fun _ agree heap => rhs.derivation.replay (by simp [StableIntrinsic.Worlds]) agree heap)
+      (fun _ agree rows => rhs.derivation.replay (by simp [StableIntrinsic.Worlds]) agree
+        fun f _ => f.same fun a => rows a trivial)
   | _ => none
 
 /-- Keep the realized write as proof data, so an ordinary scalar budget

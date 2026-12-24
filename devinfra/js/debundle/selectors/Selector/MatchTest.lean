@@ -22,7 +22,7 @@ def main : IO Unit := do
     throw (IO.userError "matching with gap failed")
   check (result.seen.lookup "fn" == some (some "f")) "callee not recorded"
   check (result.seen.lookup "arg" == some (some "y")) "backtracking binding not recorded"
-  check ((matchTree pattern subject .exact {}).toOption == some none) "exact mode alpha-renamed"
+  check (((matchTree pattern subject .alpha {}).toOption.bind id).isSome) "alpha mode rejected renamed identifiers"
   let hole := Pattern.any .expression
   check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).toOption == some none)
     "expression hole matched a statement"

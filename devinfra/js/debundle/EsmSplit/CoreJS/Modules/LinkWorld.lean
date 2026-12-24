@@ -68,7 +68,7 @@ theorem wi_newCell (w : World) (b : Binding) :
   simp only [newCell, linkState]
   split <;> rfl
 
-private theorem wi_newCells (w : World) (bs : List (Name × Binding)) :
+theorem wi_newCells (w : World) (bs : List (Name × Binding)) :
     WorldIndependent w display (newCells bs) (newCells bs) := by
   induction bs with
   | nil => exact wi_pure _ _
@@ -87,12 +87,12 @@ theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
   by_cases same : a.region = s.region <;>
     simp only [initializeObj, linkState, same, ↓reduceIte, modifyObj, transportResult]
 
-private theorem wi_addPrototype (w : World) (a : Addr) (kind : FuncKind) :
+theorem wi_addPrototype (w : World) (a : Addr) (kind : FuncKind) :
     WorldIndependent w display (addPrototype a kind) (addPrototype a kind) := by
   unfold addPrototype
   exact (wi_alloc w _).bind fun _ => wi_initializeObj w _ _
 
-private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
+theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
     WorldIndependent w display (initVar env name v) (initVar env name v) := by
   unfold initVar
   split <;> (intro s; rfl)
@@ -129,11 +129,11 @@ theorem wi_makeFunc (w : World) (env : Env) (f : Func) (name : DisplayName := f.
   intro _
   exact (wi_initSelf w closed f.self f.name (.obj a)).bind fun _ => wi_pure _ _
 
-private theorem wi_declare (w : World) (env : Env) (bs : List (Name × Binding)) :
+theorem wi_declare (w : World) (env : Env) (bs : List (Name × Binding)) :
     WorldIndependent w display (declare env bs) (declare env bs) :=
   (wi_newCells w bs).bind fun frame => wi_pure w { env with vars := frame ++ env.vars }
 
-private theorem wi_functions (w : World) (env : Env) (fs : List Func) :
+theorem wi_functions (w : World) (env : Env) (fs : List Func) :
     WorldIndependent w display
       (fs.forM fun f => do initVar env f.name (← makeFunc env f))
       (fs.forM fun f => do initVar env f.name (← makeFunc env f)) := by
@@ -189,7 +189,7 @@ private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Optio
     · exact wi_pure _ _
   exact prototype.bind fun _ => wi_pure _ _
 
-private theorem wi_writeVar (w : World) (env : Env) (x : Name) (v : Val) :
+theorem wi_writeVar (w : World) (env : Env) (x : Name) (v : Val) :
     WorldIndependent w display (writeVar env x v) (writeVar env x v) := by
   intro s
   unfold writeVar

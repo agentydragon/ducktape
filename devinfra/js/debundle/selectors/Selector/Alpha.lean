@@ -15,7 +15,6 @@ reuse of a subject name that is already paired with another selector name.
 namespace Selector.Alpha
 
 inductive Mode where
-  | exact
   | alpha
   deriving Repr, BEq, Inhabited
 
@@ -69,13 +68,11 @@ def frameIndex (frames : List Frame) (pred : FrameKind → Bool) : Option Nat :=
 def bindAt (state : State) (index : Nat) (name value : String) : State :=
   { state with frames := state.frames.modify index fun frame => { frame with pairs := (name, value) :: frame.pairs } }
 
-def bindNew (state : State) (index : Nat) (name value : String) (mode : Mode) : Option State :=
-  match mode with
-  | .exact => if name == value then some state else none
-  | .alpha => some (bindAt state index name value)
+def bindNew (state : State) (index : Nat) (name value : String) (_mode : Mode) : Option State :=
+  some (bindAt state index name value)
 
-/-- Match a reference. An existing mapping in either mode takes precedence over
-exact spelling; new reference bindings go into the innermost non-lexical frame. -/
+/-- Match a reference. Existing mappings take precedence; new reference bindings
+go into the innermost non-lexical frame. -/
 def reference (state : State) (name value : String) (mode : Mode) : Option State := Id.run do
   for frame in state.frames do
     if let some mapped := frame.pairs.lookup name then
@@ -95,8 +92,7 @@ def binding (state : State) (name value : String) (mode : Mode) : Option State :
   else if hasSubject frame value then none
   else bindNew state index name value mode
 
-/-- A caller may couple a selector binding with a known subject binding even
-when the rest of the match uses exact mode. -/
+/-- Couple a selector binding with a known subject binding. -/
 def prebind (state : State) (name value : String) : Option State := do
   let rootIndex ← frameIndex state.frames (· == .function_)
   let root ← state.frames[rootIndex]?

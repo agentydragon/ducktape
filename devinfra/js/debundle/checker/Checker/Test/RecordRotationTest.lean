@@ -47,9 +47,13 @@ private def reachedReceiver : IO Unit := do
   unless original.value == duplicate.value && addr != other do throw (IO.userError "bad redirection control")
   let redirected := afterCopy.assign original.cell (.obj other)
   let read := Expr.get (.var "options") (.str "label")
-  unless (RecordRotation.value? [] afterCopy (some addr) options.env read).isSome do
-    throw (IO.userError "rotation missed the original receiver")
-  if (RecordRotation.value? [] redirected (some addr) options.env read).isSome then
+  let crosses (s : State World.probe) (peer : Stmt) : Bool :=
+    (RecordRotation.dependentWrite? [] s (9, peer, access.env) (Thunk.mk fun _ => .none)
+      (access.id, .decl .const "access" read, access.env)).isSome
+  unless crosses afterCopy (.expr (.num 0)) && crosses redirected (.expr (.num 0)) do
+    throw (IO.userError "rotation missed the reached receiver")
+  -- The equal value on the other record does not make this write invisible.
+  if crosses afterCopy (.expr (.assign (.var "options") (.var "copy"))) then
     throw (IO.userError "field proof followed a different receiver")
   let .ok () endState := Machine.runUnits 64 [access] afterCopy | throw (IO.userError "getter allocation failed")
   let some cell := access.env.vars.lookup "access" | throw (IO.userError "missing accessor binding")

@@ -627,20 +627,6 @@ lean_library(
     deps = [":checker_machine_schedule"],
 )
 
-lean_library(
-    name = "checker_forwarded_closure",
-    testonly = False,
-    srcs = ["Checker/ForwardedClosure.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_prefix",
-        "//devinfra/js/debundle:corejs_function_entry",
-        "//devinfra/js/debundle:corejs_link_world",
-        "//devinfra/js/debundle:corejs_machine_call",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-    ],
-)
-
 executable_test(
     name = "installed_forwarded_closure_test",
     src = "Checker/Installed/Test/ForwardedClosureTest.lean",
@@ -649,19 +635,6 @@ executable_test(
         ":checker_graph",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
-    ],
-)
-
-lean_proof_test(
-    name = "forwarded_closure_axioms_test",
-    modules = [
-        "Checker.ForwardedClosure",
-    ],
-    required_theorems = [
-        "Debundle.Checker.ForwardedClosure.step?",
-    ],
-    deps = [
-        ":checker_forwarded_closure",
     ],
 )
 
@@ -967,20 +940,6 @@ lean_proof_test(
     deps = [":checker_machine_capture"],
 )
 
-lean_library(
-    name = "checker_machine_call_row",
-    testonly = False,
-    srcs = ["Checker/Machine/CallRow.lean"],
-    module_system = True,
-    deps = [
-        ":checker_joint_placement_machine",
-        ":checker_machine_capture",
-        ":checker_nullary_writer",
-        ":checker_single_argument_call",
-        "//devinfra/js/debundle:corejs_binding_update",
-    ],
-)
-
 executable_test(
     name = "constant_call_placement_test",
     src = "Checker/Test/ConstantCallPlacementTest.lean",
@@ -992,7 +951,7 @@ lean_proof_test(
     name = "checker_constant_call_placement_axioms_test",
     modules = ["Checker.ConstantCallPlacement"],
     required_theorems = [
-        "Debundle.Checker.CallRow.check?",
+        "Debundle.Checker.HostFree.budget?",
         "Debundle.Checker.ConstantCallPlacement.exchanged?",
     ],
     deps = [":checker_constant_call_placement"],
@@ -1113,6 +1072,7 @@ lean_library(
         ":checker_joint_decision",
         ":checker_linked_exchange",
         ":checker_machine_batch",
+        ":checker_machine_closed_expression",
         ":checker_machine_exchange",
         ":checker_machine_schedule",
         ":checker_ordered_placement",
@@ -1247,13 +1207,10 @@ lean_library(
     deps = [
         ":checker_arithmetic_placement",
         ":checker_dense_decision",
-        ":checker_forwarded_closure",
-        ":checker_machine_call_row",
         ":checker_machine_discard",
         ":checker_machine_prefix",
         ":checker_machine_regexp",
         ":checker_machine_string_append_placement",
-        ":checker_record_rotation",
     ],
 )
 
@@ -2926,9 +2883,11 @@ lean_library(
     srcs = ["Checker/Machine/Collection.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_construction",
         ":checker_machine_object",
         ":checker_machine_region",
         "//devinfra/js/debundle:corejs_allocation_shape",
+        "//devinfra/js/debundle:corejs_dense_array_spread",
         "//devinfra/js/debundle:corejs_machine_argument_frame",
         "//devinfra/js/debundle:corejs_machine_stable_intrinsic",
     ],
@@ -2941,8 +2900,20 @@ lean_proof_test(
         "Debundle.Checker.MachineCollection.evaluates",
         "Debundle.Checker.MachineCollection.operand",
         "Debundle.Checker.MachineCollection.check?",
+        "Debundle.Checker.MachineCollection.complete?",
     ],
     deps = [":checker_machine_collection"],
+)
+
+executable_test(
+    name = "checker_machine_collection_test",
+    src = "Checker/Machine/Test/CollectionTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_graph",
+        ":checker_machine_collection",
+        "//devinfra/js/debundle/native_js:input",
+    ],
 )
 
 lean_library(
@@ -2965,22 +2936,24 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "checker_machine_division",
+    name = "checker_machine_closed_expression",
     testonly = False,
-    srcs = ["Checker/Machine/Division.lean"],
+    srcs = ["Checker/Machine/ClosedExpression.lean"],
     module_system = True,
-    deps = [":checker_machine_collection"],
+    deps = [
+        ":checker_machine_collection",
+        ":checker_machine_projection",
+    ],
 )
 
 lean_proof_test(
-    name = "machine_division_axioms_test",
-    modules = ["Checker.Machine.Division"],
+    name = "machine_closed_expression_axioms_test",
+    modules = ["Checker.Machine.ClosedExpression"],
     required_theorems = [
-        "Debundle.Checker.MachineDivision.operand",
-        "Debundle.Checker.MachineDivision.member",
-        "Debundle.Checker.MachineDivision.check?",
+        "Debundle.Checker.MachineClosedExpression.operand",
+        "Debundle.Checker.MachineClosedExpression.check?",
     ],
-    deps = [":checker_machine_division"],
+    deps = [":checker_machine_closed_expression"],
 )
 
 lean_library(
@@ -3234,7 +3207,10 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.array",
         "Debundle.Checker.MachineNestedArray.elements?",
         "Debundle.Checker.MachineNestedArray.record",
+        "Debundle.Checker.MachineNestedArray.field",
         "Debundle.Checker.MachineNestedArray.fields?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?",
+        "Debundle.Checker.MachineNestedArray.prepareOn?_indexed",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
     deps = [
@@ -3255,6 +3231,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_primitive_literal",
         "//devinfra/js/debundle:corejs_program_link",
         "//devinfra/js/debundle:corejs_region_local",
+        "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
 
@@ -3264,6 +3241,7 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.MachineRegion.advance",
         "Debundle.Checker.MachineRegion.Operand.binary",
+        "Debundle.Checker.MachineRegion.Operand.evaluates",
         "Debundle.Checker.MachineRegion.advanceBind",
         "Debundle.Checker.MachineRegion.members",
         "Debundle.Checker.MachineRegion.Operand.baseClass",
@@ -3423,6 +3401,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_machine_stable_intrinsic",
         "//devinfra/js/debundle:corejs_own_data_read",
         "//devinfra/js/debundle:corejs_primitive_literal",
+        "//devinfra/js/debundle:corejs_property_read_footprint",
         "//devinfra/js/debundle:corejs_suspending_fuel",
     ],
 )
@@ -3456,6 +3435,7 @@ lean_proof_test(
         "Debundle.Checker.MachineProjection.Reads.declarationBudget",
         "Debundle.Checker.MachineProjection.Reads.member",
         "Debundle.Checker.MachineProjection.Reads.named",
+        "Debundle.Checker.MachineProjection.Reads.presence",
         "Debundle.Checker.MachineProjection.destination?",
         "Debundle.Checker.MachineProjection.directBinary?",
         "Debundle.Checker.MachineProjection.intrinsic?",
@@ -3463,39 +3443,6 @@ lean_proof_test(
         "Debundle.Checker.MachineProjection.project",
     ],
     deps = [":checker_machine_projection"],
-)
-
-lean_library(
-    name = "checker_machine_local_call",
-    testonly = False,
-    srcs = ["Checker/Machine/LocalCall.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_declaration",
-        ":checker_machine_region",
-        "//devinfra/js/debundle:corejs_machine_call",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-    ],
-)
-
-lean_proof_test(
-    name = "checker_machine_local_call_axioms_test",
-    modules = ["Checker.Machine.LocalCall"],
-    required_theorems = [
-        "Debundle.Checker.MachineLocalCall.budget?",
-        "Debundle.Checker.MachineLocalCall.invoke",
-        "Debundle.Checker.MachineLocalCall.throwRead",
-        "Debundle.Checker.MachineLocalCall.localArrow",
-        "Debundle.Checker.MachineLocalCall.local?",
-    ],
-    deps = [":checker_machine_local_call"],
-)
-
-executable_test(
-    name = "checker_machine_local_call_test",
-    src = "Checker/Machine/Test/LocalCallTest.lean",
-    module_system = True,
-    deps = [":checker_machine_exchange"],
 )
 
 lean_proof_test(
@@ -3897,10 +3844,13 @@ lean_library(
 )
 
 executable_test(
-    name = "checker_machine_division_test",
-    src = "Checker/Machine/Test/DivisionTest.lean",
+    name = "checker_machine_closed_expression_test",
+    src = "Checker/Machine/Test/ClosedExpressionTest.lean",
     module_system = True,
-    deps = [":checker_machine_exchange"],
+    deps = [
+        ":checker_machine_closed_expression",
+        ":checker_machine_exchange",
+    ],
 )
 
 executable_test(
@@ -4068,7 +4018,6 @@ lean_library(
         ":checker_machine_declaration",
         ":checker_machine_dense_spread",
         ":checker_machine_heritage",
-        ":checker_machine_local_call",
         ":checker_machine_projection",
         ":checker_machine_reduction",
         ":checker_machine_region",
@@ -4238,6 +4187,37 @@ executable_test(
 )
 
 lean_library(
+    name = "checker_machine_host_free",
+    testonly = False,
+    srcs = ["Checker/Machine/HostFree.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_class_world",
+        ":checker_machine_declaration",
+        "//devinfra/js/debundle:corejs_machine_call",
+        "//devinfra/js/debundle:corejs_own_data_read",
+        "//devinfra/js/debundle:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "checker_machine_host_free_axioms_test",
+    modules = ["Checker.Machine.HostFree"],
+    required_theorems = ["Debundle.Checker.HostFree.budget?"],
+    deps = [":checker_machine_host_free"],
+)
+
+executable_test(
+    name = "checker_machine_host_free_test",
+    src = "Checker/Machine/Test/HostFreeTest.lean",
+    module_system = True,
+    deps = [
+        ":checker_machine_prefix",
+        "//devinfra/js/debundle:corejs_state_match",
+    ],
+)
+
+lean_library(
     name = "checker_machine_class_world",
     testonly = False,
     srcs = ["Checker/Machine/ClassWorld.lean"],
@@ -4313,6 +4293,7 @@ executable_test(
     deps = [
         ":checker_machine_exchange",
         ":checker_machine_prefix",
+        "//devinfra/js/debundle:corejs_state_match",
     ],
 )
 
@@ -4383,11 +4364,11 @@ lean_library(
     module_system = True,
     deps = [
         ":checker_host_preservation",
+        ":checker_machine_collection",
         ":checker_machine_compose",
         ":checker_machine_derived",
         ":checker_machine_factory",
         ":checker_machine_nested_array",
-        ":checker_weak_map_machine",
     ],
 )
 
@@ -4430,8 +4411,8 @@ lean_library(
         ":checker_host_allocation",
         ":checker_host_completion",
         ":checker_machine_base_class",
+        ":checker_machine_closed_expression",
         ":checker_machine_collection",
-        ":checker_machine_division",
         ":checker_machine_freeze",
         ":checker_machine_lexical_read",
         ":checker_machine_symbol",
@@ -4472,6 +4453,7 @@ lean_proof_test(
         "Debundle.Checker.HostRotation.peerIndex_eq",
         "Debundle.Checker.HostRotation.acrossReading?",
         "Debundle.Checker.HostRotation.planWindow?",
+        "Debundle.Checker.HostRotation.prepareAllocation?",
         "Debundle.Checker.HostRotation.allocation?",
         "Debundle.Checker.HostRotation.window",
         "Debundle.Checker.HostRotation.frameLaw?",
@@ -4490,7 +4472,10 @@ lean_library(
     testonly = False,
     srcs = ["Checker/Host/Rotation.lean"],
     module_system = True,
-    deps = [":checker_record_rotation"],
+    deps = [
+        ":checker_machine_base_class",
+        ":checker_record_rotation",
+    ],
 )
 
 lean_proof_test(
@@ -4510,10 +4495,8 @@ lean_library(
     srcs = ["Checker/RecordRotation.lean"],
     module_system = True,
     deps = [
-        ":checker_joint_placement_machine",
         ":checker_machine_private_reset",
-        ":checker_reached_record",
-        "//devinfra/js/debundle:corejs_property_read_footprint",
+        ":checker_machine_projection",
     ],
 )
 
@@ -4521,13 +4504,8 @@ lean_proof_test(
     name = "record_rotation_axioms_test",
     modules = ["Checker.RecordRotation"],
     required_theorems = [
-        "Debundle.Checker.RecordRotation.readBudget?",
-        "Debundle.Checker.RecordRotation.membership",
-        "Debundle.Checker.RecordRotation.hasOwn",
-        "Debundle.Checker.RecordRotation.readKeptField",
-        "Debundle.Checker.RecordRotation.readAfterStatement",
+        "Debundle.Checker.RecordRotation.keeps_kept",
         "Debundle.Checker.RecordRotation.writeAcross",
-        "Debundle.Checker.RecordRotation.readScale",
         "Debundle.Checker.RecordRotation.dependentWrite?",
     ],
     deps = [":checker_record_rotation"],
@@ -4664,8 +4642,8 @@ lean_library(
         ":checker_machine_base_class",
         ":checker_machine_declaration",
         ":checker_machine_dense_spread",
+        ":checker_machine_host_free",
         ":checker_machine_literal_budget",
-        ":checker_machine_local_call",
         ":checker_machine_object",
         ":checker_machine_own_write",
         ":checker_machine_segments",
@@ -8724,7 +8702,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_graph",
-        ":checker_machine_exchange",
+        ":checker_machine_prefix",
         ":checker_startup_checkpoint",
         "//devinfra/js/debundle:corejs_state_match",
         "//devinfra/js/debundle:corejs_suspending_fuel",
@@ -9422,27 +9400,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "checker_single_argument_call",
-    testonly = False,
-    srcs = ["Checker/SingleArgumentCall.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_projection",
-        ":checker_nullary_writer",
-        "//devinfra/js/debundle:corejs_function_entry_transport",
-        "//devinfra/js/debundle:corejs_machine_call",
-        "//devinfra/js/debundle:corejs_suspending_fuel",
-    ],
-)
-
-lean_proof_test(
-    name = "single_argument_call_axioms_test",
-    modules = ["Checker.SingleArgumentCall"],
-    required_theorems = ["Debundle.Checker.SingleArgumentCall.Checked.machine"],
-    deps = [":checker_single_argument_call"],
-)
-
-lean_library(
     name = "checker_linked_seed_copies",
     testonly = True,
     srcs = ["Checker/LinkedSeedCopies.lean"],
@@ -9599,13 +9556,6 @@ executable_test(
     src = "Checker/Scalar/Test/FramesTest.lean",
     module_system = True,
     deps = [":checker_scalar_frames"],
-)
-
-executable_test(
-    name = "single_argument_call_test",
-    src = "Checker/Test/SingleArgumentCallTest.lean",
-    module_system = True,
-    deps = [":checker_single_argument_call"],
 )
 
 lean_library(
@@ -9842,6 +9792,8 @@ lean_library(
     srcs = ["Checker/Reached/CallEffects.lean"],
     module_system = True,
     deps = [
+        ":checker_machine_capture",
+        ":checker_nullary_writer",
         ":checker_reached_call_cut",
         ":checker_scalar_key",
         ":checker_schedule_index",
@@ -10331,34 +10283,6 @@ executable_test(
         ":checker_projected_suffix",
         ":checker_scalar_frames",
     ],
-)
-
-lean_library(
-    name = "checker_weak_map_machine",
-    testonly = False,
-    srcs = ["Checker/WeakMapMachine.lean"],
-    module_system = True,
-    deps = [
-        ":checker_machine_call_boundary",
-        ":checker_machine_segments",
-        "//devinfra/js/debundle:corejs_dense_array_spread",
-        "//devinfra/js/debundle:corejs_host_promise",
-        "//devinfra/js/debundle:corejs_machine_argument_frame",
-        "//devinfra/js/debundle:corejs_suspending_equivalence",
-    ],
-)
-
-lean_proof_test(
-    name = "weak_map_machine_axioms_test",
-    modules = ["Checker.WeakMapMachine"],
-    required_theorems = [
-        "CoreJS.Machine.Suspending.Equivalent.of_offset",
-        "CoreJS.Machine.Suspending.runUnits_le",
-        "CoreJS.Machine.Suspending.run_eq_of_units",
-        "Debundle.Checker.MachineExchange.Ordered.runs",
-        "Debundle.Checker.WeakMapMachine.row?",
-    ],
-    deps = [":checker_weak_map_machine"],
 )
 
 executable_test(

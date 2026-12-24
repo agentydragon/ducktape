@@ -12,7 +12,7 @@ open AuthoredSpec Resolved SelectorResolution
 private def claimComment (m : SelectorCandidates.ModuleSpec) (selector : Nat) : Option String := do
   let pattern ← m.spec.sourceMatches[selector]?
   match pattern.kind with
-  | .claimStatement _ comment => comment
+  | .claimStatement comment => comment
   | .bindings _ => none
 
 /-- Read the comments of every authored chunk. An annotation comment names one

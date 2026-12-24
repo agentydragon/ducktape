@@ -268,7 +268,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 			view.deps = deps
 		}
 		budget := newBudget(view.filter)
-		window := cursorWindow{first: start + 1, last: start, kinds: itemKinds, items: items}
+		window := cursorWindow{first: start + 1, last: start, kinds: itemKinds, keeps: items.keeps}
 		for _, span := range items {
 			window.first = min(window.first, span.first)
 		}

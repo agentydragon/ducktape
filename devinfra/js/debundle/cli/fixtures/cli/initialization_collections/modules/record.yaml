@@ -1,0 +1,4 @@
+members:
+  - name: record
+    selector: { binding: { name: record, kind: variable_declarator } }
+imports: []

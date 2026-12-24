@@ -81,7 +81,9 @@ for (const entry of indirect) {
   const reason = entry === "coercion.mjs" ? "an object is converted to a primitive" : undefined;
   for (const config of ["config.yaml", "safe.yaml"]) {
     const preview =
-      config === "safe.yaml" ? { level: "up-to-stop", reason } : reason && { level: "all-outcomes", reason };
+      config === "safe.yaml" && entry !== "callback.mjs"
+        ? { level: "up-to-stop", reason }
+        : reason && { level: "all-outcomes", reason };
     test(`${entry}: ${preview ? "preview" : "certify"} the ${config} split with one indirect write`, async () => {
       const result = runSpec("captures_startup", { ...startup, entry, config, preview });
       for (const api of [await import(result.entry), await result.importOutput()]) {

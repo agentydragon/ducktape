@@ -304,16 +304,15 @@ test("the append cannot cross an initializer that writes the same cell", async (
   assert.equal(verdict.refusal.operation, 1);
 });
 
-test("a numeric binding does not justify projecting a string append", () => {
+test("an append to a numeric binding crosses an independent closure", () => {
   const { entry, operation, out } = stageMove(
     'export let trace = 1; trace += " end"; export const helper = () => 7;',
     [2],
     movedLeaf
   );
   assert.deepEqual(observeModule(entry).exports, { trace: "1 end" });
-  const verdict = strictRefusal([entry, operation, out]);
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.guarantee, "up-to-stop");
+  certifyMove(entry, operation, out);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")).exports, { trace: "1 end" });
 });
 
 test("a lexical string initializer after the append cannot discharge its TDZ", async () => {

@@ -37,6 +37,14 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/Modules/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   For hoist indexing, `corejs_cell_footprint_axioms_test` audits
+   `CoreJS.initFunctions_eq_indexed` for every list of linked units.
+   [`hoist_capture_test`](../checker/Checker/Test/HoistCaptureTest.lean)
+   returns to the first module after a hoist in another module. Check
+   both captures, including a redirected call. Two opaque providers
+   share the first binding address but disagree on later bindings.
+   Compare the complete state at the missing destination, including
+   the earlier write and the allocation before failure.
    The [display fixture](../checker/Checker/Display/Test/MoveTest.lean) consumes a saved
    ordered machine family for a renamed live export. The [reply fixture](../checker/Checker/Reply/Test/BranchTest.lean)
    distinguishes the stale binding on a truthy reply and checks that a
@@ -492,7 +500,7 @@ control, change the body to `return f();` and the last declaration to
 Advancing the initializer would change it to `"later"`. Require refusal.
 
 For a closure passed to an identity function, run `installed_forwarded_closure_test`,
-`closure_test` and `forwarded_closure_axioms_test`. The installed check used to
+`closure_test` and `checker_machine_host_free_axioms_test`. The installed check used to
 compare two recursive-evaluator depths after it had already compared the
 machine thresholds and complete stores. It now publishes the checked machine
 family directly; the verified swap suffices for the historical test audit.
@@ -529,6 +537,12 @@ entry too would change its value to 15. Reject that layout.
 
 ### Staged output checks
 
+- Run `shared_summary_rows_axioms_test` for [glue exports](../EsmSplit/Split.lean)
+  and [indexed modules](../EsmSplit/CoreJS/Transformation/Split/SplitProgram.lean).
+  `attachExports_eq` and `moduleOfIndexed_eq` compare the shared array with
+  the list-based model. Check public aliases with `named_exports_test` and
+  ordered provider requests with `batch_move_test`.
+
 - [Graph output](../checker/Checker/Graph/Output.lean) shares preparation, name
   restoration and staged verification. In [the live counter test](tests/corpus/corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
@@ -562,8 +576,8 @@ and require a stop without publication when the result exceeds the limit.
 anonymous collision, two named groups claiming one declaration and duplicate
 pins alongside an unmatched template. For anonymous claims, check that
 `claimUnit` selects only the final statement across zero or two intervening
-statements, including an assignment. Exercise exact matching, nested gaps,
-a collision on the target and rejection of a trailing gap.
+statements, including an assignment. Exercise alpha-renamed identifiers,
+nested gaps, a collision on the target and rejection of a trailing gap.
 `Checked.anonymousStatement` still requires a single anonymous source unit.
 `checker_selector_output_test` keeps the separate case of two declarations
 sharing one `var` binding.
@@ -655,8 +669,11 @@ it before its base.
 Run `checker_machine_class_members_test` and
 `checker_machine_class_members_axioms_test` for lexical class keys.
 Check the cutoff, symbol identity, merged accessors, deferred field keys
-and rejection of shadowed, host and coercing inputs. In
-`machine_heritage_test`, check a subclass with an aliased parent and a
+and rejection of shadowed, host and coercing inputs. For 70 literal methods,
+compare the complete published state with the machine at 286 ticks, require
+fuel exhaustion at 285 and reject a final key that reads the uninitialized
+class name. Check that the machine throws a reference error for that key.
+In `machine_heritage_test`, check a subclass with an aliased parent and a
 copied key at 15 and 16 ticks. Run `linked_class_pivot_test` for the
 exported subclass and a move before its key is initialized.
 
@@ -703,7 +720,18 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 
 For record allocation, `machine_nested_array_axioms_test` audits
 `MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
-`MachineNestedArray.literalRecord`. Audit `MachineObject.writesRun`,
+`MachineNestedArray.literalRecord`. It checks `MachineNestedArray.cons`,
+`array` and `field` for replay across nested writes,
+`MachineNestedArray.prepareOn?` for deferred publication and
+`prepareOn?_indexed` for equality with direct binding lookup. In
+`machine_literal_budget_test`, `indexedPublication` reverses two bindings
+for the same name. Compare the full heap with machine execution after
+allocating sibling arrays and overwriting a property. Include the array
+that became unreachable. The last array reads an operand directly and
+under negation. Reject an uninitialized operand at that point, a read
+outside the private regions, the wrong destination after a scope change
+and a frozen cell in the original scope.
+Audit `MachineObject.writesRun`,
 `check?`, `publication?` and `budget?` in `machine_literal_budget_axioms_test`.
 Run `machine_literal_budget_test` to compare the full state and fuel
 boundary with ordinary execution for distinct keys, a duplicate overwrite,
@@ -719,8 +747,12 @@ for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
 For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.resume`,
-`PeerRoots.check?`, `peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?` and
-`allocation?` in `rotation_observation_axioms_test`.
+`PeerRoots.check?`, `peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?`,
+`prepareAllocation?` and `allocation?` in `rotation_observation_axioms_test`.
+Audit `Compose.Driver.scan` and the history traversal in
+`joint_decision_axioms_test`. In `reached_fields_test`, `allocationFrame`
+must reject an incomplete frame before returning a deferred write. With
+the complete frame, compare the successor to ordinary machine execution.
 Run `record_rotation_test` and `reached_fields_test`. The latter checks
 successive declarations crossing a call that captures a separate binding.
 A second delayed call reading the moved binding must still block the

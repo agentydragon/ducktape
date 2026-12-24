@@ -98,7 +98,7 @@ private def prefixWitness : IO Unit := do
 private def anonymousWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
     path := "part"
-    spec := { imports := some #[], sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none }] }
+    spec := { imports := some #[], sourceMatches := #[{ matchSource := "5;", kind := .claimStatement none }] }
   }]
   let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9; const a=1,b=2;" modules)
   let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)

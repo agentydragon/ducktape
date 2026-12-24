@@ -2,6 +2,7 @@ module
 
 import Checker.Machine.Exchange
 import Checker.Machine.Prefix
+import EsmSplit.CoreJS.Equivalence.StateMatch
 
 open CoreJS Debundle.Checker
 
@@ -29,7 +30,31 @@ private def checkKeys (env : Env) (s : State World.probe) (key field : PropertyK
     | throw (IO.userError "lost deferred field")
   require (saved == field) "wrong deferred key"
 
+/-- Check publication after a long sequence of prototype updates. The
+last key still runs before the class name is initialized. -/
+private def wideClass : IO Unit := do
+  let f := Func.mk (.fixed "") .method false ["x"] []
+  let methods := (List.range 70).map fun i => ClassMember.method false (.str s!"m{i}") f
+  let decl := fun ms => Stmt.decl .const "Box" (.cls (.fixed "Box") true
+    (.mk (.fixed "Box") .classCtor false [] []) ms)
+  let p := Program.single [decl methods]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "wide class link")
+  let [row] := unitsOf linked | throw (IO.userError "missing class")
+  let some budget := MachineDeclaration.baseClass? ready row | throw (IO.userError "wide class refused")
+  let ticks := methods.length * 4 + 6
+  require (budget.threshold == ticks) "wrong method budget"
+  let .fuel := Machine.runUnits (ticks-1) [row] ready | throw (IO.userError "early class publication")
+  let .ok () done := Machine.runUnits ticks [row] ready | throw (IO.userError "late class publication")
+  require (StateMatch.probe budget.next done).isSome "class state differs from the machine"
+  let bad : LinkedUnit := (row.id, decl (methods ++ [.method false (.var "Box") f]), row.env)
+  require (MachineDeclaration.baseClass? ready bad).isNone "read the class name during member installation"
+  let .throw (.error .reference _) _ := Machine.runUnits (ticks+4) [bad] ready
+    | throw (IO.userError "expected an uninitialized class name")
+  pure ()
+
 public def main : IO Unit := do
+  wideClass
   let p := Program.single [
     .decl .let_ "key" (.str "read"),
     .decl .const "field" (.str "enabled"),
