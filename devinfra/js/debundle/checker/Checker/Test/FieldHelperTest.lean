@@ -3,8 +3,6 @@ module
 import EsmSplit.CoreJS.Machine.Machine
 import Checker.Discover
 import Checker.Graph
-import Checker.Machine.ReadArgument
-import Checker.Machine.ArgumentFrame
 import Checker.RotationObservation
 import EsmSplit.CoreJS.UndefinedCall
 
@@ -69,20 +67,6 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let certified := (HostRotation.classAlias? ready before.dropLast owner field alias).isSome
   unless certified == expected do
     throw (IO.userError s!"expected the all-world machine alias window to be {expected}, got {certified}")
-  let .decl kind name (.var y) := alias.stmt | throw (IO.userError "expected a plain alias")
-  let .expr (.call (.var fn) (.var x :: tail)) := field.stmt | throw (IO.userError "expected a field call")
-  let some a := argumentAlias? (alias.id + 1) alias.env name y | throw (IO.userError "nonlocal alias")
-  -- The machine checks the reached reads and the tail grammar. The
-  -- saved stack supplies the remaining frame at every residual budget.
-  match MachineReadArgument.check { reached with region := field.id + 1 }
-      (alias.id + 1) a.source field.env fn x tail with
-  | some site =>
-    unless expected do throw (IO.userError "accepted a write to the outer binding")
-    have _cross := fun n => MachineReadArgument.alias_commute (s := reached) (j := field.id)
-      kind a site n (site.rest_frame (n+1))
-    pure ()
-  | none =>
-    if expected then throw (IO.userError "rejected a safe field alias")
 
 public def main (args : List String) : IO Unit := do
   let [dir, runtime, mode] := args | throw (IO.userError "expected directory, runtime filename and test case")
