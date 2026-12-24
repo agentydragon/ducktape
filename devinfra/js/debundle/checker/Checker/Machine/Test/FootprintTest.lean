@@ -186,6 +186,41 @@ public def main : IO Unit := do
     (ps := promises)
   check "unlisted member" .opaque [const "seen" (member "Math" "unlisted"), label] (ps := promises)
   check "constant without a promise" .swap [const "seen" (.get (.host "%Math%") (.str "PI")), label]
+  -- [[Call]] on an intrinsic that the evaluator answers itself.
+  let members := promises ++ [.observations "more-members" { refs := [
+    (.property IntrinsicName.symbol "keyFor", .identity IntrinsicName.symbolKeyFor),
+    (.property IntrinsicName.object "freeze", .identity Object.freezeHandle)] }]
+  let invoke (x k : String) (args : List Expr) := Expr.callMethod (global x) (.str k) args
+  let tag := invoke "Symbol" "for" [.str "node"]
+  for (name, look) in [("registry", tag), ("registry key", invoke "Symbol" "keyFor" [tag]),
+      ("fresh symbol", .call (global "Symbol") [.str "note"]), ("symbol without a description", .call (global "Symbol") []),
+      ("conversion", .call (global "String") [.num 1]), ("array length", .call (global "Array") [.num 3]),
+      ("array elements", .call (global "Array") [.num 1, .num 2]), ("array test", invoke "Array" "isArray" [.arr []]),
+      ("array test of a number", invoke "Array" "isArray" [.num 1]),
+      ("expression", .call (global "RegExp") [.str "a+", .str "g"]),
+      ("null prototype", invoke "Object" "create" [.null]), ("own prototype", invoke "Object" "create" [.obj []]),
+      ("frozen record", invoke "Object" "freeze" [record 1]), ("frozen number", invoke "Object" "freeze" [.num 1]),
+      ("sealed record", invoke "Object" "seal" [record 1]), ("frozen test", invoke "Object" "isFrozen" [record 1]),
+      ("extensible test", invoke "Object" "isExtensible" [record 1]),
+      ("closed record", invoke "Object" "preventExtensions" [record 1]),
+      ("local call", .call (arrow [] [.ret tag]) [])] do
+    check s!"called {name}" .swap [const "seen" look, label] (ps := members)
+    check s!"called {name} without the promise" .opaque [const "seen" look, label]
+    check s!"called {name} after a host call" .opaque [start, const "seen" look, label] (ps := members)
+  check "call through an alias" .swap [const "make" (member "Symbol" "for"), const "seen" (call "make" [.str "node"]), label]
+    (ps := members)
+  check "two fresh symbols" .swap [const "a" (.call (global "Symbol") []), const "b" (.call (global "Symbol") [])]
+    (ps := members)
+  let freeze := const "done" (invoke "Object" "freeze" [.var "box"])
+  check "freezing beside a write" .keep [box, const "unused" (.num 1), freeze, put 2] (ps := members)
+  check "freezing beside a read" .keep [box, freeze, const "seen" (invoke "Object" "isFrozen" [.var "box"])]
+    (ps := members)
+  -- These conversions run program code, throw an error object of the members or ask the host.
+  for (name, look) in [("object key", invoke "Symbol" "for" [.obj []]), ("invalid length", .call (global "Array") [.num (-1)]),
+      ("frozen intrinsic", invoke "Object" "freeze" [global "Math"]), ("array test of an intrinsic", invoke "Array" "isArray" [global "Math"]),
+      ("frozen prototype", invoke "Object" "freeze" [member "Object" "prototype"]),
+      ("primitive prototype", invoke "Object" "create" [.num 1]), ("random number", invoke "Math" "random" [])] do
+    check s!"refused {name}" .opaque [const "seen" look, label] (ps := members)
   -- However the program replaces the method, no later read may use the promise.
   let replace (target : Expr) (key : Expr := .str "min") := Expr.assign (.member target key) (.num 1)
   for (name, write) in [("direct write", [Stmt.expr (replace (global "Math"))]),

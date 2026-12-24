@@ -3848,6 +3848,14 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_intrinsic",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Intrinsic.lean"],
+    module_system = True,
+    deps = [":checker_machine_footprint_run"],
+)
+
+lean_library(
     name = "checker_machine_footprint_interpreter",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Interpreter.lean"],
@@ -3856,6 +3864,7 @@ lean_library(
     deps = [
         ":checker_machine_footprint_classes",
         ":checker_machine_footprint_host_read",
+        ":checker_machine_footprint_intrinsic",
     ],
 )
 
