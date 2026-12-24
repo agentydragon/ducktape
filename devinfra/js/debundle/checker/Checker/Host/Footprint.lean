@@ -404,7 +404,7 @@ def Completes.ahead? {s : State World.probe} {peers : List LinkedUnit} {row : Li
 
 /-- The same rule where no earlier step left an envelope to extend. -/
 def summarized? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit) (row : LinkedUnit)
-    (roots : Thunk (Option (PeerRoots peers))) : Option (Advances ps s peers row) := do
+    (roots : Thunk (Option (PeerRoots peers)) := Thunk.mk fun _ => PeerRoots.ofList? peers) : Option (Advances ps s peers row) := do
   let c ← completes? s row
   return (← c.ahead? ps (← ((← roots.get).propose s).frame?)).1
 

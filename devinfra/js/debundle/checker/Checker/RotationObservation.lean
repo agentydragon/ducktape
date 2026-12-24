@@ -90,7 +90,6 @@ leaves the state unchanged, so we can keep the traversal as a hint. -/
 private inductive Window (s : State World.probe) (pending : List LinkedUnit) where
   | unchecked
   | growing (seen : Std.HashSet Nat) (todo : List Nat)
-  | reading (frame : PeerFrame s pending)
   | allocation (frame : AllocationFrame s pending)
 
 private structure Cursor where
@@ -132,16 +131,10 @@ private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : Sta
     if let some envelope := plan.get then
       if let some ⟨h,next⟩ := envelope.frame?.bind (row.ahead? ps) then
         return fun _ => ⟨h.across,.allocation next⟩
-      if !(cache matches .reading _) then onMiss := .growing envelope.visible []
+      onMiss := .growing envelope.visible []
   -- A failed extension clears both the index and the frame. Keep the
   -- declaration lazy in that case and still try the single-call rules.
   if let (.decl _ _ init, some index) := (row.stmt, roots) then
-    if !(cache matches .allocation _) then
-      let frame := Thunk.mk fun _ => match cache with
-        | .reading kept => some ⟨kept⟩
-        | _ => peerFrame? s pending index
-      if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
-        return fun _ => ⟨h,.reading kept⟩
     if allocationCandidate init || declaration.get.isSome then
       let some envelope := plan.get | throw onMiss
       if let some finish := prepareAllocation? ps s pending row (Thunk.mk fun _ => some envelope) (some scope) then

@@ -765,7 +765,7 @@ for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
 For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.resume`,
-`PeerRoots.check?`, `peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?`,
+`PeerRoots.check?`, `summarized?`, `localWindow?`, `planWindow?`,
 `prepareAllocation?` and `allocation?` in `rotation_observation_axioms_test`.
 Audit `Compose.Driver.scan` and the history traversal in
 `joint_decision_axioms_test`. In `reached_fields_test`, `allocationFrame`
