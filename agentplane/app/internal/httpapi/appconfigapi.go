@@ -54,7 +54,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}
 	sets, err := h.policySetNames.ListPolicySetNames(ctx, &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Policy access is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Policy access is unavailable", err)
 	}
 	configured := h.config.Settings.GetNewSandboxDefaults()
 	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}

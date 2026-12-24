@@ -55,12 +55,14 @@ follows it; code that differs converges on it.
 ## Errors
 
 - **Server:** a service maps each RPC's error to a status code in one place (`failure` in
-  `history_service/internal/rpc/service.go`). Give callers specific, actionable causes without
-  exposing credentials or bearer data. Service APIs also serve workload and external identities;
-  do not assume every caller has operator authority. Preserve additional diagnostics for the
-  authenticated operator through an appropriately authorized path. An unexpected failure that
-  cannot safely carry its cause logs the detail and identifies the failed operation to the caller;
-  [`rpcerror.Withhold`](../grpc/rpcerror/rpcerror.go) does both.
+  `history_service/internal/rpc/service.go`). Give callers specific, actionable causes. An
+  unexpected failure names the failed operation and carries its cause;
+  [`rpcerror.Fail`](../grpc/rpcerror/rpcerror.go) also logs it. Withhold a cause only when its text
+  can hold a credential, bearer data, a message body or attacker-controlled text: return a fixed
+  message instead, as the [MCP token exchange refusal](../action_service/internal/linkage/rpc.go)
+  does. Service APIs also serve workload and external identities; do not assume every caller has
+  operator authority. Preserve additional diagnostics for the authenticated operator through an
+  appropriately authorized path.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
 - Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
   [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC

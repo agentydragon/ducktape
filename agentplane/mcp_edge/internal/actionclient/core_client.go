@@ -88,7 +88,7 @@ func (c *Config) delegated(ctx context.Context) (context.Context, connections.Re
 	}
 	delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 	if err != nil {
-		return nil, connections.ResolvedGrant{}, rpcerror.Withhold(ctx, codes.Internal, "could not construct Connection delegation", err)
+		return nil, connections.ResolvedGrant{}, rpcerror.Fail(ctx, codes.Internal, "could not construct Connection delegation", err)
 	}
 	return delegated, grant, nil
 }

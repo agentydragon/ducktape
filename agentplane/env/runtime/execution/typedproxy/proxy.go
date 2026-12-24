@@ -155,7 +155,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 			cleanupErr := p.poisoned[r.GetResumeSessionId()]
 			p.mu.Unlock()
 			if cleanupErr != nil {
-				return rpcerror.Withhold(stream.Context(), codes.Unavailable, "previous session handle cleanup failed", cleanupErr)
+				return rpcerror.Fail(stream.Context(), codes.Unavailable, "previous session handle cleanup failed", cleanupErr)
 			}
 		case <-c.Done():
 			return status.FromContextError(c.Err()).Err()

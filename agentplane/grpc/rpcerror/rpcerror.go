@@ -1,4 +1,4 @@
-// Package rpcerror answers a gRPC call whose unexpected failure cause stays in the server log.
+// Package rpcerror answers a gRPC call that failed unexpectedly, giving its cause to the caller and the server log.
 package rpcerror
 
 import (
@@ -10,12 +10,13 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Withhold logs cause and returns a status with only code and message, for an unexpected failure
-// whose cause the caller may not see (agentplane/docs/grpc_services.md § Errors). It logs nothing
-// once ctx has ended: the caller is gone, and the cause is usually that cancellation.
+// Fail logs cause and returns a status whose message names the failed operation and carries cause
+// (agentplane/docs/grpc_services.md § Errors). It logs nothing once ctx has ended: the caller is gone, and the
+// cause is usually that cancellation.
 //
-// Never pass a cause whose text can hold a credential or a message body.
-func Withhold(ctx context.Context, code codes.Code, message string, cause error) error {
+// Never pass a cause whose text can hold a credential, bearer data, a message body or attacker-controlled
+// text: return a fixed message for it instead.
+func Fail(ctx context.Context, code codes.Code, message string, cause error) error {
 	if ctx.Err() == nil {
 		level := slog.LevelWarn
 		if code == codes.Internal || code == codes.DataLoss {
@@ -27,5 +28,5 @@ func Withhold(ctx context.Context, code codes.Code, message string, cause error)
 		}
 		slog.Log(ctx, level, message, attrs...)
 	}
-	return status.Error(code, message)
+	return status.Errorf(code, "%s: %v", message, cause)
 }

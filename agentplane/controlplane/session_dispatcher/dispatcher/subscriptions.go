@@ -64,7 +64,7 @@ func subscriptionResult(sub *store.Subscription, err error) (*dispatcherpb.Mailb
 	}
 	source := new(notificationspb.Source)
 	if err := proto.Unmarshal(sub.Source, source); err != nil {
-		return nil, status.Error(codes.Internal, "invalid stored subscription source")
+		return nil, status.Errorf(codes.Internal, "invalid stored subscription source: %v", err)
 	}
 	return &dispatcherpb.MailboxSubscription{
 		SessionId: sub.SessionID, SubscriptionId: sub.ID.String(), Source: source,
@@ -235,7 +235,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	}
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.MailboxNotifyChannel, r.SessionId)
 	if err != nil {
-		return rpcerror.Withhold(ctx, codes.Unavailable, "subscription watch unavailable", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "subscription watch unavailable", err)
 	}
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
@@ -274,7 +274,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 				for _, b := range data {
 					view := new(notificationspb.Subscription)
 					if err := proto.Unmarshal(b, view); err != nil {
-						return rpcerror.Withhold(ctx, codes.DataLoss, "invalid provider status", err)
+						return rpcerror.Fail(ctx, codes.DataLoss, "invalid provider status", err)
 					}
 					snapshot.Subscriptions = append(snapshot.Subscriptions, view)
 				}

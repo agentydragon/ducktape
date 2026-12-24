@@ -65,7 +65,7 @@ func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.Wat
 	// Subscribed before the first read, so no change between that read and the wait is missed.
 	changes, unsubscribe, err := s.policies.Subscribe()
 	if err != nil {
-		return rpcerror.Withhold(ctx, codes.Internal, "policy watch could not subscribe", err)
+		return rpcerror.Fail(ctx, codes.Internal, "policy watch could not subscribe", err)
 	}
 	defer unsubscribe()
 	view := &identityView{ctx: ctx, store: s.policies, namespace: s.namespace}

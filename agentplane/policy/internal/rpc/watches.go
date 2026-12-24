@@ -191,7 +191,7 @@ func servePolicyWatch[W policyResource, F any](
 		for _, record := range records {
 			message, err := convert(record, namespace)
 			if err != nil {
-				return nil, status.Error(codes.Internal, invalid)
+				return nil, status.Errorf(codes.Internal, "%s: %v", invalid, err)
 			}
 			if keep != nil && !keep(record, message) {
 				continue

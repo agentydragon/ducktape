@@ -35,7 +35,7 @@ func claimedRefusal(claimed *identitystore.ClaimedError) error {
 	}
 	refusal, err := status.New(codes.FailedPrecondition, "Identity is claimed by objects that name it").WithDetails(failure)
 	if err != nil {
-		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+		return status.Errorf(codes.Internal, "Identity refusal could not be encoded: %v", err)
 	}
 	return refusal.Err()
 }

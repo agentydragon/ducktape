@@ -110,7 +110,7 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 	// Subscribe before reading so a commit cannot fall between the read and subscription.
 	changed, unsubscribe, err := s.Hub.SubscribeKey(store.SessionNotifyChannel, w.key)
 	if err != nil {
-		return rpcerror.Withhold(ctx, codes.Unavailable, "record watch listener unavailable", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "record watch listener unavailable", err)
 	}
 	defer unsubscribe()
 	if s.WatchLease <= 0 {

@@ -48,7 +48,7 @@ func (s *hintServer) Nudge(ctx context.Context, h *readspb.RefreshHint) (*readsp
 	}
 	if s.state != nil {
 		if err := s.state.Nudge(ctx, s.appID, h.Repository.Owner+"/"+h.Repository.Name, kind, key, feedback); err != nil {
-			return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot schedule GitHub refresh", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot schedule GitHub refresh", err)
 		}
 	}
 	return &readspb.NudgeResponse{}, nil

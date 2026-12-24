@@ -68,7 +68,7 @@ func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environme
 	}
 	rows, next, err := s.records.List(ctx, s.namespace, request.GetPageToken(), int64(request.GetLimit()))
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "Runtime assignment inventory is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Runtime assignment inventory is unavailable", err)
 	}
 	response := &environmentpb.ListRuntimeAssignmentsResponse{
 		Items:         make([]*environmentpb.RuntimeAssignment, 0, len(rows)),

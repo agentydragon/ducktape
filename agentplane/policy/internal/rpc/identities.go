@@ -116,7 +116,7 @@ func workloadReferencesError(names []string) error {
 	}
 	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(names, ", ")).WithDetails(failure)
 	if err != nil {
-		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+		return status.Errorf(codes.Internal, "Identity refusal could not be encoded: %v", err)
 	}
 	return refusal.Err()
 }
@@ -130,7 +130,7 @@ func bindingReferencesError(names []string) error {
 	}
 	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by PolicyBindings it does not own: "+strings.Join(names, ", ")).WithDetails(failure)
 	if err != nil {
-		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+		return status.Errorf(codes.Internal, "Identity refusal could not be encoded: %v", err)
 	}
 	return refusal.Err()
 }
@@ -338,7 +338,7 @@ func keyedRequest(key string, unkeyed proto.Message) (*identitystore.Keyed, erro
 	// digest of a request that does not set it unchanged.
 	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(unkeyed)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "request could not be digested")
+		return nil, status.Errorf(codes.Internal, "request could not be digested: %v", err)
 	}
 	digest := sha256.Sum256(encoded)
 	return &identitystore.Keyed{Key: key, Digest: hex.EncodeToString(digest[:])}, nil

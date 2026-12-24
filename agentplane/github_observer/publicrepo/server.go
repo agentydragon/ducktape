@@ -31,7 +31,7 @@ func (s *Server) GetRepositoryVisibility(ctx context.Context, repo *readspb.Repo
 	}
 	public, err := s.Visibility.IsPublic(ctx, repo.Owner, repo.Name)
 	if err != nil {
-		return nil, rpcerror.Withhold(ctx, codes.Unavailable, "cannot confirm GitHub visibility", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot confirm GitHub visibility", err)
 	}
 	return &readspb.RepositoryVisibility{Public: public}, nil
 }
