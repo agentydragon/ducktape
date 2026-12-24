@@ -1176,7 +1176,16 @@ lean_library(
         ":checker_machine_prefix",
         ":checker_machine_regexp",
         ":checker_machine_string_append_placement",
+        ":checker_promise_domain",
     ],
+)
+
+lean_library(
+    name = "checker_promise_domain",
+    testonly = False,
+    srcs = ["Checker/PromiseDomain.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle:corejs_host_promise"],
 )
 
 lean_library(
@@ -3533,11 +3542,11 @@ lean_library(
     testonly = False,
     srcs = ["Checker/LinkedExchange.lean"],
     module_system = True,
+    private_deps = [":checker_machine_private_reset"],
     deps = [
         ":checker_machine_footprint_known",
         ":checker_machine_live_bindings",
         ":checker_machine_prefix",
-        ":checker_machine_private_reset",
     ],
 )
 
@@ -3953,6 +3962,7 @@ lean_library(
         ":checker_isolated_initializer",
         ":checker_machine_exchange",
         ":checker_machine_footprint_trace",
+        ":checker_promise_domain",
     ],
 )
 

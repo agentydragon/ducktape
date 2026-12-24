@@ -3,7 +3,7 @@ module
 public import Checker.Machine.Footprint.Known
 public import Checker.Machine.Prefix
 public import Checker.Machine.LiveBindings
-public import Checker.Machine.PrivateReset
+import Checker.Machine.PrivateReset
 
 public section
 
@@ -13,17 +13,17 @@ open CoreJS CoreJS.LinkedBehavior MachineExchange MachineLiveBindings
 
 /-- A checkpoint retains established facts, and derives execution budgets
 only if a pair needs them. Both orders extend the same reached state. -/
-structure Checkpoint (ready : State World.probe) (pre : List LinkedUnit) where
+structure Checkpoint (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) where
   cut : LinkedCut ready pre
   ordinary : Thunk (Option (MachinePrefix.PrefixBudget ready pre))
-  known : Thunk (Footprint.Known ready pre)
+  known : Thunk (Footprint.Known ps ready pre)
 
-def checkpoint {ready pre} (cut : LinkedCut ready pre) : Checkpoint ready pre :=
+def checkpoint (ps : List HostPromise) {ready pre} (cut : LinkedCut ready pre) : Checkpoint ps ready pre :=
   ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false,
-    Thunk.mk fun _ => (Footprint.Known.start ready).extend pre⟩
+    Thunk.mk fun _ => (Footprint.Known.start ps ready).extend pre⟩
 
-def Checkpoint.extend {ready pre} (base : Checkpoint ready pre) (us : List LinkedUnit)
-    (path : FinalFacts base.cut.facts us) : Checkpoint ready (pre ++ us) :=
+def Checkpoint.extend {ps ready pre} (base : Checkpoint ps ready pre) (us : List LinkedUnit)
+    (path : FinalFacts base.cut.facts us) : Checkpoint ps ready (pre ++ us) :=
   ⟨base.cut.extend us path, Thunk.mk fun _ => do
     let start ← base.ordinary.get
     return start.extend (← MachinePrefix.prefixBudget? start.next us false),
@@ -37,25 +37,32 @@ private def reset? (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
     obtain ⟨d,rfl⟩ := start
     exact pair w d n mid ran⟩
 
-/-- Two statements whose orders have equal composed summaries. The prefix may
-have called the host; neither of the two may. -/
-private def footprints? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
-    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨swap⟩ ← base.known.get.compare? [a, b] [b, a] List.reverse fun rows same => by
-    rw [List.map_reverse, same]; rfl
-  return ⟨by
-    rintro w n _ ⟨d, rfl⟩ mid ran
-    exact swap w mid ⟨d, _, ran⟩ (n+2)⟩
+/-- The pair commutes in every world that the used promises allow. -/
+abbrev Step (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
+  (used : Bool) × PLift (PairAt (fun w s => Domain ps used w ∧ ∃ d, s = linkState w d ready) pre a b)
 
-/-- Equal summaries cover rows that cannot reach the host. Where the prefix
+/-- Two statements whose orders have equal composed summaries. The prefix may
+have called the host. The two statements may only make promised reads. -/
+private def footprints? {ps ready pre} (base : Checkpoint ps ready pre) (a b : LinkedUnit) :
+    Option (Step ps ready pre a b) := do
+  let ⟨used, ⟨swap⟩⟩ ← base.known.get.compare? [a, b] [b, a] List.reverse fun rows same => by
+    rw [List.map_reverse, same]; rfl
+  return ⟨used, ⟨by
+    rintro w n _ ⟨hw, d, rfl⟩ mid ran
+    exact swap w hw mid ⟨d, _, ran⟩ (n+2)⟩⟩
+
+/-- Equal summaries cover rows whose only use of the host is a promised read. Where the prefix
 lost a binding's value but not its initialization, the summaries carry a
 symbol for it. `reset?` covers a call that may reach the host. -/
-def stepAt? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
-    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) :=
-  footprints? base a b <|> reset? ready pre a b
+def stepAt? {ps ready pre} (base : Checkpoint ps ready pre) (a b : LinkedUnit) : Option (Step ps ready pre a b) :=
+  footprints? base a b <|> (reset? ready pre a b).map fun ⟨pair⟩ =>
+    ⟨false, ⟨fun w n s start => pair w n s start.2⟩⟩
 
-def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
-  stepAt? (checkpoint (linkedCut ready pre)) a b
+/-- The rule without promises, which holds in every world. -/
+def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
+  let ⟨_, ⟨pair⟩⟩ ← stepAt? (checkpoint [] (linkedCut ready pre)) a b
+  return ⟨fun w n s start => pair w n s ⟨fun _ => noPromises w trivial, start⟩⟩
 
 end Debundle.Checker.LinkedExchange
 end

@@ -8,9 +8,9 @@ public section
 
 /-! What a run may observe in the stores and how it may change them.
 
-A `Point` names one observation: a binding, an object, or the size of a row,
-which fixes the address of its next allocation. An `Edit` names one change
-together with the points it changes. The laws below relate the probe state to
+A `Point` names one observation: a binding, an object, the size of a row,
+which fixes the address of its next allocation, or the host's answer to one
+read. An `Edit` names one change together with the points it changes. The laws below relate the probe state to
 any state, even of another world, that agrees with it on the points an edit
 depends on. A valuation gives the symbols in the probe state their values. -/
 
@@ -20,6 +20,8 @@ open CoreJS
 
 variable {w w' : World} {σ : Valuation}
 
+deriving instance Hashable for HostRef, HostValue
+
 inductive Point where
   | binding (a : Addr)
   /-- Whether the binding exists, and whether it is mutable. -/
@@ -27,6 +29,10 @@ inductive Point where
   | object (a : Addr)
   | bindingCount (region : Nat)
   | objectCount (region : Nat)
+  /-- The host, in its current private state, answers a read of `ref` with
+  `value` and keeps that state. The probe cannot show this, so two states
+  always look alike here; `Answered` is the separate obligation. -/
+  | answer (ref : HostRef) (value : HostValue)
   deriving DecidableEq, Hashable
 
 inductive View where
@@ -34,6 +40,7 @@ inductive View where
   | slot (mutable : Option Bool)
   | object (o : Option Obj)
   | count (n : Option Nat)
+  | answer
 
 @[expose] def Point.view (s : State w) : Point → View
   | .binding a => .binding (s.cellAt a)
@@ -41,6 +48,7 @@ inductive View where
   | .object a => .object (s.objAt a)
   | .bindingCount r => .count ((s.cells[r]?).map Array.size)
   | .objectCount r => .count ((s.heap[r]?).map Array.size)
+  | .answer .. => .answer
 
 @[expose] def View.fill (σ : Valuation) : View → View
   | .binding b => .binding (b.map (Fill.fill σ))
@@ -275,7 +283,7 @@ private theorem view_run (e : Edit) {t : State w} (fits : e.Fits t) (p : Point) 
       change Option.map _ (if c = a then (t.cellAt c).map _ else t.cellAt c) = _
       split <;> cases t.cellAt c <;> rfl
     | bindingCount r => exact congrArg View.count (size_modify t.cells _ _ r _)
-    | object | objectCount => rfl
+    | object | objectCount | answer => rfl
   | bind a b =>
     cases p with
     | binding c => exact congrArg View.binding (push_view t.cells a c b fits)
@@ -283,17 +291,17 @@ private theorem view_run (e : Edit) {t : State w} (fits : e.Fits t) (p : Point) 
       refine congrArg View.slot ((congrArg (Option.map (·.mutable)) (push_view t.cells a c b fits)).trans ?_)
       split <;> rfl
     | bindingCount r => exact congrArg View.count (size_push t.cells _ r b)
-    | object | objectCount => rfl
+    | object | objectCount | answer => rfl
   | alloc a o =>
     cases p with
     | object c => exact congrArg View.object (push_view t.heap a c o fits)
     | objectCount r => exact congrArg View.count (size_push t.heap _ r o)
-    | binding | slot | bindingCount => rfl
+    | binding | slot | bindingCount | answer => rfl
   | replace a o =>
     cases p with
     | object c => exact congrArg View.object (modify_view t.heap a c _)
     | objectCount r => exact congrArg View.count (size_modify t.heap _ _ r _)
-    | binding | slot | bindingCount => rfl
+    | binding | slot | bindingCount | answer => rfl
 
 /-- An edit changes no point outside its write set. -/
 theorem frame {e : Edit} {t : State w} (fits : e.Fits t) {p : Point} (away : p ∉ e.writes) :
@@ -434,6 +442,12 @@ theorem runAll_ext {es fs : List Edit} {t : State w} (same : ∀ p : Point, p.vi
     runAll es t = runAll fs t :=
   Edit.state_ext same ((runAll_rest es t).trans (runAll_rest fs t).symm)
 
+/-- No edit reaches the host's private state. -/
+theorem runAll_world (es : List Edit) (t : State w) : (runAll es t).world = t.world := by
+  induction es generalizing t with
+  | nil => rfl
+  | cons e es ih => exact (ih _).trans (by cases e <;> rfl)
+
 theorem runAll_setRegion (es : List Edit) (t : State w) (r : Nat) :
     runAll es { t with region := r } = { runAll es t with region := r } := by
   induction es generalizing t with
@@ -476,6 +490,30 @@ theorem alikeAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es 
     {p : Point} (same : Alike (beforeAll es p) s t) : p.view (runAll es t) = p.view (runAll es s) := by
   have := agreesAll (σ := Val.host) fs ((fillAll_same es).symm ▸ ft) same.agree
   rwa [fillAll_same, View.fill_same] at this
+
+/-! ## Answers from the host -/
+
+/-- The host gives every listed answer in the private state that `t` holds. -/
+@[expose] def Answered (ps : List Point) (t : State w) : Prop :=
+  ∀ ref value, .answer ref value ∈ ps → w.hostRef ref t.world.state = some (value, t.world.state)
+
+theorem Answered.mono {ps qs : List Point} {t : State w} (h : Answered qs t) (sub : ∀ p ∈ ps, p ∈ qs) :
+    Answered ps t := fun ref value mem => h ref value (sub _ mem)
+
+theorem Answered.world {ps : List Point} {t u : State w} (h : Answered ps t) (same : u.world = t.world) :
+    Answered ps u := fun ref value mem => by rw [same]; exact h ref value mem
+
+theorem beforeAll_answer (es : List Edit) (ref : HostRef) (value : HostValue) :
+    beforeAll es (.answer ref value) = [.answer ref value] := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => cases e <;> simp [beforeAll, ih, Edit.before, Edit.writes]
+
+/-- Edits leave the host alone, so it still gives every answer it gave before them. -/
+theorem Answered.after {ps : List Point} {es fs : List Edit} {t : State w} (h : Answered (ps.flatMap (beforeAll es)) t) :
+    Answered ps (runAll fs t) := fun ref value mem => by
+  rw [runAll_world]
+  exact h ref value (List.mem_flatMap.mpr ⟨_, mem, by simp [beforeAll_answer]⟩)
 
 end Debundle.Checker.Footprint
 end

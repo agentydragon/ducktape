@@ -30,7 +30,7 @@ structure Symbolic (s : State World.probe) (m : ∀ w, Valuation → M w α) whe
   edits : List Edit
   outcome : Outcome α
   runs : ∀ w σ (t : State w), t.region = s.region → Agree σ reads s t →
-    FitsAll (fillAll σ edits) t ∧ m w σ t = (outcome.fill σ).at (runAll (fillAll σ edits) t)
+    FitsAll (fillAll σ edits) t ∧ (Answered reads t → m w σ t = (outcome.fill σ).at (runAll (fillAll σ edits) t))
 
 /-- A literal step. The checks make its result independent of the valuation. -/
 def Run.lift? {m : ∀ w, M w α} (a : Run s m) : Search (Symbolic s (fun w _ => m w)) :=
@@ -38,7 +38,7 @@ def Run.lift? {m : ∀ w, M w α} (a : Run s m) : Search (Symbolic s (fun w _ =>
       (match a.outcome with | .ok v => closed v | _ => true) = true then
     return ⟨a.reads, a.edits, a.outcome, fun w σ t region agree => by
       rw [fillAll_closed plain.2.1]
-      refine ⟨(a.runs w t region (agree.closed plain.1)).1, (a.runs w t region (agree.closed plain.1)).2.trans ?_⟩
+      refine ⟨(a.runs w t region (agree.closed plain.1)).1, fun host => ((a.runs w t region (agree.closed plain.1)).2 host).trans ?_⟩
       have value := plain.2.2
       cases out : a.outcome with
       | ok v => simp only [out] at value; rw [Outcome.fill, Fill.fixed value]
@@ -58,13 +58,14 @@ def run {m : ∀ w, M w α} (a : Symbolic s (fun w _ => m w)) : Run s m :=
   ⟨a.reads, a.edits, a.outcome, fun w t region alike => by
     have := a.runs w Val.host t region alike.agree
     rw [fillAll_same] at this
-    refine ⟨this.1, this.2.trans ?_⟩
+    refine ⟨this.1, fun host => (this.2 host).trans ?_⟩
     cases a.outcome <;> simp only [Outcome.fill, Fill.same]⟩
 
 def cast {m' : ∀ w, Valuation → M w α} (a : Symbolic s m)
     (same : ∀ w σ (t : State w), t.region = s.region → Agree σ a.reads s t → m' w σ t = m w σ t) : Symbolic s m' :=
   ⟨a.reads, a.edits, a.outcome, fun w σ t region agree =>
-    ⟨(a.runs w σ t region agree).1, (same w σ t region agree).trans (a.runs w σ t region agree).2⟩⟩
+    ⟨(a.runs w σ t region agree).1, fun host =>
+      (same w σ t region agree).trans ((a.runs w σ t region agree).2 host)⟩⟩
 
 def bind {g : ∀ w, Valuation → α → M w β} (a : Symbolic s m)
     (next : ∀ v, Search (Symbolic (runAll a.edits s) (fun w σ => g w σ (fill σ v)))) :
@@ -79,16 +80,18 @@ def bind {g : ∀ w, Valuation → α → M w β} (a : Symbolic s m)
         agreesAll a.fits first.1 fun q inner =>
           agree q (mem_merge.mpr (.inr (List.mem_flatMap.mpr ⟨p, mem, inner⟩)))
       rw [fillAll_append]
-      refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, ?_⟩
-      rw [M.bind_apply, first.2, h, runAll_append]
-      exact second.2⟩
+      refine ⟨fitsAll_append.mpr ⟨first.1, second.1⟩, fun host => ?_⟩
+      rw [M.bind_apply, first.2 (host.mono fun p mem => mem_merge.mpr (.inl mem)), h, runAll_append]
+      exact second.2 (host.mono fun p mem => mem_merge.mpr (.inr mem)).after⟩
   | .throw v => return ⟨a.reads, a.edits, .throw v, fun w σ t region agree =>
-      ⟨(a.runs w σ t region agree).1, by rw [M.bind_apply, (a.runs w σ t region agree).2, h]; rfl⟩⟩
+      ⟨(a.runs w σ t region agree).1, fun host => by
+        rw [M.bind_apply, (a.runs w σ t region agree).2 host, h]; rfl⟩⟩
   | .fuel => return ⟨a.reads, a.edits, .fuel, fun w σ t region agree =>
-      ⟨(a.runs w σ t region agree).1, by rw [M.bind_apply, (a.runs w σ t region agree).2, h]; rfl⟩⟩
+      ⟨(a.runs w σ t region agree).1, fun host => by
+        rw [M.bind_apply, (a.runs w σ t region agree).2 host, h]; rfl⟩⟩
 
 def ret (v : α) : Symbolic s (fun w σ => (pure (fill σ v) : M w α)) :=
-  ⟨[], [], .ok v, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
+  ⟨[], [], .ok v, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
 
 /-- Continue with a value that no symbol reaches. -/
 def then_ {g : ∀ w, α → M w β} (a : Symbolic s m) (h : ∀ v w, Blind (g World.probe v) (g w v)) :
@@ -104,8 +107,8 @@ def map (a : Symbolic s m) (f : α → β) (g : Valuation → α → β) (same :
   ⟨a.reads, a.edits, (match a.outcome with
     | .ok v => .ok (f v)
     | .throw v => .throw v
-    | .fuel => .fuel), fun w σ t region agree => ⟨(a.runs w σ t region agree).1, by
-      rw [M.bind_apply, (a.runs w σ t region agree).2]
+    | .fuel => .fuel), fun w σ t region agree => ⟨(a.runs w σ t region agree).1, fun host => by
+      rw [M.bind_apply, (a.runs w σ t region agree).2 host]
       cases a.outcome with
       | ok v => exact congrArg (Res.ok · _) (same σ v)
       | _ => rfl⟩⟩
@@ -121,7 +124,7 @@ def allocOpen? (probe : Obj) : Search (Symbolic s (fun w σ => (alloc (fill σ p
   | some n => return ⟨[.objectCount s.region], [.alloc ⟨s.region, n⟩ probe], .ok ⟨s.region, n⟩, by
       intro w σ t region agree
       have size := (agree.objectCount (by simp)).trans row
-      exact ⟨⟨size, trivial⟩, region ▸ alloc_next (fill σ probe) (region ▸ size)⟩⟩
+      exact ⟨⟨size, trivial⟩, fun _ => region ▸ alloc_next (fill σ probe) (region ▸ size)⟩⟩
 
 /-- GetValue on a binding. The engine's own error for an uninitialized
 binding differs between worlds, so that read has no footprint. -/
@@ -130,7 +133,7 @@ def readVar? (env : Env) (x : Name) : Search (Symbolic s (fun w _ => (readVar en
   | none => failure
   | some a =>
     match live : s.cellAt a with
-    | some ⟨some v, _⟩ => return ⟨[.binding a], [], .ok v, fun w σ t _ agree => ⟨trivial, by
+    | some ⟨some v, _⟩ => return ⟨[.binding a], [], .ok v, fun w σ t _ agree => ⟨trivial, fun _ => by
         have here := agree.binding (a := a) (by simp)
         rw [live] at here
         simp only [readVar, bound, M.bind_apply, getState, here]; rfl⟩⟩
@@ -144,7 +147,7 @@ def writeVar? (env : Env) (x : Name) (v : Val) :
   | some a =>
     match live : s.cellAt a with
     | some ⟨some _, true⟩ => return ⟨[.binding a], [.assign a v], .ok (), fun w σ t _ agree =>
-        ⟨⟨trivial, trivial⟩, by
+        ⟨⟨trivial, trivial⟩, fun _ => by
           have here := agree.binding (a := a) (by simp)
           rw [live] at here
           simp only [writeVar, bound, M.bind_apply, getState, here]; rfl⟩⟩
@@ -155,7 +158,7 @@ def initOpen? (env : Env) (x : Name) (v : Val) :
   match bound : env.vars.lookup x with
   | none => failure
   | some a => return ⟨[], [.assign a v], .ok (), fun w σ t _ _ =>
-      ⟨⟨trivial, trivial⟩, by simp only [initVar, bound]; rfl⟩⟩
+      ⟨⟨trivial, trivial⟩, fun _ => by simp only [initVar, bound]; rfl⟩⟩
 
 /-- Get on an own data property. Getters, proxies and prototype lookups
 have no footprint: they can reach objects that differ between worlds. -/
@@ -172,7 +175,7 @@ def getOwn? (n : Nat) (base key : Val) :
         | some o =>
           match plain : o.proxy, own : o.props.lookup (.str name) with
           | none, some (.data v writable e c) =>
-            return ⟨[.object a], [], .ok v, fun w σ t _ agree => ⟨trivial, by
+            return ⟨[.object a], [], .ok v, fun w σ t _ agree => ⟨trivial, fun _ => by
               subst same
               have here := agree.object (a := a) (by simp)
               rw [found] at here
@@ -217,7 +220,7 @@ def createField? (a : Addr) (k : PropertyKey) (v : Val) (own : a.region ≠ 0) :
         fun w σ t _ agree => by
           have here := agree.object (a := a) (by simp)
           rw [found] at here
-          refine ⟨⟨by simp only [Edit.fill, Edit.Fits, here, Option.map_some, Option.isSome_some], trivial⟩, ?_⟩
+          refine ⟨⟨by simp only [Edit.fill, Edit.Fits, here, Option.map_some, Option.isSome_some], trivial⟩, fun _ => ?_⟩
           refine (createData_open (o := fill σ o) here own ok.1 ok.2.1 ok.2.2.1 k ?_ (fill σ v)).trans ?_
           · refine (congrArg (Option.all Property.configurable) (lookup_fill σ o.props k)).trans ?_
             rw [Option.all_map]

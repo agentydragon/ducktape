@@ -421,8 +421,8 @@ private def finish {m : ∀ w, Valuation → M w Next} (k : List Frame) (a : Sym
   ⟨a.reads, a.edits, (match a.outcome with
     | .ok next => .ok (Next.over k next)
     | .throw v => .ok (.raise v, k)
-    | .fuel => .fuel), fun w σ t region agree => ⟨(a.runs w σ t region agree).1, by
-      rw [map_eq_pure_bind, M.bind_apply, guarded, M.bind_apply, CoreJS.attempt, (a.runs w σ t region agree).2]
+    | .fuel => .fuel), fun w σ t region agree => ⟨(a.runs w σ t region agree).1, fun host => by
+      rw [map_eq_pure_bind, M.bind_apply, guarded, M.bind_apply, CoreJS.attempt, (a.runs w σ t region agree).2 host]
       cases a.outcome with
       | ok next => exact congrArg (fun k => Res.ok (_, k) _) List.map_append.symm
       | _ => rfl⟩⟩
@@ -476,7 +476,7 @@ private theorem stop_fill {c : Config} (h : (c.stop? (W := World.probe)).isNone)
 mutual
 
 private def call? : (n : Nat) → Calls n
-  | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
+  | 0, _, _, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
   | n+1, s, .obj a, this, args => do
     tick
     match found : s.objAt a with
@@ -493,7 +493,7 @@ private def call? : (n : Nat) → Calls n
             have here := agree.object (a := a) (mem_merge.mpr (.inl (by simp)))
             rw [found] at here
             obtain ⟨fits, same⟩ := body.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
-            refine ⟨fits, .trans ?_ same⟩
+            refine ⟨fits, fun host => .trans ?_ (same (host.mono fun p mem => mem_merge.mpr (.inr mem)))⟩
             simp only [ordinary, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at ok
             rw [Machine.call_local (o := fill σ o) here plain code ok.1.1 ok.2 n this args]
             simp only [suspendingLocalCall, ok.1.2, Bool.false_eq_true, ↓reduceIte, ordinaryCallBody]⟩
@@ -503,9 +503,9 @@ private def call? : (n : Nat) → Calls n
 
 private def run? : (n : Nat) → (c : Config) → (s : State World.probe) →
     Search (Symbolic s (fun w σ => (Machine.run n (fill σ c) : M w Ret)))
-  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
-  | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
-  | _+1, (.raise v, []), _ => return ⟨[], [], .throw v, fun _ _ _ _ _ => ⟨trivial, rfl⟩⟩
+  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
+  | _+1, (.ret r, []), _ => return ⟨[], [], .ok r, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
+  | _+1, (.raise v, []), _ => return ⟨[], [], .throw v, fun _ _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
   | n+1, c, s => do
     tick
     if go : (c.stop? (W := World.probe)).isNone then

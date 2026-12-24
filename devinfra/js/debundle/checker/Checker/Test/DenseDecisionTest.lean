@@ -89,7 +89,7 @@ public def main : IO Unit := do
     -- Check the machine witness at the last exhausted and first successful budget.
     let some ⟨_, 19, last, run⟩ := Compose.prefix? [] reached rows true
       | throw (IO.userError "expected a machine trace with first success at 19 ticks")
-    have runs := fun fuel => run fuel World.probe (fun _ => Statement.noPromises World.probe trivial) reached.display
+    have runs := fun fuel => run fuel World.probe (fun _ => noPromises World.probe trivial) reached.display
     have _short : Machine.runUnits 18 rows reached = .fuel := by
       simpa only [same, show 18 < 19 by decide, ↓reduceIte] using runs 18
     have _first : Machine.runUnits 19 rows reached = .ok () (linkState World.probe reached.display last) := by

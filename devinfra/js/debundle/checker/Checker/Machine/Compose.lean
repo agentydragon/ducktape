@@ -241,8 +241,8 @@ def scanPair (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
 prefix in the obligation; it can exclude low fuel at a later crossing. -/
 def compareAt {ps : List HostPromise} {s : State World.probe} {us vs : List LinkedUnit}
     (cuts : Cuts ps s us vs) (offset : Nat)
-    (frame : ∀ pre xs ys, Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w d n,
-      Machine.runUnits (n+offset) (pre ++ xs) (linkState w d s) =
+    (frame : ∀ pre xs ys, Except ExactProjectedSwap.ExchangeRefusal ((used : Bool) ×
+      PLift (∀ w, Domain ps used w → ∀ d n, Machine.runUnits (n+offset) (pre ++ xs) (linkState w d s) =
         Machine.runUnits (n+offset) (pre ++ ys) (linkState w d s))))
     (mismatch : Schedule.Inventory → ExactProjectedSwap.ExchangeRefusal → ExactProjectedSwap.ExchangeRefusal :=
       fun _ => id) :
@@ -264,12 +264,14 @@ def compareAt {ps : List HostPromise} {s : State World.probe} {us vs : List Link
               let steps ← Schedule.plan? l.rest r.rest
               ExchangeScript.requestedPairs (l.rest.map (·.id)) steps.toList⟩ })
       throw (why : ExactProjectedSwap.ExchangeRefusal)
-  let ⟨rest⟩ ← frame l.done l.rest r.rest
-  return ⟨used, ⟨by
+  let ⟨more, ⟨rest⟩⟩ ← frame l.done l.rest r.rest
+  return ⟨used || more, ⟨by
     intro w hw d n
+    have hr : Domain ps more w := fun h => hw (by simp [h])
+    replace hw : Domain ps used w := fun h => hw (by simp [h])
     rw [l.split, r.split, MachineExchange.append _ l.done, MachineExchange.append _ r.done,
       M.bind_apply, M.bind_apply, ← runs w hw d (n+offset)]
-    have close := rest w d n
+    have close := rest w hr d n
     rw [MachineExchange.append _ l.done, MachineExchange.append _ l.done, M.bind_apply, M.bind_apply] at close
     exact close⟩⟩
 
@@ -278,7 +280,7 @@ def compareOrders? (ps : List HostPromise) (s : State World.probe) (us vs : List
     Option ((used : Bool) × PLift (∀ w, Domain ps used w → ∀ d fuel,
       Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s))) :=
   (scanPair ps s us vs nativeSpread).bind fun cuts => (compareAt cuts 0 fun
-    | _, [], [] => .ok ⟨fun _ _ _ => rfl⟩
+    | _, [], [] => .ok ⟨false, ⟨fun _ _ _ _ => rfl⟩⟩
     | _, _, _ => .error "incomplete machine prefix").toOption
 
 /-- Standalone callers supply raw rows, so check captures and multiplicities

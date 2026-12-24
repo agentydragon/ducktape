@@ -32,7 +32,7 @@ def trans {xs ys zs : List LinkedUnit} (l : Rotation ps s xs ys) (r : Rotation p
     (l.2.down w hw d n (by omega)).trans (r.2.down w hw d n (by omega))⟩⟩
 
 private def laws (work : MachineFamily.Prepared p q) (ps : List HostPromise) (s : State World.probe) :
-    JointDecision.Laws s (Rotation ps s) where
+    JointDecision.Laws ps s (Rotation ps s) where
   lift h := ⟨0,⟨by
     intro w hw d n _
     rw [h w d n]

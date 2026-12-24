@@ -74,9 +74,9 @@ structure Trace (s : State World.probe) (us : List LinkedUnit) where
   stop : Option Val
   region : Option Nat
   threshold : Nat
-  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ ∀ fuel,
+  runs : ∀ w σ (t : State w), Agree σ needs s t → FitsAll (fillAll σ edits) t ∧ (Answered needs t → ∀ fuel,
     Machine.runUnits fuel us t =
-      if fuel < threshold then .fuel else finish stop (settle region (runAll (fillAll σ edits) t))
+      if fuel < threshold then .fuel else finish stop (settle region (runAll (fillAll σ edits) t)))
 
 theorem Trace.fits (x : Trace s us) : FitsAll x.edits s := by
   have := (x.runs _ Val.host s (.refl _ _)).1
@@ -85,17 +85,17 @@ theorem Trace.fits (x : Trace s us) : FitsAll x.edits s := by
 @[expose] def Trace.next (x : Trace s us) : State World.probe := settle x.region (runAll x.edits s)
 
 def Trace.nil (s : State World.probe) : Trace s [] :=
-  ⟨[], [], none, none, 0, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
+  ⟨[], [], none, none, 0, fun _ _ _ _ => ⟨trivial, fun _ _ => rfl⟩⟩
 
 private theorem agree_settle {w w' : World} {σ : Valuation} {ps : List Point} {s : State w} {t : State w'} (r q : Option Nat) :
     Agree σ ps (settle r s) (settle q t) ↔ Agree σ ps s t := agree_setRegion _ _
 
 private theorem Summary.single (x : Summary s u) {w : World} {σ : Valuation} {t : State w} (agree : Agree σ x.needs s t)
-    (fuel : Nat) : Machine.runUnits fuel [u] t = if fuel < x.threshold then .fuel else
+    (host : Answered x.needs t) (fuel : Nat) : Machine.runUnits fuel [u] t = if fuel < x.threshold then .fuel else
       match x.exit with
       | .ok _ => .ok () { runAll (fillAll σ x.edits) t with region := 0 }
       | .error v => .throw v { runAll (fillAll σ x.edits) t with region := u.id+1 } := by
-  have step := (x.runs w σ t agree).2 fuel
+  have step := (x.runs w σ t agree).2 host fuel
   obtain ⟨id, stmt, env⟩ := u
   change (CoreJS.inRegion id (Machine.execStmt fuel env stmt) >>= fun _ => Machine.runUnits fuel []) t = _
   change CoreJS.inRegion id (Machine.execStmt fuel env stmt) t = _ at step
@@ -109,8 +109,8 @@ def Trace.append (x : Trace s us) (y : Summary x.next u) : Trace s (us ++ [u]) :
   | some v =>
     ⟨x.needs, x.edits, some v, x.region, x.threshold, fun w σ t agree => by
       obtain ⟨fits, run⟩ := x.runs w σ t agree
-      refine ⟨fits, fun fuel => ?_⟩
-      rw [MachineExchange.append, M.bind_apply, run fuel, stopped]
+      refine ⟨fits, fun host fuel => ?_⟩
+      rw [MachineExchange.append, M.bind_apply, run host fuel, stopped]
       by_cases short : fuel < x.threshold <;> simp only [short, ↓reduceIte, finish]⟩
   | none =>
     ⟨x.needs ++ y.needs.flatMap (beforeAll x.edits), x.edits ++ y.edits,
@@ -122,12 +122,13 @@ def Trace.append (x : Trace s us) (y : Summary x.next u) : Trace s (us ++ [u]) :
           agree q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨p, mem, inner⟩))
       have fits' := (y.runs w σ _ reached).1
       rw [fillAll_append]
-      refine ⟨fitsAll_append.mpr ⟨fits, (fitsAll_setRegion _).mp fits'⟩, fun fuel => ?_⟩
-      rw [MachineExchange.append, M.bind_apply, run fuel, stopped]
+      refine ⟨fitsAll_append.mpr ⟨fits, (fitsAll_setRegion _).mp fits'⟩, fun host fuel => ?_⟩
+      rw [MachineExchange.append, M.bind_apply, run (host.mono fun p mem => List.mem_append_left _ mem) fuel, stopped]
       by_cases short : fuel < x.threshold
       · simp only [short, ↓reduceIte, show fuel < max x.threshold y.threshold by omega]
       · simp only [short, ↓reduceIte, finish]
-        rw [y.single reached fuel]
+        rw [y.single reached (Answered.world (t := runAll (fillAll σ x.edits) t)
+          (host.mono fun p mem => List.mem_append_right _ mem).after rfl) fuel]
         simp only [show (fuel < max x.threshold y.threshold) ↔ fuel < y.threshold by omega]
         have edits : runAll (fillAll σ y.edits) (settle x.region (runAll (fillAll σ x.edits) t)) =
             settle x.region (runAll (fillAll σ x.edits ++ fillAll σ y.edits) t) := by
@@ -176,10 +177,11 @@ def trace? (s : State World.probe) (us : List LinkedUnit) : Option (Traced s us)
 /-! ## Comparison -/
 
 /-- The two lists have equal results at every fuel, from every state of any
-world that agrees with `s` at `needs`. -/
+world that agrees with `s` at `needs` and gives the answers listed there. -/
 structure Same (s : State World.probe) (us vs : List LinkedUnit) where
   needs : List Point
-  equal : ∀ w σ (t : State w), Agree σ needs s t → ∀ fuel, Machine.runUnits fuel us t = Machine.runUnits fuel vs t
+  equal : ∀ w σ (t : State w), Agree σ needs s t → Answered needs t →
+    ∀ fuel, Machine.runUnits fuel us t = Machine.runUnits fuel vs t
 
 /-- Equal composed summaries. This covers independent statements, equal or
 overwritten writes, and allocations of different rows in either order. -/
@@ -187,12 +189,12 @@ def Trace.same? (x : Trace s us) (y : Trace s vs) : Option (Same s us vs) := do
   if shape : x.threshold = y.threshold ∧ x.stop = y.stop ∧ x.region = y.region then
     let points := merge (merge [] (writesAll x.edits)) (writesAll y.edits)
     let ⟨same⟩ ← agree? (runAll x.edits s) (runAll y.edits s) points
-    return ⟨x.needs ++ y.needs ++ inputs x.edits y.edits points, fun w σ t agree fuel => by
+    return ⟨x.needs ++ y.needs ++ inputs x.edits y.edits points, fun w σ t agree host fuel => by
       have ax : Agree σ x.needs s t := agree.mono fun p mem => by simp [mem]
       have ay : Agree σ y.needs s t := agree.mono fun p mem => by simp [mem]
       have ⟨fx, rx⟩ := x.runs w σ t ax
       have ⟨fy, ry⟩ := y.runs w σ t ay
-      rw [rx fuel, ry fuel, shape.1, shape.2.1, shape.2.2, sameEffect (ps := points)
+      rw [rx (host.mono fun p mem => by simp [mem]) fuel, ry (host.mono fun p mem => by simp [mem]) fuel, shape.1, shape.2.1, shape.2.2, sameEffect (ps := points)
         (fun p mem => by simpa [points, mem_merge] using mem) x.fits y.fits fx fy same (agree.mono fun p mem => List.mem_append_right _ mem)]⟩
   else none
 
