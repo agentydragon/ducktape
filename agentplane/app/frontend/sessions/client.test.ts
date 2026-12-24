@@ -2,7 +2,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { afterEach, expect, it, vi } from "vitest";
-import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { connectProtoResponse } from "../testing/connect_proto";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
@@ -19,7 +19,6 @@ import {
   threadEvidence,
   threadNativeFrames,
   threadObservations,
-  listThreadMetadata,
   listSessionDispatches,
   selectThreadWindow,
 } from "./client";
@@ -48,12 +47,7 @@ import {
 } from "../../../history_service/api/history/history_service_pb";
 import { Operation } from "../../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
-import {
-  AppService,
-  ListThreadMetadataRequestSchema,
-  ListThreadMetadataResponseSchema,
-  ThreadMetadataSchema,
-} from "../../app_service_pb";
+import { ThreadMetadataSchema } from "../../app_service_pb";
 
 function watchedSession(id = "thread-id", name = "sandbox", uid = "sandbox-uid") {
   return create(SessionSchema, {
@@ -133,12 +127,6 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
-function metadataPage(page: MessageInitShape<typeof ListThreadMetadataResponseSchema>): Response {
-  return connectProtoResponse(
-    toBinary(ListThreadMetadataResponseSchema, create(ListThreadMetadataResponseSchema, page))
-  );
-}
-
 it("pages through retained receipts over the Dispatcher Connect proxy", async () => {
   const fetchPage = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -161,51 +149,6 @@ it("pages through retained receipts over the Dispatcher Connect proxy", async ()
   const page = await listSessionDispatches("session-a", { pageToken: "cursor+/=", limit: 5 });
   expect(page.nextPageToken).toBe("next");
   expect(fetchPage).toHaveBeenCalledOnce();
-});
-
-it("reads every App metadata page over binary Connect", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(input, init));
-    return Promise.resolve(
-      metadataPage(
-        requests.length === 1
-          ? { threads: [{ threadId: "first", name: "Generated name" }], nextPageToken: "next+/=" }
-          : { threads: [{ threadId: "second" }] }
-      )
-    );
-  });
-  const metadata = await listThreadMetadata();
-  expect([...metadata.keys()]).toEqual(["first", "second"]);
-  expect(metadata.get("first")?.name).toBe("Generated name");
-  expect(requests).toHaveLength(2);
-  for (const [index, request] of requests.entries()) {
-    expect(new URL(request.url).pathname).toBe("/upstream/app/agentplane.app.AppService/ListThreadMetadata");
-    expect(request.method).toBe("POST");
-    expect(request.headers.get("Content-Type")).toBe("application/proto");
-    expect(fromBinary(ListThreadMetadataRequestSchema, new Uint8Array(await request.arrayBuffer()))).toMatchObject({
-      limit: 200,
-      pageToken: index === 0 ? "" : "next+/=",
-    });
-  }
-});
-
-it("rejects incomplete App metadata when page tokens cycle", async () => {
-  let calls = 0;
-  vi.stubGlobal(
-    "fetch",
-    rpcFetch([
-      rpcRoute(AppService.method.listThreadMetadata, () => {
-        calls += 1;
-        return create(ListThreadMetadataResponseSchema, {
-          threads: calls === 1 ? [{ threadId: "first" }] : [],
-          nextPageToken: calls === 1 ? "a" : calls === 2 ? "b" : "a",
-        });
-      }),
-    ])
-  );
-  await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
-  expect(calls).toBe(3);
 });
 
 it.each([

@@ -114,8 +114,15 @@ type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnv
 let listedThreads: ThreadView[] = [];
 let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
 
+/** Send every listed Thread, then caughtUp: a connection's opening, or a batch of changes. */
+function sendListedThreads(watch: ThreadWatchEnd[number], connected: boolean): void {
+  for (const row of listedThreads)
+    watch.send({ frame: { case: "upsert", value: row.metadata }, updatesConnected: connected });
+  watch.send({ frame: { case: "caughtUp", value: {} }, updatesConnected: connected });
+}
+
 async function pushThreadChange(stream: ThreadWatchEnd, connected = true): Promise<void> {
-  await act(async () => stream.at(-1)!.send({ changed: {}, updatesConnected: connected }));
+  await act(async () => sendListedThreads(stream.at(-1)!, connected));
 }
 
 async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>): Promise<void> {
@@ -201,7 +208,7 @@ async function render(
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
-    if (!metadata.served.some((previous) => previous.dropped)) watch.send({ changed: {}, updatesConnected: true });
+    if (!metadata.served.some((previous) => previous.dropped)) sendListedThreads(watch, true);
   });
   const threadWatches = threadListWatchRoutes(() => listedThreads);
   sessionWatches = threadWatches.sessions;
@@ -212,9 +219,6 @@ async function render(
       inventory.route,
       metadata.route,
       ...threadWatches.routes,
-      rpcRoute(AppService.method.listThreadMetadata, () => ({
-        threads: listedThreads.map((row) => row.metadata),
-      })),
       rpcWatchRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (watch) => watch.send({ items: [] }))
         .route,
       rpcRoute(AppService.method.listModels, listModels),

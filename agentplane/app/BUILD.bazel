@@ -251,6 +251,7 @@ py_test(
         "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
+        "//agentplane/app/testing:thread_test_support",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//util:net",

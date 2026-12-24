@@ -4,7 +4,7 @@ import { WireType } from "@bufbuild/protobuf/wire";
 import { Code, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { EnvironmentService } from "../../../controlplane/environments/v1/environment_service_pb";
-import { AppService, ListThreadMetadataRequestSchema, ListThreadMetadataResponseSchema } from "../../app_service_pb";
+import { AppService, GetThreadMetadataRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
 import { rpcRoute } from "./connect_fetch";
 import { expect, it, vi } from "vitest";
 import { liveRpcWatch, publishStreams, rpcWatch } from "./network";
@@ -16,7 +16,7 @@ it("publishes deltas only to matching live watches and removes canceled readers"
     [{ updatesConnected: true }],
     () => {
       updates.push("published");
-      return [{ changed: {} }];
+      return [{ frame: { case: "caughtUp" as const, value: {} } }];
     },
     undefined
   );
@@ -26,7 +26,7 @@ it("publishes deltas only to matching live watches and removes canceled readers"
   publishStreams(EnvironmentService.method.watchEnvironments);
   expect(updates).toEqual([]);
   publishStreams(AppService.method.watchThreadMetadata);
-  expect((await reader.read()).value).toEqual({ changed: {} });
+  expect((await reader.read()).value).toEqual({ frame: { case: "caughtUp", value: {} } });
   expect(updates).toEqual(["published"]);
   await reader.cancel();
   publishStreams(AppService.method.watchThreadMetadata);
@@ -97,10 +97,10 @@ it("clears a pending disconnect timer on cancellation and abort", async () => {
 });
 
 it("preserves unknown protobuf fields through a visual RPC in both directions", async () => {
-  const route = rpcRoute(AppService.method.listThreadMetadata, (request) => {
-    const page = create(ListThreadMetadataResponseSchema, { nextPageToken: request.pageToken });
-    page.$unknown = request.$unknown;
-    return page;
+  const route = rpcRoute(AppService.method.getThreadMetadata, (request) => {
+    const metadata = create(ThreadMetadataSchema, { threadId: request.threadId });
+    metadata.$unknown = request.$unknown;
+    return metadata;
   });
   const client = createClient(
     AppService,
@@ -110,16 +110,21 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
       fetch: (input, init) => route.handle(new Request(input, init)),
     })
   );
-  const request = create(ListThreadMetadataRequestSchema, { pageToken: "page" });
+  const request = create(GetThreadMetadataRequestSchema, { threadId: "test-thread" });
   request.$unknown = [{ no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) }];
-  const page = await client.listThreadMetadata(request);
-  expect(page.nextPageToken).toBe("page");
-  expect(page.$unknown).toEqual(request.$unknown);
+  const metadata = await client.getThreadMetadata(request);
+  expect(metadata.threadId).toBe("test-thread");
+  expect(metadata.$unknown).toEqual(request.$unknown);
 });
 
 it("serves the selected method’s typed watch frames", async () => {
   const route = rpcRoute(AppService.method.watchThreadMetadata, (_, signal) =>
-    liveRpcWatch(AppService.method.watchThreadMetadata, [{ updatesConnected: true, changed: {} }], () => [], signal)
+    liveRpcWatch(
+      AppService.method.watchThreadMetadata,
+      [{ updatesConnected: true, frame: { case: "caughtUp", value: {} } }],
+      () => [],
+      signal
+    )
   );
   const client = createClient(
     AppService,
@@ -131,7 +136,7 @@ it("serves the selected method’s typed watch frames", async () => {
   );
   const watch = client.watchThreadMetadata({})[Symbol.asyncIterator]();
   try {
-    expect((await watch.next()).value).toMatchObject({ updatesConnected: true, changed: {} });
+    expect((await watch.next()).value).toMatchObject({ updatesConnected: true, frame: { case: "caughtUp" } });
   } finally {
     await watch.return?.();
   }
@@ -139,10 +144,10 @@ it("serves the selected method’s typed watch frames", async () => {
   // @ts-expect-error A watch method determines its update type.
   liveRpcWatch(AppService.method.watchThreadMetadata, [], () => [{ nextPageToken: "wrong" }], undefined);
   // The following callbacks must fail type checking.
-  // @ts-expect-error A page token must be a string.
-  rpcRoute(AppService.method.listThreadMetadata, () => ({ nextPageToken: 42 }));
+  // @ts-expect-error A name must be a string.
+  rpcRoute(AppService.method.getThreadMetadata, () => ({ name: 42 }));
   // @ts-expect-error A server stream must return a stream of frames.
-  rpcRoute(AppService.method.watchThreadMetadata, () => ({ changed: {} }));
+  rpcRoute(AppService.method.watchThreadMetadata, () => ({ updatesConnected: true }));
   const frames = rpcWatch([{ updatesConnected: "yes" }], undefined);
   // @ts-expect-error Each frame must match WatchThreadMetadataResponse.
   rpcRoute(AppService.method.watchThreadMetadata, () => frames);

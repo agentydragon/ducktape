@@ -103,7 +103,6 @@ ts_library(
     deps = [
         ":connect_fetch",
         ":rpc_watch",
-        "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
     ],
 )

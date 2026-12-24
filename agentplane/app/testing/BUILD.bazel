@@ -34,6 +34,7 @@ py_library(
     visibility = ["//agentplane/app:__subpackages__"],
     deps = [
         ":connect",
+        ":connect_stream",
         ":models",
         "//agentplane/app:app_service_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",

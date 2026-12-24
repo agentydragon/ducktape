@@ -49,7 +49,7 @@ import {
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type * as SandboxClientModule from "../sandboxes/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
-import { threadMetadataRoutes } from "../testing/thread_metadata";
+import { threadMetadataRoute } from "../testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
   submitInput,
@@ -312,10 +312,7 @@ beforeEach(async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      ...threadMetadataRoutes(
-        () => (threadRows ?? [sharedThreadView()]).map((row) => row.metadata),
-        (watch) => watch.send({ changed: {}, updatesConnected: true })
-      ),
+      threadMetadataRoute(() => (threadRows ?? [sharedThreadView()]).map((row) => row.metadata)).route,
       mailboxRoute.route,
       environmentRoute.route,
       ...threadWatches.routes,

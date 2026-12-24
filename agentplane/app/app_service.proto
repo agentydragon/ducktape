@@ -54,11 +54,10 @@ service AppService {
   rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse);
   rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse);
 
-  // List App-owned titles by metadata creation time, newest first.
-  // Session membership and Environment placement come from Dispatcher, not this list.
-  rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse);
-
-  // A Thread metadata change invalidates the caller's list; the caller reads it again.
+  // Watch App-owned titles: one upsert per Thread, newest first, then caught_up; after that an
+  // upsert for each created or renamed Thread, each batch followed by caught_up. Threads are never
+  // deleted, so there is no removal. Session membership and Environment placement come from
+  // Dispatcher, not this watch.
   rpc WatchThreadMetadata(WatchThreadMetadataRequest) returns (stream WatchThreadMetadataResponse);
 
   // User-facing composition for the integration app's human frontend, not an API for
@@ -210,30 +209,22 @@ message ThreadMetadata {
   reserved "archived";
 }
 
-message ListThreadMetadataRequest {
-  reserved 1;
-  reserved "include_archived";
-  // Defaults to 50; maximum 200.
-  uint32 limit = 2;
-  // Opaque cursor returned by the prior page.
-  string page_token = 3;
-  reserved 4;
-  reserved "sandbox_uid";
-}
-
-message ListThreadMetadataResponse {
-  repeated ThreadMetadata threads = 1;
-  string next_page_token = 2;
-  reserved 3;
-  reserved "archived_count";
-}
-
 message WatchThreadMetadataRequest {}
 
 message WatchThreadMetadataResponse {
-  // Sent when the stream opens and whenever app-owned Thread metadata may have changed.
-  google.protobuf.Empty changed = 1;
-  // Whether the PostgreSQL notification listener is connected to the Thread change channel.
+  reserved 1;
+  reserved "changed";
+  oneof frame {
+    // A Thread's current metadata.
+    ThreadMetadata upsert = 3;
+    // The upserts so far are the whole current set. Repeats after each batch of changes, and
+    // whenever updates_connected changes.
+    google.protobuf.Empty caught_up = 4;
+    // Planned end, such as a replica drain: reconnect, and the next stream opens with every Thread.
+    google.protobuf.Empty reconnect_required = 5;
+  }
+  // Whether the PostgreSQL notification listener is connected to the Thread change channel. Set on
+  // every frame. While it is false, changes may arrive late: the listener's return rereads every Thread.
   bool updates_connected = 2;
 }
 

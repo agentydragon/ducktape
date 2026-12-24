@@ -1,16 +1,14 @@
-import { create } from "@bufbuild/protobuf";
 import { AppService, type ThreadMetadata } from "../../app_service_pb";
-import { rpcRoute, type RpcRoute } from "./connect_fetch";
+import type { RpcRoute } from "./connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "./rpc_watch";
 
-export function threadMetadataRoutes(
-  list: () => ThreadMetadata[],
-  open: (watch: ServedRpcWatch<typeof AppService.method.watchThreadMetadata>) => void
-): RpcRoute[] {
-  const methods = AppService.method;
-  const listing = rpcRoute(methods.listThreadMetadata, () =>
-    create(methods.listThreadMetadata.output, { threads: list() })
-  );
-  const watching = rpcWatchRoute(methods.watchThreadMetadata, open);
-  return [listing, watching.route];
+/** Serve the Thread metadata watch: each connection opens with an upsert per row of `list()`, then caught_up. */
+export function threadMetadataRoute(list: () => ThreadMetadata[]): {
+  route: RpcRoute;
+  served: ServedRpcWatch<typeof AppService.method.watchThreadMetadata>[];
+} {
+  return rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+    for (const row of list()) watch.send({ frame: { case: "upsert", value: row }, updatesConnected: true });
+    watch.send({ frame: { case: "caughtUp", value: {} }, updatesConnected: true });
+  });
 }

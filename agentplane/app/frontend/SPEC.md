@@ -136,8 +136,8 @@ reconnected watch must reach `CaughtUp` before its observations become current. 
 EnvironmentDown never imply idle. History supplies conversation content and the last completed
 turn's outcome. Materialization never establishes that a harness is running. A Session with no
 History summary appears with its materialization state. History-only records cannot add list
-members. The browser uses binary Connect for the App metadata watch and paginated list.
-Each watch connection starts with an invalidation so the list also refreshes after reconnecting.
+members. The browser reads App metadata from its binary Connect watch. Each connection opens with
+every Thread, then `CaughtUp`; the last titles stay shown through a reconnect until then.
 The scoped History watch supplies
 summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
 window without refetching App metadata. A replacement summary watch retains the previous view until
