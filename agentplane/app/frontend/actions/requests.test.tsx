@@ -250,23 +250,25 @@ describe("ActionRequests", () => {
     expect(stream?.signal?.aborted).toBe(true);
   });
 
-  it("keeps the last snapshot through a reconnect's replay and fails an upsert sent before it completes", async () => {
+  it("keeps the last request list through a reconnect's replay until its caughtUp", async () => {
     const kept = request(ActionState.DECISION_PENDING, 1);
-    const early = create(ActionRequestSchema, {
+    const added = create(ActionRequestSchema, {
       ...request(ActionState.DECISION_PENDING, 2),
-      title: "test early request",
+      title: "test added request",
     });
     const container = await renderLive(<ActionRequests />, [kept]);
     const replay = await requestWatch.reopen();
     await act(async () => {
-      replay.send(
-        create(WatchActionRequestsResponseSchema, { frame: { case: "snapshot", value: { actionRequests: [kept] } } })
-      );
-      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: early } }));
+      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: added } }));
     });
-    await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
+    expect(container.textContent).toContain(kept.title);
+    expect(container.textContent).not.toContain(added.title);
+    await act(async () => {
+      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    });
     expect(container.textContent).toContain("Pending (1)");
-    expect(container.textContent).not.toContain(early.title);
+    expect(container.textContent).toContain(added.title);
+    expect(container.textContent).not.toContain(kept.title);
   });
 
   it("keeps a dropped stream's requests without comment until it has been down a minute", async () => {
