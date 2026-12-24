@@ -3935,8 +3935,10 @@ lean_proof_test(
         "Checker.Machine.Footprint.Known",
         "Checker.Machine.Footprint.Summary",
         "Checker.Machine.Footprint.Trace",
+        "Checker.Machine.Footprint.Visible",
     ],
     required_theorems = [
+        "Debundle.Checker.Footprint.Closed.grow",
         "Debundle.Checker.Footprint.Known.compare?",
         "Debundle.Checker.Footprint.Known.step",
         "Debundle.Checker.Footprint.Trace.append",
@@ -3952,6 +3954,7 @@ lean_proof_test(
         ":checker_machine_footprint_known",
         ":checker_machine_footprint_summary",
         ":checker_machine_footprint_trace",
+        ":checker_machine_footprint_visible",
     ],
 )
 

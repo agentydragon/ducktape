@@ -3705,15 +3705,28 @@ leaves the probe state where it was: its probe replies say nothing about
 other worlds. Only these facts survive it:
 
 - every existing binding's mutability, and the size of every row but its own;
-- bindings and objects in rows its call cannot reach, checked by
-  [IsolatedInitializer](../checker/Checker/IsolatedInitializer.lean) while the
-  state is still exactly known;
-- all other rows, when its own syntax confines it.
+- everything in a region that no opaque statement so far could reach;
+- bindings and objects in all other rows, when its own syntax confines it.
 
-After a second opaque call that is not confined by its syntax, binding and
-object facts are therefore lost. Statements after it can still use rows
-allocated later, and copy the unknown values of bindings that were
-initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
+A region holds what one statement allocates. `Known` keeps a
+[set of visible regions](../checker/Checker/Machine/Footprint/Visible.lean) that
+is closed under references. It starts empty at the first opaque statement, where
+the state is still known exactly. An opaque statement adds the realm, its own
+region, the regions of the bindings it captures, and all they refer to.
+[`Covers.kept`](../checker/Checker/Machine/Unreached.lean) then shows that it
+changes nothing outside the set, and that the set stays closed. A
+statement with a summary adds a region when it stores a reference to it in a
+visible one. Everything outside the set is known, so only the regions that join
+need a check. A symbol stands for a value that was read from a visible region,
+so whatever it refers to is already inside.
+
+The set is given up for the rest of the program when a check fails, for
+example because a statement uses a form that `MachineScope.supported` does not
+cover. Then only the other two facts survive.
+
+A visible region loses all its bindings and objects, also those that the opaque
+statement does not touch. Statements after it can still copy the unknown values
+of bindings that were initialized and mutable at the link. An opaque statement never moves: it can throw or stop, and
 then the state shows which statements ran before it.
 
 #### Ahead of host calls

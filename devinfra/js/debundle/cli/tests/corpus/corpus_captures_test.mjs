@@ -134,6 +134,8 @@ function afterHost(source, config = source, { expected = 0, equivalence = "all-o
     order: ["lookup"],
     computed: ["box", "next", "start"],
     computed_exposed: ["box", "next", "borrower"],
+    second: ["box", "start", "again", "label"],
+    second_shared: ["box", "start", "again_borrower", "label"],
   }[config].map((name) => name + ".yaml");
   return runSpec("captures_after_host", {
     equivalence,
@@ -169,12 +171,26 @@ for (const [source, picked] of [
   });
 }
 
+test("a constant advances past a read that neither of two host calls can affect", async () => {
+  const { entry, importOutput } = afterHost("second");
+  const token = {};
+  globalThis.host = () => token;
+  try {
+    for (const api of [await import(entry), await importOutput("second.mjs")]) {
+      assert.deepEqual({ ...api }, { start: token, again: token, picked: 1, label: "ready" });
+    }
+  } finally {
+    delete globalThis.host;
+  }
+});
+
 test("a call cannot advance past a read of the binding it writes after a host call", () => {
   refusedAfterHost("write", "write");
 });
 
 for (const [name, source, config] of [
   ["a read of an object the host received", "shared", "shared"],
+  ["a read of an object the second of two host calls received", "second_shared", "second_shared"],
   ["the host call itself", "entry", "early"],
 ]) {
   test(`a constant advances past ${name} when a failure leaves nobody to read it`, async () => {
