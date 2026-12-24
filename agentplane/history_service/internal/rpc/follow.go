@@ -136,6 +136,12 @@ func (c *followCall) catchUp(ctx context.Context, initial bool) error {
 		if err != nil {
 			return err
 		}
+		for _, frame := range storage.ContextFrames(page.Context, page.ContextCuts) {
+			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Context{Context: frame}}); err != nil {
+				return err
+			}
+			sentFrame = true
+		}
 		for _, settled := range page.Settlements {
 			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Settled{Settled: settled}}); err != nil {
 				return err
@@ -188,9 +194,8 @@ func (c *followCall) sendContext(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(page.Entries) > 0 {
-			frame := &historypb.FollowSessionResponse_Context{Context: &historypb.WindowContext{Entries: page.Entries, Cuts: page.Cuts}}
-			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: frame}); err != nil {
+		for _, frame := range storage.ContextFrames(page.Entries, page.Cuts) {
+			if err := c.send(ctx, &historypb.FollowSessionResponse{Frame: &historypb.FollowSessionResponse_Context{Context: frame}}); err != nil {
 				return err
 			}
 		}

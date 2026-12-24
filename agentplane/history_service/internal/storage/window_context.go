@@ -86,11 +86,11 @@ var turnEnds = []historypb.EventKind{
 	historypb.EventKind_EVENT_KIND_HARNESS_LOST,
 }
 
-// windowState is what a view needs from at or before start beyond the items it continues: the latest model, reasoning
-// effort and harness lifecycle entries; the latest TurnStarted and the latest one naming a model, each with what ended
-// it by start; the confirmed inputs of a turn open at start; the admissions of commands still open at start, looked
-// for among the last openCommandScan; and the admissions of commands these entries settle. continued maps each item
-// started since the latest TurnStarted and not completed by start to its ItemStarted cursor.
+// windowState is what a view needs from at or before start beyond the items it continues and what its entries depend
+// on: the latest model, reasoning effort and harness lifecycle entries; the latest TurnStarted and the latest one
+// naming a model, each with what ended it by start; the confirmed inputs of a turn open at start; and the admissions of
+// commands still open at start, looked for among the last openCommandScan. continued maps each item started since the
+// latest TurnStarted and not completed by start to its ItemStarted cursor.
 func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, continued map[string]uint64, err error) {
 	held := map[uint64]*eventlogpb.EventEntry{}
 	add := func(entry *eventlogpb.EventEntry) {
@@ -169,13 +169,6 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 			return nil, nil, err
 		}
 	}
-	// Commands still open at start, then the admissions of those the held entries settle.
-	wanted := map[string]bool{}
-	for _, entry := range held {
-		for _, commandID := range settledCommands(entry) {
-			wanted[commandID] = true
-		}
-	}
 	settled := map[string]bool{}
 	admissions := 0
 	err = scan(ctx, tx, sessionID, append([]historypb.EventKind{historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED}, settlingKinds...), 0, start, true, func(entry *eventlogpb.EventEntry) bool {
@@ -187,11 +180,10 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 			return true
 		}
 		admissions++
-		if commandID := admitted.GetCommand().GetCommandId(); !settled[commandID] || wanted[commandID] {
+		if !settled[admitted.GetCommand().GetCommandId()] {
 			add(entry)
-			delete(wanted, commandID)
 		}
-		return admissions < openCommandScan || len(wanted) > 0
+		return admissions < openCommandScan
 	})
 	if err != nil {
 		return nil, nil, err

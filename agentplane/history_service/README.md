@@ -200,9 +200,13 @@ With `view.window_context`, the same frames first send what a view needs from at
 under the kinds and budgets: the latest `ModelChanged`, `ReasoningEffortChanged` and harness lifecycle
 entry; the latest `TurnStarted` and the latest one naming a model, each with what ended it (its
 `TurnCompleted`, or `HarnessExited` or `HarnessLost`); the confirmed inputs of a turn still open; the
-`ItemStarted` and later entries of items started since the latest `TurnStarted` and not completed;
-the admissions of commands still open, among the last 256 admitted; and the admissions of commands
-these entries settle. `ReadSessionEvents` refuses `window_context`.
+`ItemStarted` and later entries of items started since the latest `TurnStarted` and not completed,
+and the reconciliations naming them; and the admissions of commands still open, among the last 256
+admitted. Context frames also send, once per stream and ahead of the first frame needing them, the
+entries at or before the start that the stream's entries depend on: a named item's `ItemStarted` and
+the reconciliations naming it, and a named command's `CommandAdmitted` and the entries settling it.
+Items' dependencies need `ITEM_STARTED` among the kinds, and commands' need `COMMAND_ADMITTED`; each
+lookup ends at that entry. `ReadSessionEvents` refuses `window_context`.
 
 `ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
 from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a

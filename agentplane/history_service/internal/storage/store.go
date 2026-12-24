@@ -962,7 +962,11 @@ type pageRequest struct {
 
 // requests reports whether the request's kinds select the entry.
 func (r pageRequest) requests(entry *eventlogpb.EventEntry) bool {
-	return len(r.kinds) == 0 || slices.Contains(r.kinds, historypb.EventKind(observationNumber(entry)))
+	return r.requestsKind(historypb.EventKind(observationNumber(entry)))
+}
+
+func (r pageRequest) requestsKind(kind historypb.EventKind) bool {
+	return len(r.kinds) == 0 || slices.Contains(r.kinds, kind)
 }
 
 // beforeWindow is the window holding the newest limit entries below before that the request keeps.
