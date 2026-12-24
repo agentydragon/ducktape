@@ -22,6 +22,7 @@ open Debundle.Checker.AuthoredSpec
 structure SelectorRefusal where
   reason : String
   selectorFailure : Option Json := none
+  conflicts : Array (Array Selector.Export.PlacementClaim) := #[]
   deriving Inhabited
 
 instance : ToString SelectorRefusal := ⟨SelectorRefusal.reason⟩
@@ -352,6 +353,33 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
     sourceChoices := ⟨sourceChoices, rfl⟩
   }
 
+/-- Report conflicting owners only after placement fails. Several targets
+may legitimately identify different bindings in one unit. -/
+private def conflictingClaims (settled : SettledChunk) : Array (Array Selector.Export.PlacementClaim) := Id.run do
+  let mut claims : Array Selector.Export.PlacementClaim := #[]
+  for (info, entityIndex) in settled.infos.zipIdx do
+    let decisions := settled.table.choices[entityIndex]?.getD #[]
+    for (decision, targetPosition) in decisions.zipIdx do
+      if let .resolved place _ := decision then
+        claims := claims.push {
+          unit := place.unit.toNat
+          owner := info.placementModule
+          selectorKind := info.selectorKind
+          selectorIndex := info.selectorIndex
+          targetPosition
+        }
+  let sortedClaims := (claims.toList.mergeSort (fun left right => left.unit <= right.unit)).toArray
+  let mut groups : Array (Array Selector.Export.PlacementClaim) := #[]
+  let mut group : Array Selector.Export.PlacementClaim := #[]
+  for claim in sortedClaims do
+    if let some first := group[0]? then
+      if first.unit != claim.unit then
+        groups := groups.push group
+        group := #[]
+    group := group.push claim
+  return (groups.push group).filter fun claims =>
+    claims.any fun claim => claim.owner != claims[0]!.owner
+
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as a Rust-shaped outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
@@ -511,8 +539,8 @@ existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do
   let settled ← (settlePrepared p extra).mapError fun reason => { reason }
-  rejectDuplicateBindingClaims settled
-  let placement ← exportPlacementWithDiagnostics settled
+  (rejectDuplicateBindingClaims settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
+  let placement ← (exportPlacementWithDiagnostics settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (Debundle.Checker.Resolved.Placement.fromSelector placement,

@@ -35,15 +35,22 @@ normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 private def runOne (flagged : Flags) (args : List String)
     (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false)
-    (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
+    (proposalIndex : Option Nat := none) (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
   let selectorSelection ← IO.mkRef (none : Option Json)
   let reported ← IO.mkRef (none : Option Report)
   let authored := args.head? == some "--spec-config"
+  let emitFinding (kind : String) (claims : Json) : IO Unit := do
+    let event := Json.mkObj <| [("event", .str "finding"), ("kind", .str kind), ("claims", claims)] ++
+      proposalIndex.toList.map fun index => ("index", Lean.toJson index)
+    IO.eprintln event.compress
+    (← IO.getStderr).flush
   if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
       flagged.maxImportDepth.isSome || flagged.reportExchanges) then
+    emitFinding "refusal" (Json.mkObj [("reason", .str
+      "trials require --equivalence-only and an authored spec without publication or report flags")])
     emit (verdict "rejected" [("reason", .str
       "trials require --equivalence-only and an authored spec without publication or report flags")])
     return 1
@@ -53,6 +60,8 @@ private def runOne (flagged : Flags) (args : List String)
       flagged.deployment.isSome ||
       flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
       !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
+    emitFinding "refusal" (Json.mkObj [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only or host configuration")])
     emit (verdict "rejected" [("reason", .str
       "--equivalence-only requires atomic file output without --placement-only, a deployment or reference settings")])
     return 1
@@ -86,7 +95,8 @@ private def runOne (flagged : Flags) (args : List String)
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
       goal := flagged.goal,
-      reportExchanges := flagged.reportExchanges, deployment }
+      reportExchanges := flagged.reportExchanges, deployment,
+      finding := emitFinding }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
     let fields := fields ++ [("mode", .str flagged.goal.label)]
@@ -241,6 +251,8 @@ private def runOne (flagged : Flags) (args : List String)
       | _ => []
     finish done single
   catch e =>
+    if (← refusal.get).isNone then
+      guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])
     emit (verdict "rejected" (← report [("reason", .str e.toString)]))
     pure 1
 
@@ -282,7 +294,7 @@ private def executeReplTry (flagged : Flags) (entry snapshot : String)
     (request.manifest.toList.flatMap fun path => ["--modules-manifest", path]) ++
     (request.chunks.toList.flatMap fun chunk => ["--chunk", chunk]) ++ [entry]
   let emitted ← IO.mkRef (none : Option Json)
-  let _ ← runOne flagged args (some cache) false (fun result => emitted.set (some result))
+  let _ ← runOne flagged args (some cache) false none (fun result => emitted.set (some result))
   let some checkerVerdict ← emitted.get |
     return replResult request.id snapshot "error" [("reason", .str "checker returned no verdict")]
   let status := (checkerVerdict.getObjValAs? String "status").toOption.getD ""
@@ -344,14 +356,29 @@ def main (args : List String) : IO UInt32 := do
       if rows.isEmpty then throw (IO.userError "expected a nonempty array of trial arguments")
       let cache ← IO.mkRef (none : Option TrialInput)
       let mut code : UInt32 := 0
-      for row in rows do
+      for (row, index) in rows.zipIdx 1 do
+        let started ← IO.monoNanosNow
+        let mut status : UInt32 := 1
         match Lean.fromJson? (α := List String) row with
         | .error why =>
+          IO.eprintln (Json.mkObj [
+            ("event", .str "finding"), ("kind", .str "refusal"),
+            ("index", Lean.toJson index),
+            ("claims", Json.mkObj [("reason", .str why)])]).compress
+          (← IO.getStderr).flush
           IO.println (verdict "rejected" [("reason", .str why)]).compress
           code := 1
         | .ok spec =>
-          let status ← runOne options (spec ++ [entry]) (some cache) (mode == "--selector-batch")
+          status ← runOne options (spec ++ [entry]) (some cache) (mode == "--selector-batch") (some index)
           if status != 0 then code := 1
+        let elapsedMs := ((← IO.monoNanosNow) - started) / 1000000
+        let event := Json.mkObj [
+          ("event", .str "proposal"),
+          ("index", Lean.toJson index),
+          ("status", .str (if status == 0 then "provisional" else "rejected")),
+          ("elapsedMs", Lean.toJson elapsedMs)]
+        IO.eprintln event.compress
+        (← IO.getStderr).flush
         (← IO.getStdout).flush
       return code
     | _ => runOne options rest none

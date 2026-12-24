@@ -273,6 +273,15 @@ Trials skip startup and publish no files. Run the chosen spec with
 `--equivalence-only` and an output directory, then exercise the emitted entry
 before crediting the split.
 
+The CLI flushes progress and findings to stderr as JSON lines. Read stdout
+for the verdict. A `progress` event names the stage starting; a `finding`
+event describes a refusal. When selectors assign a source unit to different
+modules, placement fails. A `duplicate_unit_claim` event lists each competing
+claim with its chunk, unit, owner, selector kind, selector index and target
+position. Interleaved owners (A, B, A) produce no finding.
+Batch findings include the proposal index. A `proposal` event gives that
+index, elapsed milliseconds and provisional or rejected status.
+
 ### Placement preview
 
 For placement development, pass `--placement-only` before the input arguments. This mode can emit a preview of checked moves with incomplete startup or a weaker proof. Its verdict reports `mode: "placement-only"`. The same mode is available to an explicitly configured preview materialization. [CLI regressions](tests/runtime/certified_startup_test.mjs)

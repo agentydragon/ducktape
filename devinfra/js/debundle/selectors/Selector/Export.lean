@@ -175,6 +175,15 @@ structure Placement where
   units : Array PlacementUnit
   deriving Repr, Inhabited
 
+/-- One resolved selector target in a conflicting ownership claim. -/
+structure PlacementClaim where
+  unit : Nat
+  owner : String
+  selectorKind : SelectorKind
+  selectorIndex : Nat
+  targetPosition : Nat
+  deriving Repr, Inhabited
+
 structure Output where
   placement : Placement
   outcomes : OutcomeReport

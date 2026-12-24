@@ -244,10 +244,10 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
-  let (run, found) ← ofLog refusal result
+  let (run, found) ← ofLog refusal guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog refusal ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofLog refusal guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   if trial then
@@ -331,11 +331,16 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let input ← prepare boundSources
   let files := input.files
-  let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
+  let fromSelector {α : Type} (chunk : String) (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x
     | .error failure =>
       selectorFailure.set failure.selectorFailure
+      for claims in failure.conflicts do
+        guarantees.finding "duplicate_unit_claim" (.arr (claims.map fun claim => Json.mkObj [
+          ("chunk", .str chunk), ("unit", Lean.toJson claim.unit), ("owner", .str claim.owner),
+          ("selector_kind", .str claim.selectorKind.label), ("selector_index", Lean.toJson claim.selectorIndex),
+          ("target_position", Lean.toJson claim.targetPosition)]))
       throw (IO.userError failure.reason)
   let byFile := input.byFile
   let byChunk := groupModules tree.modules.toList
@@ -361,7 +366,7 @@ def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out
     }
     if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
       throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
-    let origin ← timedStage "select" fun _ => fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
+    let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   if selectorsOnly && trial.isSome then
     let rows := certified.reverse.flatMap fun chunk => Id.run do

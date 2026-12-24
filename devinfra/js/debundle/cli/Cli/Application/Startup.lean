@@ -25,10 +25,12 @@ open CoreJS.LinkedBehavior (Strength)
 namespace Debundle.Cli
 
 /-- Record a refused operation in `refusal` before failing. -/
-def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α → IO α
+def ofLog (refusal : IO.Ref (Option LogRefusal)) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
+    Except LogRefusal α → IO α
   | .ok value => pure value
   | .error refused => do
     refusal.set (some refused)
+    finding "refusal" (Json.mkObj [("reason", .str refused.refusal.reason)])
     throw (IO.userError (toString refused))
 
 /-- Linked unit ids: a move's units are ordinals of the original file of its source module. -/
@@ -107,6 +109,11 @@ structure ReportSink extends CheckContext where
   report : IO.Ref (Option Report)
   frameMap : Option (IO.Ref (Option Json)) := none
   reportExchanges : Bool
+  /-- Machine-readable findings stream independently of the final stdout verdict. -/
+  finding : String → Json → IO Unit := fun _ _ => pure ()
+
+def ReportSink.emitFinding (sink : ReportSink) (kind : String) (claims : Json) : IO Unit :=
+  sink.finding kind claims
 
 private def CheckContext.worldName (context : CheckContext) : String :=
   if context.deployment.json?.isSome then "deployment" else "reference"
@@ -156,6 +163,8 @@ private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel)
 
 private def ReportSink.failStartup (sink : ReportSink) (blocker reason : String) : IO α := do
   sink.report.modify fun current => current.map fun r => { r with startupBlocker := some blocker }
+  sink.emitFinding "startup-refusal" (Json.mkObj [
+    ("blocker", .str blocker), ("reason", .str reason)])
   throw (IO.userError reason)
 
 private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
@@ -170,6 +179,8 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   let report := guaranteeReport run strength locate ids levels sink.toCheckContext.worldName (proofRoute proof) (proofEvidence proof)
   sink.report.set (some { report with
     allOutcomesFailure := if sink.goal.skipStartup && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
+  sink.emitFinding "proof" (Json.mkObj [
+    ("guarantee", .str strength.label), ("route", .str (proofRoute proof))])
   if preview : sink.goal.skipStartup then
     return ⟨by simp [preview], Thunk.mk fun _ => .ok ⟨by simp [preview]⟩, Thunk.mk fun _ => do
       let installed ← candidate.toOption
@@ -211,6 +222,8 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
       route := proofRoute proof, evidence := proofEvidence proof, reference := none,
       proved := levels.map fun (operation, strength, _) => { operation, strength, coverage := .unknown }
       allOutcomesFailure := if sink.reportExchanges then allOutcomesFailure.map Thunk.get else none })
+    sink.emitFinding "proof" (Json.mkObj [
+      ("guarantee", .str proof.strength.label), ("route", .str (proofRoute proof))])
     have skip : sink.goal.skipStartup = true := by rw [equiv]; rfl
     return ⟨by simp [skip], Thunk.mk fun _ => .ok ⟨by simp [skip]⟩, Thunk.mk fun _ => do
       let installed ← candidate.toOption
