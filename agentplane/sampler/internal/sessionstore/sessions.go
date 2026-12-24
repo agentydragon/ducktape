@@ -14,8 +14,9 @@ import (
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/session_instructions"
+	sessioninstructions "github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -97,11 +98,11 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 	}
 	var opened *Session
 	err = s.transaction(ctx, "sampler.create_session", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, request.SessionId); err != nil {
+		q := sqlcdb.New(tx)
+		if err := q.LockSessionCreation(ctx, request.SessionId); err != nil {
 			return err
 		}
-		existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
-			FROM sampler_session WHERE id=$1`, request.SessionId))
+		existing, err := sessionResult(q.GetSession(ctx, request.SessionId))
 		if err == nil {
 			if existing.OwnerKey != ownerKey {
 				return ErrForbidden
@@ -118,11 +119,11 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}
-			var existingAPI protocol.APIStyle
-			if err := tx.QueryRowContext(ctx, `SELECT api FROM sampler_conversation WHERE id=$1`, existing.ConversationID).Scan(&existingAPI); err != nil {
+			existingAPI, err := q.ConversationAPI(ctx, existing.ConversationID)
+			if err != nil {
 				return err
 			}
-			if existingAPI != api {
+			if protocol.APIStyle(existingAPI) != api {
 				return protocol.ErrPrecondition
 			}
 			opened = existing
@@ -138,9 +139,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		if platformInstructions != nil {
 			instructions = sessioninstructions.Compose(*platformInstructions, request.GetSessionId(), instructions)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,stopped,
-			executor_session,transcript_control,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,FALSE,NULL,'{}',$2,NULL,$3)`,
-			conversationID, instructions, api); err != nil {
+		if err := q.InsertSessionConversation(ctx, conversationID, instructions, string(api)); err != nil {
 			return err
 		}
 		setupState := sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED
@@ -152,10 +151,11 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			Configuration: wire, Model: request.GetSpec().GetModel(), Effort: request.GetSpec().GetReasoningEffort(),
 			SourceID: uuid.NewString(), SetupState: setupState,
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_session(id,conversation_id,account_uid,service_spiffe_id,configuration,model,effort,
-			source_id,cursor,active_turn,active_command,workspace_prepared,setup_state,setup_started,blocked)
-			VALUES($1,$2,$3,$9,$4,$5,$6,$7,0,NULL,NULL,FALSE,$8,FALSE,FALSE)`,
-			opened.ID, opened.ConversationID, legacyAccountUID(opened.OwnerKey), opened.Configuration, opened.Model, opened.Effort, opened.SourceID, int32(setupState), serviceSPIFFEID(opened.OwnerKey)); err != nil {
+		if err := q.InsertSession(ctx, sqlcdb.InsertSessionParams{
+			SessionID: opened.ID, ConversationID: opened.ConversationID, AccountUID: legacyAccountUID(opened.OwnerKey),
+			ServiceSpiffeID: serviceSPIFFEID(opened.OwnerKey), Configuration: opened.Configuration, Model: opened.Model,
+			Effort: opened.Effort, SourceID: opened.SourceID, SetupState: int32(setupState),
+		}); err != nil {
 			return err
 		}
 		if _, err := s.appendEvent(ctx, tx, opened, &eventpb.Event{Observation: &eventpb.Event_ExecutionProgress{
@@ -181,8 +181,8 @@ func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, 
 	return getSession(ctx, s.db, id, ownerKey)
 }
 
-func getSession(ctx context.Context, q protectionQueryer, id, ownerKey string) (*Session, error) {
-	session, err := scanSession(q.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sampler_session WHERE id=$1`, id))
+func getSession(ctx context.Context, db sqlcdb.DBTX, id, ownerKey string) (*Session, error) {
+	session, err := sessionResult(sqlcdb.New(db).GetSession(ctx, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
@@ -221,8 +221,7 @@ func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instance
 			}
 			return nil
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET code_host_instance=$2 WHERE id=$1`, owner.ConversationID, instanceID)
-		return err
+		return sqlcdb.New(tx).SetCodeHostInstance(ctx, instanceID, owner.ConversationID)
 	})
 }
 

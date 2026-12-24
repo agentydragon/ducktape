@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -115,61 +115,24 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 func lockProviderEvidenceSession(ctx context.Context, tx *sql.Tx, conversation *Conversation, generation int,
 	intentID string, semanticProgress bool, progressLease, coalescing time.Duration,
 ) (*Session, error) {
-	var (
-		attemptLive bool
-		renewals    int64
-		sessionID   sql.NullString
-		sourceID    sql.NullString
-		cursor      sql.NullInt64
-		activeTurn  sql.NullString
-	)
-	err := tx.QueryRowContext(ctx, `WITH live AS MATERIALIZED (
-		SELECT i.id,a.lease_until,
-			CASE WHEN $5::boolean THEN to_timestamp(
-				ceil(extract(epoch FROM (statement_timestamp()+make_interval(secs=>$6))) / $7) * $7
-			) ELSE a.lease_until END AS deadline
-		FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id
-		WHERE i.id=$1 AND i.conversation_id=$2 AND i.generation=$3
-			AND i.result_json IS NULL AND i.effect_kind=$4
-			AND a.lease_until > clock_timestamp()
-	), renewed AS (
-		UPDATE sampler_provider_attempt a SET lease_until=live.deadline
-		FROM live WHERE a.intent_id=live.id AND live.lease_until<>live.deadline
-		RETURNING a.intent_id
-	), checked AS MATERIALIZED (
-		SELECT EXISTS(SELECT 1 FROM live) AS attempt_live,
-			(SELECT count(*) FROM renewed) AS renewals
-	), locked_session AS MATERIALIZED (
-		SELECT s.id::text AS id,s.source_id::text AS source_id,s.cursor,s.active_turn::text AS active_turn
-		FROM sampler_session s CROSS JOIN checked
-		WHERE s.conversation_id=$2 AND checked.attempt_live
-		FOR UPDATE OF s
-)
-	SELECT checked.attempt_live,checked.renewals,locked_session.id,locked_session.source_id,
-		locked_session.cursor,locked_session.active_turn
-	FROM checked LEFT JOIN locked_session ON TRUE`,
-		intentID, conversation.ID, generation, string(conversation.Pending.Kind), semanticProgress,
-		progressLease.Seconds(), coalescing.Seconds(),
-	).Scan(&attemptLive, &renewals, &sessionID, &sourceID, &cursor, &activeTurn)
+	row, err := sqlcdb.New(tx).RenewProviderEvidenceLease(ctx, sqlcdb.RenewProviderEvidenceLeaseParams{
+		SemanticProgress: semanticProgress, ProgressLeaseSeconds: progressLease.Seconds(), CoalescingSeconds: coalescing.Seconds(),
+		IntentID: intentID, ConversationID: conversation.ID, Generation: int32(generation), EffectKind: string(conversation.Pending.Kind),
+	})
 	if err != nil {
 		return nil, err
 	}
-	if !attemptLive {
+	if !row.AttemptLive {
 		return nil, protocol.ErrPrecondition
 	}
-	if !sessionID.Valid {
+	if !row.SessionID.Valid {
 		return nil, protocol.ErrMissing
 	}
-	if !sourceID.Valid || !cursor.Valid {
-		return nil, fmt.Errorf("sampler session %s has incomplete journal state", sessionID.String)
+	if !row.SourceID.Valid || !row.Cursor.Valid {
+		return nil, fmt.Errorf("sampler session %s has incomplete journal state", row.SessionID.String)
 	}
-	_ = renewals // checked counts completed UPDATE rows before locked_session takes its row lock.
-	session := &Session{
-		ID: sessionID.String, ConversationID: conversation.ID, SourceID: sourceID.String,
-		Cursor: uint64(cursor.Int64),
-	}
-	if activeTurn.Valid {
-		session.ActiveTurn = &activeTurn.String
-	}
-	return session, nil
+	return &Session{
+		ID: row.SessionID.String, ConversationID: conversation.ID, SourceID: row.SourceID.String,
+		Cursor: uint64(row.Cursor.Int32), ActiveTurn: optionalString(row.ActiveTurn),
+	}, nil
 }

@@ -11,6 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -54,18 +55,13 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 		if session.OwnerKey != ownerKey {
 			return ErrForbidden
 		}
-		var payload []byte
-		var sequence uint64
-		var originSourceID string
-		var admittedAt timestamppb.Timestamp
-		err = tx.QueryRowContext(ctx, `SELECT payload,admission,admission_origin_source_id,admission_event_at_seconds,admission_event_at_nanos
-			FROM sampler_command WHERE session_id=$1 AND id=$2`, id, command.CommandId).
-			Scan(&payload, &sequence, &originSourceID, &admittedAt.Seconds, &admittedAt.Nanos)
+		q := sqlcdb.New(tx)
+		existing, err := q.CommandRecord(ctx, id, command.CommandId)
 		if err == nil {
-			if !bytes.Equal(payload, wire) {
+			if !bytes.Equal(existing.Payload, wire) {
 				return ErrConflict
 			}
-			admission, err = commandAdmissionEntry(payload, sequence, originSourceID, &admittedAt)
+			admission, err = commandAdmissionEntry(existing)
 			if err != nil {
 				return err
 			}
@@ -82,19 +78,12 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 			projected := *session
 			hasQueuedCommands := false
 			interimModels := []string{session.Model}
-			rows, err := tx.QueryContext(ctx, `SELECT payload FROM sampler_command
-                WHERE session_id=$1 AND outcome=$2 ORDER BY admission`, id,
-				int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+			payloads, err := q.AcceptedCommandPayloads(ctx, id, acceptedOutcome)
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
+			for _, wire := range payloads {
 				hasQueuedCommands = true
-				var wire []byte
-				if err := rows.Scan(&wire); err != nil {
-					return err
-				}
 				queued := &commandpb.Command{}
 				if err := proto.Unmarshal(wire, queued); err != nil {
 					return err
@@ -107,10 +96,6 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 					projected.Effort = effort.GetEffort()
 				}
 			}
-			if err := rows.Err(); err != nil {
-				return err
-			}
-			rows.Close()
 			conversationLoaded := false
 			loadConversation := func() (*Conversation, error) {
 				if !conversationLoaded {
@@ -141,8 +126,10 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 			if conversation.Owner == nil {
 				return ErrInterruptOwnerMissing
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn)
-				VALUES($1,$2,$3,$4)`, uuid.New(), conversation.ID, conversation.Generation, interrupt.GetTurnId()); err != nil {
+			if err := q.InsertTurnInterrupt(ctx, sqlcdb.InsertTurnInterruptParams{
+				InterruptID: uuid.NewString(), ConversationID: conversation.ID, Generation: int32(conversation.Generation),
+				TurnID: interrupt.GetTurnId(),
+			}); err != nil {
 				return err
 			}
 		}
@@ -153,12 +140,11 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 			return err
 		}
 		eventTime := admission.GetEvent().GetAt()
-		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_command(session_id,id,payload,admission,admission_origin_source_id,
-			admission_event_at_seconds,admission_event_at_nanos,outcome,failure_reason)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)`, id, command.CommandId, wire, admission.Cursor,
-			admission.GetOrigin().GetSourceId(), eventTime.GetSeconds(), eventTime.GetNanos(),
-			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
-		if err != nil {
+		if err := q.InsertCommand(ctx, sqlcdb.InsertCommandParams{
+			SessionID: id, CommandID: command.CommandId, Payload: wire, Admission: int32(admission.Cursor),
+			OriginSourceID: admission.GetOrigin().GetSourceId(), EventAtSeconds: eventTime.GetSeconds(), EventAtNanos: eventTime.GetNanos(),
+			Outcome: acceptedOutcome,
+		}); err != nil {
 			return err
 		}
 		return notifyWork(ctx, tx)
@@ -176,35 +162,26 @@ type CommandStatus struct {
 func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*CommandStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var outcome int32
-	var failure sql.NullString
-	var payload []byte
-	var sequence uint64
-	var originSourceID string
-	var admittedAt timestamppb.Timestamp
-	if err := s.db.QueryRowContext(ctx, `SELECT payload,admission,admission_origin_source_id,admission_event_at_seconds,
-		admission_event_at_nanos,outcome,failure_reason FROM sampler_command WHERE session_id=$1 AND id=$2`, id, commandID).
-		Scan(&payload, &sequence, &originSourceID, &admittedAt.Seconds, &admittedAt.Nanos, &outcome, &failure); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, protocol.ErrMissing
-		}
-		return nil, err
+	row, err := sqlcdb.New(s.db).CommandRecord(ctx, id, commandID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, protocol.ErrMissing
 	}
-	entry, err := commandAdmissionEntry(payload, sequence, originSourceID, &admittedAt)
 	if err != nil {
 		return nil, err
 	}
-	response := &CommandStatus{Admission: entry, Outcome: samplerpb.CommandOutcome(outcome)}
-	if failure.Valid {
-		response.FailureReason = failure.String
+	entry, err := commandAdmissionEntry(row)
+	if err != nil {
+		return nil, err
 	}
-	return response, nil
+	return &CommandStatus{Admission: entry, Outcome: samplerpb.CommandOutcome(row.Outcome), FailureReason: row.FailureReason.String}, nil
 }
 
 // commandAdmissionEntry reconstructs the stable admission response from the indexed command row.
-func commandAdmissionEntry(payload []byte, sequence uint64, originSourceID string, at *timestamppb.Timestamp) (*eventlogpb.EventEntry, error) {
+func commandAdmissionEntry(row sqlcdb.CommandRecordRow) (*eventlogpb.EventEntry, error) {
+	sequence, originSourceID := uint64(row.Admission), row.AdmissionOriginSourceID
+	at := &timestamppb.Timestamp{Seconds: row.AdmissionEventAtSeconds, Nanos: row.AdmissionEventAtNanos}
 	command := &commandpb.Command{}
-	if err := proto.Unmarshal(payload, command); err != nil {
+	if err := proto.Unmarshal(row.Payload, command); err != nil {
 		return nil, fmt.Errorf("decode sampler command admission payload: %w", err)
 	}
 	if err := at.CheckValid(); err != nil {
@@ -224,8 +201,7 @@ func commandAdmissionEntry(payload []byte, sequence uint64, originSourceID strin
 func (s *Store) Checkpoint(ctx context.Context, id, target string) (*uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var cursor int64
-	err := s.db.QueryRowContext(ctx, `SELECT cursor FROM sampler_export_checkpoint WHERE session_id=$1 AND destination=$2`, id, target).Scan(&cursor)
+	cursor, err := sqlcdb.New(s.db).ExportCheckpoint(ctx, id, target)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -239,8 +215,7 @@ func (s *Store) Checkpoint(ctx context.Context, id, target string) (*uint64, err
 func (s *Store) CommitCheckpoint(ctx context.Context, id, target string, cursor uint64) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sampler_export_checkpoint(session_id,destination,cursor) VALUES($1,$2,$3)
-		ON CONFLICT(session_id,destination) DO UPDATE SET cursor=GREATEST(sampler_export_checkpoint.cursor,EXCLUDED.cursor)`, id, target, cursor)
+	err := sqlcdb.New(s.db).CommitExportCheckpoint(ctx, id, target, int32(cursor))
 	var violation *pq.Error
 	if errors.As(err, &violation) && violation.Constraint == "sampler_export_checkpoint_session_id_fkey" && violation.Code == "23503" {
 		return protocol.ErrMissing

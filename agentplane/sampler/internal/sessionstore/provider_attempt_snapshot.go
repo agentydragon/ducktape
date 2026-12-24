@@ -211,7 +211,7 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 		return false, err
 	}
 	host, err := readCodeHostState(ctx, tx, owner)
-	if err != nil || host.staleWork || !host.previous.Valid || host.previous.String != tool.HostInstance {
+	if err != nil || host.staleWork || host.previous == nil || *host.previous != tool.HostInstance {
 		return false, err
 	}
 	var state ProviderAdvanceState
@@ -300,7 +300,7 @@ func (s *Store) publishSettlement(ctx context.Context, tx *sql.Tx, owner Owner, 
 	if err != nil {
 		return err
 	}
-	if host.staleWork || !host.previous.Valid || host.previous.String != sampling.next.HostInstance {
+	if host.staleWork || host.previous == nil || *host.previous != sampling.next.HostInstance {
 		return s.updateConversation(ctx, tx, conversation)
 	}
 	dispatch := &CellDispatch{IntentID: uuid.NewString(), Call: sampling.next.Call}

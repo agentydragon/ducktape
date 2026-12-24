@@ -7,7 +7,7 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/net/peertls",
-        "@com_github_lib_pq//:pq",
+        "//agentplane/sampler/internal/sqlcdb",
     ],
 )
 

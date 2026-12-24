@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
@@ -46,9 +47,9 @@ func (s *Store) QueueNotification(ctx context.Context, owner Owner, callID, cell
 }
 
 func queueNotification(ctx context.Context, tx *sql.Tx, conversationID, callID, cellID, text string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_notification(conversation_id,call_id,cell_id,text) VALUES($1,$2,$3,$4)`,
-		conversationID, callID, cellID, text)
-	return err
+	return sqlcdb.New(tx).InsertNotification(ctx, sqlcdb.InsertNotificationParams{
+		ConversationID: conversationID, CallID: callID, CellID: cellID, Text: text,
+	})
 }
 
 // DrainNotifications appends queued notify() outputs to the transcript. The caller must have
@@ -57,9 +58,7 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	// Skip decoding the transcript on the common path; a later insert waits for the next drain point.
-	var queued bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_notification WHERE conversation_id=$1)`,
-		owner.ConversationID).Scan(&queued); err != nil || !queued {
+	if queued, err := sqlcdb.New(s.db).HasNotification(ctx, owner.ConversationID); err != nil || !queued {
 		return false, err
 	}
 	var updated *Conversation
@@ -91,29 +90,8 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 // settleNotifications appends queued outputs to conversation (record) or discards them. Either way
 // it leaves evidence per notification; the caller persists conversation.
 func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, record bool) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `WITH drained AS (DELETE FROM sampler_notification WHERE conversation_id=$1
-		RETURNING sequence,call_id,cell_id,text) SELECT sequence,call_id,cell_id,text FROM drained ORDER BY sequence`, conversation.ID)
+	notifications, err := sqlcdb.New(tx).DrainNotifications(ctx, conversation.ID)
 	if err != nil {
-		return false, err
-	}
-	type queued struct {
-		sequence             int64
-		callID, cellID, text string
-	}
-	var notifications []queued
-	for rows.Next() {
-		var notification queued
-		if err := rows.Scan(&notification.sequence, &notification.callID, &notification.cellID, &notification.text); err != nil {
-			rows.Close()
-			return false, err
-		}
-		notifications = append(notifications, notification)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return false, err
-	}
-	if err := rows.Close(); err != nil {
 		return false, err
 	}
 	var archived map[string]protocol.ToolInvocation
@@ -136,9 +114,9 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 		if conversation.boundary.Head != "" {
 			var ids []string
 			for _, n := range notifications {
-				if n.callID != "" {
-					if _, err := conversation.Transcript.FindCall(n.callID); errors.Is(err, protocol.ErrMissing) {
-						ids = append(ids, n.callID)
+				if n.CallID != "" {
+					if _, err := conversation.Transcript.FindCall(n.CallID); errors.Is(err, protocol.ErrMissing) {
+						ids = append(ids, n.CallID)
 					}
 				}
 			}
@@ -149,21 +127,21 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 		}
 	}
 	for _, notification := range notifications {
-		operationID := fmt.Sprintf("%s:notification:%d", conversation.ID, notification.sequence)
+		operationID := fmt.Sprintf("%s:notification:%d", conversation.ID, notification.Sequence)
 		if !record {
 			if err := s.recordEvidence(ctx, tx, conversation, session, operationID, eventpb.ExecutionProgress_KIND_NOTIFICATION, eventpb.ExecutionProgress_PHASE_DISCARDED,
-				map[string]any{"call_id": notification.callID, "cell_id": notification.cellID}); err != nil {
+				map[string]any{"call_id": notification.CallID, "cell_id": notification.CellID}); err != nil {
 				return false, err
 			}
 			continue
 		}
-		text := tooloutput.TruncateTextWithTokenBudget(notification.text, notificationTokenLimit)
+		text := tooloutput.TruncateTextWithTokenBudget(notification.Text, notificationTokenLimit)
 		output := []protocol.ContentPart{{Type: "input_text", Text: text}}
 		if err := s.recordEvidence(ctx, tx, conversation, session, operationID, eventpb.ExecutionProgress_KIND_NOTIFICATION, eventpb.ExecutionProgress_PHASE_RECORDED,
-			map[string]any{"cell_id": notification.cellID, "call_id": notification.callID, "output": output}); err != nil {
+			map[string]any{"cell_id": notification.CellID, "call_id": notification.CallID, "output": output}); err != nil {
 			return false, err
 		}
-		if err := appendNotification(conversation, archived, notification.callID, notification.cellID, text); err != nil {
+		if err := appendNotification(conversation, archived, notification.CallID, notification.CellID, text); err != nil {
 			return false, err
 		}
 	}

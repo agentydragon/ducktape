@@ -11,6 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -111,21 +112,12 @@ func (s *Store) PruneCodeModeFrames(ctx context.Context, sessionID string, optio
 func (s *Store) readJournalStorageAt(ctx context.Context, sessionID string, next, opening uint64) (repackStorage, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var row repackStorage
-	var storedBytes int
-	err := s.db.QueryRowContext(ctx, `
-		WITH next_storage AS (
-			(SELECT sequence AS first_sequence,sequence AS last_sequence,entry AS payload,FALSE AS is_block
-			 FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3 ORDER BY sequence LIMIT 1)
-			UNION ALL
-			(SELECT first_sequence,last_sequence,payload,TRUE FROM sampler_event_block
-			 WHERE `+overlappingJournalBlocks+` ORDER BY first_sequence LIMIT 1)
-		)
-		SELECT first_sequence,last_sequence,CASE WHEN octet_length(payload)<=$5 THEN payload END,is_block,
-			octet_length(payload)
-		FROM next_storage ORDER BY first_sequence LIMIT 1`,
-		sessionID, next, opening, earliestJournalBlockStart(next), eventblock.MaxStoredBytes).
-		Scan(&row.first, &row.last, &row.payload, &row.block, &storedBytes)
+	window := journalRange(sessionID, next, opening)
+	stored, err := sqlcdb.New(s.db).NextJournalStorage(ctx, sqlcdb.NextJournalStorageParams{
+		SessionID: window.SessionID, First: window.First, Last: window.Last, Earliest: window.Earliest, MaxBytes: eventblock.MaxStoredBytes,
+	})
+	row := repackStorage{first: uint64(stored.FirstSequence), last: uint64(stored.LastSequence), payload: stored.Payload, block: stored.IsBlock}
+	storedBytes := stored.StoredBytes
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.first > next) {
 		return row, fmt.Errorf("missing sampler journal storage at cursor %d", next)
 	}
@@ -208,22 +200,19 @@ func (s *Store) replaceJournalStorage(ctx context.Context, sessionID string, bat
 		if current < batch.last {
 			return ErrJournalBatchChanged
 		}
-		var updated sql.Result
+		q := sqlcdb.New(tx)
+		var count int64
 		var err error
 		if batch.block {
-			updated, err = tx.ExecContext(ctx, `
-				UPDATE sampler_event_block SET payload=$4
-				WHERE session_id=$1 AND first_sequence=$2 AND last_sequence=$3 AND payload=$5`,
-				sessionID, batch.first, batch.last, replacement, batch.payload)
+			count, err = q.ReplaceJournalBlockPayload(ctx, sqlcdb.ReplaceJournalBlockPayloadParams{
+				Replacement: replacement, SessionID: sessionID, FirstSequence: int32(batch.first), LastSequence: int32(batch.last),
+				Previous: batch.payload,
+			})
 		} else {
-			updated, err = tx.ExecContext(ctx, `
-				UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2 AND entry=$4`,
-				sessionID, batch.first, replacement, batch.payload)
+			count, err = q.ReplaceJournalEvent(ctx, sqlcdb.ReplaceJournalEventParams{
+				Replacement: replacement, SessionID: sessionID, Sequence: int32(batch.first), Previous: batch.payload,
+			})
 		}
-		if err != nil {
-			return err
-		}
-		count, err := updated.RowsAffected()
 		if err == nil && count != 1 {
 			return ErrJournalBatchChanged
 		}

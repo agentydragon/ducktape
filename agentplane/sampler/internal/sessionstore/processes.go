@@ -5,18 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
-
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
-
-const processColumns = `id,conversation_id::text,generation,after_seq,status,tty,exit_code,buffered_output,model_session_id,omitted_bytes`
 
 func (s *Store) RegisterProcess(ctx context.Context, owner Owner, processID string, tty bool) error {
 	if processID == "" {
@@ -26,9 +24,9 @@ func (s *Store) RegisterProcess(ctx context.Context, owner Owner, processID stri
 		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sampler_process(id,conversation_id,generation,after_seq,status,tty,exit_code,buffered_output)
-			VALUES($1,$2,$3,NULL,'starting',$4,NULL,''::bytea)`, processID, owner.ConversationID, owner.Generation, tty)
-		return s.pgError(err)
+		return s.pgError(sqlcdb.New(tx).InsertProcess(ctx, sqlcdb.InsertProcessParams{
+			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty,
+		}))
 	})
 }
 
@@ -43,9 +41,10 @@ func (s *Store) RegisterModelProcess(ctx context.Context, owner Owner, processID
 		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sampler_process(id,conversation_id,generation,after_seq,status,tty,exit_code,buffered_output,model_session_id)
-			VALUES($1,$2,$3,NULL,'starting',$4,NULL,''::bytea,$5)`, processID, owner.ConversationID, owner.Generation, tty, sessionID)
-		return s.pgError(err)
+		return s.pgError(sqlcdb.New(tx).InsertProcess(ctx, sqlcdb.InsertProcessParams{
+			ProcessID: processID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Tty: tty,
+			ModelSessionID: nullInt(&sessionID),
+		}))
 	})
 }
 
@@ -56,8 +55,7 @@ func (s *Store) Process(ctx context.Context, owner Owner, processID string) (*Re
 			return err
 		}
 		var err error
-		process, err = scanProcess(tx.QueryRowContext(ctx, `SELECT `+processColumns+`
-			FROM sampler_process WHERE id=$1 AND conversation_id=$2`, processID, owner.ConversationID))
+		process, err = processResult(sqlcdb.New(tx).GetProcess(ctx, processID, owner.ConversationID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -74,8 +72,7 @@ func (s *Store) ProcessByModelSession(ctx context.Context, owner Owner, sessionI
 			return err
 		}
 		var err error
-		process, err = scanProcess(tx.QueryRowContext(ctx, `SELECT `+processColumns+`
-			FROM sampler_process WHERE conversation_id=$1 AND model_session_id=$2 AND status <> 'exited'`, owner.ConversationID, sessionID))
+		process, err = processResult(sqlcdb.New(tx).ProcessByModelSession(ctx, owner.ConversationID, int32(sessionID)))
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
@@ -84,31 +81,54 @@ func (s *Store) ProcessByModelSession(ctx context.Context, owner Owner, sessionI
 	return process, err
 }
 
-func scanProcess(row rowScanner) (*RemoteProcess, error) {
-	var process RemoteProcess
-	var afterSequence sql.NullInt64
-	var exitCode sql.NullInt64
-	var modelSessionID sql.NullInt64
-	var output []byte
-	err := row.Scan(&process.ID, &process.ConversationID, &process.Generation, &afterSequence, (*processStatus)(&process.Status),
-		&process.TTY, &exitCode, &output, &modelSessionID, &process.OmittedBytes)
+func processResult(row sqlcdb.SamplerProcess, err error) (*RemoteProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	if modelSessionID.Valid {
-		value := int(modelSessionID.Int64)
-		process.ModelSessionID = &value
+	status, err := executionstate.ParseProcessStatus(row.Status)
+	if err != nil {
+		return nil, err
 	}
-	if afterSequence.Valid {
-		value := uint64(afterSequence.Int64)
+	process := RemoteProcess{
+		ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Status: status, TTY: row.Tty,
+		ExitCode: optionalInt(row.ExitCode), BufferedOutput: row.BufferedOutput, OmittedBytes: int(row.OmittedBytes),
+		ModelSessionID: optionalInt(row.ModelSessionID),
+	}
+	if row.AfterSeq.Valid {
+		value := uint64(row.AfterSeq.Int32)
 		process.AfterSequence = &value
 	}
-	if exitCode.Valid {
-		value := int(exitCode.Int64)
-		process.ExitCode = &value
-	}
-	process.BufferedOutput = append([]byte(nil), output...)
 	return &process, nil
+}
+
+func optionalInt(value sql.NullInt32) *int {
+	if !value.Valid {
+		return nil
+	}
+	result := int(value.Int32)
+	return &result
+}
+
+func nullInt(value *int) sql.NullInt32 {
+	if value == nil {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: int32(*value), Valid: true}
+}
+
+func nullSequence(value *uint64) sql.NullInt32 {
+	if value == nil {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: int32(*value), Valid: true}
+}
+
+func updateProcess(ctx context.Context, tx *sql.Tx, owner Owner, process *RemoteProcess) error {
+	return sqlcdb.New(tx).UpdateProcess(ctx, sqlcdb.UpdateProcessParams{
+		AfterSeq: nullSequence(process.AfterSequence), Status: string(process.Status), ExitCode: nullInt(process.ExitCode),
+		BufferedOutput: process.BufferedOutput, OmittedBytes: int64(process.OmittedBytes),
+		ProcessID: process.ID, ConversationID: owner.ConversationID,
+	})
 }
 
 func lockOwnedProcess(ctx context.Context, tx *sql.Tx, owner Owner, processID string) (*Conversation, *RemoteProcess, error) {
@@ -116,8 +136,7 @@ func lockOwnedProcess(ctx context.Context, tx *sql.Tx, owner Owner, processID st
 	if err != nil {
 		return nil, nil, err
 	}
-	process, err := scanProcess(tx.QueryRowContext(ctx, `SELECT `+processColumns+`
-		FROM sampler_process WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, processID, owner.ConversationID))
+	process, err := processResult(sqlcdb.New(tx).LockProcess(ctx, processID, owner.ConversationID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
@@ -137,25 +156,12 @@ func (s *Store) ProcessResult(ctx context.Context, owner Owner, processID string
 		if process.Generation != owner.Generation && !(consumeOutput && process.Status == executionstate.ProcessExitedUnread && status == executionstate.ProcessExited) {
 			return &LostOwnershipError{Reason: "process belongs to another owner generation"}
 		}
-		var sequence any
-		if afterSequence != nil {
-			sequence = *afterSequence
-		}
-		var code any
-		if exitCode != nil {
-			code = *exitCode
-		}
-		output, omitted := process.BufferedOutput, process.OmittedBytes
-		if consumeOutput {
-			output, omitted = []byte{}, 0
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=COALESCE($6,''::bytea),omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
-			processID, owner.ConversationID, sequence, processStatus(status), code, output, omitted); err != nil {
-			return err
-		}
 		process.AfterSequence, process.Status, process.ExitCode = afterSequence, status, exitCode
 		if consumeOutput {
-			process.BufferedOutput = nil
+			process.BufferedOutput, process.OmittedBytes = nil, 0
+		}
+		if err := updateProcess(ctx, tx, owner, process); err != nil {
+			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
@@ -198,12 +204,10 @@ func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID strin
 		if output != nil {
 			buffered, omitted = output.RetainedBytes(), output.OmittedBytes()
 		}
-		var sequence any
-		if afterSequence != nil {
-			sequence = *afterSequence
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status='abandoned',buffered_output=COALESCE($4,''::bytea),omitted_bytes=$5 WHERE id=$1 AND conversation_id=$2`,
-			processID, owner.ConversationID, sequence, buffered, omitted); err != nil {
+		abandoned := *process
+		abandoned.AfterSequence, abandoned.Status, abandoned.BufferedOutput, abandoned.OmittedBytes =
+			afterSequence, executionstate.ProcessAbandoned, buffered, omitted
+		if err := updateProcess(ctx, tx, owner, &abandoned); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -233,17 +237,13 @@ func (s *Store) RetainProcessOutput(ctx context.Context, owner Owner, processID 
 			return err
 		}
 		buffer.Append(output)
-		buffered := buffer.RetainedBytes()
 		status := process.Status
-		var code any
-		if exitCode != nil {
-			code = *exitCode
-		}
 		if exited {
 			status = executionstate.ProcessExitedUnread
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=COALESCE($6,''::bytea),omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
-			processID, owner.ConversationID, afterSequence, processStatus(status), code, buffered, buffer.OmittedBytes()); err != nil {
+		process.AfterSequence, process.Status, process.ExitCode = &afterSequence, status, exitCode
+		process.BufferedOutput, process.OmittedBytes = buffer.RetainedBytes(), buffer.OmittedBytes()
+		if err := updateProcess(ctx, tx, owner, process); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -264,9 +264,9 @@ func (s *Store) CellResult(ctx context.Context, owner Owner, cellID string, stat
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_cell(id,conversation_id,generation,status) VALUES($1,$2,$3,$4)
-			ON CONFLICT(id,conversation_id,generation) DO UPDATE SET status=EXCLUDED.status`, cellID, owner.ConversationID, owner.Generation, cellStatus(status))
-		if err != nil {
+		if err := sqlcdb.New(tx).UpsertCell(ctx, sqlcdb.UpsertCellParams{
+			CellID: cellID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Status: string(status),
+		}); err != nil {
 			return err
 		}
 		if err := linkCellToToolCall(ctx, tx, owner, cellID); err != nil {
@@ -295,60 +295,33 @@ func (s *Store) ExecutionState(ctx context.Context, owner Owner) (*ExecutionStat
 
 // The caller holds the conversation owner lock.
 func readExecutionState(ctx context.Context, tx *sql.Tx, conversationID string) (*ExecutionState, error) {
+	q := sqlcdb.New(tx)
 	state := &ExecutionState{}
-	// Handle snapshots and scheduling never inspect buffered output. Keep the payload on the
-	// keyed Process read path, including for exited handles whose output remains unread.
-	// sampler_process_snapshot_idx has this filter as its predicate; change both.
-	processRows, err := tx.QueryContext(ctx, `SELECT id,status,tty,exit_code,model_session_id
-		FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','abandoned')`, conversationID)
+	processes, err := q.SnapshotProcesses(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	for processRows.Next() {
-		process, err := scanExecutionProcess(processRows)
+	for _, row := range processes {
+		status, err := executionstate.ParseProcessStatus(row.Status)
 		if err != nil {
-			processRows.Close()
 			return nil, err
 		}
-		state.Processes = append(state.Processes, *process)
+		state.Processes = append(state.Processes, ExecutionProcess{
+			ID: row.ID, Status: status, TTY: row.Tty, ExitCode: optionalInt(row.ExitCode), ModelSessionID: optionalInt(row.ModelSessionID),
+		})
 	}
-	if err := processRows.Err(); err != nil {
-		processRows.Close()
-		return nil, err
-	}
-	processRows.Close()
-	cellRows, err := tx.QueryContext(ctx, `SELECT id,conversation_id::text,generation,status FROM sampler_cell
-		WHERE conversation_id=$1 AND status='live'`, conversationID)
+	cells, err := q.LiveCells(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	defer cellRows.Close()
-	for cellRows.Next() {
-		var cell LiveCell
-		if err := cellRows.Scan(&cell.ID, &cell.ConversationID, &cell.Generation, (*cellStatus)(&cell.Status)); err != nil {
+	for _, row := range cells {
+		status, err := executionstate.ParseCellStatus(row.Status)
+		if err != nil {
 			return nil, err
 		}
-		state.Cells = append(state.Cells, cell)
+		state.Cells = append(state.Cells, LiveCell{ID: row.ID, ConversationID: row.ConversationID, Generation: int(row.Generation), Status: status})
 	}
-	return state, cellRows.Err()
-}
-
-func scanExecutionProcess(row rowScanner) (*ExecutionProcess, error) {
-	var process ExecutionProcess
-	var exitCode sql.NullInt64
-	var modelSessionID sql.NullInt64
-	if err := row.Scan(&process.ID, (*processStatus)(&process.Status), &process.TTY, &exitCode, &modelSessionID); err != nil {
-		return nil, err
-	}
-	if exitCode.Valid {
-		value := int(exitCode.Int64)
-		process.ExitCode = &value
-	}
-	if modelSessionID.Valid {
-		value := int(modelSessionID.Int64)
-		process.ModelSessionID = &value
-	}
-	return &process, nil
+	return state, nil
 }
 
 // LiveWork counts the handles and intents that a successor on another host would block on.
@@ -373,12 +346,12 @@ func (s *Store) LiveWork(ctx context.Context, owner Owner) (LiveWork, error) {
 		if err != nil {
 			return err
 		}
-		work.Pending = conversation.Pending != nil
-		return tx.QueryRowContext(ctx, `SELECT
-			(SELECT count(*) FROM sampler_cell WHERE conversation_id=$1 AND status='live'),
-			(SELECT count(*) FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned')),
-			(SELECT count(*) FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL)`, conversation.ID).
-			Scan(&work.LiveCells, &work.LiveProcesses, &work.UnresolvedIntents)
+		counts, err := sqlcdb.New(tx).LiveWork(ctx, conversation.ID)
+		work = LiveWork{
+			LiveCells: int(counts.LiveCells), LiveProcesses: int(counts.LiveProcesses), UnresolvedIntents: int(counts.UnresolvedIntents),
+			Pending: conversation.Pending != nil,
+		}
+		return err
 	})
 	return work, err
 }
@@ -399,29 +372,29 @@ func (s *Store) CheckLiveCells(ctx context.Context, owner Owner, runtimeAvailabl
 func (s *Store) RequestInterrupt(ctx context.Context, conversationID string, generation int) (string, error) {
 	id := uuid.NewString()
 	err := s.transaction(ctx, "sampler.request_interrupt", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation WHERE id=$1 FOR UPDATE`, conversationID))
+		q := sqlcdb.New(tx)
+		locked, err := q.LockConversation(ctx, conversationID)
+		conversation, err := conversationResult(sqlcdb.GetConversationRow(locked), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
 		}
 		if err != nil {
 			return err
 		}
-		var active bool
-		if err := tx.QueryRowContext(ctx, `SELECT owner IS NOT NULL AND generation=$2 AND lease_until>clock_timestamp()
-			FROM sampler_conversation WHERE id=$1`, conversationID, generation).Scan(&active); err != nil {
+		active, err := q.ConversationOwnerActive(ctx, int32(generation), conversationID)
+		if err != nil {
 			return err
 		}
 		if !active || conversation.Owner == nil {
 			return &LostOwnershipError{Reason: "interrupt target is not the active owner generation"}
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,NULL)`, id, conversationID, generation)
-		return err
+		return q.InsertInterrupt(ctx, id, conversationID, int32(generation))
 	})
 	return id, err
 }
 
 func pendingInterrupts(ctx context.Context, tx *sql.Tx, owner Owner) ([]string, error) {
-	return postgres.QueryColumn[string](ctx, tx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL ORDER BY id`, owner.ConversationID, owner.Generation)
+	return sqlcdb.New(tx).PendingInterrupts(ctx, owner.ConversationID, int32(owner.Generation))
 }
 
 func (s *Store) PendingInterrupts(ctx context.Context, owner Owner) ([]string, error) {
@@ -464,23 +437,16 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 		}
 		// A user interrupt ends the current command's retry chain. Keep its attempt
 		// ancestry and failure evidence, but never leave transient retry work runnable.
+		q := sqlcdb.New(tx)
 		if session.ActiveCommand != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_provider_attempt a
-				SET retry_not_before=NULL,retry_suppression='interrupted',has_retry_suppression=TRUE
-				FROM sampler_model_step s WHERE a.step_id=s.step_id
-					AND s.conversation_id=$1 AND s.command_id=$2
-					AND a.retry_not_before IS NOT NULL`, conversation.ID, *session.ActiveCommand); err != nil {
+			if err := q.SuppressCommandRetries(ctx, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
 		for _, requestID := range requestIDs {
-			tag, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt
-                SET result_json=$4::json
-                WHERE id=$1 AND conversation_id=$2 AND generation=$3`, requestID, owner.ConversationID, owner.Generation, resultWire)
-			if err != nil {
-				return err
-			}
-			rowsAffected, err := tag.RowsAffected()
+			rowsAffected, err := q.SetInterruptResult(ctx, sqlcdb.SetInterruptResultParams{
+				Result: resultWire, InterruptID: requestID, ConversationID: owner.ConversationID, Generation: int32(owner.Generation),
+			})
 			if err != nil {
 				return err
 			}
@@ -506,7 +472,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 				if err := writeProviderIntentResult(ctx, tx, pendingID, wire, true); err != nil {
 					return err
 				}
-			} else if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result_json=$2::json WHERE id=$1`, pendingID, wire); err != nil {
+			} else if err := q.SetIntentResult(ctx, wire, pendingID); err != nil {
 				return err
 			}
 			if intent.Kind == IntentSampling {
@@ -524,8 +490,9 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,result_json)
-                VALUES($1,$2,$3,'interrupt',$4::json,$5::json)`, id, conversation.ID, owner.Generation, requestWire, resultWire); err != nil {
+			if err := q.InsertInterruptIntent(ctx, sqlcdb.InsertInterruptIntentParams{
+				IntentID: id, ConversationID: conversation.ID, Generation: int32(owner.Generation), Request: requestWire, Result: resultWire,
+			}); err != nil {
 				return err
 			}
 			conversation.Pending = &PendingIntent{ID: id, Kind: PendingIntentInterrupt}
@@ -542,37 +509,23 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			}); err != nil {
 				return err
 			}
-			rows, err := tx.QueryContext(ctx, `SELECT id::text,effect_kind FROM sampler_intent WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL`, conversation.ID, owner.Generation)
+			unresolved, err := q.UnresolvedIntents(ctx, conversation.ID, int32(owner.Generation))
 			if err != nil {
 				return err
 			}
-			type unresolvedIntent struct {
-				id   string
-				kind string
-			}
-			var unresolved []unresolvedIntent
-			for rows.Next() {
-				var intent unresolvedIntent
-				if err := rows.Scan(&intent.id, &intent.kind); err != nil {
-					rows.Close()
-					return err
-				}
-				if conversation.Pending != nil && intent.id == conversation.Pending.ID {
+			for _, intent := range unresolved {
+				if conversation.Pending != nil && intent.ID == conversation.Pending.ID {
 					continue
 				}
-				unresolved = append(unresolved, intent)
-			}
-			rowsErr := rows.Err()
-			rows.Close()
-			if rowsErr != nil {
-				return rowsErr
-			}
-			for _, intent := range unresolved {
-				if err := settleEffectResult(ctx, tx, intent.id, IntentKind(intent.kind), `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
+				if intent.EffectKind == nil {
+					return fmt.Errorf("intent %s has no effect kind", intent.ID)
+				}
+				kind := IntentKind(*intent.EffectKind)
+				if err := settleEffectResult(ctx, tx, intent.ID, kind, `{"status":"interrupted","partial_effects_possible":true}`); err != nil {
 					return err
 				}
-				if intent.kind == string(IntentSampling) {
-					if err := deleteSamplingRecoveryProjection(ctx, tx, intent.id); err != nil {
+				if kind == IntentSampling {
+					if err := deleteSamplingRecoveryProjection(ctx, tx, intent.ID); err != nil {
 						return err
 					}
 				}
@@ -606,46 +559,31 @@ func (s *Store) AppendInput(ctx context.Context, owner Owner, prompt string) err
 }
 
 func checkInterrupt(ctx context.Context, tx *sql.Tx, owner Owner) error {
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	pending, err := sqlcdb.New(tx).HasPendingInterrupt(ctx, owner.ConversationID, int32(owner.Generation))
+	if err != nil || !pending {
 		return err
 	}
 	return InterruptPendingError{}
 }
 
 func hasLiveCell(ctx context.Context, tx *sql.Tx, conversationID string) (bool, error) {
-	var found bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live')`, conversationID).Scan(&found)
-	return found, err
+	return sqlcdb.New(tx).HasLiveCell(ctx, conversationID)
 }
 
 func hasLiveProcess(ctx context.Context, tx *sql.Tx, conversationID string) (bool, error) {
-	var found bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned'))`, conversationID).Scan(&found)
-	return found, err
+	return sqlcdb.New(tx).HasLiveProcess(ctx, conversationID)
 }
 
-func (s *Store) interrupts(ctx context.Context, query string, args ...any) ([]map[string]any, error) {
+func (s *Store) interrupts(ctx context.Context, conversationID string) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, `SELECT id::text,generation,result_json FROM sampler_interrupt `+query, args...)
+	rows, err := sqlcdb.New(s.db).ConversationInterrupts(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var result []map[string]any
-	for rows.Next() {
-		var id string
-		var generation int
-		var raw []byte
-		if err := rows.Scan(&id, &generation, &raw); err != nil {
-			return nil, err
-		}
-		result = append(result, map[string]any{"id": id, "generation": generation, "result": json.RawMessage(raw)})
+	for _, row := range rows {
+		result = append(result, map[string]any{"id": row.ID, "generation": int(row.Generation), "result": json.RawMessage(row.ResultJson)})
 	}
-	return result, rows.Err()
+	return result, nil
 }

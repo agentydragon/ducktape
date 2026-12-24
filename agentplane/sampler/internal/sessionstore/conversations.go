@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -33,8 +34,7 @@ func (s *Store) Create(ctx context.Context, api protocol.APIStyle, prompt string
 		return "", err
 	}
 	err = s.transaction(ctx, "sampler.create", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_conversation(id,generation,owner,lease_until,stopped,
-   executor_session,instructions,context_tokens,api) VALUES($1,0,NULL,NULL,FALSE,NULL,$2,NULL,$3)`, id, nullableString(instructions), api); err != nil {
+		if err := sqlcdb.New(tx).InsertConversation(ctx, id, instructions, string(api)); err != nil {
 			return err
 		}
 		return s.updateConversation(ctx, tx, &Conversation{ID: id, API: api, Transcript: transcript})
@@ -45,14 +45,14 @@ func (s *Store) Create(ctx context.Context, api protocol.APIStyle, prompt string
 func (s *Store) Status(ctx context.Context, conversationID string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	conversation, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation WHERE id=$1`, conversationID))
+	conversation, err := conversationResult(sqlcdb.New(s.db).GetConversation(ctx, conversationID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
 	if err != nil {
 		return nil, err
 	}
-	interrupts, err := s.interrupts(ctx, `WHERE conversation_id=$1 ORDER BY generation,id`, conversationID)
+	interrupts, err := s.interrupts(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +65,11 @@ func (s *Store) Status(ctx context.Context, conversationID string) (map[string]a
 func (s *Store) ProviderMetadata(ctx context.Context, owner Owner) (protocol.SessionAttribution, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var sessionID string
-	var activeTurn sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT id,active_turn FROM sampler_session WHERE conversation_id=$1`, owner.ConversationID).Scan(&sessionID, &activeTurn); err != nil {
+	row, err := sqlcdb.New(s.db).SessionActiveTurn(ctx, owner.ConversationID)
+	if err != nil {
 		return protocol.SessionAttribution{}, err
 	}
-	return providerAttribution(sessionID, activeTurn), nil
+	return providerAttribution(row.ID, row.ActiveTurn), nil
 }
 
 func providerAttribution(sessionID string, activeTurn sql.NullString) protocol.SessionAttribution {
@@ -90,15 +89,14 @@ func (s *Store) pgError(err error) error {
 }
 
 func setConversationStopped(ctx context.Context, tx *sql.Tx, conversationID string, stopped bool) error {
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET stopped=$2 WHERE id=$1`, conversationID, stopped)
-	return err
+	return sqlcdb.New(tx).SetConversationStopped(ctx, stopped, conversationID)
 }
 
 func persistConversationStatus(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	pendingID, pendingKind := pendingIntentValues(conversation.Pending)
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind=$3,stopped=$4 WHERE id=$1`,
-		conversation.ID, pendingID, pendingKind, conversation.Stopped)
-	return err
+	return sqlcdb.New(tx).SetConversationStatus(ctx, sqlcdb.SetConversationStatusParams{
+		PendingIntentID: pendingID, PendingIntentKind: pendingKind, Stopped: conversation.Stopped, ConversationID: conversation.ID,
+	})
 }
 
 // persistConversationAfterStatusChange also checkpoints native changes made by a
@@ -110,11 +108,12 @@ func (s *Store) persistConversationAfterStatusChange(ctx context.Context, tx *sq
 	return s.updateConversation(ctx, tx, conversation)
 }
 
-func pendingIntentValues(pending *PendingIntent) (any, any) {
+func pendingIntentValues(pending *PendingIntent) (*string, *string) {
 	if pending == nil {
 		return nil, nil
 	}
-	return pending.ID, pending.Kind
+	kind := string(pending.Kind)
+	return &pending.ID, &kind
 }
 
 func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
@@ -136,25 +135,26 @@ func persistConversationWithContextRefs(ctx context.Context, tx *sql.Tx, convers
 	if err := persistPendingToolRecords(ctx, tx, conversation); err != nil {
 		return err
 	}
-	var activeControl any
+	var activeControl []byte
 	if len(conversation.activeControl) != 0 {
 		activeControl = []byte(conversation.activeControl)
 	}
 	pendingID, pendingKind := pendingIntentValues(conversation.Pending)
-	var contextTokens any
+	var contextTokens sql.NullInt32
 	if conversation.ContextTokens != nil {
-		contextTokens = *conversation.ContextTokens
+		contextTokens = sql.NullInt32{Int32: int32(*conversation.ContextTokens), Valid: true}
 	}
 	environment, err := marshal(conversation.EnvironmentContext)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind=$3,stopped=$4,executor_session=$5,
-		transcript_context_id=$6,active_context_id=$7,transcript_control=$8,active_control=$9,
-		context_tokens=$10,executor_shell=$11,environment_context=$12 WHERE id=$1`, conversation.ID,
-		pendingID, pendingKind, conversation.Stopped, nullableString(conversation.ExecutorSession), nullableContextID(conversation.transcriptContextID), nullableContextID(conversation.activeContextID), []byte(conversation.transcriptControl), activeControl, contextTokens,
-		nullableString(conversation.ExecutorShell), nullableJSON(environment))
-	return err
+	return sqlcdb.New(tx).UpdateConversation(ctx, sqlcdb.UpdateConversationParams{
+		PendingIntentID: pendingID, PendingIntentKind: pendingKind, Stopped: conversation.Stopped,
+		ExecutorSession: nullString(conversation.ExecutorSession), TranscriptContextID: optionalID(conversation.transcriptContextID),
+		ActiveContextID: optionalID(conversation.activeContextID), TranscriptControl: []byte(conversation.transcriptControl),
+		ActiveControl: activeControl, ContextTokens: contextTokens, ExecutorShell: nullString(conversation.ExecutorShell),
+		EnvironmentContext: optionalJSON(environment), ConversationID: conversation.ID,
+	})
 }
 
 func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
@@ -184,9 +184,10 @@ func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, 
 	return nil
 }
 
-func nullableJSON(value string) any {
+// optionalJSON stores an absent value as SQL NULL.
+func optionalJSON(value string) []byte {
 	if value == "" || value == "null" {
 		return nil
 	}
-	return value
+	return []byte(value)
 }

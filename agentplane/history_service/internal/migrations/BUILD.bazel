@@ -57,5 +57,8 @@ sqlc_migrations(
     name = "sql",
     srcs = glob(["history/*.sql"]),
     probe_table = "history_store",
-    visibility = ["//agentplane/history_service/internal/sqlcdb:__pkg__"],
+    visibility = [
+        "//agentplane/history_service/internal/sqlcdb:__pkg__",
+        "//agentplane/sampler/internal/sessionstore/historyaudit:__pkg__",
+    ],
 )

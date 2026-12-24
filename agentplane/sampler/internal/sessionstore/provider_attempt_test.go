@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -45,10 +46,11 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
+	if err != nil {
 		t.Fatal(err)
 	}
+	raw := intent.Request
 	var recipe ProviderRequest
 	if err := json.Unmarshal(raw, &recipe); err != nil {
 		t.Fatal(err)

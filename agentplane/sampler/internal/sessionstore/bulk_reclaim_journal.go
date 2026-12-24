@@ -10,6 +10,7 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
 // JournalBulkOptions is shared across a sequential scan. BeforeBatch waits
@@ -172,10 +173,7 @@ func (s *Store) planJournalPage(ctx context.Context, id string, after, through u
 		last := min(through, after+uint64(o.MaxEntries))
 		if opening && last < through {
 			// Reject a cut through a later block before committing page one.
-			var split bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sampler_event_block
-				WHERE session_id=$1 AND first_sequence BETWEEN $2 AND $3 AND last_sequence>$3)`,
-				id, earliestJournalBlockStart(through), through).Scan(&split)
+			split, err := sqlcdb.New(tx).JournalBlockCrosses(ctx, id, int32(earliestJournalBlockStart(through)), int32(through))
 			if err != nil {
 				return err
 			}
@@ -204,7 +202,6 @@ func (s *Store) planJournalPage(ctx context.Context, id string, after, through u
 func (s *Store) JournalSessionCount(ctx context.Context) (uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var count uint64
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM sampler_session").Scan(&count)
-	return count, err
+	count, err := sqlcdb.New(s.db).CountSessions(ctx)
+	return uint64(count), err
 }

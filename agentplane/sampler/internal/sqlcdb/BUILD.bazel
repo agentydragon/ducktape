@@ -1,0 +1,23 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    srcs = ["journal_inventory.go"],
+    # database/sql scans SQL NULL into []byte but not json.RawMessage.
+    column_types = {
+        "sampler_conversation.environment_context": "[]byte",
+        "sampler_conversation.transcript_control": "[]byte",
+        "sampler_conversation.active_control": "[]byte",
+        "sampler_intent.request_json": "[]byte",
+        "sampler_intent.result_json": "[]byte",
+        "sampler_interrupt.result_json": "[]byte",
+        # The store keeps these UUIDs as strings.
+        "sampler_conversation.owner": "*string",
+        "sampler_conversation.pending_intent_id": "*string",
+        "sampler_conversation.current_adoption_id": "*string",
+        "sampler_conversation.code_host_instance": "*string",
+    },
+    db_types = {"uuid": "string"},
+    schema = "//agentplane/sampler/migrations:sql",
+)
