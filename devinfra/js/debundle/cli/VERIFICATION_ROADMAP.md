@@ -562,8 +562,8 @@ and require a stop without publication when the result exceeds the limit.
 anonymous collision, two named groups claiming one declaration and duplicate
 pins alongside an unmatched template. For anonymous claims, check that
 `claimUnit` selects only the final statement across zero or two intervening
-statements, including an assignment. Exercise exact matching, nested gaps,
-a collision on the target and rejection of a trailing gap.
+statements, including an assignment. Exercise alpha-renamed identifiers,
+nested gaps, a collision on the target and rejection of a trailing gap.
 `Checked.anonymousStatement` still requires a single anonymous source unit.
 `checker_selector_output_test` keeps the separate case of two declarations
 sharing one `var` binding.

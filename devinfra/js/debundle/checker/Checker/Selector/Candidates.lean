@@ -564,10 +564,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     if (targets.filter (·.binding == target.binding)).size > 1 then
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
-  let mode := match sourceMatch.kind with
-    | .bindings _ => .alpha
-    | .claimStatement true .. => .exact
-    | .claimStatement false .. => .alpha
+  let mode := Selector.Alpha.Mode.alpha
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
@@ -607,7 +604,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
-      | .claimStatement _ comment => comment
+      | .claimStatement comment => comment
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)
