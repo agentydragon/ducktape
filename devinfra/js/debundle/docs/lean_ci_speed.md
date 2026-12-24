@@ -1,29 +1,28 @@
 # Lean CI speed
 
-Measured 2026-12-23 on BuildBuddy managed RBE through `bbr`, at `c55b122c`, unless a section gives its own date.
+Measured 2026-12-23 on BuildBuddy managed RBE through `bbr`, at `c55b122c`, unless a section or column says otherwise.
 
 ## Where the time goes
 
-A rebuild is a chain of Lean compiles, one action per module. Most links in the chain take about 6 s.
-RBE has spare capacity: 368 compiles after an `ObjectModel` edit queue for 0.06 s each.
+A rebuild is a chain of Lean compiles, one action per module. Most links took about 6 s, and take about 4.5 s with
+#27648, which reads a compile's imports into memory in parallel.
+RBE has spare capacity: 369 compiles after an `ObjectModel` edit queue for 0.06 s each.
 
-Critical path of `//devinfra/js/debundle` after adding a public theorem to one module, with the unmodified tree cached.
-"After" has #27611 (`private_deps`), #27612 (private imports), #27613 (`MachineResumeFrame`) and #27614 (`HostFrame`).
-None of the four was merged at the time. Each number is one run.
+Critical path of `//devinfra/js/debundle` after adding a public theorem to one module, with the unmodified tree cached:
 
-| Edited module          | Before, s     | After, s | Compiles  |
-| ---------------------- | ------------- | -------- | --------- |
-| `ObjectModel`          | 397, 413      | 378, 416 | 368 → 368 |
-| `VisibleFrame`         | 284, 293, 294 | 241, 253 | 88 → 74   |
-| `BindingFrame`         | 269, 274, 281 | 123, 126 | 71 → 36   |
-| `Request.Property`     | 259, 266, 268 | 67, 68   | 68 → 11   |
-| `MachineResumeFrame`   | 206           | 43       | 45 → 3    |
-| `MachineCallIsolation` | 158, 160, 187 | 33, 33   | 44 → 10   |
+| Edited module          | `c55b122c`, s | #27611–#27614, s | `39391e1fff`, s         | Same with #27648, s     | Compiles        |
+| ---------------------- | ------------- | ---------------- | ----------------------- | ----------------------- | --------------- |
+| `ObjectModel`          | 397, 413      | 378, 416         | 407, 408, 409, 413, 574 | 312, 321, 328, 352, 365 | 368 → 368 → 369 |
+| `VisibleFrame`         | 284, 293, 294 | 241, 253         | 243, 249, 256, 256, 260 | 197, 198, 204, 213, 220 | 88 → 74 → 74    |
+| `BindingFrame`         | 269, 274, 281 | 123, 126         |                         |                         | 71 → 36         |
+| `Request.Property`     | 259, 266, 268 | 67, 68           |                         |                         | 68 → 11         |
+| `MachineResumeFrame`   | 206           | 43               |                         |                         | 45 → 3          |
+| `MachineCallIsolation` | 158, 160, 187 | 33, 33           |                         |                         | 44 → 10         |
 
-Runs: `ObjectModel` [before](https://app.buildbuddy.io/invocation/c2e02e73-c635-4c9b-b05d-0e4eb2300232),
-[after](https://app.buildbuddy.io/invocation/5cf20c05-84fa-46f0-8c60-01cfdfec0b5b); `VisibleFrame`
-[before](https://app.buildbuddy.io/invocation/500c79de-fc9c-4959-a424-13b6afd82931),
-[after](https://app.buildbuddy.io/invocation/64060919-fbf1-4066-bb66-a513d439c3ef).
+Each number is one run. The last two time columns ran in alternation. #27611 adds `private_deps`, #27612 private imports;
+#27613 and #27614 speed up `MachineResumeFrame` and `HostFrame`. Runs with the median time:
+`ObjectModel` [without](https://app.buildbuddy.io/invocation/013796eb-44b9-49e9-aa35-8423addc453a) and
+[with #27648](https://app.buildbuddy.io/invocation/ac7db756-a04b-4ad2-b039-2152a6536d3b).
 
 What decides whether a module recompiles:
 
@@ -36,25 +35,34 @@ What decides whether a module recompiles:
 
 ## Per-module floor
 
-Medians over the 368 compiles of one `ObjectModel` edit: queue 0.06 s, setup 0.08 s, input fetch 0.11 s, execution 5.4 s
-(p10 4.1, p90 8.0), upload 0.04 s; 6.5 s CPU, 491 MB peak memory.
+Median action after an `ObjectModel` edit, without #27648: queue 0.06 s, setup and input fetch 0.19 s, execution
+5.6–6.1 s, upload up to 0.04 s. Little of the execution is Lean's own work. Two small modules, `Checker.RecordRotation`
+and `CoreJS.OperatorFrame`, compiled inside one action:
 
-Most of the execution time is a cold start. For `Checker.RecordRotation`, run repeatedly inside one action:
+| State of the VM                              | Compile, s |
+| -------------------------------------------- | ---------- |
+| First compile                                | 5.0–6.8    |
+| Repeat, page cache dropped (9 runs)          | 1.6–1.7    |
+| Repeat, warm                                 | 0.4–0.7    |
+| First compile after touching 900 MB (6 runs) | 2.6–3.3    |
 
-| Step                   | First run | Later runs  |
-| ---------------------- | --------- | ----------- |
-| `lean --version`       | 0.7–1.2 s | 0.1–0.3 s   |
-| Compile the module     | 4.5–9.8 s | 0.6–2.1 s   |
-| Same, on a workstation |           | about 0.3 s |
+- **Fresh VM memory costs most.** Every compile resumes a VM from a snapshot, so its memory is loaded as it is first
+  touched. Touching 900 MB takes 9.3–10.5 s, a second pass 0.3–0.7 s, and six processes together 2.7–3.4 s.
+  [Probe](https://app.buildbuddy.io/invocation/9c8381d0-0a4d-4af6-a591-93668dbc28c4),
+  [parallel probe](https://app.buildbuddy.io/invocation/0411f58f-d00b-4994-8296-8523d13ba972). The delay itself happens on
+  the host, which we cannot observe; the [mechanism](#source-answers-buildbuddy-fb94bce2) is from the source.
+- **Lean touches it on one thread.** A compile opens about 2,300 files and `finalizeImport` reads them page by page.
+  #27648 has four processes read them at the same time. In single compiles on fresh VMs (16 runs each) that cut 6.1 → 3.9 s
+  and 5.5 → 4.0 s. It raises median CPU per action from 6.8 to 8.1 s.
+- **Input staging is not the cost.** Actions with 0 to 1.1 GB of toolchain inputs all run in about 0.3 s.
+- **Slow hosts.** An action nearly always returns to the host its output path selects: 2,214 compiles in six rebuilds used 289
+  hosts. VMs with configuration `19eb60…` run at 1.36 times the median, the usual ones at 0.95. `RealmLayout` compiles in
+  about 1 s warm but takes 8–17 s on its host.
+- **Slow downloads.** 1–2% of actions wait 1.5–26 s for their inputs, usually one 3 MB file. This moves a critical path by
+  tens of seconds.
 
-A median compile loads 126 MB of toolchain `.olean`s and 23 MB of project ones. Few modules on the chain have more than
-2 s of real work. Known exceptions, warm: `MachineResumeFrame` 10 s (26 s before #27613), `Request.Property` 4 s.
-Two slow modules sit beside the longest chain: `NativeRecord` (71 s and 74 s as an action; #27615 cuts one in-action
-compile from 56 s to 3 s) and `MachineFuel` (30 s and 33 s as an action).
-
-A timing model sums per-module durations from these runs along the import graph. For the "after" tree it gives 377 s for
-`ObjectModel` and 242 s for `VisibleFrame`. Replacing about 6 s of floor with 1.5 s gives 180 s and 105 s. That is an
-estimate; no build has run with such a floor.
+Lean's own work, warm: `MachineFuel` 20–24 s (beside the longest chain), `MachineResumeFrame` 10–13 s,
+`LexicalRead` 6 s, `Checker.Graph` 5 s, `MachineEntryFrame` 4 s, `Request.Property` 4 s. Most others take about 1 s.
 
 ## Runner recycling
 
@@ -73,17 +81,9 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
 - **Workspace.** `createWorkspaceImage` builds a new ext4 image from the action's inputs per task.
   `preserve-workspace=true` copies the whole workspace back to the host after each task and does not ride
   along in snapshots, so it adds work without warming inputs.
-- **Evidence.** `GetExecution` with `inlineExecuteResponse: true` returns `firecracker.VMMetadata`
-  (`lastExecutedTask` set: resumed from a snapshot; `savedLocalSnapshot`: cold boot saved one) and
-  `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`, `runnerMetadata`); `bbapi execution`
-  omits them:
-
-  ```bash
-  curl -s https://app.buildbuddy.io/rpc/BuildBuddyService/GetExecution \
-    -H "Content-Type: application/json" -H "x-buildbuddy-api-key: $BUILDBUDDY_API_KEY" \
-    -d '{"executionLookup":{"invocationId":"'"$INV"'"},"inlineExecuteResponse":true}'
-  ```
-
+- **Evidence.** `bbapi execution "$INV" --json` has `firecracker.VMMetadata` (`lastExecutedTask` set: resumed from a
+  snapshot; `savedLocalSnapshot`: cold boot saved one) and `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`,
+  `runnerMetadata`) under `executeResponse.result.executionMetadata.auxiliaryMetadata`.
 - **Slow resumed actions.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
   (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, `sjc-prod-*` host, snapshot from 2026-11-14).
   Across 524 `LeanCompile` executions in six runs, per target relative to its cheapest run: `sjc-prod-*`
@@ -126,9 +126,7 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
   with `vfs-prefetch-mode=none` 30–79 s / 63–126 s (`a7a171ee`; new platform hash, so cold boots, but
   the CPU gap rules it out). Only the container image rootfs is snapshot-backed and shared.
 
-Best lever for Lean actions: the toolchain on the rootfs of a Lean-only image ([options](#options)). It would serve
-`Init`/`Std`/`Lean` `.olean` pages from snapshot-backed, host-cached chunks. No platform property
-tried or found in source avoids the per-task image. For BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
+For BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
 
 ## Ruled out
 
@@ -139,22 +137,36 @@ tried or found in source avoids the per-task image. For BuildBuddy: whether `sjc
 - **Making every eligible import private.** 465 modules would change. Outside `LinkedExchange`, 14 of them give the whole
   predicted gain.
 - **Moving `MachineFramed` and its parts earlier**, so the unwind, loop and resume frames compile beside the invocation
-  frames. Predicted gain 4 s: the path through `StatementFrame` is as long.
+  frames. Predicted gain 4 s, from module times summed along the import graph: the path through `StatementFrame` is
+  as long.
 - **Dropping unused imports.** `lake shake` cuts the median toolchain load from 126 MB to about 110 MB.
+- **Lean in an RBE image.** The owner decided against it (2026-12-23).
+- **Fewer staged inputs or outputs.** Staging is free (above), and writing the `.c` file takes about 1 ms.
+- **Lean `-j1` or `-j2`, and disabling huge pages.** No consistent gain in 6 runs each.
+- **More prefetching.** 8 or 16 readers, `Std` as well, or the exact file list were no better than #27648.
+- **Splitting `resume_frame` into four theorems** that Lean checks in parallel. 10–13 s → 5–6 s warm, about 3% of a
+  `VisibleFrame` rebuild, for a macro that restates the whole theorem.
 
 ## Options
 
-Predictions come from the timing model unless stated.
+- **Compile a run of serial modules in one action.** Only the first module pays for the fresh VM. Measured in a prototype
+  with prefetching, 6 runs each, on modules from the `ObjectModel` chain
+  ([run](https://app.buildbuddy.io/invocation/58a5e8cf-3218-4628-9760-69bb5a1f2797)):
 
-- **Toolchain in a separate Lean RBE image**, through `exec_properties` `container-image` on Lean actions. It targets the
-  cold start directly; the 1.5 s floor above is the best case, not a measurement. The repin stays confined to Lean
-  actions. Costs: an image target in `container-images.yml` and `image_pins.json`, toolchain wiring, and a first fetch per
-  executor host. Validate with one probe action first. Deferred by the owner.
-- **Lean in the main RBE image.** Same effect, but every Lean bump would invalidate every action in the repository.
-- **Compile a run of serial modules in one action.** Only the first module pays the cold start. Rough estimate for
-  `ObjectModel`: 250–290 s. It gives up per-module caching inside the group, so it needs a prototype.
+  | Modules                             | One action each, s | One action, s |
+  | ----------------------------------- | ------------------ | ------------- |
+  | `BindingUpdate` … `ConstructFrame`  | 39.9 (10 actions)  | 12.8          |
+  | `Host.Interaction` … `ProgramLink`  | 35.0 (10 actions)  | 8.7           |
+  | `BindingUpdate` … `CheckpointRoots` | 12.7 (4 actions)   | 4.8           |
+
+  That is about 3 s per module merged. The two groups of ten would take about 53 s off an `ObjectModel` rebuild of 328 s;
+  that total is an estimate, since no full rebuild ran with groups. An edit to any member recompiles the whole group, and
+  modules that need an early member wait for the last one. It also changes the
+  [one-library-per-module rule](../AGENTS.md#lean-targets).
+
 - **Lean on the CI runner** (#21147, closed: the owner prefers RBE). Measured then: 1047 → 396 s for a root edit.
-- **`LinkedExchange` private imports.** Up to 60 s for `VisibleFrame` and `PrivateReset` edits.
+- **`LinkedExchange` private imports.** Predicted at `c55b122c`: up to 60 s for `VisibleFrame` and
+  `PrivateReset` edits.
 - **Persistent volume.** Not offered on managed executors.
 
 ## Re-measuring
