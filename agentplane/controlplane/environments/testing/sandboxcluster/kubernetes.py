@@ -65,14 +65,11 @@ class SandboxCluster(SandboxSite):
         )
 
     async def replace_runner_pod(self) -> SandboxCluster:
-        """Start a successor with the fresh credential the issuer assigns after unbinding its predecessor."""
-        await self.site.suspend(self.uid)
-        current = await self.site.find(self.name)
-        assert current is not None
-        assert current.uid == self.uid
-        await self.site.service.ResumeEnvironment(
-            pb.ResumeEnvironmentRequest(environment_uid=self.uid, resume_token=current.actions.resume_token), timeout=10
-        )
+        """Run the Pod the controller creates once it seals this one, with the fresh credential the issuer assigns.
+
+        The controller records the seal only from a connected Runtime that reports `QUIESCED`, so keep the
+        sealed Runtime running until this returns.
+        """
         pod_uid, credential_id = await self.site.run_pod(
             pb.CreateEnvironmentResponse(name=self.name, uid=self.uid), previous_uid=self.pod_uid
         )
