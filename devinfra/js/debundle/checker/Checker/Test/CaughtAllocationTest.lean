@@ -6,6 +6,7 @@ import Checker.Startup.Checkpoint
 import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.Equivalence.StateMatch
 import NativeJs.Input
+import Checker.LinkedExchange
 
 open CoreJS Debundle.Checker
 

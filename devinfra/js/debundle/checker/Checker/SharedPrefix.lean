@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Initializer
 public import Checker.Machine.Projection
-public import Checker.Ordered.Execution
+import Checker.Ordered.Execution
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.Modules.LinkWorld
 

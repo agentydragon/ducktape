@@ -2,15 +2,17 @@ module
 
 import Std.Data.HashSet.Lemmas
 import EsmSplit.CoreJS.Footprint.Reachability
-public import Checker.Host.Preservation
-public import EsmSplit.CoreJS.Host.HostWriteFilter
-public import Checker.Machine.ArrayArgument
-public import Checker.Machine.Derived
-public import Checker.Machine.Factory
-public import Checker.Machine.FreshEnum
-public import Checker.Machine.NestedArray
-public import Checker.Machine.NullReceiver
+import Checker.Host.Preservation
+import EsmSplit.CoreJS.Host.HostWriteFilter
+import Checker.Machine.ArrayArgument
+import Checker.Machine.Derived
+import Checker.Machine.Factory
+import Checker.Machine.FreshEnum
+import Checker.Machine.NestedArray
+import Checker.Machine.NullReceiver
 public import Checker.Machine.PathArray
+public import Checker.Host.Rotation
+public import Checker.Projected.Stop
 
 public section
 

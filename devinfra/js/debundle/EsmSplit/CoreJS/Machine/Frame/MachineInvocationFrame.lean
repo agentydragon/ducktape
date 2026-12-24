@@ -1,8 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.Machine.Frame.MachineContinuationFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineContinuationFrame
 public import EsmSplit.CoreJS.Machine.Frame.MachineConversationFrame
-public import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
+public import EsmSplit.CoreJS.Machine.Frame.MachineActivationFrame
+public import EsmSplit.CoreJS.Machine.Frame.MachineRunFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
 
 @[expose] public section
 

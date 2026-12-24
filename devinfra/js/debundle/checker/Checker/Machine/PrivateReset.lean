@@ -7,7 +7,9 @@ public import Checker.Machine.Region
 public import Checker.Machine.Scope.Check
 public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.Transformation.Pivot.LinkedPivotStructure
-public import EsmSplit.CoreJS.Machine.MachineCallIsolation
+public import EsmSplit.CoreJS.Private.PrivateReplay
+public import EsmSplit.CoreJS.StatementFrame
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 @[expose] public section
 

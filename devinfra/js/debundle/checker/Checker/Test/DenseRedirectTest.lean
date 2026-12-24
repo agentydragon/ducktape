@@ -1,6 +1,7 @@
 module
 
 import Checker.Schedule
+import Checker.Machine.Compose
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 

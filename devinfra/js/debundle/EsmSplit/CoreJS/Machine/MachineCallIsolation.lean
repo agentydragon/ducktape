@@ -3,8 +3,10 @@ module
 public import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.Machine.Frame.MachineEntryFrame
 import EsmSplit.CoreJS.Machine.Frame.MachineResumeFrame
-public import EsmSplit.CoreJS.Machine.Frame.MachineUnwindFrame
+import EsmSplit.CoreJS.Machine.Frame.MachineUnwindFrame
 public import EsmSplit.CoreJS.Private.PrivateReplay
+public import EsmSplit.CoreJS.Machine.Frame.MachineFrameRules
+public import EsmSplit.CoreJS.Machine.Frame.MachineInvocationFrame
 
 @[expose] public section
 

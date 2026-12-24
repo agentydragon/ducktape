@@ -5,7 +5,7 @@ public import EsmSplit.CoreJS.BindingFrame
 public import EsmSplit.CoreJS.CallDispatch
 public import EsmSplit.CoreJS.Host.HostFrame
 public import EsmSplit.CoreJS.Request.Call
-public import EsmSplit.CoreJS.Request.Property
+import EsmSplit.CoreJS.Request.Property
 import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section

@@ -2616,9 +2616,10 @@ lean_library(
     name = "corejs_operator_frame",
     srcs = ["EsmSplit/CoreJS/OperatorFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
+        ":corejs_binding_frame",
         ":corejs_request_call",
-        ":corejs_request_property",
     ],
 )
 
@@ -2626,14 +2627,16 @@ lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
-    private_deps = [":corejs_key_lookup"],
+    private_deps = [
+        ":corejs_key_lookup",
+        ":corejs_request_property",
+    ],
     deps = [
         ":corejs_async_prefix_frame",
         ":corejs_binding_frame",
         ":corejs_call_dispatch",
         ":corejs_host_frame",
         ":corejs_request_call",
-        ":corejs_request_property",
     ],
 )
 
@@ -2724,6 +2727,7 @@ lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
         ":corejs_invocation_frame",
         ":corejs_operator_frame",
@@ -2735,10 +2739,10 @@ lean_library(
     name = "corejs_iterator_frame",
     srcs = ["EsmSplit/CoreJS/IteratorFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
         ":corejs_iterator",
         ":corejs_request_call",
-        ":corejs_request_property",
     ],
 )
 
@@ -2746,6 +2750,7 @@ lean_library(
     name = "corejs_object_frame",
     srcs = ["EsmSplit/CoreJS/ObjectFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
         ":corejs_invocation_frame",
         ":corejs_machine",
@@ -2818,11 +2823,15 @@ lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
     module_system = True,
-    deps = [
-        ":corejs_async_prefix_frame",
+    private_deps = [
         ":corejs_iterator_frame",
         ":corejs_operator_frame",
         ":corejs_request_allocation",
+        ":corejs_request_property",
+    ],
+    deps = [
+        ":corejs_async_prefix_frame",
+        ":corejs_binding_frame",
         ":corejs_request_call",
         ":corejs_runtime_async_ops",
     ],
@@ -2832,6 +2841,7 @@ lean_library(
     name = "corejs_statement_frame",
     srcs = ["EsmSplit/CoreJS/StatementFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_binding_frame"],
     deps = [
         ":corejs_iterator_consumer",
         ":corejs_iterator_frame",
@@ -2897,12 +2907,13 @@ lean_library(
     name = "corejs_machine_entry_frame",
     srcs = ["EsmSplit/CoreJS/Machine/Frame/MachineEntryFrame.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":corejs_expression_frame",
-        ":corejs_machine_invocation_frame",
+        ":corejs_machine_frame_rules",
         ":corejs_machine_opaque_frame",
         ":corejs_object_frame",
     ],
+    deps = [":corejs_machine_invocation_frame"],
 )
 
 lean_proof_test(
@@ -2930,13 +2941,14 @@ lean_library(
     name = "corejs_machine_resume_frame",
     srcs = ["EsmSplit/CoreJS/Machine/Frame/MachineResumeFrame.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":corejs_expression_frame",
         ":corejs_machine_frame_rules",
-        ":corejs_machine_invocation_frame",
         ":corejs_machine_loop_frame",
         ":corejs_object_frame",
+        ":corejs_request_property",
     ],
+    deps = [":corejs_machine_invocation_frame"],
 )
 
 lean_proof_test(
@@ -3080,10 +3092,12 @@ lean_library(
     private_deps = [
         ":corejs_machine_entry_frame",
         ":corejs_machine_resume_frame",
+        ":corejs_machine_unwind_frame",
     ],
     deps = [
         ":corejs_call_isolation",
-        ":corejs_machine_unwind_frame",
+        ":corejs_machine_frame_rules",
+        ":corejs_machine_invocation_frame",
         ":corejs_private_replay",
     ],
 )
@@ -3143,6 +3157,7 @@ lean_library(
     name = "corejs_construct_frame",
     srcs = ["EsmSplit/CoreJS/ConstructFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
         ":corejs_construct_dispatch",
         ":corejs_invocation_frame",
@@ -3342,6 +3357,7 @@ lean_library(
     deps = [
         ":corejs_argument_read",
         ":corejs_object_frame",
+        ":corejs_request_property",
     ],
 )
 
@@ -5692,10 +5708,14 @@ lean_library(
     name = "corejs_machine_invocation_frame",
     srcs = ["EsmSplit/CoreJS/Machine/Frame/MachineInvocationFrame.lean"],
     module_system = True,
-    deps = [
+    private_deps = [
         ":corejs_machine_continuation_frame",
-        ":corejs_machine_conversation_frame",
         ":corejs_machine_frame_rules",
+    ],
+    deps = [
+        ":corejs_machine_activation_frame",
+        ":corejs_machine_conversation_frame",
+        ":corejs_machine_run_frame",
     ],
 )
 
@@ -5716,6 +5736,7 @@ lean_library(
     name = "corejs_machine_continuation_frame",
     srcs = ["EsmSplit/CoreJS/Machine/Frame/MachineContinuationFrame.lean"],
     module_system = True,
+    private_deps = [":corejs_request_property"],
     deps = [
         ":corejs_invocation_frame",
         ":corejs_machine_activation_frame",

@@ -1,11 +1,13 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefixFrame
-public import EsmSplit.CoreJS.IteratorFrame
-public import EsmSplit.CoreJS.OperatorFrame
-public import EsmSplit.CoreJS.Request.Allocation
+import EsmSplit.CoreJS.IteratorFrame
+import EsmSplit.CoreJS.OperatorFrame
+import EsmSplit.CoreJS.Request.Allocation
+import EsmSplit.CoreJS.Request.Property
 public import EsmSplit.CoreJS.Request.Call
 public import EsmSplit.CoreJS.Runtime.AsyncOps
+public import EsmSplit.CoreJS.BindingFrame
 
 @[expose] public section
 

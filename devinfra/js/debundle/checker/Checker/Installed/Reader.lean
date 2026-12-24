@@ -6,6 +6,7 @@ public import Checker.Machine.Projection
 public import Checker.PublicIdentity
 public import EsmSplit.CoreJS.Machine.CheckedJob
 import EsmSplit.CoreJS.Machine.MachineCall
+public import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
 

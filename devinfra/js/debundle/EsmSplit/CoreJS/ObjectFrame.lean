@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.Machine.Machine
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Runtime.ClassOps
+import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 

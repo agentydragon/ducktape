@@ -1,8 +1,11 @@
 module
 
-public import Checker.Machine.Sites
-public import EsmSplit.CoreJS.Machine.MachineCallIsolation
+import Checker.Machine.Sites
+import EsmSplit.CoreJS.Machine.MachineCallIsolation
 public import EsmSplit.CoreJS.Modules.LinkWorld
+public import EsmSplit.CoreJS.CallIsolation
+public import EsmSplit.CoreJS.Footprint.RegionFrame
+public import EsmSplit.CoreJS.Machine.Machine
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section
