@@ -45,7 +45,7 @@ from agentplane.app.testing.thread_browser import (
     viewport,
 )
 from agentplane.app.testing.thread_browser_backends import review_view, sandbox, service_history_db_url
-from agentplane.history_service.testing.electric_service import BrowserPostgres, browser_postgres_server
+from agentplane.history_service.testing.browser_postgres import BrowserPostgres, browser_postgres_server
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
@@ -62,7 +62,7 @@ history_service = history_service_fixture(isolate_writer_namespace=True)
 
 @pytest.fixture(scope="session")
 def postgres_admin_url(thread_browser_postgres: BrowserPostgres) -> str:
-    """Use the shard's logical-WAL PostgreSQL for the separate app and Dispatcher databases."""
+    """Use the shard's PostgreSQL for the separate app and Dispatcher databases."""
     return thread_browser_postgres.admin_url
 
 

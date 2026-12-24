@@ -10,7 +10,6 @@ from agentplane.history_service.testing.protojson import (
     thread_entity_state_bytes,
     thread_entity_variant,
 )
-from agentplane.proto import command_pb2
 
 _UINT64_MAX = (1 << 64) - 1
 _REFERENCE = {
@@ -70,30 +69,6 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
     assert entity.revision_cursor == _UINT64_MAX - 2
     assert MessageToDict(thread_entity_variant(entity)) == state
     assert thread_entity_state_bytes(entity) == record["state"]
-
-
-def test_electric_bytea() -> None:
-    record = {
-        "thread_id": "session",
-        "projection_epoch": "epoch",
-        "entity_kind": "command",
-        "entity_id": "command",
-        "entity_index": "0",
-        "cursor": "1",
-        "revision_cursor": "1",
-        "state": "\\x"
-        + history_service_pb2.ThreadCommand(
-            operation=command_pb2.OPERATION_INTERRUPT_TURN, outcome=history_service_pb2.THREAD_COMMAND_OUTCOME_PENDING
-        )
-        .SerializeToString()
-        .hex(),
-    }
-
-    entity = thread_entity_from_record(record)
-
-    assert entity.WhichOneof("entity") == "command"
-    assert entity.command.operation == command_pb2.OPERATION_INTERRUPT_TURN
-    assert entity.command.outcome == history_service_pb2.THREAD_COMMAND_OUTCOME_PENDING
 
 
 if __name__ == "__main__":

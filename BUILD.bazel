@@ -78,7 +78,6 @@
 # gazelle:resolve py third_party.containers.cdviz_collector //third_party/containers:cdviz_collector
 # gazelle:resolve py third_party.containers.cdviz_db_migration //third_party/containers:cdviz_db_migration
 # gazelle:resolve py third_party.containers.debian_slim //third_party/containers:debian_slim
-# gazelle:resolve py third_party.containers.electric_1_8_1 //third_party/containers:electric_1_8_1
 # gazelle:resolve py third_party.containers.grafana_visual //third_party/containers:grafana_visual
 # gazelle:resolve py third_party.containers.grocy //third_party/containers:grocy
 # gazelle:resolve py third_party.containers.nginx_unprivileged //third_party/containers:nginx_unprivileged

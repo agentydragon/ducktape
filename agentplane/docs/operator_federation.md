@@ -60,8 +60,7 @@ Cookies remain HttpOnly, SameSite=Lax, and Secure with the `__Host-` name on HTT
 session-authenticated requests, including logout, require an **exact** same-origin `Origin` header;
 missing, trailing-slash, and foreign origins fail. Kubernetes-token callers keep their separate
 non-ambient authentication and never enter the operator Action path. Responses are `no-store`,
-except where a route states its own `Cache-Control`: Electric shapes are `private, no-cache`, stored
-but served only after a request the app authorizes. The Go app uses structured JSON `slog` and does
+except where a route states its own `Cache-Control`. The Go app uses structured JSON `slog` and does
 not install HTTP request access logging. MCP callback failure metadata identifies
 `LinkageService.CompleteCallback` without exposing an Action Service URL, callback state, code, or
 provider error details.
@@ -112,7 +111,7 @@ Action federation path uses below.
 cookie today for the same reason a REST call does, and bearer-versus-cookie is a header
 decision Connect, gRPC-Web and REST carry identically — so an RPC transport choice neither
 constrains nor is constrained by this. The transport decision is recorded separately in
-<thread_view_sync.md> § RPC transport and generation.
+<runner_delivery_and_harness_design.md> § API transports and agent workflows.
 
 ## Explicit configuration required before deployment
 

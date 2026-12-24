@@ -52,8 +52,8 @@ here or in the owning service's `testing/`.
   `codex exec-server` executor process, temporary-database `database_url`.
 - [`tls.py`](tls.py): throwaway CAs (`make_ca`), server leaves (`issue_leaf`), workload mTLS leaves with URI + DNS SANs
   (`issue_workload_leaf`, `workload_uri`), SSL contexts.
-- [`electric_role.py`](electric_role.py): `ensure_electric_role`, create the cluster-wide Electric login before
-  migrations.
+- [`electric_role.py`](electric_role.py): `ensure_electric_role`, create the cluster-wide role History's baseline
+  migration grants, before migrations.
 
 ## Go (`agentplane/testing/<pkg>`)
 
@@ -113,8 +113,8 @@ here or in the owning service's `testing/`.
     `service_history_db_url`).
   - [`history.py`](../history_service/testing/history.py): `scripted_history`, write a Session's entries as a runner
     would, read back folded rows.
-  - [`electric_service.py`](../history_service/testing/electric_service.py): real Electric over a history database with
-    the deployment's restricted role.
+  - [`browser_postgres.py`](../history_service/testing/browser_postgres.py): a shard-local PostgreSQL server with a
+    migrated History template, for browser tests.
   - [`session_events.py`](../history_service/testing/session_events.py),
     [`unstored_ranges.py`](../history_service/testing/unstored_ranges.py),
     [`protojson.py`](../history_service/testing/protojson.py): correction-aware event paging, unstored ranges,

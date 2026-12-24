@@ -1,5 +1,4 @@
-// Package streams owns the app's console stream, Connect procedures and the Electric
-// thread-sync relay. It consumes narrow upstream, auth, inventory and console dependencies, and
+// Package streams owns the app's console stream and Connect procedures. It consumes narrow upstream, auth, inventory and console dependencies, and
 // returns browser streams or forwarded HTTP responses. It preserves each facade's route allowlist, method and caller policy, operator
 // logout revocation, request and drain cancellation, and existing SSE and HTTP wire output. The
 // caller registrar supplies authentication; backends keep their own state and authority.
@@ -62,14 +61,11 @@ type Dependencies struct {
 	ThreadsHTTP      Upstream
 	HistoryHTTP      Upstream
 	SamplerHTTP      Upstream
-	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
-	Electric http.Handler
-	Console  *sandboxes.ConsoleConnector
-	Logger   *slog.Logger
+	Console          *sandboxes.ConsoleConnector
+	Logger           *slog.Logger
 }
 
-// RegisterRoutes installs raw upstream facades, the console stream and Electric thread sync through
-// the caller boundary.
+// RegisterRoutes installs raw upstream facades and the console stream through the caller boundary.
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
 	for _, route := range []struct {
@@ -97,9 +93,6 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		}
 	}
 	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
-	if dependencies.Electric != nil {
-		server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(routes.electric), false)
-	}
 }
 
 type streamingRoutes struct {
@@ -156,18 +149,6 @@ func (r *streamingRoutes) callerLifetime(request *http.Request) (context.Context
 	}
 	ctx, cancel := r.requestLifetime(request)
 	return ctx, cancel, nil
-}
-
-// electric relays Electric shape requests, including live long-polls and SSE, under the
-// caller's lifetime.
-func (r *streamingRoutes) electric(w http.ResponseWriter, request *http.Request) {
-	ctx, cancel, err := r.callerLifetime(request)
-	if err != nil {
-		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
-		return
-	}
-	defer cancel()
-	r.deps.Electric.ServeHTTP(w, request.WithContext(ctx))
 }
 
 // These backends admit the app's service SVID; the browser session bounds each stream.

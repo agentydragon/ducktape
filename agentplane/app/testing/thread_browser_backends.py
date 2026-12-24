@@ -7,7 +7,7 @@ from playwright.async_api import Page
 
 from agentplane.app.testing.replication_source import SANDBOX
 from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster, sandbox_cluster
-from agentplane.history_service.testing.electric_service import BrowserPostgres
+from agentplane.history_service.testing.browser_postgres import BrowserPostgres
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from devinfra.testing.output_writer import BoundTestOutputs

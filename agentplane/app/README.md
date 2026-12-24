@@ -11,8 +11,8 @@ Environment, incarnation and boot identity; unavailable evidence never means idl
 EnvironmentDown is shown only when the Dispatcher confirms it. The browser sends archive mutations
 to Dispatcher, which closes admission atomically and leaves the Session closed after unarchive.
 The UI disables archive while it observes unfinished work or unknown activity. It reads archived Session conversation history from the
-History Service, Session membership and materialization from the Dispatcher, and synchronizes
-selected rows and content to the browser through authenticated Electric endpoints. It also presents
+History Service, Session membership and materialization from the Dispatcher, and serves History's
+reads to the browser, which folds the thread view from them. It also presents
 Actions, operator decisions and Connection consent. The staging instance lives in
 `cluster/k8s/agentplane-staging/`.
 
@@ -31,10 +31,7 @@ The API image contains no browser assets. The separate [static frontend](fronten
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
 authentication and streaming requests reach this service directly.
 
-The mounted `app-config` YAML's optional `electric_url` enables the authenticated thread-sync API
-and Electric health probe. Omitting it leaves the other APIs available without Electric; backend
-lifecycle and model-smoke fixtures use this composition. Electric configuration does not control
-static-file serving. `AGENTPLANE_CONFIG_FILE` is the only environment setting that selects the
+`AGENTPLANE_CONFIG_FILE` is the only environment setting that selects the
 static configuration file; database and OIDC credentials are separate Secret inputs. Deploy the image
 and `app-config` together; during a brief image/config mismatch the new binary fails startup until
 both converge.
@@ -61,7 +58,7 @@ Use `BROWSER_ACCESS_CALLER` for authenticated callers or `BROWSER_ACCESS_OPERATO
 an operator session. Omitted or private methods have no browser route. Each upstream uses a native
 gRPC connection with App credentials and a deadline for unary calls. Streams end on client
 disconnect, logout or drain. Actions and Connections receive an exchanged operator bearer.
-Electric shape sync, console SSE, authentication and OAuth callbacks keep their own protocols.
+Console SSE, authentication and OAuth callbacks keep their own protocols.
 
 Deploy the App server and browser bundle together. The old REST and NDJSON paths are gone.
 During a rolling update, an old tab or mismatched replica can return a 404. Refresh open tabs
@@ -99,8 +96,8 @@ The app is a client of each service for its distinct operation. The browser's pu
 use binary Connect under `/upstream/history/`. The app forwards them to
 History over gRPC using its App service SVID. History grants that exact SVID its configured read
 scope, while browser-session authorization stays at the App boundary. These reads do not require an
-app Thread row. The app's Thread metadata and Electric routes have their own checks. History watches and
-Electric live shapes end when the app drains and, for a browser session, when it logs out.
+app Thread row. The app's Thread metadata routes have their own checks. History streams end when the
+app drains and, for a browser session, when it logs out.
 Notifications depends on that backend and Actions, not this app. The app's own state is browser
 sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
 sets; like any state the app holds, these are candidates to move into a dedicated
@@ -131,7 +128,6 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
-- `internal/electricproxy/` checks the projection epoch through History’s `GetSessionSummary` before forwarding authenticated entity and chunk requests to Electric.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   App forwards Connect RPCs over native gRPC with request-bound credentials.
 - `internal/auth/` and `internal/federation/`: PostgreSQL browser sessions, signed OIDC login and operator token
@@ -142,8 +138,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `oidc.py`: session cookie names and the OIDC Secret inputs, for Python test fixtures.
 - `agentplane/controlplane/environments/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
-- `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
-  Chromium, PostgreSQL, History and Electric with the Go API process. k3s tests deploy the packaged Go image.
+- `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser tests use
+  Chromium, PostgreSQL and History with the Go API process. k3s tests deploy the packaged Go image.
 - `frontend/`: React SPA and visual scenarios on the repository's TypeScript toolchain, bundled by Vite.
 
 ## Live views
@@ -317,14 +313,11 @@ lagging folded Thread view. The History Service's fold-commit notices and the ap
 `/#/threads/{id}` combines app-owned Thread metadata from `AppService.GetThreadMetadata` with the
 result of `HistoryService.GetSessionSummary`, using generated protobuf
 TypeScript schemas, and loads the thread's tail independently of runner discovery. The
-browser follows one Electric shape over the thread's rows and one per payload field it shows, each
-pinned by `/threads/{id}/sync/*` to the thread and its projection epoch, and loads its window as
-subset snapshots of them: the latest 30 positions, the page before the oldest row it holds whenever
-the top of what it holds is in view, the view state, pending commands, and the commands this browser sent,
-by ID, so an outcome stays visible however far the thread has moved on. Every later change to a
-held row arrives on the shape's live log, which the browser follows over SSE. Text and tool
-arguments render as far as their references' chunk counts, while reasoning, tool output and
-associated debug frames are read on demand. Local authored intent, unsent drafts and
+browser lists the thread's newest turns, follows its Events from History and folds them into rows;
+it reads the page before the oldest entry it holds whenever the top of what it holds is in view, and
+the commands this browser sent by ID, so an outcome stays visible however far the thread has moved
+on. Text and tool arguments arrive within their byte budgets, while the rest of a long body, tool
+output and associated debug frames are read on demand. Local authored intent, unsent drafts and
 viewport/disclosure state remain separate from the synchronized rows. The Thread history
 coalesces consecutive setup observations into one disclosure: its summary shows the latest
 bounded stdout/stderr progress lines (carriage-return updates replace the current line), then
@@ -339,18 +332,18 @@ retained items are labelled incomplete rather than actively streaming. Environme
 owns Runtime attachment; loading a thread never rebuilds its history.
 
 `browser/test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
-processes, PostgreSQL and Electric through a real HTTP/2 ingress. Only the runner source,
+processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.
 
 Coverage includes older-item streaming, selective bodies/debug, archived threads,
 reload/offline/reconnect, admission responses ahead of projection, lost HTTP replies, exact
 same-ID retries, and failed/noop outcomes after history eviction and explicit dismissal.
-Fault injection holds actual Electric responses while ingestion continues. A suffix the fold
+Fault injection holds History's streams while ingestion continues. A suffix the fold
 cannot apply preserves verified history, reports the verified cursor, and disables controls.
 Scrolling checks cover live growth, reader anchors, desktop/phone layouts, and returning to the
-bottom before a queued scroll event. The remaining server-memory, off-window traffic and Electric
-availability gates are listed in [the acceptance record](../debug/conversation_acceptance.md).
+bottom before a queued scroll event. The remaining server-memory and open-cost gates are listed in
+[the acceptance record](../debug/conversation_acceptance.md).
 
 Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavailable: 0`,
 `maxSurge: 1`) and a PodDisruptionBudget of one available; testing stays at one replica.
@@ -481,8 +474,8 @@ state comes from Dispatcher. History-only metadata cannot add a Session to the l
 and pagination apply to Dispatcher members; the open Session stays pinned outside the visible page.
 A missing History summary yields a row showing Dispatcher materialization, with no invented
 running/idle state. App metadata watch frames reload metadata; summary frames and inventory
-upserts reselect the window. There is no list polling loop. History content continues through
-its existing Electric shapes. The App metadata list and watch expose only App-held titles, keyed by
+upserts reselect the window. There is no list polling loop. Thread content comes from each thread's
+own History reads. The App metadata list and watch expose only App-held titles, keyed by
 Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
 summary updates from `HistoryService.WatchSessionSummaries` over Connect.
@@ -564,7 +557,7 @@ Kubernetes restarts the replica.
 
 ```text
 browser (OIDC session)
-   |  Connect + Electric sync + console SSE, through the cluster gateway
+   |  Connect + console SSE, through the cluster gateway
 integration app
    |-- EnvironmentService: inventory, management, GetRuntimeDiagnostics --> Environments
    |-- gRPC Dispatcher --> Session Dispatcher -- privileged Runtime proxy --> Environments

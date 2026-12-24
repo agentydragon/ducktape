@@ -31,23 +31,15 @@ go_library(
 )
 
 py_library(
-    name = "electric_service",
-    srcs = ["electric_service.py"],
+    name = "browser_postgres",
+    srcs = ["browser_postgres.py"],
     deps = [
         ":go_service",
         "//agentplane/testing:electric_role",
-        "//devinfra/oci",
-        "//testing:container_logs",
         "//testing:postgres",
-        "//testing:ryuk",
-        "//third_party/containers:electric_1_8_1",
-        "//third_party/containers:postgres_18",
-        "//util:db_url",
-        "@pypi//httpx",
+        "//testing:postgres_fixtures",
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
-        "@pypi//tenacity",
-        "@pypi//testcontainers",
     ],
 )
 
@@ -119,7 +111,6 @@ py_test(
         ":protojson",
         "//:conftest",
         "//agentplane/history_service/api/history:history_service_pb2",
-        "//agentplane/proto:command_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

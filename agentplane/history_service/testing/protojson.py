@@ -11,7 +11,7 @@ from agentplane.history_service.api.history import history_service_pb2
 
 
 def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_service_pb2.ThreadEntity:
-    """Parse one stored row or Electric row into its generated, typed entity message."""
+    """Parse one stored row into its generated, typed entity message."""
 
     def get(name: str) -> Any:
         return record[name] if isinstance(record, Mapping) else getattr(record, name)
@@ -20,8 +20,6 @@ def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_ser
     if entity_kind not in ("item", "command", "lifecycle", "confirmed_input", "view_state"):
         raise ValueError(f"unknown stored ThreadEntity kind {entity_kind!r}")
     state = get("state")
-    if isinstance(state, str) and state.startswith("\\x"):
-        state = bytes.fromhex(state[2:])
     if not isinstance(state, bytes):
         raise ValueError("expected binary entity state")
     entity = history_service_pb2.ThreadEntity(

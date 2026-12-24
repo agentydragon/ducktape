@@ -340,7 +340,7 @@ py_library(
     deps = [
         ":replication_source",
         "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
-        "//agentplane/history_service/testing:electric_service",
+        "//agentplane/history_service/testing:browser_postgres",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//devinfra/testing:output_writer",

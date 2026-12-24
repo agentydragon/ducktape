@@ -552,30 +552,6 @@ service asks `SubjectAccessReview`, which belongs to the sender-grant and agent-
 Keeping the option open costs one column: when the Action Service's schema is rewritten, give
 request rows a per-table transactional version, so a `resourceVersion` watch can be layered later.
 
-## Availability
-
-### `ELECTRIC_MULTI_ACTIVE_HA` — more than one useful Electric replica
-
-Optional and unscheduled; revisit if the operator withdraws the
-[single-replica exception](../docs/electric_single_replica.md) (2026-10-30 PDT). The promising
-topology gives each active instance its own replication slot/stream identity and shape store
-([separate-storage guide](https://electric.ax/docs/sync/guides/upgrading#separate-storage-ephemeral)).
-Before a manifest change, design and accept:
-
-1. Stable instance identity and slot lifecycle: each stream adds a publication and a WAL-retaining
-   slot. Confirm temporary-slot or explicit cleanup in the pinned image, and fit both slots under
-   the [Postgres WAL cap](../../cluster/cdk8s/agentplane/database.py).
-2. Routing every request for one thread's shapes to the same instance across App replicas and
-   connections, with failover and rebalance through the authenticated proxy.
-3. Different stores have different shape handles, so a route change or Pod replacement can return
-   409: verify refetch, subset and live continuation and 503 retry through the real App proxy, and
-   that an old handle is never taken as valid on another instance.
-4. A rolling replacement and a replica failure with two active instances, live shape reads and
-   slot/WAL observations; readiness reflects the topology, and a stopped instance releases or
-   retires its replication resources.
-
-Storage class, routing algorithm, slot cleanup policy and an image upgrade are all unselected.
-
 ## Broader verification inventory
 
 **Trigger: an uncovered event/access path is being enabled or an actual incident shows a gap.**

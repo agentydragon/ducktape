@@ -7,12 +7,12 @@ preference and should be argued as one. The deployed design, and where it falls 
 
 ## Constraints — not traded away
 
-| ID  | Constraint                                                                                                                          | Source                                             |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| C1  | The thread fold is **materialized in Postgres**. Implementations differ in how a browser learns about it, not in whether it exists. | Owner, 2026-09-22                                  |
-| C2  | Every read is **authorized by the app**, and no browser reaches a sync engine directly.                                             | `electric.py`; the proxy exists for this           |
-| C3  | Deployed state is **disposable** — a schema or epoch change resets staging rather than migrating.                                   | <../AGENTS.md> § Deployed state is disposable      |
-| C4  | The runner event log is the source of truth; the fold is derived and rebuildable under a new `projection_epoch`.                    | [Thread view synchronization](thread_view_sync.md) |
+| ID  | Constraint                                                                                               | Source                                             |
+| --- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| C1  | The thread view is a **fold of History's normalized Events**, and the browser does the folding.          | Owner, 2026-12-23: chose the frontend fold         |
+| C2  | Every read is **authorized by the app**, and no browser reaches History directly.                        | The App's `history` caller facade                  |
+| C3  | Deployed state is **disposable** — a schema or epoch change resets staging rather than migrating.        | <../AGENTS.md> § Deployed state is disposable      |
+| C4  | The runner event log is the source of truth; the fold is derived, and a changed fold rereads the Events. | [Thread view synchronization](thread_view_sync.md) |
 
 **C2 is about auth, not about who picks the window.** A client asking for rows 50–150 of a thread it
 may read asks for nothing it is not entitled to. What C2 forbids is a bound reaching outside the
@@ -21,25 +21,16 @@ app.
 
 ## Product behaviour
 
-| ID  | Requirement                                                                                                                                                                                | Source                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| P1  | Opening a thread shows its **tail** quickly — not its history.                                                                                                                             | Product decision, 2026-09-22                                            |
-| P2  | New items and revisions appear **live**, with no user action.                                                                                                                              | Product behaviour                                                       |
-| P3  | An existing item can change **anywhere in history**, not only at the tail.                                                                                                                 | [Thread view synchronization](thread_view_sync.md)                      |
-| P4  | A reader can scroll back **arbitrarily far**, incrementally, with bounded work per step.                                                                                                   | Product behaviour                                                       |
-| P5  | The reader's **place survives every sync event**: no DOM teardown, no scroll jump, nothing already shown withdrawn.                                                                        | Owner, 2026-09-22                                                       |
-| P6  | A **transient disconnect** keeps what is on screen and resumes without refetching it.                                                                                                      | Owner, 2026-09-22                                                       |
-| P7  | A **stale-epoch read is refused, never served.** A rebuild may cost the reader a full reload.                                                                                              | [Reconnect behavior](thread_view_sync.md#reconnect); `test_thread_sync` |
-| P8  | **The client chooses its content selection** — text, reasoning, tool arguments, output — and that choice composes with streaming. Selecting nothing still returns metadata and references. | [§ Queries](thread_view_sync.md#queries)                                |
-| P9  | Pending and optimistic commands reconcile after a lost reply.                                                                                                                              | Product behaviour                                                       |
-
-**P7 is cheap.** The epoch exists for forward compatibility, not for a runtime event: nothing at
-runtime mints one. `FoldEpoch` (`history_service/internal/projection/runner.go`) is stamped when a
-thread's fold is first created, and a later batch under a different constant raises rather than
-refolding. Only a deploy that changes the fold's output shape changes it, and under C3 the answer is
-to reset the data rather than swap it under a reader. So P7 requires only the refusal — a `410`
-instead of rows from the new epoch, which is what stops mixed-shape rows being served. A seamless
-swap that keeps a draft is nicer than required, and an implementation need not build one.
+| ID  | Requirement                                                                                                                                                                                | Source                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| P1  | Opening a thread shows its **tail** quickly — not its history.                                                                                                                             | Product decision, 2026-09-22                       |
+| P2  | New items and revisions appear **live**, with no user action.                                                                                                                              | Product behaviour                                  |
+| P3  | An existing item can change **anywhere in history**, not only at the tail.                                                                                                                 | [Thread view synchronization](thread_view_sync.md) |
+| P4  | A reader can scroll back **arbitrarily far**, incrementally, with bounded work per step.                                                                                                   | Product behaviour                                  |
+| P5  | The reader's **place survives every sync event**: no DOM teardown, no scroll jump, nothing already shown withdrawn.                                                                        | Owner, 2026-09-22                                  |
+| P6  | A **transient disconnect** keeps what is on screen and resumes without refetching it.                                                                                                      | Owner, 2026-09-22                                  |
+| P8  | **The client chooses its content selection** — text, reasoning, tool arguments, output — and that choice composes with streaming. Selecting nothing still returns metadata and references. | [§ Reads](thread_view_sync.md#reads)               |
+| P9  | Pending and optimistic commands reconcile after a lost reply.                                                                                                                              | Product behaviour                                  |
 
 **P8 is not an optimisation to bake into the protocol.** "Reasoning is lazy, text is eager" is the
 client's choice to make, per reader.
@@ -55,7 +46,7 @@ for the current sync implementation.
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | S1  | A body never renders content its **own reference does not name** — no showing a later revision's bytes under an older revision's metadata. | `sessions/history_sync/window.test.ts`: a cut body's rest is read at its own Event's cursor |
 | S2  | Rows render in **thread order** whatever order they arrive in.                                                                             | P2, P4                                                                                      |
-| S3  | A reader can distinguish **"caught up"** from "still arriving", per whatever unit it subscribes in.                                        | The `view_state` catch-up gate                                                              |
+| S3  | A reader can distinguish **"caught up"** from "still arriving", per whatever unit it subscribes in.                                        | `FollowSession`'s `caught_up` frame                                                         |
 | S4  | A revision to a row the reader **currently holds** always reaches it. No silent staleness.                                                 | P2, P3                                                                                      |
 
 **S4 forbids the tail-only assumption.** Threads are usually edited near their tail. That is an
@@ -87,12 +78,12 @@ sent every _n_ seconds whether or not anything changed: an idle reader makes no 
 
 ## Operability
 
-| ID  | Requirement                                                                                               | Source                             |
-| --- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| O1  | Per-reader server state is **bounded**, and preferably **shared** between readers of one thread.          | `ELECTRIC_MAX_SHAPES`, our setting |
-| O2  | The sync tier scales **horizontally**; staging runs two app replicas.                                     | <../app/README.md>                 |
-| O3  | **Debuggable**: what a client is subscribed to, and why it received a given row, is answerable from logs. | Owner, 2026-09-22                  |
-| O4  | **Few moving parts.** A design that needs a new engine owes an argument that the problem needs one.       | Owner, 2026-09-22                  |
+| ID  | Requirement                                                                                               | Source                                            |
+| --- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| O1  | Per-reader server state is **bounded**, and preferably **shared** between readers of one thread.          | [Server memory](thread_view_sync.md#requirements) |
+| O2  | The sync tier scales **horizontally**; staging runs two app replicas.                                     | <../app/README.md>                                |
+| O3  | **Debuggable**: what a client is subscribed to, and why it received a given row, is answerable from logs. | Owner, 2026-09-22                                 |
+| O4  | **Few moving parts.** A design that needs a new engine owes an argument that the problem needs one.       | Owner, 2026-09-22                                 |
 
 ## Desires
 
@@ -104,8 +95,7 @@ worth more.
   holds rows 100–200 at revision 9932 and the reader scrolls up to 50–150: it fetches 50–99, learns
   of any change to 100–150 since revision 9932, and drops 151–200. It must not receive 100–150 again.
   Subscription count is free; re-transfer is the cost. A viewport that is one changing predicate
-  re-sends its overlap; non-overlapping partitions, a client that states what it holds, and subset
-  reads inside a shape whose predicate never moves do not. A reader that drops a page and scrolls
+  re-sends its overlap; non-overlapping partitions and a client that states what it holds do not. A reader that drops a page and scrolls
   back to it re-downloads it — that is the cost of bounding held pages (D6), not a D1 violation.
 - **D2 — no seam between windowed and on-demand content.** Whether a body streams or is fetched is
   one mechanism with a parameter, not two code paths that behave differently.
@@ -124,12 +114,8 @@ worth more.
   Revisit if observed resource pressure justifies the added eviction and revisit complexity. Owner,
   2026-09-28.
 
-**D4 is mostly given by the storage.** A body is insert-only chunks: each ingestion batch that
-appends to it writes one chunk row holding only that batch's text (`history_service/internal/projection/payloads.go`).
-A design that syncs chunk rows transfers the delta, at batch rather than token granularity. What
-fails D4 is re-sending a body whole on each change. Two costs ride on each append regardless: the
-entity row whose reference moved, and a replacement, which starts a new generation and so is a new
-body.
+**D4 is given by the Events.** A delta entry carries only the text it appends, and a reader that
+holds a body reads on from its offset. What fails D4 is re-sending a body whole on each change.
 
 **D5 is safe because the fold is derived (C4):** an intermediate revision's body can always be
 rebuilt from the event log, so compaction deletes nothing unrecoverable.

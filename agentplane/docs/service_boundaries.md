@@ -67,7 +67,7 @@ browser adapters over generated stubs. Each adapter preserves deadlines, cancell
 status and the backend's authorization, with no automatic mutation retries. See the
 [gRPC implementation pattern](grpc_services.md#httpjson-facades).
 
-OAuth endpoints and callbacks, webhooks, MCP, Electric shapes, model APIs and telemetry protocols
+OAuth endpoints and callbacks, webhooks, MCP, model APIs and telemetry protocols
 remain HTTP at their owning components. They are protocol endpoints, not alternate RPC transports.
 
 ## Ownership
@@ -100,11 +100,12 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 
 - **One durable event log outside the runner:** the History Service's, written only through its ingress.
   The Dispatcher's command records are receipts of admission and delivery, not a second log.
-- **One Thread projection:** the History Service fold. No other service derives Thread state from Session
-  events, Electric serves only that fold, and the `app` database holds no raw Events or fold tables. Any fold
-  table can be dropped and rebuilt from the raw log.
-- **One role per service, and a schema or database of its own.** No service reads another's tables;
-  Electric's logical replication of the history fold is the one exception. **Deviation:** services that
+- **One Thread fold per side:** the browser folds the thread view from History's Events, and History's own
+  fold writes the rows Session summaries come from. No other service derives Thread state from Session
+  events, and the `app` database holds no raw Events or fold tables. Any fold table can be dropped and
+  rebuilt from the raw log.
+- **One role per service, and a schema or database of its own.** No service reads another's tables.
+  **Deviation:** services that
   need foreign keys or multi-record transactions across their records may share one database, each in its
   own schema with its own role; the owner of a referenced table grants only `REFERENCES` on the key (decision
   and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing

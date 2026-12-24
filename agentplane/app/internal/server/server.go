@@ -5,8 +5,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/google/uuid"
-
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
 )
@@ -14,7 +12,7 @@ import (
 // httpServer owns the standard-library router and the readiness drain gate. A single mux keeps
 // auth and health routes on one listener.
 type httpServer struct {
-	mux            *uuidMux
+	mux            *http.ServeMux
 	authentication *auth.Auth
 	drain          atomic.Bool
 	drainDone      chan struct{}
@@ -22,7 +20,7 @@ type httpServer struct {
 }
 
 func newHTTPServer(authentication *auth.Auth) *httpServer {
-	mux := &uuidMux{ServeMux: http.NewServeMux()}
+	mux := http.NewServeMux()
 	server := &httpServer{mux: mux, authentication: authentication, drainDone: make(chan struct{})}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -35,36 +33,9 @@ func newHTTPServer(authentication *auth.Auth) *httpServer {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	if authentication != nil {
-		authentication.RegisterRoutes(mux.ServeMux)
+		authentication.RegisterRoutes(mux)
 	}
 	return server
-}
-
-// ServeMux wildcards have no type constraints. Apply the UUID route constraint before auth, so a
-// non-UUID thread or session ID matches no route.
-type uuidMux struct{ *http.ServeMux }
-
-// isUUIDPathSegment accepts only the hyphenated 36-character form, in either case; uuid.Parse
-// alone also accepts the braced, `urn:uuid:` and unhyphenated forms.
-func isUUIDPathSegment(value string) bool {
-	_, err := uuid.Parse(value)
-	return err == nil && len(value) == 36
-}
-
-func (m *uuidMux) Handle(pattern string, handler http.Handler) {
-	m.ServeMux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range []string{"thread_id", "session_id"} {
-			if value := r.PathValue(name); value != "" && !isUUIDPathSegment(value) {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		handler.ServeHTTP(w, r)
-	}))
-}
-
-func (m *uuidMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-	m.Handle(pattern, http.HandlerFunc(handler))
 }
 
 // RegisterRawRoute mounts an endpoint on the app's mux. Caller routes use the app's OIDC

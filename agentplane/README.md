@@ -92,8 +92,8 @@ worker launches and guide use across Sessions.
   cluster (sandboxes running as the calling ServiceAccount; Kubernetes reach from inside one).
 - [Thread, runner, and harness layering](docs/thread_layering.md): command/Event architecture,
   Thread identity continuity, native recovery, optional app-first acceptance.
-- [Thread view synchronization](docs/thread_view_sync.md): conversation model, sync-engine
-  integration, on-demand Raw, history/catch-up, frontend state (distinct from the raw-replay API).
+- [Thread view synchronization](docs/thread_view_sync.md): conversation model, History's view reads,
+  the browser's window, fold and cache, on-demand Raw.
 - [Executor liveness](docs/executor_liveness.md), [operator federation](docs/operator_federation.md),
   [workload authentication](docs/workload_authentication.md), [launch presets](docs/launch_presets.md),
   [action policies](docs/action_policies.md); the rest under [`docs/`](docs/).

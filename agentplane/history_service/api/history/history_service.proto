@@ -671,8 +671,8 @@ message ThreadCommand {
   ThreadPayloadReference input_ref = 6;
 }
 
-// The canonical typed contract for the rows that History folds and readers synchronize through
-// Electric. EntityKey names a row by its entity kind and ID.
+// The canonical typed contract for the rows that History's fold and the browser's fold produce.
+// EntityKey names a row by its entity kind and ID.
 message ThreadEntity {
   string session_id = 1;
   string projection_epoch = 2;

@@ -146,9 +146,8 @@ declared inputs; keep clock, randomness and ambient process environment out of f
 Bazel's action cache remains sound. `rendered_fixture.fill` supplies the runtime TLS material, model
 endpoint and operator token key.
 
-The stack's tests drive the app's generated facades and History reads, and omit Electric and the
-browser frontend. Tests of the frontend sync protocol run Electric separately. The database bootstrap still creates the `electric`
-role required by the existing migrations; it does not start an Electric process.
+The stack's tests drive the app's generated facades and History reads, and omit the browser frontend.
+The database bootstrap still creates the `electric` role that History's baseline migration grants.
 
 k3s runs its bundled kube-proxy, so the fixture's Services are ordinary ClusterIP Services and Pods
 use cluster DNS and the `kubernetes` Service.

@@ -1,4 +1,4 @@
-"""TLS/HTTP2 browser ingress for concurrent Electric shape requests in acceptance tests."""
+"""TLS/HTTP2 browser ingress for concurrent History streams in acceptance tests."""
 
 import asyncio
 import ssl

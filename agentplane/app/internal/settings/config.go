@@ -73,11 +73,6 @@ func (c Config) validate() error {
 			return err
 		}
 	}
-	if s.ElectricUrl != nil {
-		if err := validateHTTPURL("electric_url", s.GetElectricUrl()); err != nil {
-			return err
-		}
-	}
 	if exchange := federation.GetExchange(); exchange != nil {
 		if err := validateHTTPSOrLoopbackURL("action_federation.exchange.token_endpoint", exchange.GetTokenEndpoint()); err != nil {
 			return err
