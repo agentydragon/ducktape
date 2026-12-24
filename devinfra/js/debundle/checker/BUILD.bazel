@@ -4463,6 +4463,7 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.HostRotation.firstArgument",
         "Debundle.Checker.HostRotation.PeerRoots.extend?",
+        "Debundle.Checker.HostRotation.PeerRoots.resume",
         "Debundle.Checker.HostRotation.PeerRoots.check?",
         "Debundle.Checker.HostRotation.localWindow?",
         "Debundle.Checker.HostRotation.peerIndex_eq",

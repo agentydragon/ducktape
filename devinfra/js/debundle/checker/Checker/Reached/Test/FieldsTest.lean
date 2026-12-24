@@ -214,6 +214,10 @@ private def peerRoots : IO Unit := do
   unless (roots.check? state visible).isSome do
     throw (IO.userError "rejected a closed cell beyond the heap bounds")
   let assigned := state.assign cell (.obj object)
+  if (roots.resume assigned visible []).check.get.isSome then
+    throw (IO.userError "accepted the stale cell envelope after assignment")
+  unless (roots.propose assigned).check.get.isSome do
+    throw (IO.userError "fresh traversal missed the new cell target")
   let handed := {state with world := {state.world with handed := #[object]}}
   for (source,s) in [("cell",assigned), ("host handoff",handed)] do
     if (roots.check? s visible).isSome then
@@ -227,18 +231,19 @@ private def peerRoots : IO Unit := do
   if (roots.extend? [(0,.expr pause,env)]).isSome then
     throw (IO.userError "extended roots through an await that retains its environment")
 
-/-- Carry an allocation frame through a regular expression and back to
-an allocation. Both rules must still protect the hoisted reader's target. -/
+/-- Grow the delayed word at a fixed checkpoint, then independently
+carry the original frame through a regular expression and another allocation. -/
 private def allocationFrame : IO Unit := do
-  let source := "function read() { return target; } report(read); " ++
-    "var a = 1; var pattern = /a/g; var b = 2; var target = 3; report(a);"
+  let source := "function read() { return target; } function watch() { return late; } " ++
+    "report(read); var a = 1; var pattern = /a/g; var b = 2; var target = 3; " ++
+    "report(a); report(watch); var late = 4;"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
-  let [call,a,pattern,b,target,later] := OrderedMachine.active pair.before
+  let [call,a,pattern,b,target,later,watch,late] := OrderedMachine.active pair.before
     | throw (IO.userError "unexpected allocation window")
   let some ⟨first,frame⟩ := HostRotation.allocation? [] pair.before.ready [call] a
     | throw (IO.userError "missing allocation frame")
@@ -248,7 +253,15 @@ private def allocationFrame : IO Unit := do
     throw (IO.userError "independent initialization broke the frame")
   if (roots.check? first.next (frame.visible.erase (target.id+1))).isSome then
     throw (IO.userError "accepted an envelope missing the hoisted reader's target")
-  let some more := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let some (more,added) := roots.extend? [later] | throw (IO.userError "could not extend the capture index")
+  let some (both,new) := more.extend? [watch] | throw (IO.userError "missing the second reader")
+  let plan := both.resume first.next frame.visible (new ++ added)
+  unless plan.check.get.isSome && plan.visible.contains (late.id+1) && !plan.visible.contains (b.id+1) do
+    throw (IO.userError "resuming the traversal lost a capture or exposed an unrelated binding")
+  if (both.resume first.next frame.visible new).check.get.isSome then
+    throw (IO.userError "accepted a traversal that skipped a delayed call")
+  if (both.resume first.next (plan.visible.erase (late.id+1)) []).check.get.isSome then
+    throw (IO.userError "trusted an incomplete traversal of the new reader")
   let extended := frame.visible.insert (later.id+1)
   if (more.check? first.next extended).isSome then
     throw (IO.userError "ignored the later call's capture")
@@ -309,6 +322,9 @@ public def main : IO Unit := do
   let after := "var last = 4; console.log(first,second,last);"
   batch (captured ++ "report(shared); " ++ after) [2,3,5] true
   batch (captured ++ "report(last); " ++ after) [2,3,5] false
+  let growing := "function read() { return last; } " ++ captured
+  batch (growing ++ "report(shared); report(0); " ++ after) [3,4,7] true
+  batch (growing ++ "report(read); report(0); " ++ after) [3,4,7] false
   batch "report(0); var first = 2; report(1); var last = 3; console.log(first,last);" [1,3] true
   batch "report(0); var first = 2; report(last); var last = 3; console.log(first,last);" [1,3] false
   let prefixRows := "var first = 2; var second = 3; "

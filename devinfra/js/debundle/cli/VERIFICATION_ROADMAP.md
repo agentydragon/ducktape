@@ -688,8 +688,8 @@ independent and conflicting property reads and `record_rotation_test`
 for host-dependent moves. After changing the proposed private heap, also
 check `reached_peers_test` and the captured reader in `reached_fields_test`:
 a peer calling the reader must still block moving the value it reads.
-For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.check?`,
-`peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?` and
+For host rotation, audit `HostRotation.PeerRoots.extend?`, `PeerRoots.resume`,
+`PeerRoots.check?`, `peerIndex_eq`, `acrossReading?`, `localWindow?`, `planWindow?` and
 `allocation?` in `rotation_observation_axioms_test`.
 Run `record_rotation_test` and `reached_fields_test`. The latter checks
 successive declarations crossing a call that captures a separate binding.
@@ -697,9 +697,16 @@ A second delayed call reading the moved binding must still block the
 move. The `allocationFrame` case also checks that a saved frame retains
 the binding reached through a hoisted reader. It rejects a mask missing
 that indirect target and a mask missing a later call's direct capture,
-then accepts the extended mask. The `peerRoots` case checks a cell past
+then accepts the extended mask. Resume the traversal after two delayed
+calls and check that a newly reached reader exposes its target while an
+independent binding stays private. Omitting a call from the worklist or
+its reader's target from the visited set must fail the check.
+
+The `peerRoots` case checks a cell past
 the end of the heap, an object handed to the host, and refusal to extend
-the index through an `await` that retains its environment.
+the index through an `await` that retains its environment. After assigning
+an object to the cell, the stale mask must fail and a fresh traversal must
+find the object's region.
 Between two scalar declarations,
 `allocationFrame` checks that allocation planning declines a regular
 expression, `localWindow?` accepts it, and the next allocation can use

@@ -83,10 +83,11 @@ private structure Residual (ps : List HostPromise) (s : State World.probe) (xs :
     SameAt (Machine.runUnits (n+2) xs (linkState w d s))
       (Machine.runUnits (n+2) pending (linkState w d next))
 
-/-- Only carry a frame through a step proved local to a region outside it.
-Changing the delayed word or using another rule starts a fresh check. -/
+/-- Only a proved frame survives a state change. Delaying another row
+leaves the state unchanged, so we can keep the traversal as a hint. -/
 private inductive Window (s : State World.probe) (pending : List LinkedUnit) where
   | unchecked
+  | growing (seen : Std.HashSet Nat) (todo : List Nat)
   | reading (frame : PeerFrame s pending)
   | allocation (frame : AllocationFrame s pending)
 
@@ -96,36 +97,51 @@ private structure Cursor where
   roots : Option (PeerRoots pending)
   cache : Window state pending := .unchecked
 
-private def advanceWindow? (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
+private def Cursor.delay {s pending} (roots : Option (PeerRoots pending)) (cache : Window s pending)
+    (row : LinkedUnit) : Cursor :=
+  let extended := roots.bind (·.extend? [row])
+  let next : Window s (pending ++ [row]) := match cache, extended with
+    | .allocation saved, some (_,added) => .growing saved.visible added
+    | .growing seen todo, some (_,added) => .growing seen (added ++ todo)
+    | _, _ => .unchecked
+  ⟨s,pending ++ [row],extended.map Prod.fst,next⟩
+
+/-- A missed move leaves the checkpoint unchanged. Return any traversal
+the declaration attempted, even if no plan could use its result. -/
+private def advanceWindow (work : Prepared p q) (ps : List HostPromise) (s : State World.probe)
     (pending : List LinkedUnit) (roots : Option (PeerRoots pending)) (cache : Window s pending) (row : LinkedUnit) :
-    Option ((h : Across ps s pending row) × Window h.next pending) := do
+    Except (Window s pending) ((h : Across ps s pending row) × Window h.next pending) := do
   if empty : pending = [] then
-    let b ← completionStep? ps s row
+    let some b := completionStep? ps s row | throw cache
     return ⟨⟨b.threshold,b.next,b.run,by
       intro w hw d n enough
       rw [empty,List.nil_append,cons _ row,M.bind_apply,b.run w hw d n enough]
       exact .refl _⟩,.unchecked⟩
   let scopes := Thunk.mk fun _ => roots
   let declaration := Thunk.mk fun _ => declaration? work ps s row
-  -- Without roots or a saved frame, no window can use the declaration.
-  -- Leave the independent single-call rules in commute? available.
-  if (row.stmt matches .decl ..) && (roots.isSome || !(cache matches .unchecked)) then
-    let proposal := Thunk.mk fun _ => match cache with
-      | .allocation saved => some saved.proposal
-      | _ => roots.map (·.propose s)
+  let mut onMiss := cache
+  -- A failed extension clears both the index and the frame. Keep the
+  -- declaration lazy in that case and still try the single-call rules.
+  if let (.decl _ _ init, some index) := (row.stmt, roots) then
     if !(cache matches .allocation _) then
       let frame := Thunk.mk fun _ => match cache with
         | .reading kept => some ⟨kept⟩
-        | _ => roots.bind (peerFrame? s pending)
+        | _ => peerFrame? s pending index
       if let some ⟨h,kept⟩ := acrossReading? ps pending s row frame then
         return ⟨h,.reading kept⟩
-    if let some ⟨h,next⟩ := allocation? ps s pending row proposal then
-      return ⟨h.across,.allocation next⟩
-    if let some init := declaration.get then
-      if let some plan := proposal.get then
-        if let some ⟨h,next⟩ := localWindow? init plan then
+    if allocationCandidate init || declaration.get.isSome then
+      let plan := match cache with
+        | .allocation saved => saved.proposal
+        | .growing seen todo => index.resume s seen todo
+        | _ => index.propose s
+      if let some ⟨h,next⟩ := allocation? ps s pending row (Thunk.mk fun _ => some plan) then
+        return ⟨h.across,.allocation next⟩
+      if let some decl := declaration.get then
+        if let some ⟨h,next⟩ := localWindow? decl plan then
           return ⟨h,.allocation next⟩
-  let h ← commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
+      onMiss := .growing plan.visible []
+  let some h := commute? work ps s pending row scopes (tryAllocation := false) (declaration := declaration)
+    | throw onMiss
   return ⟨h,.unchecked⟩
 
 /-- A sufficient-bound cursor carries earlier opaque effects verbatim.
@@ -135,11 +151,13 @@ private def observationLaws (held : Std.HashSet Nat) (work : Prepared p q) (ps :
   stop := fun c xs => ⟨0,c.state,c.pending ++ xs,fun _ _ _ _ _ => .refl _⟩
   step := fun ⟨s,pending,roots,cache⟩ row => do
     if pending.isEmpty && (terminal? [row]).isSome then none
-    let step? := if held.contains row.id then none else advanceWindow? work ps s pending roots cache row
-    match step? with
-    | none => return ⟨⟨s,pending ++ [row],roots.bind (·.extend? [row]),.unchecked⟩,fun xs tail => by
+    let result := if held.contains row.id then .error cache else advanceWindow work ps s pending roots cache row
+    match result with
+    | .error prev =>
+      return ⟨Cursor.delay roots prev row,fun xs tail => by
+        change Residual ps s ((pending ++ [row]) ++ xs) at tail
         simpa only [List.append_assoc,List.singleton_append] using tail⟩
-    | some ⟨h,next⟩ =>
+    | .ok ⟨h,next⟩ =>
       return ⟨⟨h.next,pending,roots,next⟩,fun xs tail =>
         ⟨max h.ticks tail.ticks,tail.next,tail.pending,by
           intro w hw d n enough
