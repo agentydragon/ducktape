@@ -1,9 +1,7 @@
 module
 
 public import Checker.Arithmetic.Placement
-public import Checker.Machine.CallRow
 public import Checker.DenseDecision
-public import Checker.ForwardedClosure
 public import Checker.RecordRotation
 public import Checker.Machine.RegExp
 public import Checker.Machine.StringAppendPlacement
@@ -20,8 +18,7 @@ open CoreJS CoreJS.LinkedBehavior
 the state produced by the previous step, regardless of syntax. -/
 private def basic? (nativeSpread : Bool) (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
   MachinePrefix.ordinary? nativeSpread s u <|> MachineStringAppendPlacement.retained? s u <|>
-    ArithmeticPlacement.row? s u <|> DenseDecision.record? s u <|>
-    ForwardedClosure.step? s u <|> CallRow.check? s u
+    ArithmeticPlacement.row? s u <|> DenseDecision.record? s u
 
 def sequence {s : State World.probe} {id : Nat} {env : Env} {a e : Expr} {v : Val}
     (hit : a.literalValue? = some v) (enters : MachineScope.enters e = true)
