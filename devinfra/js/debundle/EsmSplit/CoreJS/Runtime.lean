@@ -224,6 +224,11 @@ def performPromiseThen (promise : Addr) (reaction : PromiseReaction) : M W Unit 
   | some (.rejected reason) => enqueueJobs [reaction.job .reject reason]
   | none => unknown "PerformPromiseThen requires a modeled Promise"
 
+def requireIteratorObject (message : String) : Val → M W Addr
+  | .obj a => pure a
+  | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
+  | _ => throwErr .type message
+
 def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   let arg (i : Nat) : Val := args.getD i .undef
   match p with
@@ -245,6 +250,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
       pure (.symbol (.wellKnown sym))
     else
       unknown s!"ambient {sym.description} has an unsupported identity"
+  | .iteratorSymbol => pure (.symbol (.wellKnown .iterator))
+  | .iteratorObject => .obj <$> requireIteratorObject "iterator protocol value is not an object" (arg 0)
   | .freshSymbol =>
     match ← readHostRef (.binding "Symbol") with
     | .host IntrinsicName.symbol =>

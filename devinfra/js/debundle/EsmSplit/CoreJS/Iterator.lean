@@ -12,11 +12,6 @@ namespace CoreJS
 
 variable {W : World}
 
-def requireIteratorObject (message : String) : Val → M W Addr
-  | .obj a => pure a
-  | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
-  | _ => throwErr .type message
-
 def readNumericArray (v : Val) : M W (List Float) :=
   readDenseArray (fun | .num n => some n | _ => none) (UInt32.size - 1)
     "expected a dense array of own numeric data properties" v

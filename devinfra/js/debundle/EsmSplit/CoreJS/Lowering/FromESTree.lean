@@ -567,6 +567,53 @@ private def linkedTarget (cx : Lowering) (scope : LinkedExprScope) (lower : ESTr
   | .member m => linkedMemberTarget cx lower m
   | p => throw s!"unsupported linked assignment target {patternType p}"
 
+/-- `[t₀, , t₂] = rhs`, with `none` for a hole
+([ArrayAssignmentPattern](https://tc39.es/ecma262/#sec-runtime-semantics-destructuringassignmentevaluation)).
+Array bindings step the iterator before a target is known. An assignment evaluates each target's reference
+before the step that gives its value, so this writes out the iterator protocol. The step is the right-hand
+side of an ordinary assignment. A throw from a target or its write closes the iterator; a throw from the
+iterator does not. -/
+private def arrayPatternAssignment (targets : List (Option Target)) (rhs : Expr) : Expr :=
+  let source := ":array-assignment-source"
+  let iterator := ":array-assignment-iterator"
+  let next := ":array-assignment-next"
+  let done := ":array-assignment-done"
+  let step := ":array-assignment-step"
+  let takesValue := ":array-assignment-takes-value"
+  let result := ":array-assignment-result"
+  let value := ":array-assignment-value"
+  let close := ":array-assignment-return"
+  let error := ":array-assignment-error"
+  let arrow (params : List Name) (body : List Stmt) := Expr.func (.mk (.fixed "") .arrow false params body)
+  let nothing := Stmt.block []
+  let setDone (b : Bool) := Stmt.expr (.assign (.var done) (.bool b))
+  let onIterator (method : Name) := Expr.prim .callWithReceiver [.var method, .var iterator]
+  let closing (use : Expr → Expr) := Stmt.ite (.var done) nothing <| .block [
+    .decl .const close (.get (.var iterator) (.str "return")),
+    .ite (.logical .or (.binary .strictEq (.var close) .undef) (.binary .strictEq (.var close) .null)) nothing
+      (.expr (use (onIterator close)))]
+  let stepBody := [
+    .ite (.var done) (.ret .undef) nothing,
+    -- The iterator counts as finished while it runs, and stays finished if it throws.
+    setDone true,
+    .decl .const result (.prim .iteratorObject [onIterator next]),
+    .ite (.get (.var result) (.str "done")) (.ret .undef) nothing,
+    .decl .const value (.cond (.var takesValue) (.get (.var result) (.str "value")) .undef),
+    setDone false,
+    .ret (.var value)]
+  let elements := targets.map fun
+    | some target => Stmt.expr (.assign target (.call (.var step) [.bool true]))
+    | none => .expr (.call (.var step) [.bool false])
+  .call (arrow [source] [
+    .decl .const iterator (.prim .iteratorObject [.callMethod (.var source) (.prim .iteratorSymbol []) []]),
+    .decl .const next (.get (.var iterator) (.str "next")),
+    .decl .let_ done (.bool false),
+    .decl .const step (arrow [takesValue] stepBody),
+    .tryCatch (.block elements) (some error)
+      (.block [.tryCatch (closing id) none nothing, .throw (.var error)]),
+    closing fun closed => .prim .iteratorObject [closed],
+    .ret (.var source)]) [rhs]
+
 /-- The operand of `++` or `--`. -/
 private def linkedUpdateTarget (cx : Lowering) (scope : LinkedExprScope)
     (lower : ESTree.Expr → Except LoweringError Expr) : ESTree.Expr → Except LoweringError Target
@@ -879,6 +926,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
           body := body ++ [.expr (.assign target (.get (.var source) (.str key)))]
         body := body ++ [.ret (.var source)]
         return .call (.func (.mk (.fixed "") .arrow false [source] body)) [← lower rhs]
+      if let .array elements := left then
+        let targets ← elements.toList.mapM fun element => element.mapM fun pattern =>
+          (linkedTarget cx scope lower pattern).mapError fun _ => LoweringError.unclassified "unsupported array assignment target"
+        return arrayPatternAssignment targets (← lower rhs)
     if let .member leftMember := left then
       if let some name := privateMember? cx.privates (.member leftMember) then
         let receiver ← lower leftMember.object

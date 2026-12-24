@@ -64,6 +64,12 @@ for (const [name, source, units, flags = []] of [
     [0, 1],
   ],
   [
+    "array assignments that swap, skip a hole and write the array they read",
+    "const seen = (() => { let a = 1, b = 2, c = 3; [a, b] = [b, a]; [, c] = [5]; const live = [1, 2]; [live[1], live[2]] = live; return [a, b, c, live]; })(); const x = 1; export { seen, x };",
+    [0, 1],
+    ["--host-promise", "ecmascript"],
+  ],
+  [
     "one declarator list mixing patterns and a name",
     "const o = { x: 1, y: [2, 3] }; const { x } = o, [p, r] = o.y, s = x + 1; export const seen = [x, p, r, s]; export { x, p, s };",
     [0, 1],
@@ -114,6 +120,32 @@ test("object assignment patterns preserve getter order, RHS identity, and pre-su
     [1, 2, "and"],
     [0, 0, false],
     ["if:a", "if:b", "and:a", "and:b"],
+  ]);
+});
+
+test("a subclass constructor assigns an array pattern to members", () => {
+  const source = `class Cell { constructor() { this.value = 0; } }
+  class Base {}
+  class Renderer extends Base {
+    constructor(ready) {
+      super();
+      this.first = new Cell();
+      this.second = new Cell();
+      this.started = false;
+      ready && ([this.first.value, this.second.value] = this.start(), this.started = true);
+    }
+    start() { return ["one", "two"]; }
+  }
+  export const seen = [new Renderer(true), new Renderer(false)].map((r) => [r.first.value, r.second.value, r.started]);
+  export { Renderer };`;
+  const { entry, out, result } = split(source, [0, 1, 2], ["--equivalence-only"]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  assert.deepEqual(observeModule(entry).exports.seen, [
+    ["one", "two", true],
+    [0, 0, false],
   ]);
 });
 

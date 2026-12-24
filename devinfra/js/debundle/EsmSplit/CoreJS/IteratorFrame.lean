@@ -23,7 +23,7 @@ def IteratorStepSafe (A : HeapNode → Prop) : Option (Val × IteratorCursor) �
 
 private theorem safeUndef {A : HeapNode → Prop} : SafeVal A .undef := by simp [SafeVal, Val.nodes]
 
-private theorem reachFrame_requireIteratorObject {r R cells A} (message : String) (v : Val)
+theorem reachFrame_requireIteratorObject {r R cells A} (message : String) (v : Val)
     (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (requireIteratorObject message v : M W Addr) := by
   cases v <;> simp only [requireIteratorObject] <;>
