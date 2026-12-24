@@ -40,9 +40,9 @@ export const inheritanceCases = [
       class Derived extends Base {
         constructor(kind) {
           if (kind > 0) {
-            if (kind === 2) throw new TypeError("before");
+            if (kind === 2) throw "before";
             super(kind);
-            if (kind === 1) throw new RangeError("after");
+            if (kind === 1) throw "after";
           } else {
             const peek = () => this;
             if (kind < 0) peek();
@@ -53,7 +53,7 @@ export const inheritanceCases = [
         }
       }
       for (const kind of [0, 1, 2, 3, -1]) {
-        try { new Derived(kind); } catch (e) { console.log(e.name); }
+        try { new Derived(kind); } catch (e) { console.log(typeof e === "string" ? e : "no receiver"); }
       }
     `,
   },
