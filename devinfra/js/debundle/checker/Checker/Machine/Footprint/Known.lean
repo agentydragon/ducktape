@@ -156,12 +156,15 @@ def Known.start (ps : List HostPromise) (ready : State World.probe) : Known ps r
     rw [Facts.holds_base] at plain
     rw [view_link, View.fill_closed plain], some ⟨fun _ _ _ _ _ ran => by cases ran; rfl⟩⟩
 
-/-- The state is known exactly, or at least at these points. The host is in
-its first state only where the state is known exactly. -/
+/-- The state is known exactly, or at least at these points. An answer counts
+only where the state is known exactly, so the host is still in its first state.
+The proofs do not need this limit: a promise covers every host state. It keeps
+the checker from relying on a promise that the program may have broken.
+`FootprintTest` protects it. -/
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
   if k.linked.isSome then needs.all (·.promised ps) else needs.all fun p => !p.asks && k.holds p
 
-/-- The answers a promise justifies at this point. -/
+/-- The answers to assume at this point, under the same limit as `covers`. -/
 def Known.answers (k : Known ps ready pre) : Answers := if k.linked.isSome then promised? ps else fun _ => none
 
 /-- Whether results that rely on `needs` depend on the promises. -/

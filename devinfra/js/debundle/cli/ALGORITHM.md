@@ -3706,8 +3706,21 @@ account of what a statement does, and an edit cannot touch the host. So the
 host is still in the state in which initialization starts. A write to
 `Math.min` goes to the host and has no summary. This holds for an alias, a
 computed key, a local function and a callback alike, because the summary
-follows the evaluation, not the syntax. After such a statement no promise
-applies. An opaque statement that leaves the built-in alone has the same cost.
+follows the evaluation, not the syntax. After such a statement `Known` uses no
+promise. An opaque statement that leaves the built-in alone has the same cost.
+
+This limit is a choice; the proofs do not force it. A promise says that the
+host gives the answer in every state throughout initialization, so the theorem
+would also hold without the condition in `Known.covers` and `Known.answers`.
+But it would then rest on a promise that the program may have broken. The
+cases `after a host call` and `read after a` in
+[`FootprintTest`](../checker/Checker/Machine/Test/FootprintTest.lean) protect
+the limit. The CLI controls do not do so alone, because there the write is one
+of the two swapped statements.
+
+A result that used a promise covers only worlds that keep it throughout
+initialization. If the program replaces `Math.min` later, no real run is such a
+world, even if every read came before the write.
 
 The interpreter asks for an answer where the machine reads the host, so an
 alias or a local function that reads `Math.min` needs no rule of its own. Two
