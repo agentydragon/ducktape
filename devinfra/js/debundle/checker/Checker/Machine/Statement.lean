@@ -64,9 +64,9 @@ private def capture? (ps : List HostPromise) (s : State World.probe) :
 private def additional? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :=
   MachineRegExp.row? ps s u <|> capture? ps s u
 
-def step? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+/-- The rules by statement form, for what has no summary. -/
+def form? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
-  if let some b := Footprint.budget? ps s u then return b
   if let some b := row? nativeSpread s u then
     return ⟨false,b.threshold,b.next,fun fuel w _ => b.run fuel w trivial⟩
   if let some b := additional? [] s u then
@@ -74,6 +74,10 @@ def step? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) 
   guard (!ps.isEmpty)
   let b ← additional? ps s u
   return ⟨true,b.threshold,b.next,fun fuel w hw => b.run fuel w (hw rfl)⟩
+
+def step? (nativeSpread : Bool) (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) :=
+  Footprint.budget? ps s u <|> form? nativeSpread ps s u
 
 end Debundle.Checker.Statement
 end

@@ -32,22 +32,35 @@ def Summary.budget (x : Summary s u) (normal : x.exit = .ok .normal) :
     rw [normal, fillAll_same, runAll_link] at run
     exact run⟩
 
-/-- The budget of any statement the interpreter follows to a normal end. The
-flag says whether it needed a promised answer. A throw, a read of an
-uninitialized binding, a getter or setter, a spread and any other use of the
-host give no budget. -/
-def budget? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
-    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) := do
+/-- A summary that completes normally, in every world where the promises it
+uses hold. `used` says whether it needs one. -/
+structure Completes (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) where
+  summary : Summary s u
+  normal : summary.exit = .ok .normal
+  used : Bool
+  answers : ∀ w, Domain ps used w → ∀ d, Answered summary.needs (linkState w d s)
+
+def completes? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) : Option (Completes ps s u) := do
   let x ← summary? (promised? ps) s u
   match normal : x.exit with
   | .ok .normal =>
-    let b := x.budget normal
     if known : (x.needs.all fun | .answer ref value => promised? ps ref == some value | _ => true) = true then
-      return ⟨x.needs.any (·.asks), b.threshold, b.next, fun fuel w hw => b.run fuel w fun d ref value mem =>
+      return ⟨x, normal, x.needs.any (·.asks), fun _ hw _ ref value mem =>
         promised?_stable (by simpa using List.all_eq_true.mp known _ mem)
           (hw (List.any_eq_true.mpr ⟨_, mem, rfl⟩)) _⟩
     else none
   | _ => none
+
+/-- The exact row. This consumes `s`: a caller holding the only reference has
+the store updated in place. -/
+def Completes.budget {ps s u} (x : Completes ps s u) :
+    (used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u :=
+  let b := x.summary.budget x.normal
+  ⟨x.used, b.threshold, b.next, fun fuel w hw => b.run fuel w (x.answers w hw)⟩
+
+def budget? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option ((used : Bool) × MachineDeclaration.BudgetFor (Domain ps used) s u) :=
+  (completes? ps s u).map (·.budget)
 
 /-- The budget of a statement that asks the host nothing. -/
 def hostlessBudget? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) := do

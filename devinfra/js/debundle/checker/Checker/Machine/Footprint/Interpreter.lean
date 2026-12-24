@@ -500,11 +500,11 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
               ((Machine.run n (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult : M w Val)) fun env => do
             let ran ← run? answers n (.stmts env f.body, []) _
             (← ran.then_ fun r _ => blind_flow r).then_ fun r _ => blind_result r
-          return ⟨merge [.object a] body.reads, body.edits, body.outcome, fun w σ t region agree => by
-            have here := agree.object (a := a) (mem_merge.mpr (.inl (by simp)))
+          return ⟨merge body.reads [.object a], body.edits, body.outcome, fun w σ t region agree => by
+            have here := agree.object (a := a) (mem_merge.mpr (.inr (by simp)))
             rw [found] at here
-            obtain ⟨fits, same⟩ := body.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inr mem))
-            refine ⟨fits, fun host => .trans ?_ (same (host.mono fun p mem => mem_merge.mpr (.inr mem)))⟩
+            obtain ⟨fits, same⟩ := body.runs w σ t region (agree.mono fun p mem => mem_merge.mpr (.inl mem))
+            refine ⟨fits, fun host => .trans ?_ (same (host.mono fun p mem => mem_merge.mpr (.inl mem)))⟩
             simp only [ordinary, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at ok
             rw [Machine.call_local (o := fill σ o) here plain code ok.1.1 ok.2 n this args]
             simp only [suspendingLocalCall, ok.1.2, Bool.false_eq_true, ↓reduceIte, ordinaryCallBody]⟩
