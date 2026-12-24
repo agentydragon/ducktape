@@ -19,8 +19,9 @@ Read the newest page with `ReadThread`. Page backward by the oldest position. St
 after the snapshot's last change; resume after the last applied change on EOF. Merge by message ID
 and retain the highest revision. For incremental reads with `after_change`, advance by the last
 returned change, not the head of a partially read log. Pages default to 20 and cap at 100.
-Watchers poll the durable log at the configured interval when caught up, rechecking admission
-and membership each page. The lease bounds idle streams across releases.
+A caught-up watcher waits for a PostgreSQL notification naming its Thread, which each message
+commit and revocation sends, or for a LISTEN reconnect. It then rechecks admission and membership
+and reads the log again. The lease bounds idle streams across releases.
 With `include_thread`, the service also sends a Thread checkpoint after initial catch-up and
 after changes, including revocation without a message. Browser access is operator-only.
 

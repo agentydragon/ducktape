@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
@@ -23,8 +24,10 @@ import (
 
 type Service struct {
 	pb.UnimplementedThreadServiceServer
-	Store                store.Store
-	Timeout, Poll, Lease time.Duration
+	Store store.Store
+	// Changes wakes WatchThread when a commit names its Thread, and on LISTEN reconnects.
+	Changes        *wakeups.Hub
+	Timeout, Lease time.Duration
 }
 
 func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (auth.Methods, error) {
@@ -199,10 +202,14 @@ func (s *Service) EditThreadMessage(ctx context.Context, r *pb.EditThreadMessage
 
 func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStreamingServer[pb.WatchThreadResponse]) error {
 	ctx := stream.Context()
+	// Subscribe before the first read so a commit during it wakes the next one.
+	changed, unsubscribe, err := s.Changes.SubscribeKey(store.ChangesChannel, r.ThreadId)
+	if err != nil {
+		return status.Errorf(codes.Internal, "subscribe to Thread changes: %v", err)
+	}
+	defer unsubscribe()
 	lease := time.NewTimer(s.Lease)
 	defer lease.Stop()
-	poll := time.NewTicker(s.Poll)
-	defer poll.Stop()
 	var checkpoint *pb.Thread
 	cursor := r.AfterChange
 	for {
@@ -238,7 +245,7 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-poll.C:
+		case <-changed:
 		}
 	}
 }

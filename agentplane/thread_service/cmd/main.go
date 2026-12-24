@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
@@ -81,7 +83,12 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	timeout := c.GetRequestTimeout().AsDuration()
 	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
 	server := grpc.NewServer(opts...)
-	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Timeout: timeout, Poll: c.GetWatchPollInterval().AsDuration(), Lease: c.GetWatchLease().AsDuration()})
+	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
+	if err != nil {
+		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
+	}
+	defer changes.Close()
+	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
 	h := health.NewServer()
 	healthpb.RegisterHealthServer(server, h)
 	stopGate := identitycache.GateHealth(ctx, h, ids.WaitCurrent)

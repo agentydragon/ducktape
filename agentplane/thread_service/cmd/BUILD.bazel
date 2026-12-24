@@ -17,6 +17,7 @@ go_library(
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
+        "//agentplane/postgres/wakeups",
         "//agentplane/protosettings",
         "//agentplane/servicecmd",
         "//agentplane/subscriptions/notificationprovider",
