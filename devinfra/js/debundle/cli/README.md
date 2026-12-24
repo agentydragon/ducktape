@@ -964,6 +964,11 @@ moves three tables into one module and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
 index, and regular expression state.
 
+An object literal can name an anonymous function by a computed key, such as
+`{ [key]: () => 1 }`. The model names it from the evaluated key. A class there,
+or an arrow that reads the `super` of a method around the literal, is refused
+([computed keys test](tests/runtime/computed_keys_test.mjs)).
+
 A class declaration and a class expression bound by `const`, `let` or `var`
 move alike: the definition is one unit of the linked schedule. Its heritage,
 computed keys, static fields and static blocks run while that unit runs, so a

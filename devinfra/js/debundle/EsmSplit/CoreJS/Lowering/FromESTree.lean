@@ -330,6 +330,13 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
     ESTreeName.stringLiteral l
   | .privateName _ | .computed _ => throw "expected an identifier"
 
+/-- Whether `n` contains a `super` that belongs to a method around `n`. -/
+private partial def readsEnclosingSuper (n : Node) : Bool :=
+  match n with
+  | .expr .super => true
+  | .expr (.function_ _) | .stmt (.declaration (.function_ _)) => false
+  | _ => n.children.any readsEnclosingSuper
+
 def isAnonymousDefinition : Option ESTree.Expr → Bool
   | some (.arrow _) => true
   | some (.function_ f) => f.id.isNone
@@ -367,7 +374,14 @@ private def linkedObject (lower : DisplayName → ESTree.Expr → Except Lowerin
           props := props.push (.method key (← method (.fixed "") (← methodFunction value)))
           continue
         if isAnonymousDefinition (some value) then
-          throw "unsupported function or class named by a computed key"
+          -- `SetFunctionName` needs the evaluated key, which a method definition also uses. It differs only in
+          -- its home object, which `super` in an arrow would read. A class gets its name before its static
+          -- elements run, so it has no such form.
+          if readsEnclosingSuper (.ofExpr value) then
+            throw "unsupported arrow with `super` named by a computed key"
+          let .func f ← lower (.fixed "") value | throw "unsupported class named by a computed key"
+          props := props.push (.method key f)
+          continue
         props := props.push (.init key (← lower (.fixed "") value))
         continue
       let key ← liftStringError (staticPropertyName p.key)
