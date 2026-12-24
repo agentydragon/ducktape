@@ -1,6 +1,7 @@
 module
 
 public import Checker.Machine.LiteralBudget
+public import Checker.Machine.LiteralObject
 public import Checker.Machine.PathArray
 
 public section
@@ -125,6 +126,19 @@ def field {a : Addr} {e : Expr} {v : Val} {text : JSString} {key : String}
     ite_eq_right (by omega),show n+(rhs.ticks+5+tail.ticks)-(rhs.ticks+5) = n+tail.ticks by omega]
   exact rest n k
 
+private theorem recordStep {w : World} {t u z : State w} {a : Addr} {ps : List PropDef} {ticks : Nat}
+    (hit : alloc { proto := some objectProto, props := [] } t = .ok a u)
+    (read : ∀ n k, Machine.run (n+ticks) (.props env a ps,k) u = Machine.run n (.ret .unit,k) z)
+    (n : Nat) (k : List Frame) :
+    Machine.run (n+(ticks+2)) (.expr env (.obj ps),k) t = Machine.run n (.ret (.val (.obj a)),k) z := by
+  rw [show n+(ticks+2) = n+1+ticks+1 by omega]
+  let enter : M w Next := do
+    let addr ← alloc { proto := some objectProto, props := [] }
+    pure (.props env addr ps, [.objectDone addr])
+  change ((Next.over k <$> guarded enter) >>= Machine.run (n+1+ticks)) t = _
+  simp only [enter,map_eq_pure_bind,guarded,attempt,M.bind_apply,hit]
+  exact read (n+1) (.objectDone a :: k)
+
 def record {a : Addr} {ps : List PropDef} {u : State World.probe}
     (away : r ≠ 0 ∧ keep r) (reg : s.region = r)
     (made : alloc { proto := some objectProto, props := [] } s = .ok a u)
@@ -145,15 +159,34 @@ def record {a : Addr} {ps : List PropDef} {u : State World.probe}
   obtain ⟨z,done,kept,region,read⟩ := fields.replay w d u' next ok
   refine ⟨z,?_,kept,region,?_⟩
   · simp only [M.bind_apply,hit,done]
-  intro n k
-  simp only [Nat.add_zero]
-  rw [show n+(fields.ticks+2) = n+1+fields.ticks+1 by omega]
-  let enter : M w Next := do
-    let addr ← alloc o
-    pure (.props env addr ps, [.objectDone addr])
-  change ((Next.over k <$> guarded enter) >>= Machine.run (n+1+fields.ticks)) t = _
-  simp only [enter,map_eq_pure_bind,guarded,attempt,M.bind_apply,hit]
-  exact read (n+1) (.objectDone a :: k)
+  exact recordStep hit read
+
+/-- Closed values cannot observe any prefix of the fresh object. Use one
+private allocation and replay each property's machine steps. -/
+def literalRecord {a : Addr} {ps : List PropDef} {u : State World.probe}
+    (away : r ≠ 0 ∧ keep r) (reg : s.region = r)
+    (fields : MachineLiteralObject.Fields {} ps)
+    (made : alloc (MachineLiteralObject.ordinary fields.props) s = .ok a u) (inside : u.region = r) :
+    ReplayOn keep r s (.expr env (.obj ps)) (.val (.obj a)) := by
+  let o := MachineLiteralObject.ordinary fields.props
+  have linked (w : World) (d : Display) :
+      alloc o (linkState w d s) = .ok a (linkState w d u) := by
+    have h := wi_alloc (display := d) w (MachineLiteralObject.ordinary fields.props) s
+    rw [made,transportResult] at h
+    exact h
+  refine ⟨fields.ticks+2,u,inside,fun _ => alloc o >>= fun _ => pure (),
+    fun _ => (local_alloc _).bind' fun _ => local_pure _,?_,?_⟩
+  · intro w d
+    rw [M.bind_apply,linked]
+    rfl
+  intro w d t holds region
+  obtain ⟨z,hit,next,ok,_⟩ := MachinePathArray.advance d away.2 reg (local_alloc _) (linked w d) holds region
+  refine ⟨z,?_,next,ok,?_⟩
+  · rw [M.bind_apply,hit]
+    rfl
+  have privateRegion : a.region ≠ 0 := ((alloc_region made).trans reg) ▸ away.1
+  obtain ⟨mid,start,read⟩ := fields.replay [] (by simp [MachineLiteralObject.Covers]) privateRegion hit
+  exact recordStep start (fun n k => read env k n)
 
 def closure {f : Func} {v : Val} {u : State World.probe} (away : r ≠ 0 ∧ keep r)
     (reg : s.region = r) (made : makeFunc env f f.display s = .ok v u) (inside : u.region = r) :
@@ -192,6 +225,12 @@ def element? (keep : Nat → Prop) [DecidablePred keep] (r : Nat) (env : Env) (a
       return ⟨.obj a,array away args made inside⟩
     | _ => none
   | .obj ps => do
+    if let some fields := MachineLiteralObject.check? s {} ps then
+      match made : alloc (MachineLiteralObject.ordinary fields.props) s with
+      | .ok a u =>
+        let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none
+        return ⟨.obj a,literalRecord away reg fields made inside⟩
+      | _ => none
     match made : alloc { proto := some objectProto, props := [] } s with
     | .ok a u =>
       let .isTrue inside := (inferInstance : Decidable (u.region = r)) | none

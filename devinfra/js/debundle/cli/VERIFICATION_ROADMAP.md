@@ -682,6 +682,14 @@ inside allocations in `reached_fields_test`. Audit the heap frame in
 `machine_path_array_axioms_test`, `machine_nested_array_axioms_test` and
 `rotation_observation_axioms_test`.
 
+For record allocation, `machine_nested_array_axioms_test` audits
+`MachineLiteralObject.splitField`, `MachineLiteralObject.check?` and
+`MachineNestedArray.literalRecord`. Run `machine_literal_budget_test`
+to compare the planned state with ordinary execution and check the tick
+count for distinct keys, a duplicate overwrite and a nested record.
+`reached_fields_test` checks source order across 8,192 fields and rejects
+moving a literal record across a call that reads its destination.
+
 When extending an allocation planner, include any new initializer roots
 in `HostRotation.allocationCandidate`. Recheck `reached_fields_test` for
 independent and conflicting property reads and `record_rotation_test`

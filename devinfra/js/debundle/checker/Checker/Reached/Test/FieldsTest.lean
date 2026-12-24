@@ -283,6 +283,24 @@ private def allocationFrame : IO Unit := do
   if (HostRotation.allocation? [] second.next [call] target (Thunk.mk fun _ => some next.proposal)).isSome then
     throw (IO.userError "saved frame ignored the hoisted reader")
 
+/-- Exercise a wide literal through the same allocation planner used for
+host crossings. The complete property list must stay in source order. -/
+private def wideRecord : IO Unit := do
+  let indices := List.range 8192
+  let props := String.intercalate ", " (indices.map fun i => s!"field{i}: {i}")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource ("report(0); var tree = {" ++ props ++ "};"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  let linked ← IO.ofExcept (checkLink graph.installed)
+  let [call,row] := OrderedMachine.active linked | throw (IO.userError "unexpected record schedule")
+  let some ⟨step,_⟩ := HostRotation.allocation? [] linked.ready [call] row
+    | throw (IO.userError "could not move a wide record across an independent call")
+  let .ok (.obj a) _ := readVar row.env "tree" step.next | throw (IO.userError "unpublished record")
+  let some obj := step.next.objAt a | throw (IO.userError "missing record")
+  unless obj.props.map Prod.fst == indices.map (fun i => PropertyKey.str s!"field{i}") do
+    throw (IO.userError "wide record changed property order")
+
 private def memberAcrossArray : IO Unit := do
   let move (rhs : String) : IO (Except String GraphState) := do
     let parsed ← IO.ofExcept (NativeJs.resolveSource
@@ -318,6 +336,7 @@ public def main : IO Unit := do
   aliasOverwrite
   peerRoots
   allocationFrame
+  wideRecord
   let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
   let after := "var last = 4; console.log(first,second,last);"
   batch (captured ++ "report(shared); " ++ after) [2,3,5] true
@@ -356,6 +375,9 @@ public def main : IO Unit := do
   let nested := "var tree = [{ values: [1, 2] }]; console.log(tree[0].values);"
   batch ("report(0); " ++ nested) [1] true
   batch ("report(tree); " ++ nested) [1] false
+  let literal := "var tree = { z: 1, label: 'a', flag: !0 }; console.log(tree.z);"
+  batch ("report(0); " ++ literal) [1] true
+  batch ("report(tree); " ++ literal) [1] false
   let record := "var dict = { next: () => 3, values: [] }; console.log(dict.next());"
   batch ("report(0); " ++ record) [1] true
   batch ("report(dict); " ++ record) [1] false

@@ -3246,20 +3246,38 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "checker_machine_literal_object",
+    testonly = False,
+    srcs = ["Checker/Machine/LiteralObject.lean"],
+    module_system = True,
+    deps = [
+        ":checker_machine_literal_budget",
+        ":checker_machine_object",
+    ],
+)
+
+lean_library(
     name = "checker_machine_nested_array",
     testonly = False,
     srcs = ["Checker/Machine/NestedArray.lean"],
     module_system = True,
     deps = [
         ":checker_machine_literal_budget",
+        ":checker_machine_literal_object",
         ":checker_machine_path_array",
     ],
 )
 
 lean_proof_test(
     name = "machine_nested_array_axioms_test",
-    modules = ["Checker.Machine.NestedArray"],
+    modules = [
+        "Checker.Machine.LiteralObject",
+        "Checker.Machine.NestedArray",
+    ],
     required_theorems = [
+        "Debundle.Checker.MachineLiteralObject.splitField",
+        "Debundle.Checker.MachineLiteralObject.check?",
+        "Debundle.Checker.MachineNestedArray.literalRecord",
         "Debundle.Checker.MachineNestedArray.cons",
         "Debundle.Checker.MachineNestedArray.array",
         "Debundle.Checker.MachineNestedArray.elements?",
@@ -3267,7 +3285,10 @@ lean_proof_test(
         "Debundle.Checker.MachineNestedArray.fields?",
         "Debundle.Checker.MachineNestedArray.plan?",
     ],
-    deps = [":checker_machine_nested_array"],
+    deps = [
+        ":checker_machine_literal_object",
+        ":checker_machine_nested_array",
+    ],
 )
 
 lean_library(
@@ -4596,7 +4617,10 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_machine_literal_budget",
+        ":checker_machine_literal_object",
+        ":checker_machine_nested_array",
         ":checker_machine_object",
+        "//devinfra/js/debundle:corejs_state_match",
     ],
 )
 

@@ -3026,6 +3026,29 @@ input regions and the destination. In [the test](../checker/Checker/Reached/Test
 an independent call cannot change the projected property. The write
 `seed.value = 5` reaches the protected region and prevents the move.
 
+For a fresh record with distinct string keys and closed literal values,
+the [literal planner](../checker/Checker/Machine/LiteralObject.lean)
+builds the ordered data descriptors once. It checks each decoded key
+against a hash set of earlier names. `MachineLiteralBudget.plain?`
+proves that each value evaluates without reading or changing the partial
+object. `splitField` proves that allocating the extended record gives the
+same address and state as allocating the previous record and running
+`CreateDataPropertyOrThrow` on the new key in a nonroot region.
+`MachineNestedArray.literalRecord` therefore needs one private allocation.
+It replays all the individual machine steps, including the key and value
+costs. A repeated key, a binding read or a nested allocation sends the
+record through the sequential field planner, which can still batch
+literal records inside it.
+
+Repeatedly appending to the growing property list took
+[7.43 seconds](https://app.buildbuddy.io/invocation/3190c63a-5172-4bc3-ba02-00fcb4a6afcf)
+in `MachineNestedArray.planOn?` for a synthetic declaration with 8,192
+distinct numeric fields after an independent call. The
+[batched plan](https://app.buildbuddy.io/invocation/edfec790-8882-443b-96de-61687aac1921)
+took 3.75 ms in the same Lean profiler sweep. Both accepted all six
+widths from 8 to 8,192. These timings cover the host allocation planner
+alone. The separate `MachineObject` declaration check still writes each field.
+
 During [host rotation](../checker/Checker/RotationObservation.lean),
 try two reusable proofs for declarations crossing delayed actions.
 Both use [the same index](../checker/Checker/Host/Allocation.lean) of
