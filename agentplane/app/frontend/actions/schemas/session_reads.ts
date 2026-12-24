@@ -47,7 +47,6 @@ export const historyReads: {
   get_session_summary: z.ZodType<Session>;
   read_session_events: z.ZodType<EventsRead>;
   list_session_turns: z.ZodType<Session & { limit: number; before_turn_id?: string | undefined }>;
-  read_turns: z.ZodType<Session & { count: number; page_cursor?: string | undefined }>;
   wait_for_turn: z.ZodType<Page & { wait_seconds: number }>;
 } = {
   get_session_summary: session,
@@ -82,7 +81,6 @@ export const historyReads: {
       .optional(),
   }),
   list_session_turns: session.extend({ limit: z.int().min(1).max(100), before_turn_id: id.optional() }),
-  read_turns: session.extend({ count: z.int().min(1).max(100), page_cursor: id.optional() }),
   wait_for_turn: session.extend({ after_cursor, wait_seconds: z.number().positive().max(30) }),
 };
 

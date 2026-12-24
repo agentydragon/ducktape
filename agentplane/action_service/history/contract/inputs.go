@@ -16,25 +16,18 @@ import (
 const (
 	GroupHistory = "history"
 
-	ActionReadTurns         = "read_turns"
 	ActionWaitForTurn       = "wait_for_turn"
 	ActionGetSessionSummary = "get_session_summary"
 	ActionReadSessionEvents = "read_session_events"
 	ActionListSessionTurns  = "list_session_turns"
 )
 
-type ReadTurnsArgs struct {
-	SessionID  uuid.UUID `json:"session_id"`
-	Count      int       `json:"count" jsonschema:"minimum=1,maximum=100"`
-	PageCursor *string   `json:"page_cursor,omitempty" jsonschema_description:"Opaque page cursor returned by the prior history__read_turns call." jsonschema:"minLength=1"`
-}
-
 // WaitForTurnArgs follows the retained History events of one Session until the next turn
 // completion. AfterCursor is an ordinary History cursor, so any prior History read can start
 // a wait.
 type WaitForTurnArgs struct {
 	SessionID   uuid.UUID `json:"session_id"`
-	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__read_turns or history__read_session_events reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__list_session_turns reply or the last_cursor of a history__read_session_events reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
 	WaitSeconds float64   `json:"wait_seconds" jsonschema_description:"Maximum wait. The Action also stops within the execution budget this deployment grants the Action." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
 
@@ -119,7 +112,6 @@ type ListSessionTurnsArgs struct {
 }
 
 type Inputs struct {
-	ReadTurns         catalog.Input[ReadTurnsArgs]
 	WaitForTurn       catalog.Input[WaitForTurnArgs]
 	GetSessionSummary catalog.Input[GetSessionSummaryArgs]
 	ReadSessionEvents catalog.Input[ReadSessionEventsArgs]
@@ -146,11 +138,6 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
-	if inputs.ReadTurns, err = catalog.NewServiceInput[ReadTurnsArgs](patternBudget, ActionReadTurns,
-		"Read retained compact turns in cursor order for one exact Session. History Service checks the selected authority for that Session. Choose a page count from 1 to 100 and pass the opaque page cursor from the prior page to continue. The cursor is Session-scoped and pins the read to the history tail first observed, so later events do not shift pages. Source gaps and read errors remain explicit in the typed page result, whose `through_cursor` starts a bounded wait with `history__wait_for_turn`.",
-		"Read session turns", readOnly); err != nil {
-		return Inputs{}, err
-	}
 	if inputs.WaitForTurn, err = catalog.NewServiceInput[WaitForTurnArgs](patternBudget, ActionWaitForTurn,
 		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
 		"Wait for session turn", readOnly); err != nil {
@@ -162,7 +149,6 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 func (inputs Inputs) HistoryActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
 		inputs.GetSessionSummary.Name(): inputs.GetSessionSummary.Definition(),
-		inputs.ReadTurns.Name():         inputs.ReadTurns.Definition(),
 		inputs.WaitForTurn.Name():       inputs.WaitForTurn.Definition(),
 		inputs.ReadSessionEvents.Name(): inputs.ReadSessionEvents.Definition(),
 		inputs.ListSessionTurns.Name():  inputs.ListSessionTurns.Definition(),

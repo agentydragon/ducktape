@@ -9,11 +9,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -30,7 +27,7 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	switch action {
-	case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionListSessionTurns, contract.ActionReadTurns, contract.ActionWaitForTurn:
+	case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionListSessionTurns, contract.ActionWaitForTurn:
 		return serviceexec.ServicePeerRequirements{History: true}
 	}
 	return serviceexec.ServicePeerRequirements{}
@@ -44,8 +41,6 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		return e.readSessionEvents(ctx, request, peers)
 	case contract.ActionListSessionTurns:
 		return e.listSessionTurns(ctx, request, peers)
-	case contract.ActionReadTurns:
-		return e.readTurns(ctx, request, peers)
 	case contract.ActionWaitForTurn:
 		return e.waitForTurn(ctx, request, peers)
 	default:
@@ -91,37 +86,12 @@ func (e *executor) listSessionTurns(ctx context.Context, request store.Execution
 	return serviceexec.RPCReadResult("History Service", response, err)
 }
 
-// readTurns compacts the retained events of one Session into turns. Only History Service answers this
-// read: the Dispatcher holds neither turns nor completion status.
-func (e *executor) readTurns(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	var pageCursor string
-	if args.PageCursor != nil {
-		pageCursor = *args.PageCursor
-	}
-	page, err := sessionclient.ReadTurns(ctx, peers.History, sessionclient.ReadTurnsRequest{
-		SessionID: args.SessionID, Count: uint32(args.Count), PageCursor: pageCursor,
-	})
-	if err != nil {
-		if status.Code(err) == codes.InvalidArgument {
-			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "History rejected the Session page cursor or count")
-		}
-		// ReadTurns can return already projected turns alongside a context error. Its coverage
-		// error belongs to History, so attach it there and keep the partial page.
-		page.Error = sessionclient.NewSourceError(err)
-	}
-	return page, nil
-}
-
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to
 // continue after.
 type TurnWait struct {
-	Completed         bool                          `json:"completed"`
-	Turn              *sessionclient.TurnCompletion `json:"turn,omitempty"`
-	ResumeAfterCursor string                        `json:"resume_after_cursor,omitempty"`
+	Completed         bool            `json:"completed"`
+	Turn              *TurnCompletion `json:"turn,omitempty"`
+	ResumeAfterCursor string          `json:"resume_after_cursor,omitempty"`
 }
 
 // waitForTurn follows retained History events for the next turn completion. The follow stops at the
@@ -143,7 +113,7 @@ func (e *executor) waitForTurn(ctx context.Context, request store.ExecutionReque
 	if err != nil {
 		return nil, err
 	}
-	followed, err := sessionclient.WaitForTurn(ctx, peers.History, args.SessionID.String(), afterCursor, until)
+	followed, err := WaitForTurn(ctx, peers.History, args.SessionID.String(), afterCursor, until)
 	if err != nil {
 		return nil, serviceexec.ReadFailure("History Service", err)
 	}

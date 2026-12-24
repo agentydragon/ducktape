@@ -1,43 +1,12 @@
 import { Stack, Text } from "@mantine/core";
-import type { ReactNode } from "react";
 import * as z from "zod";
 
-import { name, sessionId, compactSessionRead } from "../session_action_presentation";
-import { SessionLink, TurnList, sentence, sessionTurn } from "../session_widgets";
+import { name, compactSessionRead } from "../session_action_presentation";
+import { SessionLink, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
 import { eventSelection, historyReads } from "../../schemas/session_reads";
-
-const coverage = z.object({
-  gaps: z.array(z.unknown()).nullish(),
-  error: z.object({ message: z.string() }).optional(),
-});
-function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
-  return (
-    <>
-      {Boolean(value.gaps?.length) && <Text size="sm">Some history is missing.</Text>}
-      {value.error && <Text size="sm">{value.error.message}</Text>}
-    </>
-  );
-}
-const turns = defineResultPreview(
-  sessionId
-    .extend(coverage.shape)
-    .extend({ turns: z.array(sessionTurn).nullable(), next_cursor: z.string().optional() }),
-  ({ result }) => (
-    <Stack gap="sm">
-      <SessionLink id={result.session_id} />
-      <TurnList turns={result.turns} />
-      <Coverage value={result} />
-      {result.next_cursor && (
-        <Text size="sm" c="dimmed">
-          More turns available.
-        </Text>
-      )}
-    </Stack>
-  )
-);
 
 const turnCompletion = z.object({ turn_id: name, status: name, error: z.string().optional() });
 
@@ -115,21 +84,6 @@ const turnWaitArgs = definePreview(historyReads.wait_for_turn, ({ args }) => (
   </Stack>
 ));
 const historyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
-  [
-    "read_turns",
-    compactSessionRead(
-      "Read Session turns",
-      definePreview(historyReads.read_turns, ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.session_id} label={args.session_id} />
-          <Text size="sm">
-            Up to {args.count} turns from History{args.page_cursor ? " · next page" : ""}
-          </Text>
-        </Stack>
-      )),
-      turns
-    ),
-  ],
   [
     "read_session_events",
     compactSessionRead(

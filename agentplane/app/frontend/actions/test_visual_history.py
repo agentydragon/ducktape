@@ -61,27 +61,6 @@ class TestActionPresentations(ActionPresentationCases):
             "Last turn Succeeded",
             compact_card_expands=False,
         ),
-        ActionExample(
-            "history",
-            "read_turns",
-            {"session_id": EXAMPLE_SESSION, "count": 5, "page_cursor": "recorded-next-page"},
-            {
-                "session_id": EXAMPLE_SESSION,
-                "source": "history",
-                "gaps": [{"first": "3", "last": "4"}],
-                "turns": [
-                    {
-                        "turn_id": "turn-5",
-                        "input": [{"text": "Review the deployment notes."}],
-                        "tool_calls": [{"name": "get_file_contents"}],
-                        "status": "TURN_STATUS_SUCCEEDED",
-                        "final_assistant_message": "The readiness checks are documented.",
-                    }
-                ],
-            },
-            "Some history is missing.",
-            compact_card_expands=False,
-        ),
     )
 
 

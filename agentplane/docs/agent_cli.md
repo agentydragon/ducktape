@@ -104,7 +104,8 @@ Send model input separately. For Session reads and turn waits, use
 
 `sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
 deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
-delivered. Retained conversation answers separately through `history__read_turns`.
+delivered. Retained conversation answers separately through `history__list_session_turns` and
+`history__read_session_events`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History

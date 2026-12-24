@@ -1784,7 +1784,6 @@ describe("card decision buttons capability", () => {
     ],
     ["history", "list_session_turns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
     ["sessions", "get_dispatch", { command_id: "command-1" }],
-    ["history", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
     ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
     ["history", "get_session_summary", { session_id: "session-1" }],
     ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],

@@ -320,7 +320,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                             "type": "exact_actions",
                             "actions": {
                                 "sessions": ["create", "submit_input", "get_session", "get_dispatch"],
-                                "history": ["get_session_summary", "wait_for_turn", "read_turns"],
+                                "history": [
+                                    "get_session_summary",
+                                    "wait_for_turn",
+                                    "list_session_turns",
+                                    "read_session_events",
+                                ],
                             },
                         },
                     }
@@ -491,17 +496,19 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         retained = await stack.dispatcher.get_session(central)
         assert retained.placement.central_sampler_v1.executor_environment.uid == sandbox.uid
 
+        async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
+            listed = await succeeded("history", "list_session_turns", session_id=child, limit=10)
+            return Parse(json.dumps(listed), history_service_pb2.ListSessionTurnsResponse())
+
         for child in (native, central):
             expected: list[str] = []
             inputs: list[str] = []
-            # Dispatcher creation can return before History records the child. Until then
-            # read_turns can return a coverage error with no cursor, even with zero turns.
+            # Dispatcher creation can return before History records the child, which History's reads
+            # do not find until then.
             async with asyncio.timeout(15):
                 await wait_for_history_session(stack.history.reader, child)
-            page = await succeeded("history", "read_turns", session_id=child, count=10)
-            assert "error" not in page, page
-            assert "through_cursor" in page, page
-            assert page["turns"] == []
+            listed = await list_turns(child)
+            assert not listed.turns
             for _ in range(2 if child == native else 1):
                 child_input = f"Return child marker {uuid4()}."
                 answer = f"Child answer {uuid4()}."
@@ -513,7 +520,11 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(
-                    "history", "wait_for_turn", session_id=child, after_cursor=page["through_cursor"], wait_seconds=30
+                    "history",
+                    "wait_for_turn",
+                    session_id=child,
+                    after_cursor=str(listed.through_cursor),
+                    wait_seconds=30,
                 )
                 assert waited["completed"]
                 assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED"
@@ -524,10 +535,44 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 assert summary["session_id"] == child
                 expected.append(answer)
                 inputs.append(child_input)
-                page = await succeeded("history", "read_turns", session_id=child, count=10)
-                assert page["source"] == "history"
-                assert [turn["final_assistant_message"] for turn in page["turns"]] == expected
-                assert [entry["text"] for turn in page["turns"] for entry in turn["input"]] == inputs
+                listed = await list_turns(child)
+                turns = list(reversed(listed.turns))
+                assert [turn.status for turn in turns] == [event_pb2.TURN_STATUS_COMPLETED] * len(expected)
+                read = await succeeded(
+                    "history",
+                    "read_session_events",
+                    session_id=child,
+                    turns={"turn_ids": [turn.turn_id for turn in turns]},
+                    limit=1000,
+                )
+                page = Parse(json.dumps(read), history_service_pb2.ReadSessionEventsResponse())
+                assert len(page.entries) < 1000
+                assert (turn_answers(page), confirmed_inputs(page)) == (expected, inputs)
+
+
+def turn_answers(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
+    """Each read turn's last assistant text, in turn order."""
+    assistant_items: set[str] = set()
+    answers: list[str] = []
+    for entry in page.entries:
+        match entry.event.WhichOneof("observation"):
+            case "turn_started":
+                answers.append("")
+            case "item_started" if entry.event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
+                assistant_items.add(entry.event.item_started.item_id)
+            case "item_completed" if entry.event.item_completed.item_id in assistant_items:
+                answers[-1] = entry.event.item_completed.text
+    return answers
+
+
+def confirmed_inputs(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
+    """The inputs the harness confirmed, once each: a harness can confirm one message again."""
+    inputs: dict[str, str] = {}
+    for entry in page.entries:
+        if entry.event.HasField("harness_user_message_confirmed"):
+            confirmed = entry.event.harness_user_message_confirmed
+            inputs.setdefault(confirmed.harness_message_id or str(entry.cursor), confirmed.text)
+    return list(inputs.values())
 
 
 if __name__ == "__main__":

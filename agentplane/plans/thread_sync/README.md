@@ -65,9 +65,9 @@ more and friendly display lives mainly in the authored-thread view.
   frames are one read away.
 - **One fold.** The browser's is the only one. Operator, 22:19 UTC: "it's not good to try to do
   fold-like jobs in two places (actions service and history, be that history's frontend or
-  backend)", and Action Service actions should be "thin wrappers around history grpcs". So
-  `history/read_turns` and its `TurnProjection` go. Agents list turn IDs and read them through thin
-  wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
+  backend)", and Action Service actions should be "thin wrappers around history grpcs". So agents
+  list turn IDs and read them through `history/list_session_turns` and `history/read_session_events`,
+  thin wrappers of the History RPCs below. They still read one format across harnesses: normalized Events
   are one schema for Codex, Claude and the Sampler.
 - **Cost.** About 1.3 to 1.4 times the bytes of a fold-row API per open (below), and a TypeScript port
   of `threadfold`: 1,308 lines of Go plus 1,231 of tests. Its `golden.json` corpus already carried one
@@ -230,20 +230,13 @@ reasoning a 512 B prefix, arguments 2 KiB, input 16 KiB, output only its size.
 
 ## Rollout
 
-History's reads, their App routes and the browser cutover have landed. Each remaining step ships
-alone and is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
+History's reads, their App routes, the agent reads and the browser cutover have landed. The
+remaining step is a [task DAG](../task_dag.md#11-history-reads-and-follows) node.
 Electric keeps serving until its removal, the last step, which removes the rollback. Operator,
 2026-12-23 21:44 UTC: "happy with this change invalidating the frontend's cache, and it can be an
 incompatible cutover that requires a frontend reload", so the frontend switches in one change with
 no side-by-side period.
 
-3. **Agent reads** (`AGENT_HISTORY_THIN_READS`): `history/read_session_events` passes the new selection and view filter through
-   and returns History's response as is; a new `history/list_session_turns` wraps
-   `ListSessionTurns`. Remove `history/read_turns` and
-   its `ReadTurns` and `TurnProjection` (`action_service/internal/sessionclient/`); the agent guides
-   (`action_service/docs/agents/session_delegation.md`, `action_service/session_delegation/README.md`)
-   and the App's `read_turns` notification and rendering move to `read_session_events`.
-   `wait_for_turn` already wraps `FollowSession`.
 4. **Remove Electric** (`ELECTRIC_REMOVAL`) after a short rollback window following the browser cutover
    (#27530). In that window, measure on staging the reload bytes and time to a usable tail under a
    slow mobile profile, on History and, by reverting the frontend image, on Electric. Then remove the App's `electricproxy` and
