@@ -3870,6 +3870,22 @@ lean_library(
 )
 
 lean_library(
+    name = "checker_machine_footprint_idle",
+    testonly = False,
+    srcs = ["Checker/Machine/Footprint/Idle.lean"],
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle:corejs_suspending_fuel"],
+    deps = [":checker_machine_footprint_known"],
+)
+
+lean_proof_test(
+    name = "machine_footprint_idle_axioms_test",
+    modules = ["Checker.Machine.Footprint.Idle"],
+    required_theorems = ["Debundle.Checker.Footprint.idleAcross"],
+    deps = [":checker_machine_footprint_idle"],
+)
+
+lean_library(
     name = "checker_machine_footprint_budget",
     testonly = False,
     srcs = ["Checker/Machine/Footprint/Budget.lean"],
@@ -3920,6 +3936,13 @@ executable_test(
         ":checker_machine_compose",
         "//devinfra/js/debundle:corejs_state_match",
     ],
+)
+
+executable_test(
+    name = "checker_machine_footprint_idle_test",
+    src = "Checker/Machine/Test/IdleTest.lean",
+    module_system = True,
+    deps = [":checker_machine_footprint_idle"],
 )
 
 executable_test(

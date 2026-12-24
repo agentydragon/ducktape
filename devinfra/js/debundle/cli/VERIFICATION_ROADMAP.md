@@ -424,7 +424,8 @@ alone could miss.
   through staged readback and `var_call_sequence_test` for an abrupt
   middle call and callback access. Audit `machine_region_exchange_axioms_test`,
   `machine_private_reset_axioms_test`, `isolated_initializer_axioms_test`
-  and `checker_machine_footprint_axioms_test`.
+  and `checker_machine_footprint_axioms_test`. For a row that changes nothing,
+  run `checker_machine_footprint_idle_test` and audit `machine_footprint_idle_axioms_test`.
 - [Budgets from summaries](ALGORITHM.md#promised-answers): run
   `checker_machine_footprint_budget_test` for the exact threshold and state, the
   promise flag, and refusal of a throw, an uninitialized read, a getter, a
