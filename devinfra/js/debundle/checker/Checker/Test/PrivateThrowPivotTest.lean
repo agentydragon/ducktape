@@ -39,11 +39,10 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   let q := program true arg exports
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  let .exchanged _ (some refusal) result@(.observation _ _ _ steps) := checked |
+  let .exchanged _ (some refusal) result@(.observation ..) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
   let .observation _ := result.evidence | throw (IO.userError "missing saved throw observation")
-  let steps := steps.materialize
-  unless result.strength == .upToStop && steps == some [0] do
+  unless result.strength == .upToStop do
     throw (IO.userError "changed primitive-throw publication")
   let layout : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
   let some proof := layout.preview? | throw (IO.userError "missing machine preview for primitive throw")
@@ -127,11 +126,9 @@ private def arrayBoundary : IO Unit := do
   let q := mk [init, stop]
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  let .exchanged _ _ choice@(.observation _ _ _ steps) := checked |
+  let .exchanged _ _ choice@(.observation ..) := checked |
     throw (IO.userError "expected projected array pivot without a family")
   unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
-  let script := steps.materialize
-  unless script == some [0] do throw (IO.userError "expected a single array exchange")
   let .observation _ := choice.evidence | throw (IO.userError "missing array observation")
   let some proof := (CheckedSchedule.mk pair checked.proof).preview? |
     throw (IO.userError "missing sufficient-budget comparison")

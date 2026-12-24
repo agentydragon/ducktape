@@ -52,8 +52,8 @@ def ExchangePlan.evidence {ps : List HostPromise} {a b : Program} (plan : Exchan
     BehaviorEvidence ps a b plan.strength :=
   match plan with
   | .machine checked => .machine ⟨checked.sameExports, fun w _ => checked.before w⟩
-  | .conditional checked .. => .machine checked
-  | .observation _ same .. => .observation same
+  | .conditional checked => .machine checked
+  | .observation _ same => .observation same
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
@@ -116,10 +116,8 @@ def Checked.ofMachinePlacement (swap : allow = true) {work : MachineFamily.Prepa
 /-- Keep the admitted-world family with its original proof domain when
 the exchange uses a host promise. -/
 def Checked.ofAdmittedPlacement (swap : allow = true) {work : MachineFamily.Prepared a b}
-    (placed : JointPlacement.Saved (HostPromise.Worlds ps) work)
-    (steps : SuspendExchange.PrefixPlan) : Checked ps a b allow :=
-  let family := placed.checked
-  .exchanged swap none (.conditional family work steps)
+    (placed : JointPlacement.Saved (HostPromise.Worlds ps) work) : Checked ps a b allow :=
+  .exchanged swap none (.conditional placed.checked)
 
 /-- A refused boundary keeps its original diagnostic for the exact rule.
 Force the check at most once across the decision and its report. -/
@@ -224,7 +222,7 @@ private def exactRule (promises : List HostPromise) {source candidate : Program}
   if swap : allowInitializerSwap = true ∧ !work.sameOrder then
     match ← JointDecision.exact? promises prepared cuts boundary with
     | .inl placed => return .ofMachinePlacement swap.1 placed
-    | .inr placed => return .ofAdmittedPlacement swap.1 placed ⟨prepared.compact⟩
+    | .inr placed => return .ofAdmittedPlacement swap.1 placed
   return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
 /-- Require the full linked family for an exact verdict. When it fails, try
@@ -262,7 +260,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
               AllOutcomesFailure.ofExchange failed (locateScheduleUnit source candidate before after)
                 (Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.length)
             return .exchanged allowed (some firstFailure)
-              (.observation saved.down.exported same work.get ⟨compact⟩)
+              (.observation saved.down.exported same)
           | .error stuck =>
             -- This comparison can pass pairs that stop the exact one.
             -- Report the pair neither could pass.

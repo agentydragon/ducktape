@@ -69,16 +69,8 @@ public def main : IO Unit := do
   let outside ← IO.ofExcept (checkProbePair (program [seed,read,longer]) (program [seed,longer,read]))
   let .exchanged _ none (.machine _) ← IO.ofExcept (checkLinkedMove [] outside true)
     | throw (IO.userError "missing two-field class proof")
-  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do
-    throw (IO.userError "bare class pair lost its proof")
-  for route in [some (.script work (.supplied none)), some (.script work (some [0]))] do
-    if (MachineRoute.before? [] pair.before pair.after 0 route).isSome then
-      throw (IO.userError "accepted a missing or stale class script")
   unless plan.strength == .allOutcomes && steps == some [1] && plan.checkedFor?.isSome do
     throw (IO.userError "unexpected class script or guarantee")
-  for n in [0,2] do
-    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
-      throw (IO.userError "missing bounded class transfer")
   let [first, peer, (id, .decl .let_ x _, env)] := work.left | throw (IO.userError "missing class pivot")
   let effect : LinkedUnit := (id, .decl .let_ x (.cls name false ctor [.field true (.str "tag") (.var x)]), env)
   if (Compose.compareScript? pair.before.ready [first,peer,effect] [first,effect,peer] steps).isSome then

@@ -1,5 +1,6 @@
 module
 
+import Checker.LinkedExchange
 import Checker.ConstantCallPlacement
 import Checker.Move
 import Checker.Test.Fixtures.PrivateRegistrationFixture

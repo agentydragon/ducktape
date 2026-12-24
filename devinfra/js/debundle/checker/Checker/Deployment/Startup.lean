@@ -136,7 +136,7 @@ def CheckedSchedule.completeCandidate (layout : CheckedSchedule ps p q) (hw : Ho
   let transfer (same : beforeJobs w d referenceFuel p = beforeJobs w d referenceFuel q) :=
     PLift.up ((MachineCheckpoint.transfer same).symm.trans completed)
   match layout.proof with
-  | .behavioral (.observation _ same ..) =>
+  | .behavioral (.observation _ same) =>
     match traceStartup split referenceFuel with
     | .normal _ _ ran => .ok ⟨by
         have ended := (same.1 w hw d final).mp ⟨_, completed, nofun⟩

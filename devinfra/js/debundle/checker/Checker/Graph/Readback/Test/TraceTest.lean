@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Startup.Transfer
 import Checker.Graph.Readback.Trace
 import Checker.Graph.Test.Staging
@@ -807,7 +808,16 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                   let admittedNext : HostPromise.Worlds next.promises world := by
                     rw [promiseBaseline]
                     exact admitted
-                  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admittedNext source target (fuel - 8))
+                  let pair : CheckedProbePair next.installed next.layout.installed :=
+                    ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
+                  let some ⟨family⟩ := (⟨pair, next.layout.proof⟩ : CheckedSchedule _ _ _).checkedFor?
+                    | throw (IO.userError "missing all-budget machine evidence")
+                  have kept : next.installed = graph.installed :=
+                    (GraphState.applyAll_context (GraphState.applyKeepGoing_accepted run)).1
+                  have same : beforeJobs world next.startupDisplay fuel graph.installed =
+                      beforeJobs world next.startupDisplay fuel next.layout.installed := by
+                    rw [← kept]
+                    exact family.before world admittedNext next.startupDisplay fuel
                   let publication ← match sourceTraceEq : machineTrace fuel 0 (unitsOf source.linked) source.ready with
                     | .normal count final =>
                       if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")

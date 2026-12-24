@@ -121,9 +121,6 @@ public def main : IO Unit := do
   let layout : CheckedSchedule [] _ _ := ⟨op, checked.proof⟩
   unless layout.checkedFor?.isSome do throw (IO.userError "lost retained-prefix machine family")
   IO.println s!"historical opaque allOutcomes: {checked.proof.strength == .allOutcomes}"
-  for n in [0, 2, 24] do
-    let bounded := scheduleBefore? [] (op.before.forWorld World.probe []) (op.after.forWorld World.probe []) n (some layout)
-    unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
   let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
   let some ⟨proof⟩ := Compose.compare? op.before.ready ow.left ow.right
     | throw (IO.userError "refused a common retained closure prefix")

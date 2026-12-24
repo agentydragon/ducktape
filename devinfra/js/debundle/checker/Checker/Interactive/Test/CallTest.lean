@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Interactive.Call
 import Checker.Interactive.Pair
 import Checker.Machine.CallBoundary

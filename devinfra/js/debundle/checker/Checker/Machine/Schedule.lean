@@ -10,31 +10,6 @@ public import EsmSplit.CoreJS.Equivalence.StateMatch
 
 @[expose] public section
 
-namespace Debundle.Checker.SuspendExchange
-
-open CoreJS
-
-/-- A single untrusted plan, even when generated lazily. -/
-structure PrefixPlan where
-  positions : Thunk (Option ExchangeScript.Plan)
-
-def PrefixPlan.supplied (steps : Option (List Nat)) : PrefixPlan :=
-  ⟨Thunk.mk fun _ => steps.map .ofList⟩
-
-instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
-
-/-- Expand only for inspection, never to perform the bounded check. -/
-def PrefixPlan.materialize (plan : PrefixPlan) := plan.positions.get.map ExchangeScript.Plan.toList
-
-/-- Restrict the validated word to the rows after a closed cut. In each
-descending run, discard its low positions and rebase the others. -/
-def outstanding (cut : Nat) : ExchangeScript.Plan → ExchangeScript.Plan
-  | .ofList steps => .ofList (steps.filterMap fun i => if i < cut then none else some (i-cut))
-  | .run start extra rest =>
-    .prepend (start-cut) (start+extra+1 - max start cut) (outstanding cut rest)
-
-end Debundle.Checker.SuspendExchange
-
 namespace Debundle.Checker.MachineFamily
 
 open CoreJS CoreJS.LinkedBehavior OrderedMachine

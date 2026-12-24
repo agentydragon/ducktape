@@ -22,9 +22,7 @@ public def main : IO Unit := do
   let .exchanged _ (some _) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected ordinary linked fallback with exact refusal")
   let .observation _ := plan.evidence | throw (IO.userError "missing saved stop observation")
-  let .observation _ _ _ steps := plan | throw (IO.userError "expected unproved script")
-  unless steps.materialize == some [0] && plan.checkedFor?.isNone do
-    throw (IO.userError "expected one exchange without a family")
+  if plan.checkedFor?.isSome then throw (IO.userError "expected an exchange without a family")
 
   let layout : CheckedSchedule [] (program false) (program true) :=
     ⟨pair, .behavioral plan⟩

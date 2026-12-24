@@ -1,5 +1,6 @@
 module
 
+import Checker.Machine.Compose
 import Checker.Graph
 import Checker.Startup.Transfer
 import NativeJs.Input

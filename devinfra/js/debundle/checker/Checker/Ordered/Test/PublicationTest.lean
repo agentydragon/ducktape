@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Machine.Client
 import Checker.Scalar.Tree
 import Checker.Startup.Transfer

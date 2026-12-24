@@ -65,13 +65,6 @@ private def sequence : IO Unit := do
   if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized object")
   unless verdict.strength == .allOutcomes && steps == some [2,1] do
     throw (IO.userError "unexpected two-read script")
-  for n in [0,4] do
-    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
-      throw (IO.userError "missing the bounded two-read object transfer")
-  unless (MachineRoute.before? [] pair.before pair.after 4 none).isSome do throw (IO.userError "bare pair lost its proof")
-  if (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (.supplied none)))).isSome ||
-      (MachineRoute.before? [] pair.before pair.after 4 (some (.script work (some [2])))).isSome then
-    throw (IO.userError "bounded route accepted a missing or stale script")
   let compare := Compose.compareScript? pair.before.ready work.left work.right
   if (compare (some [2])).isSome || (compare (some [1,2])).isSome || (compare (some [2,2])).isSome then
     throw (IO.userError "accepted a stale or malformed two-read insertion")
@@ -106,9 +99,6 @@ public def main : IO Unit := do
   checkPivotExport machine "box" 12
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))
-  unless (atBound 0).isSome && (atBound 4).isSome do
-    throw (IO.userError "missing bounded object transfer")
   unless steps == some [1] do throw (IO.userError "expected the swap after the seed")
   let [first, peer, (id, .decl .const name _, env)] := work.left
     | throw (IO.userError "unexpected linked object fixture")

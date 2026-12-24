@@ -1,6 +1,7 @@
 module
 
 import Checker.Exchange.Transfer
+import Checker.Machine.Compose
 import Checker.PivotObservation
 import Checker.Schedule
 
@@ -31,14 +32,6 @@ private def check (mixed : Bool) : IO Unit := do
   unless plan.strength == .allOutcomes && plan.checkedFor?.isSome &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
-  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then
-    throw (IO.userError "accepted a stale padded script")
-  for n in [0,4] do
-    unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
-      throw (IO.userError "missing padded caller transfer")
-  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do throw (IO.userError "bare pair lost its proof")
-  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (.supplied none)))).isSome then
-    throw (IO.userError "bounded route accepted a padded read without a saved script")
   for n in [3,4,6,7] do
     for (rows,ready) in [(work.left,pair.before.ready), (work.right,pair.after.ready)] do
       match Machine.runUnits n rows ready with

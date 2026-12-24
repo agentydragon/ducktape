@@ -11,60 +11,15 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 
-/-- Keep the behavioral proof at publication. Only the saved machine route
-is consumed when checking equality before the job drain. -/
-def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRoute p q :=
-  match layout.proof with
-  | .ordered saved => .ordered layout.pair saved
-  | .certified family => .certified family
-  | .initial same => .initial same
-  | .behavioral plan => plan.machineRoute
-
-/-- Reuse a saved schedule at every fuel in admitted worlds. A script
-only checks a particular bound and cannot supply this certificate. -/
+/-- Reuse a saved schedule at every fuel in admitted worlds. An observation
+proof only covers separately sufficient bounds and cannot supply this certificate. -/
 def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match layout.proof with
+  | .ordered saved => MachineFamily.orderedFor? ps layout.pair saved
+  | .certified family => some ⟨family.sameExports, fun w _ => family.before w⟩
+  | .initial same => MachineFamily.initialFor? ps layout.pair same
   | .behavioral plan => plan.checkedFor?
-  | _ => layout.machineRoute.checkedFor? ps layout.pair
-
-def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
-    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
-    (contract : MachineProjection.Contract w := .empty) :
-    Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  MachineRoute.before? ps l r n (layout.map CheckedSchedule.machineRoute) contract
-
-def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
-    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
-    (contract : MachineProjection.Contract w := .empty) :
-    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
-  let ⟨same⟩ ← scheduleBefore? ps l r n layout contract
-  return ⟨by simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
-
-/-- Check the schedule before draining jobs, including the reached
-state of conditional reads. A missing rule refuses the transfer. -/
-def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
-    (probe : Option (CheckedProbePair p q) := none) :
-    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  if let some ⟨_, .behavioral (.conditional proof _ _)⟩ := layout then
-    return ⟨proof.before w hw d (n+8)⟩
-  let result := match layout, probe with
-    | none, some pair => MachineRoute.before? ps l r n (some (.linked pair)) (.admitted hw)
-    | _, _ => scheduleBefore? ps l r n layout (.admitted hw)
-  let some same := result
-    | throw "unsupported machine schedule"
-  return same
-
-/-- The schedule establishes equality before the FIFO drain. Callers can
-derive full run equality with `MachineCheckpoint.transfer`. -/
-def checkMachineTransfer (hw : HostPromise.Worlds ps w)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (layout : Option (CheckedSchedule ps p q) := none)
-    (probe : Option (CheckedProbePair p q) := none) :
-    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  (checkBeforeJobs hw l r n layout probe).mapError ("cannot transfer startup: " ++ ·)
 
 /-- The strict CLI consumes admission and completion in this run's world
 before examining the layout strength. Coverage is reported separately. -/
@@ -147,40 +102,6 @@ def checkStartup
     Except String (PLift (MatchedStartup ps p q d)) := do
   let ⟨startup⟩ ← checkStartupAt completed layout exactLevel
   return ⟨⟨w, referenceFuel, startup⟩⟩
-
-/-- Run the source from the checked link. Only a normal return reaches
-the FIFO drain, and the drain itself must also complete normally. -/
-def checkLinkedStartup (hw : HostPromise.Worlds ps w) (source : CheckedLink p w d) :
-    Except String (PLift (StartupCompletes ps p d w referenceFuel)) := do
-  let evaluated := Machine.runUnits referenceFuel (unitsOf source.linked) source.ready
-  match run : evaluated.bindM (fun _ => Machine.drainJobs referenceFuel referenceFuel) with
-  | .ok () final =>
-    return ⟨hw, final, by
-      rw [MachineCheckpoint.finish]
-      simpa only [beforeJobs, M.bind_apply, source.equation, evaluated] using run⟩
-  | _ => throw "machine startup did not complete normally"
-
-/-- Use the accepted links and placement at the graph's final display.
-Return the same links for observations on the retained callbacks. -/
-def GraphState.checkSavedStartup (state : GraphState)
-    (hw : HostPromise.Worlds state.promises w) (strength : state.layout.strength = .allOutcomes) :
-    Except String (CheckedProbePair state.installed state.layout.installed ×
-      PLift (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay)) := do
-  let original ← state.originalLink
-  let pair : CheckedProbePair state.installed state.layout.installed := ⟨original.link, ← state.layout.link⟩
-  let ⟨completed⟩ ← checkLinkedStartup hw (pair.before.forWorld w state.startupDisplay)
-  return (pair, ← checkStartup completed ⟨pair, state.layout.proof⟩ strength)
-
-/-- Check a supplied admitted world, including the jobs it schedules. -/
-def checkWorldStartup (p q : Program) (d : Display)
-    (hw : HostPromise.Worlds ps w) :
-    Except String (PLift (MatchedStartup ps p q d)) := do
-  let pair : CheckedProbePair p q := ⟨← checkLink p, ← checkLink q⟩
-  let l := pair.before.forWorld w d
-  let r := pair.after.forWorld w d
-  let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8) (probe := some pair)
-  let ⟨completed⟩ ← checkLinkedStartup hw l
-  return ⟨⟨w, referenceFuel, completed.transfer same⟩⟩
 
 end Debundle.Checker
 

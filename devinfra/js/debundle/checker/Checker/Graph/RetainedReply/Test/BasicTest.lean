@@ -1,5 +1,6 @@
 module
 
+import Checker.Test.Fixtures.SavedStartup
 import Checker.Startup.Transfer
 import Checker.Graph.RetainedReply.Readback
 import Checker.Graph.Test.Staging

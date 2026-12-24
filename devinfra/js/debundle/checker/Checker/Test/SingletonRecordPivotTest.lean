@@ -1,5 +1,6 @@
 module
 
+import Checker.Machine.Compose
 import Checker.LinkedExchange
 import Checker.Exchange.Transfer
 import Checker.PivotObservation
@@ -39,11 +40,6 @@ public def main : IO Unit := do
   let some ⟨runs⟩ := Compose.compare? pair.before.ready work.left work.right
     | throw (IO.userError "lost composed record proof")
   have _ := runs World.probe trivial [] 0
-  let stale := some [0]
-  unless (MachineRoute.before? [] pair.before pair.after 0 none).isSome do throw (IO.userError "bare pair lost its proof")
-  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
-      (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (.supplied none)))).isSome then
-    throw (IO.userError "accepted an absent or stale singleton record script")
   let early := (1,Stmt.expr (.var "box"))
   let bad ← IO.ofExcept (checkProbePair (program [init,early,obj]) (program [init,obj,early]))
   if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized box")

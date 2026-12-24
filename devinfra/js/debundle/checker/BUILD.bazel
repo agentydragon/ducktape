@@ -593,6 +593,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_graph",
+        ":checker_machine_compose",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -785,7 +786,6 @@ lean_proof_test(
         "Debundle.Checker.Compose.compareOrders?",
         "Debundle.Checker.Compose.checkFor?",
         "Debundle.Checker.JointDecision.close",
-        "Debundle.Checker.JointDecision.replay",
         "Debundle.Checker.JointDecision.exact?",
         "Debundle.Checker.Compose.compare?",
         "Debundle.Checker.Compose.inferRuns?",
@@ -799,6 +799,8 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_graph_realization",
+        ":checker_machine_compose",
+        ":checker_machine_intrinsic_budget",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -809,6 +811,9 @@ executable_test(
     src = "Checker/Test/PropertyReadTest.lean",
     module_system = True,
     deps = [
+        ":checker_linked_exchange",
+        ":checker_machine_compose",
+        ":checker_machine_exchange",
         ":checker_schedule_capture",
         ":checker_startup_transfer",
     ],
@@ -1770,7 +1775,11 @@ test_runner(
     src = "Checker/Machine/Test/ExchangeTest.lean",
     module_system = True,
     deps = [
+        ":checker_linked_exchange",
+        ":checker_machine_compose",
+        ":checker_machine_exchange",
         ":checker_startup_transfer",
+        ":checker_static_segment",
         ":checker_suspend_exchange",
         "//devinfra/js/debundle:corejs_machine_call_isolation",
         "//devinfra/js/debundle:corejs_runtime_ecmascript_startup",
@@ -3191,6 +3200,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_exchange_transfer",
+        ":checker_machine_compose",
         ":checker_schedule",
         ":pivot_observation",
     ],
@@ -3237,6 +3247,7 @@ executable_test(
     deps = [
         ":checker_exchange_transfer",
         ":checker_linked_exchange",
+        ":checker_machine_compose",
         ":checker_schedule",
         ":pivot_observation",
     ],
@@ -3263,6 +3274,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_exchange_transfer",
+        ":checker_machine_compose",
         ":checker_schedule",
         ":pivot_observation",
     ],
@@ -3274,6 +3286,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_exchange_transfer",
+        ":checker_linked_exchange",
         ":checker_machine_compose",
         ":checker_schedule",
     ],
@@ -3285,6 +3298,7 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_exchange_transfer",
+        ":checker_machine_compose",
         ":checker_preview_receipt",
         ":checker_schedule",
     ],
@@ -3652,7 +3666,12 @@ executable_test(
     name = "checker_machine_projection_test",
     src = "Checker/Machine/Test/ProjectionTest.lean",
     module_system = True,
-    deps = [":checker_startup_transfer"],
+    deps = [
+        ":checker_machine_compose",
+        ":checker_machine_exchange",
+        ":checker_saved_startup_fixture",
+        ":checker_startup_transfer",
+    ],
 )
 
 executable_test(
@@ -4097,6 +4116,8 @@ executable_test(
     module_system = True,
     deps = [
         ":checker_linked_exchange",
+        ":checker_machine_compose",
+        ":checker_reached_record",
         ":checker_record_rotation",
         ":checker_schedule",
         ":checker_startup_transfer",
@@ -4793,11 +4814,7 @@ lean_library(
     srcs = ["Checker/Machine/BeforeJobs.lean"],
     module_system = True,
     deps = [
-        ":checker_joint_decision",
-        ":checker_machine_compose",
-        ":checker_machine_dense_spread",
         ":checker_machine_family",
-        ":checker_machine_prefix",
         ":checker_ordered_placement",
     ],
 )
@@ -4843,6 +4860,7 @@ lean_proof_test(
         "Checker.Machine.Declaration",
         "Checker.Machine.BaseClass",
         "Checker.Machine.ClassMembers",
+        "Checker.Machine.Compose",
         "Checker.Machine.Object",
         "Checker.Machine.ExchangePlan",
         "Checker.Machine.Prefix",
@@ -4857,7 +4875,6 @@ lean_proof_test(
         "Debundle.Checker.ExchangePlan.checkedFor?",
         "Debundle.Checker.ExchangePlan.checkedFor?_iff",
         "Debundle.Checker.ExchangePlan.family",
-        "Debundle.Checker.ExchangePlan.machineRoute",
         "Debundle.Checker.ExchangePlan.mono",
         "Debundle.Checker.MachineClassMembers.check?",
         "Debundle.Checker.MachineDeclaration.baseClass?",
@@ -4868,14 +4885,8 @@ lean_proof_test(
         "Debundle.Checker.MachineDeclaration.scalar?",
         "Debundle.Checker.MachinePrefix.prefixBudget?",
         "Debundle.Checker.MachinePrefix.compare?",
-        "Debundle.Checker.atBound",
-        "Debundle.Checker.residualAt?",
-        "Debundle.Checker.MachineRoute.before?",
         "Debundle.Checker.OrderedPlacement.before?",
         "Debundle.Checker.OrderedPlacement.before?_isSome_iff",
-        "Debundle.Checker.scheduleBefore?",
-        "Debundle.Checker.checkBeforeJobs",
-        "Debundle.Checker.checkMachineTransfer",
         "Debundle.Checker.MachineFamily.initialFor?",
         "Debundle.Checker.MachineFamily.orderedFromWitness?",
         "Debundle.Checker.MachineFamily.orderedFromWitness?_iff",
@@ -4888,15 +4899,10 @@ lean_proof_test(
         "Debundle.Checker.publicationFamily_ordered_iff",
         "Debundle.Checker.publicationFamily_behavioral",
         "Debundle.Checker.checkStartup",
-        "Debundle.Checker.checkWorldStartup",
-        "Debundle.Checker.checkLinkedStartup",
-        "Debundle.Checker.GraphState.checkSavedStartup",
-        "Debundle.Checker.transferSchedule",
-        "Debundle.Checker.Compose.Cuts.atFuel?",
         "Debundle.Checker.Compose.scanPair",
-        "Debundle.Checker.transferUnits",
     ],
     deps = [
+        ":checker_machine_compose",
         ":checker_machine_declaration",
         ":checker_machine_prefix",
         ":checker_ordered_placement",
@@ -5383,6 +5389,7 @@ executable_test(
         ":checker_machine_outer_publication",
         ":checker_machine_publication",
         ":checker_machine_sites",
+        ":checker_saved_startup_fixture",
         ":checker_scalar_tree",
         ":checker_startup_transfer",
         "//devinfra/js/debundle:corejs_machine",
@@ -6553,12 +6560,21 @@ test_runner(
 )
 
 lean_library(
+    name = "checker_saved_startup_fixture",
+    testonly = True,
+    srcs = ["Checker/Test/Fixtures/SavedStartup.lean"],
+    module_system = True,
+    deps = [":checker_startup_transfer"],
+)
+
+lean_library(
     name = "checker_live_throw_fixture",
     testonly = True,
     srcs = ["Checker/Test/Fixtures/LiveThrowFixture.lean"],
     module_system = True,
     deps = [
         ":checker_machine_client",
+        ":checker_saved_startup_fixture",
         ":checker_scalar_tree",
         ":checker_startup_transfer",
     ],
@@ -6838,6 +6854,7 @@ executable_test(
         ":checker_graph_readback_then_step",
         ":checker_graph_readback_trace",
         ":checker_graph_test_staging",
+        ":checker_saved_startup_fixture",
         ":checker_startup_transfer",
         "//devinfra/js/debundle:corejs_constructed_output",
         "//devinfra/js/debundle:corejs_key_lookup",
@@ -7347,6 +7364,7 @@ executable_test(
         ":checker_interactive_call",
         ":checker_interactive_pair",
         ":checker_machine_call_boundary",
+        ":checker_saved_startup_fixture",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -7460,6 +7478,7 @@ lean_proof_test(
 )
 
 _RETAINED_REPLY_TEST_DEPS = [
+    ":checker_saved_startup_fixture",
     ":checker_graph_retained_reply_readback",
     ":checker_graph_test_staging",
     ":checker_normal_export",
@@ -7691,6 +7710,7 @@ executable_test(
         ":checker_graph",
         ":checker_graph_trace",
         ":checker_host_branch",
+        ":checker_linked_exchange",
         ":checker_machine_export_read",
         ":checker_machine_outer_rows",
         ":checker_machine_private_numeric",
@@ -8056,6 +8076,7 @@ executable_test(
     src = "Checker/Test/RecordPrefixTest.lean",
     module_system = True,
     deps = [
+        ":checker_linked_exchange",
         ":checker_machine_compose",
         ":checker_schedule",
         ":checker_schedule_prepare",
@@ -9204,6 +9225,7 @@ executable_test(
     deps = [
         ":checker_installed_readback",
         ":checker_literal_view",
+        ":checker_saved_startup_fixture",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -9247,6 +9269,7 @@ executable_test(
         ":checker_aligned_scalar_fixture",
         ":checker_common_entry",
         ":checker_installed_readback",
+        ":checker_saved_startup_fixture",
         ":checker_scalar_startup",
         ":checker_startup_transfer",
         "//devinfra/js/debundle/native_js:input",
@@ -9297,6 +9320,7 @@ executable_test(
         ":checker_common_entry",
         ":checker_common_next",
         ":checker_mixed_batch_fixture",
+        ":checker_saved_startup_fixture",
         ":checker_scalar_tree",
         ":checker_startup_transfer",
     ],

@@ -1,6 +1,7 @@
 module
 
 import Checker.Exchange.Transfer
+import Checker.Machine.Compose
 import Checker.PivotObservation
 import Checker.Schedule
 
@@ -78,11 +79,6 @@ public def main : IO Unit := do
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   unless steps == some [3,2,1] && plan.strength == .allOutcomes &&
       plan.checkedFor?.isSome do throw (IO.userError "missing complete proof")
-  let before (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
-  unless (before (some (.script work steps))).isSome && (before none).isSome &&
-      (before (some (.script work (some [3,2])))).isNone &&
-      [none, some [1], some [2,1]].all (fun script => (before (some (.script work script))).isNone) do
-    throw (IO.userError "accepted a stale or absent script")
   for program in [p,q] do
     let .fuel := Machine.runProgram World.probe [] 6 program | throw (IO.userError "padded read finished early")
     let .ok () s := Machine.runProgram World.probe [] 7 program | throw (IO.userError "expected normal completion")

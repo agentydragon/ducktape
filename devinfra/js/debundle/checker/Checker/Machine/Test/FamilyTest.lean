@@ -81,18 +81,14 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
   let d := graph.startupDisplay
   let pair : CheckedProbePair graph.installed graph.layout.installed :=
     ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept graph.layout.link⟩
-  let l := pair.before.forWorld w d
-  let r := pair.after.forWorld w d
-  let some _ := transferSchedule graph.promises l r (referenceFuel - 8)
-    | throw (IO.userError "no schedule transfer")
-  let result := checkWorldStartup graph.installed graph.layout.installed d allowed
-  unless result.isOk == normal do throw (IO.userError "unexpected startup verdict")
-  if normal then
-    let ⟨source⟩ ← show IO (PLift (StartupCompletes graph.promises graph.installed d w referenceFuel)) from
-      match hit : Machine.runProgram w d referenceFuel graph.installed with
-      | .ok () final => pure ⟨allowed, final, hit⟩
-      | _ => throw (IO.userError "expected normal reference run")
-    let _ ← IO.ofExcept (checkStartup source ⟨pair, graph.layout.proof⟩ exactLevel)
+  let layout : CheckedSchedule graph.promises graph.installed graph.layout.installed := ⟨pair, graph.layout.proof⟩
+  let some ⟨family⟩ := layout.checkedFor? | throw (IO.userError "no schedule transfer")
+  have _same := family.before w allowed d referenceFuel
+  match hit : Machine.runProgram w d referenceFuel graph.installed with
+  | .ok () final =>
+    unless normal do throw (IO.userError "unexpected startup verdict")
+    let _ ← IO.ofExcept (checkStartup ⟨allowed, final, hit⟩ layout exactLevel)
+  | _ => if normal then throw (IO.userError "expected normal reference run")
 
 /-- Keep unit identities fixed when changing execution order. The suffix
 can throw even though both exchanged initializers complete normally. -/
@@ -120,15 +116,12 @@ private def checkPlacement : IO Unit := do
   let bad ← IO.ofExcept (checkProbePair source changed)
   if (MachineFamily.require bad).isOk then
     throw (IO.userError "accepted a changed suffix")
-  -- A changed suffix rules out the static route. The shared throw still
-  -- settles the full schedules before any displaced row can run.
+  -- The shared throw makes the suffix unreachable, but a changed statement
+  -- is still outside the submitted permutation.
   let stopped ← IO.ofExcept (checkProbePair (program [ending, text, number, flag])
     (program [ending, number, text, (3, .expr (.bool true))]))
-  let stopWork := prepare stopped (OrderedMachine.scheduleRows stopped)
-  if stopWork.suffix.get.isOk then throw (IO.userError "accepted a changed unreachable suffix")
-  let some ⟨same⟩ := MachineRoute.before? [] stopped.before stopped.after 0 (some (.linked stopped))
-    | throw (IO.userError "missed the common throw")
-  have _run := MachineCheckpoint.transfer same
+  if (checkLinkedMove [] stopped true).isOk then
+    throw (IO.userError "accepted a changed unreachable suffix")
   -- Without placement evidence the standalone checker must resolve the
   -- exported cell itself, even when both initializers write the same value.
   let a := (0, Stmt.decl .const "a" (.num 7))
@@ -152,11 +145,6 @@ private def checkPlacement : IO Unit := do
     throw (IO.userError "accepted a spread without native iteration")
   let .exchanged _ none _ ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] dense true)
     | throw (IO.userError "missing exact spread proof")
-  let transfer := fun steps => MachineRoute.before? [.nativeArrayIteration] dense.before dense.after 0
-    (some (.script work (.supplied steps)))
-  unless (transfer (some [1])).isSome do throw (IO.userError "missed a checked spread transfer")
-  for stale in [none, some [], some [0], some [1,0,0]] do
-    if (transfer stale).isSome then throw (IO.userError "spread bypassed supplied positions")
 
 /-- Changing the unused declaration prevents a proof from the full
 schedule. Only the active rows can justify the reversed writes. -/
@@ -172,12 +160,8 @@ private def checkReversal : IO Unit := do
   let some steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
     | throw (IO.userError "missing reversal script")
   unless steps.length == count * (count - 1) / 2 do throw (IO.userError "wrong inversion count")
-  let before := fun route => MachineRoute.before? [] pair.before pair.after 0 (some route)
-  let some ⟨same⟩ := before (.linked pair) | throw (IO.userError "refused disjoint writes")
-  have _run := MachineCheckpoint.transfer same
-  unless (before (.script work (some steps))).isSome do throw (IO.userError "refused the saved reversal")
-  for bad in [none, some [], some steps.tail] do
-    if (before (.script work bad)).isSome then throw (IO.userError "replaced an invalid saved script")
+  let family ← IO.ofExcept (MachineFamily.require pair)
+  have _same := small family World.probe [] 0
 
 private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
@@ -228,9 +212,7 @@ private def checkDiscardedRead : IO Unit := do
     | _ => throw (IO.userError "discarding an initialized undefined stopped")
   let tdz ← IO.ofExcept (checkProbePair source (program [read, init, marker]))
   let work := prepare tdz (OrderedMachine.scheduleRows tdz)
-  if (MachineRoute.before? [] tdz.before tdz.after 0 (some (.linked tdz))).isSome ||
-      (MachineRoute.before? [] tdz.before tdz.after 0 (some (.script work (some [0])))).isSome ||
-      (MachineFamily.require work.pair).isOk then
+  if (MachineFamily.require work.pair).isOk then
     throw (IO.userError "accepted the read before initialization")
 
 /-- A marker may cross a name assignment; a consumer may not see
@@ -270,24 +252,15 @@ private def checkAssignment : IO Unit := do
     if (MachineFamily.require early).isOk then
       throw (IO.userError "accepted a write before initialization")
 
-/-- Both shortest words for reversal are valid. Script provenance
-cannot excuse an unrelated swap or a redundant round trip. -/
-private def checkPlanBoundary : IO Unit := do
+/-- A refusal names the first dependency, and counts only the exchanges
+that were tried before it. -/
+private def checkConflict : IO Unit := do
   let prog := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
   let a := (0, Stmt.decl .var "a" (.num 7))
   let b := (1, Stmt.decl .const "b" (.var "a"))
   let t := (2, Stmt.throw (.bool true))
   let c := (3, Stmt.decl .const "c" (.num 1))
   let d := (4, Stmt.decl .const "d" (.num 2))
-  let x := (5, Stmt.decl .const "x" (.num 3))
-  let rev ← IO.ofExcept (checkProbePair (prog [c,d,x]) (prog [x,d,c]))
-  let work := prepare rev (OrderedMachine.scheduleRows rev)
-  for (steps,valid) in [(some [0,1,0],true), (some [1,0,1],true), (none,false), (some [],false),
-      (some [0,0,1],false), (some [0,1,2],false), (some [1,0,1,0,0],false)] do
-    let lazyPlan : SuspendExchange.PrefixPlan := ⟨Thunk.mk fun _ => steps.map .ofList⟩
-    for plan in [SuspendExchange.PrefixPlan.supplied steps, lazyPlan] do
-      unless (MachineRoute.before? [] rev.before rev.after 0 (some (.script work plan))).isSome == valid do
-        throw (IO.userError s!"wrong script verdict for {repr steps}")
   let changed ← IO.ofExcept (checkProbePair (prog [a,b]) (prog [b,a]))
   let .error refused := checkMoveNaming [] changed true
     | throw (IO.userError "accepted an early read of undefined")
@@ -303,7 +276,7 @@ private def checkPlanBoundary : IO Unit := do
     throw (IO.userError "counted an exchange after the failed prefix")
 
 public def main (args : List String) : IO Unit := do
-  checkPlanBoundary
+  checkConflict
   checkPlacement
   checkReversal
   checkVarSeed .const
@@ -333,9 +306,7 @@ public def main (args : List String) : IO Unit := do
       (.done (.prim .undef), ["seven"])
     | _, _ => w.talk event state }
   startup direct localCall true
-  let l := (← IO.ofExcept (checkLink graph.installed)).forWorld localCall d
-  let r := (← IO.ofExcept (checkLink direct.layout.installed)).forWorld localCall d
-  if (transferSchedule graph.promises l r 248).isSome then
+  if (MachineFamily.check graph.installed direct.layout.installed).isOk then
     throw (IO.userError "accepted changed callback resolution")
   exercise family d grant none 7
   exercise family d denial none 2

@@ -1,5 +1,9 @@
 module
 
+import Checker.StaticSegment
+import Checker.Machine.Exchange
+import Checker.LinkedExchange
+import Checker.Machine.Compose
 import EsmSplit.CoreJS.Machine.MachineCallIsolation
 import Checker.Startup.Transfer
 import Checker.SuspendExchange
@@ -185,12 +189,6 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == swapped.map (·.id) do
       throw (IO.userError "expected a var/call exchange")
     requireFamily next
-    let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "missing direct transfer across suspension")
-    -- This checks the low-fuel consumer result; the direct common-prefix
-    -- acceptance is asserted in the alias case below.
-    let some _ := transferSchedule [.ecmascript] left right 128
-      | throw (IO.userError "low-fuel startup transfer was rejected")
     deliveryAlias left us 42
     return
   if mode == "pair" then
@@ -205,8 +203,6 @@ public def main (args : List String) : IO Unit := do
     let pair := CheckedProbePair.mk (← IO.ofExcept next.originalLink).link (← IO.ofExcept next.layout.link)
     let layout : CheckedSchedule next.promises _ _ := ⟨pair, next.layout.proof⟩
     unless layout.checkedFor?.isSome do throw (IO.userError "lost the two live source bindings")
-    let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "mixed machine transfer did not commute two live reads")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reverse alias pair refused")
     deliveryAlias left us 42
@@ -250,8 +246,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "missing mixed call exchange")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "missing reverse mixed call exchange")
-    let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "startup transfer did not use the reached call")
     deliveryAlias left us 42
     deliveryAlias right vs 42
 
@@ -384,15 +378,11 @@ public def main (args : List String) : IO Unit := do
     else
       if (LinkedExchange.step? probe.ready [start] spare alias).isSome then
         throw (IO.userError "accepted a lexical alias before its seed write")
-    let checkResidual (a b : List LinkedUnit) (n : Nat) :=
-      residualAt? probe.ready [] n (MachineProjection.Contract.empty (w := world)) a b none 0 true
-    let some _ := checkResidual us moved 248
-      | throw (IO.userError "same-scope common-prefix alias exchange was unavailable")
     let changedSeed : LinkedUnit ← match seed with
       | (id, .decl kind name _, env) => pure (id, .decl kind name (.num 99), env)
       | _ => throw (IO.userError "expected the seed initializer to be a declaration")
     let changedSeedMoved := [start, changedSeed, alias, spare]
-    if (checkResidual us changedSeedMoved 248).isSome then
+    if (Compose.compare? probe.ready us changedSeedMoved).isSome then
       throw (IO.userError "common-prefix transfer accepted a changed seed initializer")
     let (_, _, callEnv) := start
     let some _ := callEnv.vars.lookup "start" | throw (IO.userError "missing async callee")
@@ -401,7 +391,7 @@ public def main (args : List String) : IO Unit := do
       | (id, stmt, env) =>
         (id, stmt, {env with vars := ("start", decoy) :: env.vars.filter (·.1 != "start")})
     let changedUs := [changedCall, seed, spare, alias]
-    if (checkResidual changedUs moved 248).isSome then
+    if (Compose.compare? probe.ready changedUs moved).isSome then
       throw (IO.userError "same-scope common-prefix transfer accepted a changed callee binding")
     let sourceFull := unitsOf left.linked
     let targetFull := unitsOf right.linked
@@ -413,8 +403,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "low-fuel target completed the async-call prefix")
     if (MachineExchange.checkOrdered (sourceFull.take common) (targetFull.take common)).isOk then
       throw (IO.userError "expected the shared async prefix to have incompatible linked scopes")
-    if (checkResidual sourceFull targetFull 0).isSome then
-      throw (IO.userError "transferred equal low-fuel outcomes across incompatible linked scopes")
     let .ok () reached := Machine.runUnits 256 (sourceFull.take common) left.ready
       | throw (IO.userError "shared linked prefix did not complete")
     let cells ← IO.ofExcept (EntryExports.resolve entry.name left.linked)
@@ -423,14 +411,10 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "shared prefix did not save the async promise")
     unless SuspendExchange.waiting reached result promise false do
       throw (IO.userError "shared prefix lost its pending activation")
-    if (transferSchedule [.ecmascript] left right 0).isSome then
-      throw (IO.userError "low-fuel consumer transferred an incompatible linked prefix")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
-    let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "startup transfer did not use the reached-state fallback")
     deliveryAlias left us 34
     deliveryAlias right vs 34
 
@@ -462,12 +446,8 @@ public def main (args : List String) : IO Unit := do
     let wrongMoved := [start, seed, wrongAlias, spare]
     if (MachineExchange.checkSchedule? us wrongMoved 248 left.ready).isSome then
       throw (IO.userError "reached-state proof accepted a changed source capture")
-    let .fuel := Machine.runUnits 8 [start, seed] left.ready
-      | throw (IO.userError "expected exhaustion before the alias exchange")
-    let some _ := checkResidual us wrongMoved 0
-      | throw (IO.userError "checked an unreachable alias after the shared prefix exhausted fuel")
-    if (checkResidual us wrongMoved 248).isSome then
-      throw (IO.userError "ignored the changed alias once the shared prefix completed")
+    if (Compose.compare? probe.ready us wrongMoved).isSome then
+      throw (IO.userError "ignored the changed alias capture")
 
     let tdzSource := [start, alias, seed, spare]
     let tdzTarget := [start, seed, alias, spare]
@@ -518,7 +498,5 @@ public def main (args : List String) : IO Unit := do
     if (MachineExchange.segment? us [c,start,a,b,last]).isOk then
       throw (IO.userError "moved a write across the start of the async function")
     have _prefix := order.machine world 0
-    let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "standalone schedule transfer failed")
     delivery left us 0 42 (checkLiteralBudget := true)
     delivery right vs 0 42 (checkLiteralBudget := true)
