@@ -492,7 +492,7 @@ control, change the body to `return f();` and the last declaration to
 Advancing the initializer would change it to `"later"`. Require refusal.
 
 For a closure passed to an identity function, run `installed_forwarded_closure_test`,
-`closure_test` and `forwarded_closure_axioms_test`. The installed check used to
+`closure_test` and `checker_machine_host_free_axioms_test`. The installed check used to
 compare two recursive-evaluator depths after it had already compared the
 machine thresholds and complete stores. It now publishes the checked machine
 family directly; the verified swap suffices for the historical test audit.
