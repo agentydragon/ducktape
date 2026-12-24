@@ -38,7 +38,7 @@ abbrev Advance (ps : List HostPromise) (s : State World.probe) (call row : Linke
   decide (¬ keep x.addr.region)
 
 open CoreJS.Machine in
-private theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
+theorem frameOutside {keep : Nat → Prop} [DecidablePred keep] {r : Nat} {u : LinkedUnit}
     (nonroot : ¬ keep 0) (inside : ¬ keep (u.id+1))
     (roots : (u.env.capture u.stmt.free).nodes.all (visibleToCall keep))
     (supported : MachineScope.supported u.stmt) (hidden : keep r) (n : Nat) (w : World) :
@@ -194,7 +194,7 @@ private partial def followRegions (s : State World.probe) (seen : Std.HashSet Na
 
 /-- An edge out of the envelope must start in one of the indexed
 regions. Check those rows in both stores, including all handed roots. -/
-private def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
+def visibleAccess? (s : State World.probe) (visible : Std.HashSet Nat) :
     Option (PLift (accessOk s [] (visibleToCall (fun r => r ∉ visible)) = true)) := do
   let allowed := visibleToCall (fun r => r ∉ visible)
   let .isTrue ok := (inferInstance : Decidable (
@@ -238,6 +238,19 @@ def PeerRoots.check? {peers} (roots : PeerRoots peers) (s : State World.probe)
         (List.all_eq_true.mp ok.2 r (Std.HashSet.mem_toList.mpr h)))
     exact ⟨seen own,List.all_eq_true.mpr fun n h => decide_eq_true (seen (nodes n h)),supported⟩⟩
 
+/-- A failed plan may still leave a usable envelope for an ordinary
+declaration. Share both the traversal and its independent closure check. -/
+structure Proposal (s : State World.probe) (peers : List LinkedUnit) where
+  visible : Std.HashSet Nat
+  check : Thunk (Option (PLift (ClosedWindow (fun r => r ∉ visible) s peers)))
+
+def PeerRoots.propose {peers} (roots : PeerRoots peers) (s : State World.probe) : Proposal s peers :=
+  let v := followRegions s {} (0 :: roots.regions.toList)
+  ⟨v,Thunk.mk fun _ => roots.check? s v⟩
+
+def AllocationFrame.proposal {s peers} (f : AllocationFrame s peers) : Proposal s peers :=
+  ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
+
 /-- Reject impossible initializers before scanning the store and peers.
 Include the scalar and projection cases of MachineNestedArray.element?,
 even at the root. MachinePathArray also starts with an array. -/
@@ -249,17 +262,12 @@ private def allocationCandidate : Expr → Bool
 /-- All ordinary allocations, including nested arrays and objects, use
 the same reached-state proof regardless of the number of peers. -/
 def allocation? (ps : List HostPromise) (s : State World.probe) (peers : List LinkedUnit)
-    (row : LinkedUnit) (cached : Option (AllocationFrame s peers) := none)
-    (roots : Thunk (Option (PeerRoots peers)) := Thunk.mk fun _ => PeerRoots.ofList? peers) :
+    (row : LinkedUnit) (proposal : Thunk (Option (Proposal s peers)) :=
+      Thunk.mk fun _ => (PeerRoots.ofList? peers).map (·.propose s)) :
     Option ((h : Advances ps s peers row) × AllocationFrame h.next peers) := do
   let .decl _ _ init := row.stmt | none
   guard (allocationCandidate init)
-  let ⟨visible,proof⟩ ← show Option ((v : Std.HashSet Nat) ×
-      Thunk (Option (PLift (ClosedWindow (fun r => r ∉ v) s peers)))) from do
-    if let some f := cached then return ⟨f.visible,Thunk.mk fun _ => some ⟨f.closed⟩⟩
-    let direct ← roots.get
-    let v := followRegions s {} (0 :: direct.regions.toList)
-    return ⟨v,Thunk.mk fun _ => direct.check? s v⟩
+  let ⟨visible,proof⟩ ← proposal.get
   let keep := fun g => g ∉ visible
   if let some plan := MachineNestedArray.planOn? keep s row <|> MachineDerived.planOn? keep s row then
     let ⟨h,next⟩ ← planWindow? ps s peers row plan (by simp) (by simp) proof
@@ -340,13 +348,14 @@ private def constructor? (ps : List HostPromise) (s : State World.probe) (row : 
         exact before.kept r h.1⟩
   | _ => none
 
-def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) :
+def advance? (ps : List HostPromise) (s : State World.probe) (call row : LinkedUnit) (tryAllocation := true) :
     Option (Advance ps s call row) := do
   if let some h := constructor? ps s row call then return h
   if let some h := crossing? s call row then
     return ⟨h.supplier.ticks,h.supplier.mid,fun w d n => h.supplier.run w d (n+2),fun w _ => h.rows w⟩
   if let some plan := MachineNullReceiver.plan? call.id s row <|> MachineFreshEnum.plan? call.id s row then
     return (← planWindow? ps s [call] row plan (by simp) (by simp)).val
+  guard tryAllocation
   return (← allocation? ps s [call] row).1
 
 end Debundle.Checker.HostRotation

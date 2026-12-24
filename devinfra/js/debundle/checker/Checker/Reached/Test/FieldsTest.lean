@@ -227,17 +227,20 @@ private def peerRoots : IO Unit := do
   if (roots.extend? [(0,.expr pause,env)]).isSome then
     throw (IO.userError "extended roots through an await that retains its environment")
 
-/-- A saved allocation frame must still protect a binding reached through
-a hoisted function, even after two unrelated initializations. -/
+/-- Carry an allocation frame through a regular expression and back to
+an allocation. Both rules must still protect the hoisted reader's target. -/
 private def allocationFrame : IO Unit := do
-  let source := "function read() { return target; } report(read); var a = 1; var b = 2; var target = 3; report(a);"
+  let source := "function read() { return target; } report(read); " ++
+    "var a = 1; var pattern = /a/g; var b = 2; var target = 3; report(a);"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
-  let linked ← IO.ofExcept (checkLink graph.installed)
-  let [call,a,b,target,later] := OrderedMachine.active linked | throw (IO.userError "unexpected allocation window")
-  let some ⟨first,frame⟩ := HostRotation.allocation? [] linked.ready [call] a
+  let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [call,a,pattern,b,target,later] := OrderedMachine.active pair.before
+    | throw (IO.userError "unexpected allocation window")
+  let some ⟨first,frame⟩ := HostRotation.allocation? [] pair.before.ready [call] a
     | throw (IO.userError "missing allocation frame")
   let some roots := HostRotation.PeerRoots.ofList? [call]
     | throw (IO.userError "missing direct capture index")
@@ -251,9 +254,20 @@ private def allocationFrame : IO Unit := do
     throw (IO.userError "ignored the later call's capture")
   unless (more.check? first.next (extended.insert (a.id+1))).isSome do
     throw (IO.userError "rejected the extended envelope")
-  let some ⟨second,next⟩ := HostRotation.allocation? [] first.next [call] b (some frame)
-    | throw (IO.userError "lost the independent initialization")
-  if (HostRotation.allocation? [] second.next [call] target (some next)).isSome then
+  let proposal := frame.proposal
+  if (HostRotation.allocation? [] first.next [call] pattern (Thunk.mk fun _ => some proposal)).isSome then
+    throw (IO.userError "expected the regular expression to require a local declaration proof")
+  let some init := HostRotation.declaration? work [] first.next pattern
+    | throw (IO.userError "missing regular expression declaration proof")
+  let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
+    | throw (IO.userError "regular expression lost the allocation frame")
+  let some ⟨second,next⟩ := HostRotation.allocation? [] step.next [call] b (Thunk.mk fun _ => some saved.proposal)
+    | throw (IO.userError "could not reuse the regular expression's successor frame")
+  let some protectedInit := HostRotation.declaration? work [] second.next target
+    | throw (IO.userError "missing declaration proof for the hoisted reader's target")
+  if (HostRotation.localWindow? protectedInit next.proposal).isSome then
+    throw (IO.userError "local declaration ignored the hoisted reader")
+  if (HostRotation.allocation? [] second.next [call] target (Thunk.mk fun _ => some next.proposal)).isSome then
     throw (IO.userError "saved frame ignored the hoisted reader")
 
 private def memberAcrossArray : IO Unit := do
@@ -317,6 +331,9 @@ public def main : IO Unit := do
   batch (alias ++ "report(1); " ++ publish) [2,4] true
   batch (alias ++ "report(read()); " ++ publish) [2,4] false
   let earlier := "var publicValue = 1; function read() { return tree; } "
+  let pattern := "var first = 1; var tree = /a/g; var last = 2; console.log(read(),first,last);"
+  batch (earlier ++ "report(publicValue); " ++ pattern) [0,3,4,5] true
+  batch (earlier ++ "report(read()); " ++ pattern) [0,3,4,5] false
   let tree := "var tree = [{ values: [1, 2] }]; console.log(read());"
   batch (earlier ++ "report(publicValue); " ++ tree) [0,3] true
   batch (earlier ++ "report(read()); " ++ tree) [0,3] false
