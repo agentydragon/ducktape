@@ -96,6 +96,9 @@ message ViewFilter {
 
 message FollowedItem {
   string item_id = 1;
+  // On FollowSession, the item's last entry the reader holds whole. The stream first sends, in
+  // context frames, the item's later entries through its start, whole. Zero sends none.
+  uint64 held_through_cursor = 2;
 }
 
 enum BodyField {
@@ -213,6 +216,11 @@ message Entries {
   repeated BodyCut cuts = 2;
 }
 
+message WindowContext {
+  // Ascending cursors; at most 128 entries or 1 MiB per frame, one oversized entry alone.
+  repeated .agentplane.proto.EventEntry entries = 1;
+}
+
 message FollowSessionResponse {
   oneof frame {
     Entries entries = 1;
@@ -223,6 +231,9 @@ message FollowSessionResponse {
     SettledDeltas settled = 3;
     // Cleanup correction; later catch-ups may report a removed range below the starting cursor.
     CursorRange removed = 4;
+    // Entries at or below through_cursor that the view needs, sent before the stream's entries:
+    // followed items' entries after their held cursors.
+    WindowContext context = 7;
     // Planned renewal when an idle stream's lease expires or the service drains: resume after through_cursor with
     // fresh auth. If either ends during a write, the stream ends without this frame.
     google.protobuf.Empty reconnect_required = 5;

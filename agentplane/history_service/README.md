@@ -192,6 +192,9 @@ of that delta's sizes, and later deltas of the field are left out and count as c
 starts after the item's start, or after a gap between selected turns, counts the deltas it skipped
 by reading them, until they pass `prefix_bytes`; a follow stream keeps its counts across pages.
 `view.follow_items` names up to 32 items whose bodies and deltas come whole whatever their budget.
+On `FollowSession`, a followed item's `held_through_cursor` names its last entry the reader holds
+whole: before its first `entries` frame, the stream sends the item's later entries through its start,
+whole, in `context` frames of at most 128 entries or 1 MiB. Their `through_cursor` stays at the start.
 
 `ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
 from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a

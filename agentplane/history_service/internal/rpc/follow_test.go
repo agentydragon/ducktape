@@ -586,3 +586,42 @@ func TestFollowSessionBoundsEntryFramesAndAllowsOneOversizedEntry(t *testing.T) 
 		t.Fatalf("byte bounded read should end after caught_up, got %v", err)
 	}
 }
+
+func testItemEntry(cursor uint64, observation *eventpb.Event) *eventlogpb.EventEntry {
+	entry := testEntry(cursor)
+	entry.Event = observation
+	return entry
+}
+
+func testReasoningDelta(cursor uint64, text string) *eventlogpb.EventEntry {
+	return testItemEntry(cursor, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "test-reasoning", Text: text}}})
+}
+
+func TestFollowSessionSendsAFollowedItemsHeldBackEntriesFirst(t *testing.T) {
+	server := newServer(t, time.Minute)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID,
+		testItemEntry(1, &eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{
+			ItemId: "test-reasoning", Kind: eventpb.ItemKind_ITEM_KIND_REASONING,
+		}}}),
+		testReasoningDelta(2, "abc"), testReasoningDelta(3, "def"), testEntry(4))
+	view := &historypb.ViewFilter{
+		Bodies:      []*historypb.BodyBudget{{Field: historypb.BodyField_BODY_FIELD_TEXT, MaxBytes: 2, PrefixBytes: 2}},
+		FollowItems: []*historypb.FollowedItem{{ItemId: "test-reasoning", HeldThroughCursor: 2}},
+	}
+	follow := server.follow(t, &historypb.FollowSessionRequest{
+		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 4}, View: view, Follow: true,
+	})
+	held := follow.receive()
+	if entries := held.GetContext().GetEntries(); len(entries) != 1 || entries[0].GetCursor() != 3 ||
+		entries[0].GetEvent().GetTextDelta().GetText() != "def" || held.GetThroughCursor() != 4 {
+		t.Fatalf("want the held-back delta whole in a context frame through 4, received %v", held)
+	}
+	follow.wantCaughtUp(4)
+	// The followed item's live deltas come whole too.
+	appendFollowEntries(t, server, sessionID, testReasoningDelta(5, "ghi"))
+	if live := follow.wantEntries(5); live.GetEntries().GetEntries()[0].GetEvent().GetTextDelta().GetText() != "ghi" || len(live.GetEntries().GetCuts()) != 0 {
+		t.Fatalf("followed live delta came cut: %v", live)
+	}
+	follow.wantCaughtUp(5)
+}

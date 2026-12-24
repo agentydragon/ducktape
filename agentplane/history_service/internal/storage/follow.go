@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -182,6 +183,61 @@ func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
 	budget := newBudget(filter)
 	budget.startRun(after + 1)
 	return &FollowView{filter: filter, budget: budget}
+}
+
+// ReadFollowedContext reads, from one snapshot, a page of the followed items' entries after their held cursors,
+// whole, after after and through start, the stream's first cursor. ThroughCursor is start once none remain.
+func (s *Store) ReadFollowedContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
+	page := FollowPage{ThroughCursor: start}
+	held := itemSelection{}
+	first := start + 1
+	for _, item := range view.followed() {
+		if cursor := item.GetHeldThroughCursor(); cursor != 0 && cursor < start {
+			held[item.GetItemId()] = itemSpan{first: cursor + 1, last: start}
+			first = min(first, cursor+1)
+		}
+	}
+	window := cursorWindow{first: max(first, after+1), last: start, kinds: itemKinds, items: held}
+	if len(kinds) > 0 {
+		window.kinds = slices.DeleteFunc(slices.Clone(itemKinds), func(kind historypb.EventKind) bool { return !slices.Contains(kinds, kind) })
+	}
+	if window.first > window.last || len(window.kinds) == 0 {
+		return page, nil
+	}
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		var err error
+		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
+			return err
+		}
+		if start > page.LastCursor {
+			return ErrOutOfRange
+		}
+		request := pageRequest{limit: FollowEntriesLimit, view: view.filter}
+		entries, more, err := windowEntries(ctx, tx, sessionID, window, request, FollowEntriesLimit, nil)
+		if err != nil {
+			return err
+		}
+		size := 32
+		for count, entry := range entries {
+			if size += proto.Size(entry) + 6; count > 0 && size > FollowBytesLimit {
+				entries, more = entries[:count], true
+				break
+			}
+		}
+		page.Entries = entries
+		if more {
+			page.ThroughCursor = entries[len(entries)-1].GetCursor()
+		}
+		return nil
+	})
+	return page, err
+}
+
+func (v *FollowView) followed() []*historypb.FollowedItem {
+	if v == nil {
+		return nil
+	}
+	return v.filter.GetFollowItems()
 }
 
 func (v *FollowView) skipsSuperseded() bool { return v != nil && v.filter.GetSkipSupersededDeltas() }
