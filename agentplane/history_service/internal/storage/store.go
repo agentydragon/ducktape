@@ -1031,15 +1031,16 @@ type cursorWindow struct {
 const windowScanPage = 256
 
 // windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
-func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int) ([]*eventlogpb.EventEntry, bool, error) {
+func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
 	if window.read != nil {
-		return window.read, false, nil
+		entries, _, err := budget.apply(ctx, tx, sessionID, window.read, limit)
+		return entries, false, err
 	}
 	kinds := page.kinds
 	if window.kinds != nil {
 		kinds = window.kinds
 	}
-	filtered := window.items != nil || page.view.GetSkipSupersededDeltas()
+	filtered := window.items != nil || page.view.GetSkipSupersededDeltas() || budget.cutsDeltas()
 	var superseded *supersession
 	if page.view.GetSkipSupersededDeltas() {
 		superseded = newSupersession(tx, sessionID, window.last)
@@ -1071,11 +1072,12 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 				return nil, false, err
 			}
 		}
-		for _, entry := range loaded {
-			if len(entries) == limit {
-				return entries, true, nil
-			}
-			entries = append(entries, entry)
+		kept, stopped, err := budget.apply(ctx, tx, sessionID, loaded, limit-len(entries))
+		if err != nil {
+			return nil, false, err
+		}
+		if entries = append(entries, kept...); stopped {
+			return entries, true, nil
 		}
 		if !more || !filtered {
 			return entries, more, nil
@@ -1114,6 +1116,7 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 			return err
 		}
 		page = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
+		budget := newBudget(request.view)
 		settled := map[uint64]bool{}
 		removed := map[uint64]bool{}
 		for _, window := range windows {
@@ -1124,7 +1127,8 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 			if window.first > window.last {
 				continue
 			}
-			entries, cut, err := windowEntries(ctx, tx, sessionID, window, request, remaining)
+			budget.startRun(window.first)
+			entries, cut, err := windowEntries(ctx, tx, sessionID, window, request, remaining, budget)
 			if err != nil {
 				return err
 			}
@@ -1164,9 +1168,7 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 				}
 			}
 		}
-		if page.Cuts, err = cutBodies(ctx, tx, sessionID, request.view, page.Entries); err != nil {
-			return err
-		}
+		page.Cuts = budget.takeCuts()
 		if v.FeedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
 			return proto.Unmarshal(v.FeedState, page.FeedState)

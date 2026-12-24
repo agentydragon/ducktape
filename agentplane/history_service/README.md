@@ -181,12 +181,17 @@ first delta until each delta's field is resolved, or back with the page for `bef
 deltas count as covered: `through_cursor` passes them and they don't count toward a limit. A
 running item's deltas still stream until its completion commits.
 
-`view.bodies` budgets completed bodies: `ItemCompleted` text and tool output, `ToolArguments`, and
-input text in `CommandAdmitted` and `HarnessUserMessageConfirmed`. The first budget matching a body's
-field and its item's kind applies. An item's kind comes from its `ItemStarted`, in the page or read
-back from the tail. A body over `max_bytes` keeps its first `prefix_bytes`, cut back to a character
-boundary, and the response lists a `BodyCut` with the full and kept sizes (`cuts` on the page or on
-the stream's `entries` frame).
+`view.bodies` budgets bodies: `ItemCompleted` text and tool output, `ToolArguments`, input text in
+`CommandAdmitted` and `HarnessUserMessageConfirmed`, and an item field's streamed deltas. The first
+budget matching a body's field and its item's kind applies. An item's kind comes from its
+`ItemStarted`, in the page or read back from the tail. A body over `max_bytes` keeps its first
+`prefix_bytes`, cut back to a character boundary, and the response lists a `BodyCut` with the full and
+kept sizes (`cuts` on the page or on the stream's `entries` frame). An item field's deltas stop at
+`prefix_bytes`, counted from the item's start: the delta that passes it comes cut, with a `BodyCut`
+of that delta's sizes, and later deltas of the field are left out and count as covered. A read that
+starts after the item's start, or after a gap between selected turns, counts the deltas it skipped
+by reading them, until they pass `prefix_bytes`; a follow stream keeps its counts across pages.
+`view.follow_items` names up to 32 items whose bodies and deltas come whole whatever their budget.
 
 `ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
 from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a
@@ -264,13 +269,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                                                                                                                                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item, or no entry at a body read's cursor.                                                                                                                                                                                            |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                                                                                                           |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, a malformed body budget, or a body read naming no body of its field or starting off a character boundary. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                      |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                               |
+| Status              | Cause                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item, or no entry at a body read's cursor.                                                                                                                                                                                                             |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                                                                                                                            |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, a malformed body budget or followed item, or a body read naming no body of its field or starting off a character boundary. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                                       |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                                                |
 
 ## Session writer and execution Sandbox
 

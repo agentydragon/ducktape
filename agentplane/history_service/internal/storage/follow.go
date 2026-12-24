@@ -81,8 +81,9 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 // entry is returned alone. No database transaction is held while the caller sends the page.
 //
 // The view's skip_superseded_deltas drops deltas whose completion follows them at or before the snapshot's
-// committed tail; through cursors still cover them. Its budgets cut the page's bodies.
-func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements bool, view *historypb.ViewFilter) (FollowPage, error) {
+// committed tail; through cursors still cover them. Its budgets cut the page's bodies and leave out deltas past
+// them, so each page must continue from the last one's ThroughCursor. A nil view filters nothing.
+func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements bool, view *FollowView) (FollowPage, error) {
 	var page FollowPage
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
@@ -116,7 +117,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
 			return err
 		}
-		if view.GetSkipSupersededDeltas() {
+		if view.skipsSuperseded() {
 			if page.Entries, err = newSupersession(tx, sessionID, page.LastCursor).drop(ctx, page.Entries); err != nil {
 				return err
 			}
@@ -160,10 +161,36 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 				page.Entries = entries
 			}
 		}
-		page.Cuts, err = cutBodies(ctx, tx, sessionID, view, page.Entries)
-		return err
+		budget := view.bodyBudget()
+		if page.Entries, _, err = budget.apply(ctx, tx, sessionID, page.Entries, len(page.Entries)); err != nil {
+			return err
+		}
+		page.Cuts = budget.takeCuts()
+		return nil
 	})
 	return page, err
+}
+
+// FollowView is a view filter applied across one follow stream's consecutive pages.
+type FollowView struct {
+	filter *historypb.ViewFilter
+	budget *viewBudget
+}
+
+// NewFollowView applies the view to a stream that starts after the cursor.
+func NewFollowView(filter *historypb.ViewFilter, after uint64) *FollowView {
+	budget := newBudget(filter)
+	budget.startRun(after + 1)
+	return &FollowView{filter: filter, budget: budget}
+}
+
+func (v *FollowView) skipsSuperseded() bool { return v != nil && v.filter.GetSkipSupersededDeltas() }
+
+func (v *FollowView) bodyBudget() *viewBudget {
+	if v == nil {
+		return nil
+	}
+	return v.budget
 }
 
 // FollowRemovals are the removals a follower has not yet reported. Position is the last one's, or the

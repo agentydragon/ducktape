@@ -84,10 +84,18 @@ message ViewFilter {
   // tail the read sees, or a ReadSessionEvents window's end. Dropped deltas count as covered:
   // through_cursor passes them, and they do not count toward a page's limit.
   bool skip_superseded_deltas = 1;
-  // Budgets for completed bodies: ItemCompleted text and tool output, ToolArguments, a submitted
-  // input's CommandAdmitted text and HarnessUserMessageConfirmed text. The first budget matching a
-  // body's field and item kind applies; a body none matches comes whole. At most 16.
+  // Budgets for bodies: ItemCompleted text and tool output, ToolArguments, a submitted input's
+  // CommandAdmitted text and HarnessUserMessageConfirmed text, and an item field's streamed deltas.
+  // The first budget matching a body's field and item kind applies; a body none matches comes whole.
+  // At most 16.
   repeated BodyBudget bodies = 2;
+  // Items whose bodies and deltas come whole whatever their budget: disclosures the reader has open.
+  // At most 32.
+  repeated FollowedItem follow_items = 3;
+}
+
+message FollowedItem {
+  string item_id = 1;
 }
 
 enum BodyField {
@@ -110,11 +118,13 @@ message BodyBudget {
   // Bodies up to this many bytes come whole. At most 256 KiB.
   uint32 max_bytes = 3;
   // A longer body comes as its first prefix_bytes, cut back to a character boundary. Zero sends no
-  // text. At most max_bytes.
+  // text. At most max_bytes. An item field's deltas stop at prefix_bytes, counted from the item's
+  // start: the delta that passes it comes cut, and later deltas of the field are left out and count
+  // as covered, like superseded ones.
   uint32 prefix_bytes = 4;
 }
 
-// A body a budget cut short.
+// A body a budget cut short. For a delta, the sizes are that delta's.
 message BodyCut {
   uint64 cursor = 1;
   BodyField field = 2;
