@@ -94,6 +94,10 @@ bazel_dep(name = "cel-spec", version = "0.25.3")
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "rules_cc", version = "0.2.29")
 
+# The Agentplane frontend image's nginx, built from source so it can load ngx_brotli's static module
+# (//agentplane/app/frontend/serving): nginx.org's images ship no Brotli module.
+bazel_dep(name = "nginx", version = "1.31.8.bcr.1")
+
 # `third_party/restic` decompresses with `@bzip2`. 1.0.8.bcr.2's native
 # cc_binary declaration is removed by Bazel 9; use the BCR compatibility release.
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
