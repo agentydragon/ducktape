@@ -1,16 +1,8 @@
 # Thread sync over History events
 
-**Accepted 2026-12-23 22:53 UTC.** Replace Electric with History's event stream, filtered per item,
-and fold the thread view in the frontend. The browser now reads History's Events
-([thread view synchronization](../../docs/thread_view_sync.md)); the App and its tests no longer
-know Electric, and #27589 removed staging's Electric objects. An operator dropped Electric's
-replication slot on 2026-12-24.
-
-## Remaining step
-
-The [task DAG](../task_dag.md#electric_removal--remove-electric) node `ELECTRIC_REMOVAL` tracks it.
-A History migration drops `electric_publication_agentplane_history` and revokes the `electric`
-role's grants from History's baseline. The `electric` role stays while the baseline grants it.
+**Accepted 2026-12-23 22:53 UTC.** Electric is gone: the browser reads History's Events and folds
+the thread view itself ([thread view synchronization](../../docs/thread_view_sync.md)). What
+remains are the view's budget questions.
 
 ## Open questions
 
