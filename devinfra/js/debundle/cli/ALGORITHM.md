@@ -1884,12 +1884,11 @@ that no earlier source write invalidates.
 
 In the [authored layout](fixtures/resolved/source/main.js), the hoisted
 `describe` closes over `label` before `record("start")` runs. The
-[window check](../checker/Checker/RotationObservation.lean) first
-tries an envelope containing the calls' regions, captures and reachable
-objects. The private fallback follows incoming edges to find closures
-to hide alongside `label`. It checks the remaining regions for edges into
-that set. Every crossed statement must allocate outside the hidden regions
-and capture only allowed names.
+[window check](../checker/Checker/RotationObservation.lean) follows the
+calls' regions, captures and reachable objects. If that set avoids `label`,
+the calls cannot observe its initializer. `describe` may still reach `label`,
+because no call reaches `describe`. Every crossed statement must allocate
+inside the set and capture only objects in it.
 A call through `describe` or another hoist that captures it fails this
 check. The root region must remain available for intrinsics.
 
@@ -2591,11 +2590,12 @@ rule comes before the older ones, which each recognize one statement shape. It
 also accepts rows they refused, such as a local call that updates private
 state. That call may even pass a read of a built-in that no promise fixes. The
 result is then `up-to-stop`, not `all-outcomes`. It replaces the older rules
-for declarations that read outer bindings, nested literals, subclasses and
-calls of local factories. The other older rules remain for rows it refuses:
+for functions, classes, literals, declarations that read outer bindings,
+subclasses and calls of local factories. The other older rules remain for rows it refuses:
 
-- a read of a promised built-in, or a spread under the promise of native array
-  iteration (`spread?`);
+- a read of a promised built-in, a class with a promised `Symbol` key
+  (`localWindow?`), or a spread under the promise of native array iteration
+  (`spread?`);
 - a statement without a summary, such as a new property on an object with a
   null prototype;
 - a pending `new Set([holder.size])`, when `holder` also leads to the row
@@ -3237,14 +3237,13 @@ with eight array-valued fields and 12,000 extra heap regions took
 both cases took about 8 ms. A single closed field still took about
 5 ms, including the initial copy of the shared heap.
 
-If allocation planning fails, `localWindow?` can use the same proposed
-envelope for a declaration with a separate local execution proof, such
-as a regular expression literal. The destination must be outside the
-envelope. The declaration proof can depend on host promises that the
-probe does not satisfy, so check the resulting state's visible rows
-before caching the frame. The cursor shares the declaration proof with
-the private fallback and tries allocation only once per row, including
-for a single delayed call. A miss still tries the other crossing rules.
+If a declaration has no summary, `localWindow?` can use the same proposed
+envelope with a separate proof of its execution. This covers declarations
+that rely on a promise, such as a class with a `Symbol.iterator` method.
+The destination must be outside the envelope. The probe may not satisfy
+the promise, so check the resulting state's visible rows
+before caching the frame. The cursor computes the declaration proof
+once per row. A miss still tries the other crossing rules.
 If an unsupported action prevents extending the index, the cursor clears
 the frame and skips the window checks. The declaration proof stays lazy
 and the single-call rules can still run. The all-outcomes check and its

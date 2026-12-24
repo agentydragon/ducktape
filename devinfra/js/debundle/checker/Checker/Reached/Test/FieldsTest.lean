@@ -1,6 +1,7 @@
 module
 
 import Checker.Host.Allocation
+import Checker.Host.Crossing
 import Checker.Host.Footprint
 import Checker.Host.Rotation
 import Checker.Machine.Batch
@@ -248,7 +249,6 @@ private def allocationFrame : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
-  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let [call,a,pattern,b,target,later,watch,late] := OrderedMachine.active pair.before
     | throw (IO.userError "unexpected allocation window")
   let some roots := HostRotation.PeerRoots.ofList? [call]
@@ -275,10 +275,7 @@ private def allocationFrame : IO Unit := do
     throw (IO.userError "ignored the later call's capture")
   unless (more.check? first.next (extended.insert (a.id+1))).isSome do
     throw (IO.userError "rejected the extended envelope")
-  let proposal := frame.proposal
-  let some init := HostRotation.declaration? work [] first.next pattern
-    | throw (IO.userError "missing regular expression declaration proof")
-  let some ⟨step,saved⟩ := HostRotation.localWindow? init proposal
+  let some ⟨step,saved⟩ := ahead frame pattern
     | throw (IO.userError "regular expression lost the allocation frame")
   let incomplete := roots.resume step.next (saved.visible.erase (target.id+1)) []
   if incomplete.frame?.isSome then
@@ -289,12 +286,31 @@ private def allocationFrame : IO Unit := do
     | throw (IO.userError "declaration exhausted its budget")
   unless (StateMatch.probe second.next done).isSome do
     throw (IO.userError "summary differs from machine execution")
-  let some protectedInit := HostRotation.declaration? work [] second.next target
-    | throw (IO.userError "missing declaration proof for the hoisted reader's target")
-  if (HostRotation.localWindow? protectedInit next.proposal).isSome then
-    throw (IO.userError "local declaration ignored the hoisted reader")
   if (ahead next target).isSome then
     throw (IO.userError "saved frame ignored the hoisted reader")
+
+/-- A class with a promised symbol key has no summary, so its own proof carries it
+past the calls. A hoisted function may reach the class if no call can reach that function. -/
+private def promisedClass : IO Unit := do
+  let source := "function idle() { return Free; } function read() { return Held; } " ++
+    "report(read); report(0); class Free { *[Symbol.iterator]() { yield 1; } } " ++
+    "class Held { *[Symbol.iterator]() { yield 1; } }"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let promises := [HostPromise.intrinsic .unreplacedSymbol]
+  let graph ← IO.ofExcept (GraphState.init promises "entry.mjs" input)
+  let pair ← IO.ofExcept (checkProbePair graph.installed graph.installed)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let [first,second,free,held] := OrderedMachine.active pair.before
+    | throw (IO.userError "unexpected class window")
+  let crosses := fun ps row => (HostRotation.commute? work ps pair.before.ready [first,second] row).isSome
+  unless crosses promises free do
+    throw (IO.userError "refused a class that no call can reach")
+  if crosses promises held then
+    throw (IO.userError "moved a class ahead of a call that can read it")
+  if crosses [] free then
+    throw (IO.userError "read Symbol ahead of a call without a promise")
 
 /-- Move a wide literal ahead of a host call. The complete property list must stay in source order. -/
 private def wideRecord : IO Unit := do
@@ -427,6 +443,7 @@ public def main : IO Unit := do
   crossedReads
   peerRoots
   allocationFrame
+  promisedClass
   wideRecord
   let captured := "var shared = 0; report(shared); var first = 2; var second = 3; "
   let after := "var last = 4; console.log(first,second,last);"

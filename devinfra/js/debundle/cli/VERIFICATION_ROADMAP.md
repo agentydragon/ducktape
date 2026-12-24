@@ -795,9 +795,9 @@ the index through an `await` that retains its environment. After assigning
 an object to the cell, the stale mask must fail and a fresh traversal must
 find the object's region.
 Between two scalar declarations,
-`allocationFrame` checks that allocation planning declines a regular
-expression, `localWindow?` accepts it, and the next allocation can use
-the returned frame. Both rules must reject the hoisted reader's target.
+`allocationFrame` moves a regular expression and checks that the next
+allocation can use the returned frame. It must reject the hoisted reader's
+target. `promisedClass` checks the same for `localWindow?`.
 The batch cases check that a hoisted reader blocks moving the expression
 only when the delayed call can reach the reader.
 Recheck `machine_batch_axioms_test`

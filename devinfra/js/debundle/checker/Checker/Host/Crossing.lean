@@ -9,7 +9,6 @@ public import Checker.Machine.Schedule
 import Checker.Machine.Freeze
 import Checker.Machine.Symbol
 import EsmSplit.CoreJS.Host.HostWriteFilter
-import EsmSplit.CoreJS.Machine.MachineCallIsolation
 
 public section
 
@@ -101,12 +100,10 @@ def class? (ps : List HostPromise) (s : State World.probe) :
 private def writesBefore (work : Prepared p q) (ps : List HostPromise) (row : LinkedUnit) :=
   writtenBefore ps work.rows.before.full row.id ++ writtenBefore ps work.rows.after.full row.id
 
+/-- Declarations whose evaluation relies on a promise about the host.
+`summarized?` handles the rest. -/
 def declaration? (work : Prepared p q) (ps : List HostPromise) (ready : State World.probe)
     (first : LinkedUnit) : Option (MachineCollection.Declaration ps ready first) := do
-  if let some ⟨loc⟩ := MachinePrivateReset.ownDeclaration? first then
-    if let some budget := MachinePrefix.ordinary? false ready first then
-      return ⟨⟨budget.threshold,budget.next,fun w _ d n enough =>
-        (budget.run n w trivial d).trans (ite_eq_right (Nat.not_lt.mpr enough))⟩,fun w _ => loc w⟩
   -- Only laws that rely on the host need the write-filtered premises.
   let ⟨kept,admit⟩ := HostPromise.withoutReads (writesBefore work ps first) ps
   let h ← class? kept ready first <|> MachineCollection.check? kept ready first <|>
@@ -183,82 +180,6 @@ def localWindow? {ps s peers row} (init : MachineCollection.Declaration ps s row
     return ⟨step,proposal.visible,next,access,closed.2.2⟩
   none
 
-/-- Keep the pivot and any closures that can reach it out of the
-peer envelope. The candidate list is checked against the actual store. -/
-def outsideMask (hidden : List Nat) (b : LinkedUnit) (node : HeapNode) : Bool :=
-  decide (node.addr.region ∉ hidden) && node.addr.region != b.id+1
-
-def respects (hidden : List Nat) (b u : LinkedUnit) : Bool :=
-  decide (u.id+1 ∉ hidden) && u.id != b.id && (u.env.capture u.stmt.free).nodes.all (outsideMask hidden b) &&
-    MachineScope.supported u.stmt
-
-open CoreJS.Machine in
-private theorem maskedFrame {hidden : List Nat} {b u : LinkedUnit} (nonroot : 0 ∉ hidden)
-    (ok : respects hidden b u) (n : Nat) (w : World) :
-    let A := fun node => outsideMask hidden b node = true
-    let G := fun g => g ∉ hidden
-    Runs G (b.id+1) (u.id+1) ∧ ReachFrame G (b.id+1) (fun _ => False) [] A (FlowSafe A)
-      (Machine.execStmt (n+2) u.env u.stmt : M w Flow) := by
-  simp only [respects, Bool.and_eq_true, bne_iff_ne] at ok
-  let A := fun node => outsideMask hidden b node = true
-  let G := fun g => g ∉ hidden
-  have away : Away (b.id+1) (fun _ => False) A := by
-    refine ⟨?_,fun _ _ h => h⟩
-    intro node allowed
-    simp only [A,outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
-    exact allowed.2
-  have frames := machineFrames (W := w) (G := G) (n+2) away
-    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
-    (by intro addr h; simp [A,outsideMask,HeapNode.addr,h.1, show addr.region ∉ hidden from h.2])
-    (by intro i; simp [A,outsideMask,HeapNode.addr,nonroot])
-  let e := u.env.capture u.stmt.free
-  have env : Env.Safe A e := List.all_eq_true.mp ok.1.2
-  have frame := (frames.execute [] (by simp) (.stmt e u.stmt, []) ⟨env,savedRoots_nil⟩).bind
-    fun _ safe => safe.flow_frame
-  change ReachFrame _ _ _ _ _ _ (Machine.execStmt (n+2) e u.stmt : M w Flow) at frame
-  unfold e at frame
-  rw [MachineScope.statement (w := w) (Agree.capture u.env u.stmt.free) ok.2 n] at frame
-  exact ⟨⟨by simpa using ok.1.1.2,by simpa [G] using ok.1.1.1⟩,frame⟩
-
-theorem maskedWindow {hidden : List Nat} {first : LinkedUnit} {s t : State w} {n : Nat}
-    (nonroot : 0 ∉ hidden) (peers : List LinkedUnit)
-    (loc : Local (first.id+1) (fun _ => False) (Machine.execStmt (n+2) first.env first.stmt : M w Flow))
-    (init : step (n+2) first s = .ok .normal t)
-    (closed : accessOk s [] (outsideMask hidden first)) (ok : peers.all (respects hidden first))
-    (roots : CheckpointRoots (fun node => outsideMask hidden first node = true) s) (root : s.region = 0) :
-    SameAt (Machine.runUnits (n+2) (peers ++ [first]) s) (Machine.runUnits (n+2) peers t) := by
-  refine framedWindow (G := fun g => g ∉ hidden) peers loc init ?_
-    (fun _ zero => by simp [outsideMask, zero, nonroot]) (accessOk_sound closed)
-    roots root (fun u mem => maskedFrame nonroot (List.all_eq_true.mp ok u mem) n w)
-  refine ⟨?_,fun _ _ impossible => impossible⟩
-  intro node allowed
-  simp only [outsideMask,Bool.and_eq_true,bne_iff_ne] at allowed
-  exact allowed.2
-
-/-- Hide every region whose contents can reach the destination, checking
-the transitive closure against the current store and every delayed action.
-This also covers closures held through an arbitrary chain of aliases. -/
-private def privateStep? (ps : List HostPromise)
-    (s : State World.probe) (pending : List LinkedUnit) (row : LinkedUnit)
-    (init : MachineCollection.Declaration ps s row) (roots : PeerRoots pending)
-    (away : row.id+1 ∉ roots.regions) : Option (Across ps s pending row) := do
-  let hidden ← observerClosure? s (row.id+1)
-  let .isTrue ok := (inferInstance : Decidable (0 ∉ hidden ∧ hidden.all (fun r => decide (r ∉ roots.regions)) ∧
-    accessOk s [] (outsideMask hidden row) ∧ s.region = 0)) | none
-  have safe : pending.all (respects hidden row) := by
-    have clear {r : Nat} (mem : r ∈ roots.regions) : r ∉ hidden ∧ r ≠ row.id+1 := by
-      exact ⟨fun h => (of_decide_eq_true (List.all_eq_true.mp ok.2.1 r h)) mem,
-        fun eq => away (eq ▸ mem)⟩
-    refine List.all_eq_true.mpr ?_
-    intro u mem
-    obtain ⟨supported,own,nodes⟩ := roots.covers u mem
-    simp only [respects,outsideMask,Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,List.all_eq_true]
-    exact ⟨⟨⟨(clear own).1,by simpa using (clear own).2⟩,fun n h => clear (nodes n h)⟩,supported⟩
-  return ⟨init.ticks, init.next, fun w hw d n => init.step w hw d (n+2), by
-    intro w hw d n enough
-    exact maskedWindow (hidden := hidden) ok.1 pending (init.localStep w hw _)
-      (init.step w hw d _ enough) ok.2.2.1 safe (by constructor <;> simp [linkState]) ok.2.2.2⟩
-
 @[expose] def Advances.across {ps s peers row} (h : Advances ps s peers row) : Across ps s peers row :=
   ⟨h.ticks, h.next, fun w _ => h.run w, by
     intro w hw d n enough
@@ -285,31 +206,12 @@ def commute? (work : Prepared p q) (ps : List HostPromise)
         ⟨HostPromise.intrinsics kept,fun w hw => HostPromise.intrinsics_worlds (admit w hw)⟩) tryAllocation
     | _ => none
   if let some a := single pending then return a
-  -- Both declaration frames start at the same checkpoint. A direct capture
-  -- defeats either frame:
-  -- masking additional regions can only exclude more nodes.
-  let roots ← scopes.get
-  let init := declaration.get.bind fun h =>
-    if ok : s.region = 0 ∧ row.id+1 ∉ roots.regions then
-      some (h, PLift.up ok)
-    else none
-  if let some (h, proof) := init then
-    if closed : accessOk s [] (outsideRegion (row.id+1)) then
-      return ⟨h.ticks,h.next,fun w hw d n => h.step w hw d (n+2),fun w hw d n enough =>
-        window pending (h.localStep w hw _) (h.step w hw d _ enough) (accessOk_outsideRegion closed)
-          (initial _ _ _ _) proof.down.1 (by
-            refine List.all_eq_true.mpr ?_
-            intro u mem
-            obtain ⟨supported,own,nodes⟩ := roots.covers u mem
-            have clear {r : Nat} (h : r ∈ roots.regions) : r ≠ row.id+1 :=
-              fun eq => proof.down.2 (eq ▸ h)
-            simp only [MachinePrivateReset.safe,outsideRegion,Bool.and_eq_true,bne_iff_ne,List.all_eq_true]
-            exact ⟨⟨clear own,fun n h => clear (nodes n h)⟩,supported⟩)⟩
-  if let some (h, proof) := init then
-    if let some a := privateStep? ps s pending row h roots proof.down.2 then return a
+  let envelope := (← scopes.get).propose s
+  if let some init := declaration.get then
+    if let some ⟨h,_⟩ := localWindow? init envelope then return h
   -- A single peer already used the same frame in acrossCall?.
   guard (tryAllocation && pending.length != 1)
-  return (← spread? ps s pending row (Thunk.mk fun _ => some (roots.propose s))).1.across
+  return (← spread? ps s pending row (Thunk.mk fun _ => some envelope)).1.across
 
 end Debundle.Checker.HostRotation
 end
