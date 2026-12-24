@@ -1249,7 +1249,7 @@ Under the [`import-meta-absent-env`](#host-promises) premise, an
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
 a graph member and for an import-free input. It lowers as an opaque unit with
-checked captures. When that refuses its method context (`super`, `new.target`,
+checked captures, generator declarations included. When that refuses its method context (`super`, `new.target`,
 private names), it lowers concretely, with `import.meta.url` as the pinned
 module's URL, an uninspectable host value. Computed `import(expr)` and other
 `import.meta` reads keep such a unit refused.

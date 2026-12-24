@@ -230,6 +230,29 @@ test("refuse a closure that can observe its original module URL", () => {
   );
 });
 
+for (const kind of ["function*", "async function*"]) {
+  const source = `const step = 2; ${kind} steps() { yield import.meta.host?.("step") ?? step; } export { step, steps };`;
+
+  test(`move a constant away from an \`${kind}\` that reads a host member of \`import.meta\``, () => {
+    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
+    certify(entry, operation, out);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const consumer = path.join(path.dirname(file), "consumer.mjs");
+      writeFileSync(
+        consumer,
+        `import { steps } from "./entry.mjs"; const made = steps();
+         console.log(Object.prototype.toString.call(made), steps.length, (await made.next()).value);`
+      );
+      const tag = kind === "function*" ? "Generator" : "AsyncGenerator";
+      assert.deepEqual(observeModule(consumer), { output: `[object ${tag}] 0 2\n`, exports: {} });
+    }
+  });
+
+  test(`refuse to move an \`${kind}\` that reads a host member of \`import.meta\``, () => {
+    rejectMove(source, [1], /unit 1 uses import\(\) or import\.meta and must stay/, movedLeaf);
+  });
+}
+
 test("keep arrow initialization ordered for an earlier reader even when the source also contains a hoist", () => {
   rejectMove(
     "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
