@@ -135,7 +135,11 @@ private def checkPlacement : IO Unit := do
     | throw (IO.userError "missed a redirected public cell")
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
-  let dense ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))
+  -- The bare literal changes nothing, so it can cross a spread whatever iteration does.
+  let still ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))
+  discard <| IO.ofExcept (MachineFamily.require still)
+  let label := (1, Stmt.decl .const "label" (.str "marker"))
+  let dense ← IO.ofExcept (checkProbePair (program [table, label, copy]) (program [table, copy, label]))
   let rows := OrderedMachine.scheduleRows dense
   let work := prepare dense rows
   -- An explicit cut after the shared table misses the exchange.

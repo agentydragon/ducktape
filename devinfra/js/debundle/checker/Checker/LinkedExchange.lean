@@ -2,7 +2,7 @@ module
 
 public import Checker.Machine.Footprint.Known
 public import Checker.Machine.LiveBindings
-import Checker.Machine.PrivateReset
+import Checker.Machine.Footprint.Idle
 
 public section
 
@@ -23,14 +23,6 @@ def Checkpoint.extend {ps ready pre} (base : Checkpoint ps ready pre) (us : List
     (path : FinalFacts base.cut.facts us) : Checkpoint ps ready (pre ++ us) :=
   ⟨base.cut.extend us path, Thunk.mk fun _ => base.known.get.extend us⟩
 
-private def reset? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
-  let ⟨pair⟩ ← MachinePrivateReset.pair? ready pre a b
-  return ⟨by
-    intro w n s start mid ran
-    obtain ⟨d,rfl⟩ := start
-    exact pair w d n mid ran⟩
-
 /-- The pair commutes in every world that the used promises allow. -/
 abbrev Step (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
   (used : Bool) × PLift (PairAt (fun w s => Domain ps used w ∧ ∃ d, s = linkState w d ready) pre a b)
@@ -45,12 +37,19 @@ private def footprints? {ps ready pre} (base : Checkpoint ps ready pre) (a b : L
     rintro w n _ ⟨hw, d, rfl⟩ mid ran
     exact swap w hw mid ⟨d, _, ran⟩ (n+2)⟩⟩
 
+private def idle? {ps ready pre} (base : Checkpoint ps ready pre) (row peer : LinkedUnit) :
+    Option (Step ps ready pre row peer) := do
+  let ⟨used, ⟨swap⟩⟩ ← base.known.get.idle? row peer
+  return ⟨used, ⟨by
+    rintro w n _ ⟨hw, d, rfl⟩ mid ran
+    exact swap w hw d (n+2) mid ran⟩⟩
+
 /-- Equal summaries cover rows whose only use of the host is a promised read. Where the prefix
 lost a binding's value but not its initialization, the summaries carry a
-symbol for it. `reset?` covers a call that may reach the host. -/
+symbol for it. An idle row can also cross a statement that may call the host. -/
 def stepAt? {ps ready pre} (base : Checkpoint ps ready pre) (a b : LinkedUnit) : Option (Step ps ready pre a b) :=
-  footprints? base a b <|> (reset? ready pre a b).map fun ⟨pair⟩ =>
-    ⟨false, ⟨fun w n s start => pair w n s start.2⟩⟩
+  footprints? base a b <|> idle? base a b <|> (idle? base b a).map fun ⟨used, ⟨swap⟩⟩ =>
+    ⟨used, ⟨fun w n s start mid ran => (swap w n s start mid ran).symm⟩⟩
 
 /-- The rule without promises, which holds in every world. -/
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :

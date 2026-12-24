@@ -10,7 +10,6 @@ import Checker.Registration.Readback
 import EsmSplit.CoreJS.Modules.ConstructedOutput
 import EsmSplit.ModuleFiles
 import Checker.Registration.Fixture
-import Checker.Machine.PrivateReset
 import Checker.Machine.LocalThrow
 import NativeJs.Input
 
@@ -272,7 +271,7 @@ private def capturedReset : IO Unit := do
   let rows := OrderedMachine.active pair.before
   let _ :: call :: reset :: pre := rows.reverse | throw (IO.userError "missing reset and registration")
   let some cell := reset.env.vars.lookup "flag" | throw (IO.userError "missing reset cell")
-  if (MachinePrivateReset.pair? pair.before.ready pre.reverse reset call).isSome then
+  if (LinkedExchange.step? pair.before.ready pre.reverse reset call).isSome then
     throw (IO.userError "certified a callback that writes the reset flag")
   let read : Res (host false) Unit → Option Binding := fun
     | .ok () t => t.cellAt cell

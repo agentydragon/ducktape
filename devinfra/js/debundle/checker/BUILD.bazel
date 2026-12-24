@@ -232,7 +232,6 @@ executable_test(
         ":checker_graph_trace",
         ":checker_linked_exchange",
         ":checker_machine_local_throw",
-        ":checker_machine_private_reset",
         ":checker_registration_controls",
         ":checker_registration_fixture",
         ":checker_registration_readback",
@@ -3434,7 +3433,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/LinkedExchange.lean"],
     module_system = True,
-    private_deps = [":checker_machine_private_reset"],
+    private_deps = [":checker_machine_footprint_idle"],
     deps = [
         ":checker_machine_footprint_known",
         ":checker_machine_live_bindings",
@@ -3490,8 +3489,6 @@ lean_library(
     private_deps = ["//devinfra/js/debundle:corejs_machine_call_isolation"],
     deps = [
         ":checker_isolated_initializer",
-        ":checker_machine_exchange",
-        ":checker_machine_object",
         ":checker_machine_region",
         ":checker_machine_scope_check",
         "//devinfra/js/debundle:corejs_checkpoint_roots",
@@ -3511,9 +3508,6 @@ lean_proof_test(
         "Debundle.Checker.MachinePrivateReset.observePut",
         "Debundle.Checker.MachinePrivateReset.keptRow",
         "Debundle.Checker.MachinePrivateReset.replayWrite",
-        "Debundle.Checker.MachinePrivateReset.nullaryShort",
-        "Debundle.Checker.MachinePrivateReset.reached",
-        "Debundle.Checker.MachinePrivateReset.pair?",
     ],
     deps = [":checker_machine_private_reset"],
 )

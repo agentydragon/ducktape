@@ -1827,19 +1827,23 @@ Three cases use the same traversal after a possibly suspending call:
   with enough ticks. After two unknown constructor calls, this lets the
   [diagnostic](tests/runtime/certified_startup_test.mjs) count the record crossing a
   number before it reports the refused crossing with the second call.
-- [Private reset](../checker/Checker/Machine/PrivateReset.lean). Moving
-  `var flag = undefined` across `saved(reader)` requires a mutable
-  binding already holding `undefined` that the prefix and call cannot
-  reach. A callback writing `flag` breaks this proof. The reset takes
-  four ticks. With no preceding write to establish that lower bound,
-  check that the linked nullary call also exhausts at two and three ticks.
-  A global call at either budget cannot yet consult the host. The
+- [Idle row](../checker/Checker/Machine/Footprint/Idle.lean). A row whose
+  [summary](#statement-footprints) changes nothing can cross any statement,
+  even one that calls the host. `var flag = undefined` is such a row while
+  `flag` holds `undefined`. Everything the row reads or writes must be known
+  before the statement and again after it, with the same values. A callback
+  writing `flag` breaks this proof. The statement may throw or stop: it runs
+  from the same state in both orders. Only budgets below the row's own can
+  tell the orders apart, so there the statement must exhaust too. Evaluate it
+  one step short of the row's budget, or find an earlier statement that takes
+  at least as many steps as the row. The [controls](../checker/Checker/Machine/Test/IdleTest.lean)
+  include a throw that comes too early. The
   [callback test](../checker/Checker/Graph/Test/VarUndefinedCallTest.lean) covers
   this case at the first crossing and inside the common prefix.
-  For a [sequence of three calls](tests/bindings/var_call_sequence_test.mjs), check
-  the reset at each adjacent position. A throw from the middle call
-  still leaves the earlier effects visible. Reading the reset binding
-  from inside a callback prevents the crossing.
+  In a chain of three host calls, the same test checks the row at each adjacent
+  position and refuses it when a callback reads the binding. The
+  [CLI version](tests/bindings/var_call_sequence_test.mjs) defines the called
+  function in the module. Its calls have summaries, so it does not need this rule.
 - [Equal summaries](../checker/Checker/Machine/Footprint/Trace.lean). Two
   statements with [summaries](#statement-footprints) can swap when both
   orders compose to the same result. To move
@@ -2605,6 +2609,11 @@ subclasses and calls of local factories. The other older rules remain for rows i
 The crossing rules that only tests still needed are gone: `crossing?`, its sequence and
 read forms `series?` and `HostRotation.check?`, and `classAlias?`. Their tests now call
 `commute?` and `frameLaw?`, which the scan and the pair replay use.
+
+A row that changes nothing can cross an opaque statement by its
+[summary](#checking-each-exchange-against-its-prefix). This replaces the rule that recognized only
+`var x = undefined`. It also accepts other rows, such as `"marker";` or an
+assignment of the value already there.
 
 [Budgets](#promised-answers) for completed prefixes now come from summaries
 first. The rules by statement form in `MachinePrefix.formRow?` and

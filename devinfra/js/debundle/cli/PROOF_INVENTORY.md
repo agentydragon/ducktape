@@ -206,7 +206,7 @@ they are outside the CLI closure.
   also writes the peer's input must lose the exchange. A fresh return
   value alone says nothing about side effects.
 - **C5. Pair selection.** `LinkedExchange.stepAt?` compares the composed
-  summaries of the two orders, then tries `reset?`. `JointDecision.certify`
+  summaries of the two orders, then tries [`idle?`](../checker/Checker/Machine/Footprint/Idle.lean) with each as the unchanged row. `JointDecision.certify`
   makes the same comparison for a whole interval before it replays pairs. For
   `record(1); const k=seed`, contrast a call that only writes a
   disjoint log with one that changes `seed`. Account for escapes,

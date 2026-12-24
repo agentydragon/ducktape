@@ -90,8 +90,8 @@ crossing after a given prefix. It composes the summaries of the two statements
 in each order and requires the same result. A summary names cells by address,
 so two spellings of one cell conflict and two aliases may copy the same
 reference. The proof covers every initial state that agrees with the linked
-start, at every budget. A [private reset](../checker/Checker/Machine/PrivateReset.lean)
-covers a call that may reach the host.
+start, at every budget. A row that [changes nothing](../checker/Checker/Machine/Footprint/Idle.lean)
+can also cross a call that may reach the host.
 
 This does not prove the experimental abstract interpreter correct. It does not
 verify the frontend's text, binding annotations or graph correspondence.
