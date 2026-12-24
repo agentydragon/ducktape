@@ -570,3 +570,52 @@ the observed MMIO limit ranged from 22 to 27 W. Do not rank speed from
 this run. The server did retain the prefix through 96k, but the model
 missed requested records before hitting any context limit. Compare the
 same records at Q8_0 and check a longer coding session separately.
+
+## 18:13–18:15 · Client overhead
+
+With an isolated OpenCode 2.5.0 home, root `AGENTS.md`, the installed
+38 skills and no MCP servers, Qwen3.5 9B's template and tokenizer
+counted 12,376 tokens for the first coding request. Denying only
+`execute` exposed 29 tools instead of 12 and raised this to 16,246.
+A direct-tool subset with eight tools, including no skill discovery,
+used 6,531. Stop here on client configuration. Use the same isolated
+agent for comparing actual coding behavior.
+
+## 18:19–18:28 · MiniCPM5 and the Vulkan expert cache
+
+MiniCPM5 15B-A2.5B Q4_K_M verified against the pinned
+`658e7b698a9ad0a7bd061b9a676a48c5c6acc0cf8bb98e327d6b3c8b306cf523`
+SHA-256. Use upstream b13676 on Arc, 65,536 positions, batch and
+microbatch 512, Q4_0 K/V, reasoning off, performance hold and
+`-cmoe --no-repack --moe-cache-mib 1536 -lm mmap --no-warmup`.
+Force `LLAMA_MOE_CACHE_DIRECT_IO=1`. Record the host expert accesses
+with `LLAMA_MOE_CACHE_TRACE`. Drop only the private GGUF's clean pages
+with `POSIX_FADV_DONTNEED` before launch.
+
+**First load interrupted.** The server read 9,156 MiB before the first
+request. The direct I/O override applies to expert uploads. It does
+not prevent [eager mapping at startup](https://github.com/ggml-org/llama.cpp/blob/b13676/src/llama-model.cpp#L2049-L2058).
+Concurrent work was active. Host disk swap rose from zero to 1.86 GiB
+within one sampling interval. The guard stopped the server. Subsequent
+tests use a transient systemd scope with `MemorySwapMax=0`,
+`OOMPolicy=kill` and an explicit job memory limit. A second host-wide
+guard samples every 250 ms, independently of GPU and energy telemetry.
+It stops on growth of over 128 MiB of disk swap or 1.5 GiB of total
+swap, under 2.8 GiB available, full 10-second memory PSI at 24% or
+higher, or loss of AC. These are stop triggers, not hard host limits.
+
+**Retry in a 6 GiB scope.** The server confirmed 7,826.25 MiB of host
+experts, a 1,534.50 MiB Vulkan cache and direct I/O using eight reader
+threads. It made an exact `read_file` call and returned the marker from
+the result. Disk swap decreased from 0.85 to 0.82 GiB. Keep this as a
+capability check since a source build was running.
+
+|    Load |        Input |  Generated |         Small-batch hits | Direct reads reported by llama.cpp |               Decode |
+| ------: | -----------: | ---------: | -----------------------: | ---------------------------------: | -------------------: |
+| 37.11 s | 235 then 293 | 32 then 16 | 11,650 / 20,336 (57.29%) |                         26,395 MiB | 2.63 then 3.49 tok/s |
+
+The process read counter increased by 11,349 MiB during load and
+11,896 MiB afterward. The host NVMe read counter rose by 25,924 MiB
+over the sampled span, including unrelated work. These counters have
+different scopes. The engine's total includes initialization and
+prefill and cannot be divided by 48 to estimate steady decode I/O.
