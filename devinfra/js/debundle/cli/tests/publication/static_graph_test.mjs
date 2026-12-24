@@ -196,7 +196,8 @@ export function read() { return current; }
   const rejected = path.join(tmp, "cycle-refused");
   const refused = move(["setup.mjs", "observer.mjs"], rejected);
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  assert.match(JSON.parse(refused.stdout).reason, /operation 1: move changes executable source order/);
+  const { refusal } = JSON.parse(refused.stdout);
+  assert.deepEqual([refusal.operation, refusal.blocker], [1, "schedule-proof"]);
   assert.equal(existsSync(rejected), false);
 });
 
