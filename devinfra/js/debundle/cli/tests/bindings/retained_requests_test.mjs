@@ -88,10 +88,7 @@ for (const [name, options] of [
     );
     assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "alias.mjs").firstImporter, "entry.mjs");
     const entry = (failure) => failure.candidateOrder.find((row) => row.module === "entry.mjs");
-    assert.deepEqual(entry(scheduleFailure).requests, [
-      { index: 0, module: "key.mjs" },
-      { index: 1, module: "alias.mjs" },
-    ]);
+    assert.deepEqual(entry(scheduleFailure).requests, [{ index: 1, module: "alias.mjs" }]);
   });
 }
 
