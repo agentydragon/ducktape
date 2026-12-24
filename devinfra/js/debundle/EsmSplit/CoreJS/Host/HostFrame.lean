@@ -688,6 +688,12 @@ theorem regexpWordReplacement?_put {r R A} (away : Away r R A)
       | _ => rfl
   | _ => rfl
 
+/-- `split` also simplifies the untaken branch, which is slow on `hostCallWith`'s chain of handle tests. -/
+private theorem reachFrame_ite {α : Type} {r R cells A} {P : α → Prop} {c : Prop} [Decidable c] {yes no : M W α}
+    (yesFrame : ReachFrame G r R cells A P yes) (noFrame : ReachFrame G r R cells A P no) :
+    ReachFrame G r R cells A P (if c then yes else no) := by
+  split <;> assumption
+
 private theorem reachFrame_hostCallWith (r R cells A) (prepared : Option (Bool × JSString))
     (errors : NativeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
@@ -710,35 +716,35 @@ private theorem reachFrame_hostCallWith (r R cells A) (prepared : Option (Bool �
       · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
           reachFrame_allocSymbol outside
     rw [ite_eq_right isSymbol]
-    split
+    refine reachFrame_ite ?_ ?_
     · exact reachFrame_symbolFor r R cells A _
-    split
+    refine reachFrame_ite ?_ ?_
     · exact reachFrame_symbolKeyFor r R cells A errors _
-    split
+    refine reachFrame_ite ?_ ?_
     · exact (reachFrame_lift (P := fun _ => True) _ (fun _ _ => trivial)).bind fun _ _ =>
         reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
-    split
+    refine reachFrame_ite ?_ ?_
     · exact reachFrame_constructArray arrayRoot errors (fun o hs => reachFrame_alloc o hs outside) args safe
-    split
+    refine reachFrame_ite ?_ ?_
     · apply reachFrame_arrayIsArray away
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
-    split
+    refine reachFrame_ite ?_ ?_
     · exact reachFrame_constructRegExp regexpRoot (fun o hs => reachFrame_alloc o hs outside) args
-    split
+    refine reachFrame_ite ?_ ?_
     · apply reachFrame_objectIdentity away
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
-    split
+    refine reachFrame_ite ?_ ?_
     · exact reachFrame_weakMapToString (away.region (.obj arrayProto) arrayRoot) this args
-    split
+    refine reachFrame_ite ?_ ?_
     · apply reachFrame_objectCreate args _ outside
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
-    split
+    refine reachFrame_ite ?_ ?_
     · apply reachFrame_objectFreeze away
       cases args with
       | nil => simp [SafeVal, Val.nodes]
