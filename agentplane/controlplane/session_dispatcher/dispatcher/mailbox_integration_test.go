@@ -89,6 +89,14 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatalf("live message frame: %v", entry)
 	}
 
+	ahead, err := client.FollowMailbox(ctx, &dispatcherpb.FollowMailboxRequest{SessionId: session, AfterCursor: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := ahead.Recv(); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("follow after a cursor past the last entry: %v %v", frame, err)
+	}
+
 	read, err := client.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: session, AfterCursor: 1})
 	if err != nil || len(read.GetEntries()) != 1 || read.GetMailbox().GetLastCursor() != 2 {
 		t.Fatalf("read after 1: %v %v", read, err)

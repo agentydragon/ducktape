@@ -140,6 +140,9 @@ Exceptions for now:
 - Dispatcher `WatchSubscriptions` resumes after an integer `after_version`, where zero starts fresh,
   instead of a `resume_token`. Its lease ends with OK and no `reconnect_required`; its client
   resumes after any end.
+- Dispatcher `FollowMailbox`: a provider event entry's `subscription_ids` grow when another
+  subscription matches the same event, since providers append once per matching subscription. A
+  follower that already read the entry keeps the shorter list; `ReadMailbox` returns the current one.
 
 A watch of one object sends the object's complete current value in each message, the first one its
 value when the stream opens. The server may skip intermediate values; a reconnect starts with the

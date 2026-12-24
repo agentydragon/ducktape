@@ -162,7 +162,8 @@ service SessionDispatcher {
   // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
-  // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
+  // `reconnect_required` when its lease expires. Reconnect from the last cursor received. An
+  // `after_cursor` past the mailbox's last entry fails `OUT_OF_RANGE`.
   rpc FollowMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
