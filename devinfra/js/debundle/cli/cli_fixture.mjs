@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certifyStartup, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
+import { certifyEquivalence, certifyStartup, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures/cli");
 
@@ -14,6 +14,7 @@ export function runSpec(
     entry = "entry.mjs",
     config = "config.yaml",
     ecmascript = false,
+    equivalence = false,
     flags = [],
     chunks = [],
     modules,
@@ -33,7 +34,11 @@ export function runSpec(
   const manifest = path.join(tmp, "selectors.json");
   if (modules) writeFileSync(manifest, JSON.stringify(modules.map((file) => path.join(root, "modules", file))));
   const args = [
-    ...(ecmascript ? ["--host-promise", "ecmascript"] : ["--deployment", path.join(fixtures, "deployment.json")]),
+    ...(equivalence
+      ? []
+      : ecmascript
+        ? ["--host-promise", "ecmascript"]
+        : ["--deployment", path.join(fixtures, "deployment.json")]),
     "--lower-all",
     ...flags,
     "--spec-config",
@@ -49,9 +54,11 @@ export function runSpec(
   ];
   const verdict = preview
     ? previewAfterRefusal(args, preview)
-    : expected === 1
-      ? strictRefusal(args)
-      : certifyStartup(args, expected);
+    : equivalence
+      ? certifyEquivalence(args, expected)
+      : expected === 1
+        ? strictRefusal(args)
+        : certifyStartup(args, expected);
   return {
     entry: source,
     out,

@@ -43,7 +43,7 @@ func scanSession(ctx context.Context, db *sql.DB, sessionID uuid.UUID) (scan, er
 	history := storage.NewStore(db, storage.Options{})
 	for after := uint64(0); ; {
 		pageCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		page, err := history.ReadFollowEntries(pageCtx, sessionID, after, nil, false)
+		page, err := history.ReadFollowEntries(pageCtx, sessionID, after, nil, false, nil)
 		cancel()
 		if err != nil {
 			return found, err

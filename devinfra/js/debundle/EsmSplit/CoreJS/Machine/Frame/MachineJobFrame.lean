@@ -33,7 +33,7 @@ private theorem report_frame (e : Val) (safe : SafeVal A e) :
       (modifyState (W := W) fun s => { s with microtaskErrors := s.microtaskErrors.push e }) := by
   refine ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => ?_, fun _ hs _ => ⟨trivial, ?_⟩, ?_⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl,
-      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩⟩
+      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩, .of_stores rfl rfl⟩
   · exact hs.withCheckpoint _ _
   · intro s _ _ roots
     refine ⟨roots.queued, ?_⟩

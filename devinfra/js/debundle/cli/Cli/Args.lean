@@ -55,7 +55,7 @@ def usage : String :=
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --browser-empty-import-map, " ++
-      "--deployment FILE.json, --callback-registration FILE.json, --reference-fresh-global KEY, " ++
+      "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N, --reference-budget-ms N and --report-exchanges"
 
@@ -89,7 +89,6 @@ structure Flags where
   absentGlobals : List String := []
   errorRealm : Option CoreJS.ErrorRealmSnapshot := none
   allowCompilation : Bool := false
-  callback : Option System.FilePath := none
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
   /-- `--max-import-depth N`: refuse to emit an output deeper than `N` nested modules. -/
@@ -98,7 +97,7 @@ structure Flags where
   referenceBudgetMs : UInt32 := 20000
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
-`--browser-empty-import-map`, `--deployment FILE.json`, `--callback-registration FILE.json`, `--max-import-depth N`,
+`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N`,
 `--reference-budget-ms N`, and `--report-exchanges`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--equivalence-only" :: rest => do
@@ -134,10 +133,6 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
       | "standard" => pure CoreJS.ErrorRealmSnapshot.standard
       | _ => throw "expected --reference-error-realm node or standard"
     flags { acc with errorRealm := some snapshot } rest
-  | "--callback-registration" :: file :: rest => do
-    if acc.callback.isSome then throw "--callback-registration can be specified only once"
-    flags { acc with callback := some file } rest
-  | ["--callback-registration"] => throw "expected --callback-registration FILE.json"
   | "--deployment" :: file :: rest => do
     if acc.deployment.isSome then throw "--deployment can be specified only once"
     flags { acc with deployment := some file } rest

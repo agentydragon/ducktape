@@ -56,8 +56,7 @@ import { ServiceAccountIdentitySchema } from "../../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
-import { SandboxRoute } from "../shell/app";
-import { SandboxPage } from "./sandbox_page";
+import { SandboxPage, SandboxRoute } from "./sandbox_page";
 import type * as SandboxLiveModule from "./live";
 import {
   EnvironmentRuntimeLifecycleMode,

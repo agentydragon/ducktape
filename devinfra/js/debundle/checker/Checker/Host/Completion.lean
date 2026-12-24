@@ -1,11 +1,11 @@
 module
 
 public import Checker.Host.Preservation
+public import Checker.Machine.Collection
 public import Checker.Machine.Compose
 public import Checker.Machine.NestedArray
 public import Checker.Machine.Derived
 public import Checker.Machine.Factory
-public import Checker.WeakMapMachine
 
 public section
 
@@ -40,8 +40,8 @@ def completionStep? (ps : List HostPromise) (s : State World.probe) (u : LinkedU
   if let some ⟨_, b⟩ := Statement.step? native ps s u then
     return ⟨b.threshold, b.next, fun w hw d n enough =>
       (b.run (n+2) w (fun _ => hw) d).trans (ite_eq_right (by omega))⟩
-  if let some ⟨mid, ⟨first⟩⟩ := WeakMapMachine.row? ps s u then
-    return ⟨24, mid, fun w hw d n enough => first w hw d (n+2) enough⟩
+  if let some h := MachineCollection.complete? ps s u then
+    return ⟨h.ticks, h.next, fun w hw d n enough => h.step w hw d (n+2) enough⟩
   let b ← MachineNestedArray.plan? (u.id+1) s u <|> MachineFactory.plan? (u.id+1) s u <|>
     MachineDerived.plan? (u.id+1) s u
   return ⟨b.ticks, b.next, by

@@ -74,7 +74,8 @@ private def reachedBindings : IO Unit := do
 the complete permutation of the two declarations can leave the residual. -/
 private def asymmetricCut : IO Unit := do
   let extra := (3,Stmt.decl .const "copy" (.var "first"))
-  let branch := (4,Stmt.ite (.var "marker") (.expr (.num 1)) (.expr (.num 2)))
+  let missing := Stmt.expr (.get (.obj []) (.str "missing"))
+  let branch := (4,Stmt.ite (.var "marker") missing missing)
   let program := fun tail => Program.mk "entry" [⟨"entry",[],prior :: tail,names⟩]
   let a := program [r,m,extra,branch]
   let b := program [m,r,branch,extra]
@@ -136,7 +137,7 @@ private def partialAgreement : IO Unit := do
   let program (host : Bool) := Program.single [
     .decl .const "angle" (if host then .get (.prim (.globalRef "Math") []) (.str "PI") else .num 7),
     .decl .const "flag" (.bool true),
-    .ite (.var "flag") (.expr (.num 1)) (.expr (.num 2))]
+    .ite (.var "flag") (.expr (.get (.prim (.globalRef "Math") []) (.str "PI"))) (.expr (.num 2))]
   let world := HostPremises.ecmascript.specialize World.probe
   for (left,right) in [(true,true),(true,false),(false,true)] do
     let pair ← IO.ofExcept (checkProbePair (program left) (program right))
@@ -169,7 +170,8 @@ binding established after it, but cannot read the registry before its
 initializer. The setter call stays in the common suffix. -/
 private def interruptedRegistry : IO Unit := do
   let flag := (0, Stmt.decl .const "flag" (.bool true))
-  let barrier := (1, Stmt.ite (.var "flag") (.expr (.num 1)) (.expr (.num 2)))
+  -- The prototype lookup keeps the branch outside the host-free law.
+  let barrier := (1, Stmt.ite (.var "flag") (.expr (.get (.obj []) (.str "missing"))) (.expr (.num 2)))
   let seed := (2, Stmt.decl .const "seed" (.num 7))
   let registry : List (Nat × Stmt) := [
     (3,.decl .let_ "cell" .null),

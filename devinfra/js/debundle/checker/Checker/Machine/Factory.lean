@@ -30,7 +30,7 @@ Executing a declaration still takes three machine steps. -/
 def body? (peer r : Nat) (env : Env) (away : r ≠ 0 ∧ r ≠ peer+1)
     (s : State World.probe) (reg : s.region = r) : (body : List Stmt) → Option (Body peer r s env body)
   | [.ret e] => do
-    let ⟨v,h⟩ ← element? (privateRegion peer) r env ⟨away.1,away⟩ s reg e
+    let ⟨v,h⟩ ← element? (privateRegion peer) r env (MachineProjection.direct env) ⟨away.1,away⟩ s reg e
     return ⟨3+h.ticks+2,v,h.next,h.inside,h.writes,h.own,h.run,by
       intro w d t holds inside
       obtain ⟨z,done,kept,ok,read⟩ := h.replay w d t holds inside
@@ -136,7 +136,7 @@ def plan? (peer : Nat) (s : State World.probe) :
     let ⟨cell,bound⟩ ← (env.vars.lookup name).attach
     let .isTrue safe := (inferInstance : Decidable (Private peer cell)) | none
     let start := {s with region := id+1}
-    let some ⟨vs,args⟩ := elements? (privateRegion peer) (id+1) env ⟨away.1,away⟩ start rfl es | none
+    let some ⟨vs,args⟩ := elements? (privateRegion peer) (id+1) env (MachineProjection.direct env) ⟨away.1,away⟩ start rfl es | none
     let ⟨f,⟨_,live⟩⟩ ← FactoryBinding.atCell? args.next cell
     let some hit := invocation? peer _ away args.next args.inside f live vs | none
     let .isTrue check := (inferInstance : Decidable

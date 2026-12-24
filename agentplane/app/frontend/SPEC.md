@@ -48,6 +48,16 @@ server's, makes no check.
 The first load leaves out the code editor. Until it arrives, code shows as plain text with hidden
 characters marked, and inline code is uncoloured. If it cannot load, the text stays that way.
 
+It also leaves out every screen but Home, and the Settings dialog: each loads the first time it
+opens. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
+its place shows the error and a Reload button, and the sidebar and other routes keep working.
+
+The first load also leaves out the Action renderers, fetched when the first Action view opens:
+until they arrive, a pending queue shows its heading without rows. If they cannot load, every
+Action shows the generic view of an Action without a renderer, which offers no decision buttons on
+its compact card. A pending queue then says so above its rows and offers a reload; the full card
+keeps its buttons.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
@@ -436,16 +446,17 @@ browser on desktop and phone.
   reveals earlier messages without stopping at an empty edge.
 - **Returning to a retained thread** shows its saved messages immediately. A status at the end of
   the history says it is checking for updates until the window catches up.
-- **Reloading or opening a second tab in the same login** resumes a saved window after History
-  confirms its scope. The browser stores the rows, page boundary and Electric resume position
-  together in IndexedDB. Complete payload revisions live separately and load as their rows are
-  displayed. Missing bodies are fetched individually or in batches.
+- **Reloading or opening a second tab in the same login** resumes a saved window once History has
+  listed the thread's newest turns. The browser stores a window's History Events, the cuts its
+  budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,
+  folds them into rows and follows on from that cursor. A body a budget cut is read whole when a
+  view shows it whole.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
-  account, thread and projection epoch. Opening a thread requires a successful scope read. Explicit sign-out removes
+  account and thread. Opening a thread requires History's turn listing. Explicit sign-out removes
   the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
-  named storage buckets keep history in memory. Storage pressure sheds cold bodies before windows.
-  Settings → Storage reports saved content bytes, window and body counts, and the browser’s
-  estimate of whole-site usage and quota. Refresh takes a new snapshot.
+  named storage buckets keep history in memory. Storage pressure sheds the least recently opened
+  threads. Settings → Storage reports saved bytes and threads, and the browser’s estimate of
+  whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,

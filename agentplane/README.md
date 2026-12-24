@@ -73,6 +73,13 @@ bundle add `//third_party/debian_slim:cacerts`. Environment Runtime uses the env
 The [system overview](docs/system_overview.md#system-overview) shows service boundaries, traffic,
 database ownership, and rollout routing, with focused diagrams for each path.
 
+## Feedback and investigations
+
+Record observations in the [Threads feedback log](x/feedback/thread_feedback.md) or the
+[orchestration feedback log](x/feedback/orchestration_feedback.md). The
+[December 2026 staging audit](x/feedback/thread_orchestration_audit.md) traces PR follow-up,
+worker launches and guide use across Sessions.
+
 ## Implemented contracts
 
 - [Action Service spec](action_service/SPEC.md) and [README](action_service/README.md): catalog,

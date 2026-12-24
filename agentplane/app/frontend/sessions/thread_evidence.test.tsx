@@ -14,7 +14,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
-import { EvidencePanel, EvidenceToggle, revealEvidenceOnTap } from "./thread_evidence";
+import { EvidencePanel, EvidenceToggle, ProjectionEpochContext, revealEvidenceOnTap } from "./thread_evidence";
 import { ChronologicalDebugProvider } from "./chronological_debug";
 import { createAppQueryClient } from "../transport/query";
 import { testItem } from "./testing/entity";
@@ -119,8 +119,10 @@ async function mountEvidence(threadId: string) {
     <QueryClientProvider client={client}>
       <RetainedDisclosureProvider>
         <ChronologicalDebugProvider threadId={id}>
-          <EvidenceToggle entity={entity} />
-          <EvidencePanel threadId={id} entity={entity} />
+          <ProjectionEpochContext.Provider value="test-summary-epoch">
+            <EvidenceToggle entity={entity} />
+            <EvidencePanel threadId={id} entity={entity} />
+          </ProjectionEpochContext.Provider>
         </ChronologicalDebugProvider>
       </RetainedDisclosureProvider>
     </QueryClientProvider>
@@ -171,7 +173,8 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
   await act(async () => laterPage.reject(new ConnectError("later page unavailable", Code.Unavailable)));
   await vi.waitFor(() => expect(container.textContent).toContain("later page unavailable"));
   expect(container.querySelector(`[data-evidence-observation="${observation}"]`)).not.toBeNull();
-  expect(requests[1]).toMatchObject({ afterCursor: observation, projectionEpoch: "test-epoch" });
+  // The summary's epoch, not the row's: the browser's own fold stamps none.
+  expect(requests[1]).toMatchObject({ afterCursor: observation, projectionEpoch: "test-summary-epoch" });
 
   await tap(control(container, `Observation ${observation} raw frames`));
   await vi.waitFor(() => expect(container.textContent).toContain("raw unavailable"));

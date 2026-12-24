@@ -1,4 +1,4 @@
-"""The served frontend tree with gzip copies, and the nginx map of its content ETags."""
+"""The served frontend tree with Brotli and gzip copies, and the nginx map of its content ETags."""
 
 def _static_site_impl(ctx):
     out_dir = ctx.actions.declare_directory("dist")
@@ -21,7 +21,7 @@ def _static_site_impl(ctx):
 
 static_site = rule(
     implementation = _static_site_impl,
-    doc = "Merges `srcs` into one `dist` directory: each file, its `.gz` copy where smaller, and `etags`.",
+    doc = "Merges `srcs` into one `dist` directory: each file, its `.br` and `.gz` copies where smaller, and `etags`.",
     attrs = {
         "srcs": attr.label_list(
             allow_files = True,

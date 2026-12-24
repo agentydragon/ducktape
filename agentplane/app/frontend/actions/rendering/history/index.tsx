@@ -7,7 +7,7 @@ import { SessionLink, TurnList, sentence, sessionTurn } from "../session_widgets
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
-import { historyReads } from "../../schemas/session_reads";
+import { eventSelection, historyReads } from "../../schemas/session_reads";
 
 const coverage = z.object({
   gaps: z.array(z.unknown()).nullish(),
@@ -62,6 +62,24 @@ const turnWaitResult = defineResultPreview(
       )}
     </Stack>
   )
+);
+
+const listedTurns = defineResultPreview(
+  z.object({
+    turns: z.array(z.object({ turn_id: name, status: name.optional() })).nullish(),
+  }),
+  ({ result }) =>
+    result.turns?.length ? (
+      <Stack gap={4}>
+        {result.turns.map((turn) => (
+          <Text key={turn.turn_id} size="sm">
+            {turn.status ? sentence(turn.status.replace(/^TURN_STATUS_/, "")) : "Unfinished"} · turn {turn.turn_id}
+          </Text>
+        ))}
+      </Stack>
+    ) : (
+      <Text size="sm">No turns returned.</Text>
+    )
 );
 
 const sessionLookup = definePreview(historyReads.get_session_summary, ({ args }) => (
@@ -120,13 +138,34 @@ const historyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
         <Stack gap={4}>
           <SessionLink id={args.session_id} label={args.session_id} />
           <Text size="sm">
-            Up to {args.limit} events after cursor {args.after_cursor ?? "0"}
+            Up to {args.limit} events {eventSelection(args)}
           </Text>
+          {args.kinds?.length ? (
+            <Text size="sm">
+              Only {args.kinds.map((kind) => sentence(kind.replace(/^EVENT_KIND_/, ""))).join(", ")}
+            </Text>
+          ) : null}
+          {args.view?.bodies?.length ? <Text size="sm">Long bodies cut</Text> : null}
         </Stack>
       )),
       defineResultPreview(z.object({ entries: z.array(z.unknown()) }), ({ result }) => (
         <Text size="sm">Returned {result.entries.length} events</Text>
       ))
+    ),
+  ],
+  [
+    "list_session_turns",
+    compactSessionRead(
+      "List Session turns",
+      definePreview(historyReads.list_session_turns, ({ args }) => (
+        <Stack gap={4}>
+          <SessionLink id={args.session_id} label={args.session_id} />
+          <Text size="sm">
+            Up to {args.limit} turns{args.before_turn_id ? ` before turn ${args.before_turn_id}` : ""}
+          </Text>
+        </Stack>
+      )),
+      listedTurns
     ),
   ],
   ["wait_for_turn", compactSessionRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],

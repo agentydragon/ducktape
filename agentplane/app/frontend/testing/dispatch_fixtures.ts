@@ -10,7 +10,7 @@ import {
   DeliveryState,
   ListSessionDispatchesResponse_Coverage,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { ThreadCommandOutcome } from "../../../history_service/api/history/history_service_pb";
+import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { ItemKind } from "../../../proto/event_pb";
 import { RUNNING_THREAD } from "./thread_ids";
@@ -268,7 +268,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
   if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
 }
 
-type ThreadEntityRows = (threadId: string) => Record<string, unknown>[];
+type ThreadEntityRows = (threadId: string) => ThreadEntity[];
 type ThreadEntityRowsState = { threadEntityRows: ThreadEntityRows };
 
 export function outstandingCommandConversation(state: ThreadEntityRowsState): void {

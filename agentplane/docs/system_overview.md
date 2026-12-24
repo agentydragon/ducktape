@@ -62,7 +62,6 @@ flowchart LR
         egress[Egress proxy]
         egressRules[Rules and EgressAdmin TLS gRPC :8081]
         llm[LLM inference HTTP and ModelConfig RPC over TLS :8080]
-        electric[Electric]
         sampler[Central sampler TLS gRPC :8083]
         samplerdb[(Sampler PostgreSQL)]
         policydb[(Policy Controller PostgreSQL)]
@@ -138,7 +137,6 @@ flowchart LR
     actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
-    app --> electric
     app --> k8s
     sdk_services -->|OTLP/gRPC| alloy
     app -->|browser trace relay: OTLP/HTTP| alloy
@@ -240,7 +238,6 @@ flowchart LR
     click runtimeGateway href "../runtime_gateway/SPEC.md" "Runtime Gateway"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
     click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
-    click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
     click index href "../x/indexing/app.py" "Git index API"
 ```
 
@@ -710,14 +707,12 @@ flowchart LR
     end
 
     browser -->|HTML, assets and service worker| frontend
-    browser -->|operator OIDC cookie: API + shape requests, same origin| app
-    browser -->|generated ProtoJSON History reads and summary watch| app
+    browser -->|operator OIDC cookie: API, same origin| app
+    browser -->|Connect History listings, follows, pages, bodies and summary watch: protobuf-es| app
     browser -->|Dispatcher Session inventory JSON facade: protobuf-es| app
     app -->|App SVID mTLS: WatchSessions per browser stream| dispatcher
     app -->|gRPC reads and watch| history
-    app -->|proxied shape request| electric
-    electric -->|shape response data| app
-    app -->|API + SSE + shape data| browser
+    app -->|API, SSE and History frames| browser
     runner -.->|opens SessionJournalIngress.Push| sidecar
     sidecar -.->|outbound platform route| history
     guest -.->|opens SessionJournalIngress.Push| relay
@@ -733,12 +728,11 @@ ends it on logout or expiry. The proxied Dispatcher watch supplies membership an
 App metadata supplies titles, Dispatcher supplies archive state, and History supplies conversation and existing activity
 observations. No browser connects directly to Dispatcher; there is no ListSessions bootstrap.
 
-The app initiates each Electric HTTP request and streams the shape response through to the browser.
-Connect procedures under the app's `/upstream/history/` prefix let the browser call
-annotated History reads and summary watches; the app forwards them over gRPC with its service SVID
-over mTLS. The browser joins these with Dispatcher inventory and App-owned titles;
+Connect procedures under the app's `/upstream/history/` prefix let the browser list a Session's
+turns, follow and page its Events, read the rest of cut bodies, and watch summaries; the app forwards
+them over gRPC with its service SVID over mTLS. The browser folds the Events into the thread view. The browser joins these with Dispatcher inventory and App-owned titles;
 there is no App History relay or membership cache.
-The separate `History PostgreSQL → Electric → app → browser` arrows show replicated and returned data.
+Electric still replicates History PostgreSQL; no browser reads it.
 The HTTPS Gateway routes static files directly to the frontend Service and all API, login and stream
 requests to the app Service. The frontend has no backend credentials and makes no outbound service
 calls; its History reads use the app's same-origin facade.

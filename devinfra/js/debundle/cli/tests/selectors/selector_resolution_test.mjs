@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -69,6 +69,7 @@ chunk_imports: {main: ${JSON.stringify(chunkImports)}}
   // Every control, including the rejected inputs, is a runnable ES module.
   const original = await import(pathToFileURL(entry));
   assert.deepEqual({ ...original }, { result: 14 });
+  rmSync(out, { recursive: true, force: true });
   const args = ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs"];
   const result = spawnSync(process.env.DEBUNDLE, [...flags, ...args, ...options, entry, out], { encoding: "utf8" });
   assert.ifError(result.error);
@@ -365,6 +366,92 @@ test("the default catchall only receives unclaimed declarations", async () => {
     );
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.deepEqual(verdict.moves.at(-1).units, claimed ? [1] : [0, 1]);
+  }
+});
+
+test("a binding window skips inserted statements and selects the same functions as a use-site pin", async () => {
+  const first = "function first(ANYTHING, ANYTHING) { STMT_LIST; }";
+  const second = "function second(value) { return first(ARGS) + 6; }";
+  for (const [tag, between, index] of [
+    ["adjacent", "", 1],
+    ["inserted", "const u = 7; const v = 8;", 3],
+  ]) {
+    const source = `function a(x, y) { return x + 5; } ${between}
+      function b(z) { return a(z, 1) + 6; } export const result = b(3);`;
+    const attempt = (label, pattern) => {
+      const spec = `imports: []
+source_matches:
+  - match: '${pattern}'
+    bindings: [first, second]
+`;
+      return runSpec(`binding-window-${tag}-${label}`, source, [["pair", spec]], [], {
+        chunkImports: modulesOf("pair"),
+      });
+    };
+    for (const [label, pattern] of [
+      ["gap", `${first} STMT_LIST; ${second}`],
+      ["use", second],
+    ]) {
+      const { status, verdict, out } = await attempt(label, pattern);
+      assert.equal(status, 0, verdict.reason);
+      assert.deepEqual(verdict.moves[0].units, [0, index]);
+      assert.deepEqual(verdict.moves[0].members, { 0: { a: "first" }, [index]: { b: "second" } });
+      assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    }
+    if (between) rejected(await attempt("no-gap", `${first} ${second}`), /noMatch/);
+  }
+});
+
+test("an anonymous claim selects only the last statement across a gap", async () => {
+  const setup = "const a = 14;";
+  const effect = "if (true) { void 3; void 4; }";
+  const gap = `${setup} STMT_LIST_between; ${effect}`;
+  const claim = (pattern) => `imports: []
+source_matches:
+  - match: '${pattern}'
+    claim_statement: true
+`;
+  for (const [tag, between, result] of [
+    ["adjacent", "", "a"],
+    ["inserted", "let n = 13; n += 1;", "n"],
+  ]) {
+    const source = `${setup} ${between} ${effect} export { ${result} as result };`;
+    // The catchall keeps the intervening assignment in source order and
+    // receives exactly the units left unclaimed by the two selectors.
+    const rest = between ? [["rest", "imports: []\n"]] : [];
+    const attempt = (label, pattern, extra = []) => {
+      const members = [pin(pins[0]), ...rest, ["effect", claim(pattern)], ...extra];
+      return runSpec(`claim-window-${tag}-${label}`, source, members, [], {
+        mode: between ? { kind: "catchall_file", target: "rest" } : undefined,
+        chunkImports: modulesOf(...members.map(([owner]) => owner)),
+      });
+    };
+    const accepted = async (label, pattern) => {
+      const { status, verdict, out } = await attempt(label, pattern);
+      assert.equal(status, 0, verdict.reason);
+      assert.deepEqual(
+        verdict.moves.map(({ owner, units }) => [owner, units]),
+        [["left", [0]], ...(between ? [["rest", [1, 2]]] : []), ["effect", [between ? 3 : 1]]]
+      );
+      assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    };
+    await accepted("gap", gap);
+    await accepted("context-gap", `${setup} STMT_LIST; ${effect}`);
+    if (!between) {
+      await accepted("adjacent", `${setup} ${effect}`);
+      await accepted("nested", "if (true) { STMT_LIST_setup; void 4; }");
+      continue;
+    }
+    await accepted("leading", `STMT_LIST; ${effect}`);
+    rejected(await attempt("no-gap", `${setup} ${effect}`), /noMatch/);
+    await accepted("alpha-renamed-context", `const b = 14; STMT_LIST; ${effect}`);
+    rejected(await attempt("wrong-literal", `const b = 15; STMT_LIST; ${effect}`), /noMatch/);
+    const collision = await attempt("collision", gap, [["other", claim(effect)]]);
+    rejected(collision, /shares a resolved source unit/);
+    assert.equal(collision.verdict.selectorFailure.counts.unsatisfiable, 2);
+    const invalid = /claim_statement requires a fixed final statement/;
+    rejected(await attempt("trailing", `${effect} STMT_LIST;`), invalid);
+    rejected(await attempt("deferred", "void AST_CONTAINS_BINDING(missing); STMT_LIST;"), invalid);
   }
 });
 

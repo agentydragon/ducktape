@@ -1,0 +1,21 @@
+load("@nginx//:dynamic_modules.bzl", "nginx_module_table")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+# The module list `load_module` reads. Without an ngx_module_order, nginx appends the module after
+# its built-in ones, so this content handler runs before gzip_static's and br wins when both apply.
+nginx_module_table(
+    name = "ngx_http_brotli_static_module_modules",
+    modules = ["ngx_http_brotli_static_module"],
+)
+
+cc_binary(
+    name = "ngx_http_brotli_static_module.so",
+    srcs = [
+        "static/ngx_http_brotli_static_module.c",
+        ":ngx_http_brotli_static_module_modules",
+    ],
+    linkshared = True,
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = ["@nginx//:nginx_headers"],
+)

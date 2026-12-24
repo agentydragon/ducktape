@@ -10,6 +10,7 @@ public import Checker.Machine.Schedule
 public import Checker.Ordered.Placement
 public import Checker.RotationObservation
 public import Checker.Schedule.Evidence
+import Checker.Machine.ClosedExpression
 import Checker.Schedule.Prepare
 import Checker.Schedule.Capture
 public import EsmSplit.CoreJS.LinkedScheduleDifference
@@ -136,11 +137,13 @@ structure MoveRefusal where
 def MoveRefusal.ofReason (reason : String) : MoveRefusal := { reason }
 
 /-- The first advancing unit and the first outstanding source unit it crosses
-for which neither is a possible pivot (`runsAhead`). The pivot
+for which neither is a possible pivot (`runsAhead`, or an expression whose
+value the checker derives without reading a cell). The pivot
 proof can also move all crossed units in the reverse direction. This filter
 only nominates pivots. The linked checker verifies their frames and completions. -/
-private def throwingAdvance? (promises : List HostPromise) (source candidate : List LinkedUnit) :
-    Option (Nat × Option Nat) := Id.run do
+private def throwingAdvance? (promises : List HostPromise) (ready : State World.probe)
+    (source candidate : List LinkedUnit) : Option (Nat × Option Nat) := Id.run do
+  let ahead := fun u => runsAhead promises u || MachineClosedExpression.declares promises ready u
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let units := source.toArray
   let mut seen : Std.HashSet Nat := {}
@@ -151,11 +154,11 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
   let mut reverse := 0
   for u in candidate do
     let i := position.getD u.id 0
-    if done < i && !runsAhead promises u then
+    if done < i && !ahead u then
       reverse := max reverse done
       while reverse < i do
         let earlier := units[reverse]?
-        unless seen.contains reverse || earlier.any (runsAhead promises) do
+        unless seen.contains reverse || earlier.any ahead do
           return some (u.id, earlier.map (·.id))
         reverse := reverse + 1
     seen := seen.insert i
@@ -165,7 +168,7 @@ private def throwingAdvance? (promises : List HostPromise) (source candidate : L
 
 /-- Explain the first displaced declaration on the authored rows. A
 diagnostic never provides evidence for accepting an exchange. -/
-private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming : Thunk (Option (IncomingRegions ready)))
+private def pivotFailure (ps : List HostPromise) (ready : State World.probe) (incoming : Thunk (Option (IncomingRegions ready)))
     (before after : List LinkedUnit) : StructuralRefusal := Id.run do
   let fallback := StructuralRefusal.unclassified "no machine proof for the requested change in initialization order"
   let k := (before.zip after).takeWhile (fun (x,y) => x.id == y.id) |>.length
@@ -174,7 +177,7 @@ private def pivotFailure (ps : List HostPromise) {w} (ready : State w) (incoming
     return .unclassified s!"unit {target.id} is missing from the remaining linked schedule"
   let pivot := move.pivot.unit
   let pre := PreparedUnit.ofUnits (before.take k)
-  if (localPivotShape? ps pivot).isNone && !ownedAllocDecl pivot then
+  if (localPivotShape? ps pivot).isNone && !ownedAllocDecl pivot && !MachineClosedExpression.declares ps ready pivot then
     return .coded (.nonLocalAllocation pivot.id) s!"unit {pivot.id} is not a local allocating declaration"
   unless (foreignReads pivot).all (cellReady ready (before.take k)) do
     return .unclassified s!"unit {pivot.id} may read a binding before its initialization (TDZ)"
@@ -257,7 +260,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       { reason, units := ids.eraseDups, scheduleFailure := some {failure with bindingConflict := refusal.bindingConflict} }
     let .isTrue allowed := (inferInstance : Decidable (allowInitializerSwap = true)) |
       throw (located refusal.units exact exact exact (scheduleDifference := refusal.scheduleDifference))
-    if let some (id, crossed) := throwingAdvance? promises before after then
+    if let some (id, crossed) := throwingAdvance? promises pair.before.ready before after then
       let missing := ((before.find? (·.id == id)).bind fun u =>
         (OrdinaryEnum.site? u).map fun ⟨site, _⟩ => site.missingPromises promises).getD []
       let obligation := s!"unit {id} may throw ahead of units it follows in the source" ++

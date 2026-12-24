@@ -225,6 +225,10 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 	if first.ProfileID != second.ProfileID {
 		t.Fatalf("identical provider profiles did not share a content ID: %s != %s", first.ProfileID, second.ProfileID)
 	}
+	if first.Kind != PendingIntentSampling || first.API != protocol.APIStyleResponses ||
+		first.Connection != "fixture-connection" || first.ProviderModel != "fixture-provider-model" {
+		t.Fatal("retained request lost its sampling route")
+	}
 	jsonassert.RequireEqual(t, first.Body, firstWire)
 	jsonassert.RequireEqual(t, second.Body, firstWire)
 	if _, err := store.LoadProviderRequest(t.Context(), firstSession.ID, secondSession.OwnerKey, firstID); !errors.Is(err, protocol.ErrMissing) {

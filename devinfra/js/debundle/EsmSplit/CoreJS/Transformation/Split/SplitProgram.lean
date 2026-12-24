@@ -23,22 +23,27 @@ def moduleOf (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModuleP
 row is metadata (or an unsupported source unit) and contributes no CoreJS
 statement. Unlike `moduleOf`, this does not treat a compact row index as an
 original source identity. -/
-def indexedNumbered (source : List (Nat × Stmt)) (id : Nat) : Option (Nat × Stmt) :=
-  (source.lookup id).map fun stmt => (id, stmt)
+def indexedNumbered (lookup : Nat → Option Stmt) (id : Nat) : Option (Nat × Stmt) :=
+  (lookup id).map fun stmt => (id, stmt)
 
-/-- Construct a plan module from statements carrying their original IDs. The
-plan still retains selectors for non-executable metadata, so its exports and
-authored ownership are derived from the full bundle. -/
-def moduleOfIndexed (source : List (Nat × Stmt)) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
-    (m : EsmSplit.PlannedModule) : Module
-    where
+/-- Share the file's summary array across modules and their import edges.
+The caller supplies a lookup for executable rows, which can have gaps. -/
+def moduleOfIndexed (lookup : Nat → Option Stmt) (summaries : Array EsmSplit.UnitSummary)
+    (P : EsmSplit.ModulePlan) (m : EsmSplit.PlannedModule) : Module where
   name := m.name
   imports :=
     m.imports.map fun (sourceName, names) =>
-      let exports := P.namedExports B sourceName
+      let exports := ((P.find sourceName).map (·.namedExportsFrom summaries)).getD []
       { source := sourceName, names := names.map fun u => (EsmSplit.exportNameFor exports u, u) }
-  body := m.stmts.filterMap (indexedNumbered source)
-  exports := m.namedExports B
+  body := m.stmts.filterMap (indexedNumbered lookup)
+  exports := m.namedExportsFrom summaries
+
+/-- For any executable row lookup, the indexed module uses exactly the
+original model's imports and exports, including public aliases. -/
+theorem moduleOfIndexed_eq (lookup : Nat → Option Stmt) (B : EsmSplit.UnitSummaries)
+    (P : EsmSplit.ModulePlan) (m : EsmSplit.PlannedModule) :
+    moduleOfIndexed lookup B.toArray P m =
+      { moduleOf [] B P m with body := m.stmts.filterMap fun i => (lookup i).map (i, ·) } := rfl
 
 /-- The split of the bundle `ss` by the plan `P`. `B` has the footprints; of them only what the `export` statements
 publish is used. -/
@@ -54,7 +59,7 @@ def splitProgramIndexed (source : List (Nat × Stmt)) (B : EsmSplit.UnitSummarie
     Program
     where
   entry := P.entry
-  modules := P.mods.map (moduleOfIndexed source B P)
+  modules := P.mods.map (moduleOfIndexed (fun i => source.lookup i) B.toArray P)
 
 end CoreJS
 

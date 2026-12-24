@@ -24,6 +24,25 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "history",
+            "list_session_turns",
+            {"session_id": EXAMPLE_SESSION, "limit": 20, "before_turn_id": "turn-9"},
+            {
+                "turns": [
+                    {
+                        "turn_id": "turn-8",
+                        "first_cursor": "40",
+                        "completed_cursor": "47",
+                        "status": "TURN_STATUS_COMPLETED",
+                    },
+                    {"turn_id": "turn-7", "first_cursor": "31"},
+                ],
+                "through_cursor": "52",
+            },
+            "Completed · turn turn-8",
+            compact_card_expands=False,
+        ),
+        ActionExample(
+            "history",
             "wait_for_turn",
             {"session_id": EXAMPLE_SESSION, "after_cursor": "12", "wait_seconds": 15},
             {

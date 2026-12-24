@@ -82,25 +82,24 @@ modules. Standalone moves can supply a priority; declared batches defer all
 ordering to the final import check in `settle`. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
     (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
+  let providers := ImportProviders.index part.original.imports
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
   let (bundle, plan) := EsmSplit.planFile summaries part.original.exports spec
   let rowsOf := bundle.toArray
+  let lookup (id : Nat) := rows[FileUnitOrdinal.ofNat id]?
   let modules ← plan.mods.mapM fun planned => do
-    -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
-    let m := { moduleOfIndexed [] bundle plan planned with
-      body := planned.stmts.filterMap fun id =>
-        rows[FileUnitOrdinal.ofNat id]?.map fun stmt => (id, stmt) }
+    let m := moduleOfIndexed lookup rowsOf plan planned
     -- A generated module borrows only the original import bindings its body uses,
     -- directly from their providers (including default and aliased imports).
     -- Only generated modules need the names their bodies use: the original module, which
     -- holds most of the chunk, keeps its imports.
     let mut external := part.original.imports
-    if m.name != part.file.name then
+    if m.name != part.file.name && !part.original.imports.isEmpty then
       let used : Std.HashSet Name :=
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
-      external := ImportProviders.usedBy part.original.imports used.contains
+      external := ImportProviders.usedBy providers used
     let named := external ++ m.imports
     let imports := match priority with
       | some order => EsmSplit.orderFileImports (order m.name) (·.source) named []

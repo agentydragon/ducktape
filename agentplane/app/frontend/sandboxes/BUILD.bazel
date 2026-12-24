@@ -335,7 +335,6 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
         "//agentplane/app/frontend/sessions/testing:state",
-        "//agentplane/app/frontend/shell:app",
         "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/app/frontend/testing:network",
         "//agentplane/app/frontend/testing:rpc_watch",

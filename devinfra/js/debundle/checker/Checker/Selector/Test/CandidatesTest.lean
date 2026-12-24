@@ -19,8 +19,8 @@ private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkP
 private def bindingMatch (source localName : String) : SourceMatch :=
   { matchSource := source, kind := .bindings ⟨.local localName, #[]⟩ }
 
-private def claimMatch (source : String) (exact := false) : SourceMatch :=
-  { matchSource := source, kind := .claimStatement exact none }
+private def claimMatch (source : String) : SourceMatch :=
+  { matchSource := source, kind := .claimStatement none }
 
 private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandidates := do
   let chunks ← IO.ofExcept (generate #[input] 100000 useIndex)
@@ -58,6 +58,21 @@ public def main : IO Unit := do
     "split-declarator target should map to the second source unit"
   check (splitCandidate.entity.rows[0]!.places[0]!.binding == some "second")
     "split-declarator target should retain the subject binding"
+
+  -- A repeated literal contributes once per statement but once per matching
+  -- declarator in the unit index. Later positions follow both split units.
+  let repeatedInput ← mkInput "main"
+    "const a = 'shared', b = 'shared'; const c = 'other'; const d = 'shared';"
+    #[moduleSpec "repeated" { sourceMatches := #[bindingMatch "const selected = 'shared';" "selected"] }]
+  let repeated ← onlyChunk repeatedInput
+  let exhaustive ← onlyChunk repeatedInput false
+  let shared := Feature.literal (.string "shared")
+  check (repeated.context.subjectPositions.byFeature[shared]? == some #[0, 2] &&
+      repeated.context.unitSubjectPositions.byFeature[shared]? == some #[0, 1, 3])
+    "repeated literal lost or duplicated a statement or unit position"
+  check (repeated.entities.map (·.entity) == exhaustive.entities.map (·.entity) &&
+      repeated.entities[0]!.entity.rows.map (·.places[0]!.binding) == #[some "a", some "b", some "d"])
+    "indexed repeated-literal candidates differ from exhaustive source order"
 
   -- An unchanged statement after a split export has different statement and unit
   -- positions. Its selector must still land on the original unit ordinal.
@@ -160,7 +175,7 @@ public def main : IO Unit := do
 
   -- Top-level sequence enumeration must retain all claim sites so the later
   -- ambiguity decision sees both units.
-  let claim : SourceMatch := claimMatch "initialize();" true
+  let claim : SourceMatch := claimMatch "initialize();"
   let claimInput ← mkInput "main" "initialize(); initialize();" #[moduleSpec "claims" {
     sourceMatches := #[claim]
   }]
@@ -178,7 +193,7 @@ public def main : IO Unit := do
 
   -- A run hole is an unconstrained sibling run; its indexed path must retain
   -- every complete alignment and the same claim target positions.
-  let runHole : SourceMatch := claimMatch "if (true) { before(); STMT_LIST; after(); }" true
+  let runHole : SourceMatch := claimMatch "if (true) { before(); STMT_LIST; after(); }"
   let runHoleInput ← mkInput "main"
     "if (true) { before(); middle(); after(); } if (true) { before(); after(); }" #[moduleSpec "run-hole" {
       sourceMatches := #[runHole]
@@ -190,12 +205,19 @@ public def main : IO Unit := do
   check (runHoleChunk.entities[0]!.entity.rows.size == 2)
     "indexed run-hole matching lost one complete anonymous claim site"
 
+  let renamedClaimInput ← mkInput "main" "invoke(actual);" #[moduleSpec "renamed-claim" {
+    sourceMatches := #[claimMatch "invoke(value);"]
+  }]
+  let renamedClaimChunk ← onlyChunk renamedClaimInput
+  check (renamedClaimChunk.entities[0]!.entity.rows.size == 1)
+    "anonymous statement claim did not alpha-match renamed identifiers"
+
   -- Rust reports anonymous claims by their index among claim selectors, not
   -- by their position among all source_matches entries.
   let afterBindingInput ← mkInput "main" "const x = 1; initialize();" #[moduleSpec "mixed-claims" {
     sourceMatches := #[
       bindingMatch "const selected = 1;" "selected",
-      claimMatch "initialize();" true
+      claimMatch "initialize();"
     ]
   }]
   let afterBindingChunk ← onlyChunk afterBindingInput

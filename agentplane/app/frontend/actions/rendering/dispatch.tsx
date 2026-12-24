@@ -1,5 +1,7 @@
 import { Stack, Text } from "@mantine/core";
-import { createContext, useContext, type Context, type JSX, type ReactNode } from "react";
+import { createContext, use, useContext, type Context, type JSX, type ReactNode } from "react";
+
+import { importChunk } from "../../../../../util/frontend/chunk_load";
 
 import { type CallToolResult, toolContentRestatesValue, toolValue } from "../call_tool_result";
 import { actionPresentation, type ActionProfile, type PresentedAction } from "../presentation";
@@ -160,12 +162,39 @@ export class ActionRendering {
   }
 }
 
-export const ActionRenderingContext: Context<ActionRendering | null> = createContext<ActionRendering | null>(null);
+/** The registry in place of renderers that did not load: every Action gets the host's generic view,
+ * as one without a renderer does. */
+export class MissingActionRendering extends ActionRendering {
+  constructor() {
+    super(new Map());
+  }
+}
 
+/** Renderers fetched with their chunk the first time an Action view asks for them, or
+ * `MissingActionRendering` if the fetch fails. */
+export class ActionRenderingChunk {
+  #rendering: Promise<ActionRendering> | undefined;
+
+  constructor(private readonly importRendering: () => Promise<ActionRendering>) {}
+
+  get rendering(): Promise<ActionRendering> {
+    this.#rendering ??= importChunk(this.importRendering).catch((error: unknown) => {
+      console.warn("Actions show generic views: their renderers did not load", error);
+      return new MissingActionRendering();
+    });
+    return this.#rendering;
+  }
+}
+
+export const ActionRenderingContext: Context<ActionRendering | ActionRenderingChunk | null> = createContext<
+  ActionRendering | ActionRenderingChunk | null
+>(null);
+
+/** The renderers. Under an `ActionRenderingChunk`, the view suspends until they arrive. */
 export function useActionRendering(): ActionRendering {
   const rendering = useContext(ActionRenderingContext);
   if (!rendering) throw new Error("Action rendering requires a registry provider");
-  return rendering;
+  return rendering instanceof ActionRenderingChunk ? use(rendering.rendering) : rendering;
 }
 
 /** A strict custom schema that cannot decode stored data gets an explicit, lossless fallback. */

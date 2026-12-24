@@ -909,6 +909,195 @@ func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCurs
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, kinds: kinds}, afterWindow(afterCursor))
+}
+
+// afterWindow selects every cursor after afterCursor.
+func afterWindow(afterCursor uint64) func(*sql.Tx, uint64) ([]cursorWindow, error) {
+	return func(_ *sql.Tx, last uint64) ([]cursorWindow, error) {
+		if afterCursor > last {
+			return nil, invalid("cursor beyond stored prefix")
+		}
+		return []cursorWindow{{first: afterCursor + 1, last: last}}, nil
+	}
+}
+
+// ReadSelectedPage reads the window a ReadSessionEvents request selects.
+func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, request *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+	if err := validView(request.GetView()); err != nil {
+		return nil, err
+	}
+	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
+	switch selected := request.GetSelect().(type) {
+	case nil:
+		return s.readWindows(ctx, sessionID, page, afterWindow(0))
+	case *historypb.ReadSessionEventsRequest_AfterCursor:
+		return s.readWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
+	case *historypb.ReadSessionEventsRequest_BeforeCursor:
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return beforeWindow(ctx, tx, sessionID, last, selected.BeforeCursor, page)
+		})
+	case *historypb.ReadSessionEventsRequest_Turns:
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return turnWindows(ctx, tx, sessionID, last, selected.Turns.GetTurnIds())
+		})
+	case *historypb.ReadSessionEventsRequest_Items:
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return itemWindows(ctx, tx, sessionID, last, selected.Items, page.kinds)
+		})
+	case *historypb.ReadSessionEventsRequest_Commands:
+		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+			return commandWindows(ctx, tx, sessionID, last, selected.Commands, page.kinds)
+		})
+	default:
+		return nil, invalid("history page selection")
+	}
+}
+
+// pageRequest is what a page read applies in every window.
+type pageRequest struct {
+	limit int
+	kinds []historypb.EventKind
+	view  *historypb.ViewFilter
+}
+
+// requests reports whether the request's kinds select the entry.
+func (r pageRequest) requests(entry *eventlogpb.EventEntry) bool {
+	return r.requestsKind(historypb.EventKind(observationNumber(entry)))
+}
+
+func (r pageRequest) requestsKind(kind historypb.EventKind) bool {
+	return len(r.kinds) == 0 || slices.Contains(r.kinds, kind)
+}
+
+// beforeWindow is the window holding the newest limit entries below before that the request keeps.
+func beforeWindow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last, before uint64, page pageRequest) ([]cursorWindow, error) {
+	if before == 0 || before > last+1 {
+		return nil, invalid("cursor beyond stored prefix")
+	}
+	if !page.view.GetSkipSupersededDeltas() {
+		references, err := eventReferences(ctx, tx, sessionID, 0, before-1, page.kinds, page.limit, true)
+		if err != nil {
+			return nil, err
+		}
+		first := uint64(1)
+		if len(references) == page.limit {
+			first = references[len(references)-1].cursor
+		}
+		return []cursorWindow{{first: first, last: before - 1}}, nil
+	}
+	// Walking back meets each completion before the deltas it supersedes, so one pass decides both.
+	scanKinds := page.kinds
+	if len(scanKinds) > 0 {
+		scanKinds = append(slices.Clone(scanKinds), completionKinds...)
+	}
+	known := newSupersession(tx, sessionID, before-1)
+	var kept []*eventlogpb.EventEntry
+	batch := max(page.limit, windowScanPage)
+	for upper := before - 1; upper > 0 && len(kept) < page.limit; {
+		references, err := eventReferences(ctx, tx, sessionID, 0, upper, scanKinds, batch, true)
+		if err != nil {
+			return nil, err
+		}
+		entries, err := loadEntries(ctx, tx, sessionID, references)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			known.record(entry)
+			if page.requests(entry) && !known.superseded(entry) {
+				if kept = append(kept, entry); len(kept) == page.limit {
+					break
+				}
+			}
+		}
+		if len(references) < batch {
+			break
+		}
+		upper = references[len(references)-1].cursor - 1
+	}
+	slices.Reverse(kept)
+	first := uint64(1)
+	if len(kept) == page.limit {
+		first = kept[0].GetCursor()
+	}
+	return []cursorWindow{{first: first, last: before - 1, read: kept}}, nil
+}
+
+// cursorWindow is an inclusive range of cursors a page reads; first > last is empty.
+type cursorWindow struct {
+	first, last uint64
+	// kinds replaces the request's kinds when set.
+	kinds []historypb.EventKind
+	// keeps, when set, drops the entries it rejects.
+	keeps func(*eventlogpb.EventEntry) bool
+	// read, when set, holds the window's whole page, already read and filtered.
+	read []*eventlogpb.EventEntry
+}
+
+// windowScanPage bounds the references read at once from a window whose entries are filtered after loading.
+const windowScanPage = 256
+
+// windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
+func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
+	if window.read != nil {
+		entries, _, err := budget.apply(ctx, tx, sessionID, window.read, limit)
+		return entries, false, err
+	}
+	kinds := page.kinds
+	if window.kinds != nil {
+		kinds = window.kinds
+	}
+	filtered := window.keeps != nil || page.view.GetSkipSupersededDeltas() || budget.cutsDeltas()
+	var superseded *supersession
+	if page.view.GetSkipSupersededDeltas() {
+		superseded = newSupersession(tx, sessionID, window.last)
+	}
+	var entries []*eventlogpb.EventEntry
+	for after := window.first - 1; ; {
+		// One reference past the page tells a cut page from one that holds the rest of the window.
+		batch := limit - len(entries) + 1
+		if filtered {
+			batch = max(batch, windowScanPage)
+		}
+		references, err := eventReferences(ctx, tx, sessionID, after, window.last, kinds, batch, false)
+		if err != nil {
+			return nil, false, err
+		}
+		more := len(references) == batch
+		if !filtered && more {
+			references = references[:limit]
+		}
+		loaded, err := loadEntries(ctx, tx, sessionID, references)
+		if err != nil {
+			return nil, false, err
+		}
+		if window.keeps != nil {
+			loaded = slices.DeleteFunc(loaded, func(entry *eventlogpb.EventEntry) bool { return !window.keeps(entry) })
+		}
+		if superseded != nil {
+			if loaded, err = superseded.drop(ctx, loaded); err != nil {
+				return nil, false, err
+			}
+		}
+		kept, stopped, err := budget.apply(ctx, tx, sessionID, loaded, limit-len(entries))
+		if err != nil {
+			return nil, false, err
+		}
+		if entries = append(entries, kept...); stopped {
+			return entries, true, nil
+		}
+		if !more || !filtered {
+			return entries, more, nil
+		}
+		after = references[len(references)-1].cursor
+	}
+}
+
+// readWindows reads up to limit matching entries across ascending, disjoint windows from one snapshot, with each
+// window's settlements and removals.
+func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
+	limit, kinds := request.limit, request.kinds
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
@@ -921,56 +1110,96 @@ func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCur
 	var page *historypb.ReadSessionEventsResponse
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		q := sqlcdb.New(tx)
-
-		var lastCursor uint64
-		var feedState []byte
 		all, names, uids := s.readScope.Bind()
 		v, err := q.VisibleFeed(ctx, sqlcdb.VisibleFeedParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
-		lastCursor, feedState = uint64(v.LastCursor), v.FeedState
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 		}
 		if err != nil {
 			return err
 		}
-		if afterCursor > lastCursor {
-			return invalid("cursor beyond stored prefix")
+		lastCursor := uint64(v.LastCursor)
+		windows, err := windowsAt(tx, lastCursor)
+		if err != nil {
+			return err
 		}
 		page = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
-		through := afterCursor
-		references, err := eventReferences(ctx, tx, sessionID, afterCursor, lastCursor, kinds, limit, false)
-		if err != nil {
-			return err
-		}
-		if page.Entries, err = loadEntries(ctx, tx, sessionID, references); err != nil {
-			return err
-		}
-		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
-			return err
-		}
-		if len(page.Entries) > 0 {
-			through = page.Entries[len(page.Entries)-1].Cursor
-		}
-		if len(kinds) == 0 {
-			if page.Settlements, err = readSettlements(ctx, tx, sessionID, afterCursor, through); err != nil {
+		budget := newBudget(request.view)
+		settled := map[uint64]bool{}
+		removed := map[uint64]bool{}
+		// The cursor the first window holding entries starts after.
+		var contextStart uint64
+		for _, window := range windows {
+			remaining := limit - len(page.Entries)
+			if remaining == 0 {
+				break
+			}
+			if window.first > window.last {
+				continue
+			}
+			budget.startRun(window.first)
+			entries, cut, err := windowEntries(ctx, tx, sessionID, window, request, remaining, budget)
+			if err != nil {
 				return err
 			}
+			if err := canonicalizeHTTPBodyEntries(entries); err != nil {
+				return err
+			}
+			if len(page.Entries) == 0 && len(entries) > 0 {
+				contextStart = window.first - 1
+			}
+			page.Entries = append(page.Entries, entries...)
+			through := window.first - 1
+			if len(entries) > 0 {
+				through = entries[len(entries)-1].Cursor
+			}
+			if len(kinds) == 0 {
+				settlements, err := readSettlements(ctx, tx, sessionID, window.first-1, through)
+				if err != nil {
+					return err
+				}
+				for _, settlement := range settlements {
+					if !settled[settlement.GetCompletionCursor()] {
+						settled[settlement.GetCompletionCursor()] = true
+						page.Settlements = append(page.Settlements, settlement)
+					}
+				}
+			}
+			// A page that holds the rest of the window reaches its end, where the last cursors may be removed ones.
+			removalWindowEnd := window.last
+			if cut {
+				removalWindowEnd = through
+			}
+			intervals, err := q.RemovedRanges(ctx, sessionID, int64(removalWindowEnd), int64(window.first-1))
+			if err != nil {
+				return err
+			}
+			for _, r := range intervals {
+				if !removed[uint64(r.FirstCursor)] {
+					removed[uint64(r.FirstCursor)] = true
+					page.Removed = append(page.Removed, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
+				}
+			}
 		}
-		// A short page reaches the end of the prefix, where the last cursors may be removed ones.
-		removalWindowEnd := lastCursor
-		if len(page.Entries) == limit {
-			removalWindowEnd = through
+		page.Cuts = budget.takeCuts()
+		if request.view.GetWindowContext() && len(page.Entries) > 0 {
+			state, _, err := windowState(ctx, tx, sessionID, contextStart)
+			if err != nil {
+				return err
+			}
+			contextEntries, _, err := contextDependencies(ctx, tx, sessionID, request, nil, state, page.Entries, page.Entries[len(page.Entries)-1].GetCursor())
+			if err != nil {
+				return err
+			}
+			contextBudget := newBudget(request.view)
+			if contextEntries, _, err = contextBudget.apply(ctx, tx, sessionID, contextEntries, len(contextEntries)); err != nil {
+				return err
+			}
+			page.Context = &historypb.WindowContext{Entries: contextEntries, Cuts: contextBudget.takeCuts()}
 		}
-		intervals, err := q.RemovedRanges(ctx, sessionID, int64(removalWindowEnd), int64(afterCursor))
-		for _, r := range intervals {
-			page.Removed = append(page.Removed, &historypb.CursorRange{First: uint64(r.FirstCursor), Last: uint64(r.LastCursor)})
-		}
-		if err != nil {
-			return err
-		}
-		if feedState != nil {
+		if v.FeedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
-			return proto.Unmarshal(feedState, page.FeedState)
+			return proto.Unmarshal(v.FeedState, page.FeedState)
 		}
 		return nil
 	})

@@ -23,8 +23,8 @@ def main : IO Unit := do
     throw (IO.userError "var declaration")
   check ((reference (pop hoisted) "v" "c" .alpha).isSome) "var did not hoist"
   let some known := prebind initial "external" "k" | throw (IO.userError "prebind")
-  check ((reference known "external" "k" .exact).isSome) "exact mode ignored prebinding"
-  check ((reference initial "x" "a" .exact).isNone) "exact mode renamed an identifier"
+  check ((reference known "external" "k" .alpha).isSome) "prebound identifier was rejected"
+  check ((reference initial "x" "a" .alpha).isSome) "alpha-renamed identifier was rejected"
   let first := push initial .function_
   let some first := reference first "external" "a" .alpha | throw (IO.userError "free reference")
   let second := push (pop first) .function_

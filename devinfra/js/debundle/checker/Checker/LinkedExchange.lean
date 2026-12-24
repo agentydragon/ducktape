@@ -1,6 +1,6 @@
 module
 
-public import Checker.KeptCrossing
+public import Checker.Machine.Footprint.Known
 public import Checker.Machine.Prefix
 public import Checker.Machine.LiveBindings
 public import Checker.Machine.PrivateReset
@@ -27,15 +27,18 @@ only if a pair needs them. Both orders extend the same reached state. -/
 structure Checkpoint (ready : State World.probe) (pre : List LinkedUnit) where
   cut : LinkedCut ready pre
   ordinary : Thunk (Option (MachinePrefix.PrefixBudget ready pre))
+  known : Thunk (Footprint.Known ready pre)
 
 def checkpoint {ready pre} (cut : LinkedCut ready pre) : Checkpoint ready pre :=
-  ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false⟩
+  ⟨cut, Thunk.mk fun _ => MachinePrefix.prefixBudget? ready pre false,
+    Thunk.mk fun _ => (Footprint.Known.start ready).extend pre⟩
 
 def Checkpoint.extend {ready pre} (base : Checkpoint ready pre) (us : List LinkedUnit)
     (path : FinalFacts base.cut.facts us) : Checkpoint ready (pre ++ us) :=
   ⟨base.cut.extend us path, Thunk.mk fun _ => do
     let start ← base.ordinary.get
-    return start.extend (← MachinePrefix.prefixBudget? start.next us false)⟩
+    return start.extend (← MachinePrefix.prefixBudget? start.next us false),
+    Thunk.mk fun _ => base.known.get.extend us⟩
 
 def prefixPair? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
@@ -54,9 +57,19 @@ private def reset? (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
     obtain ⟨d,rfl⟩ := start
     exact pair w d n mid ran⟩
 
+/-- Two statements with known inputs and separate footprints. The prefix may
+have called the host; neither of the two may. -/
+private def footprints? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
+    Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) := do
+  let ⟨swap⟩ ← base.known.get.exchange? a b
+  return ⟨by
+    rintro w n _ ⟨d, rfl⟩ mid ran
+    exact swap w mid ⟨d, _, ran⟩ (n+2)⟩
+
 /-- Calls need a proof protecting captured cells; discarded reads require
 the value and threshold from the completed prefix. Neither can be justified
-by merely comparing the ordinary rows at the residual cut. -/
+by merely comparing the ordinary rows at the residual cut. Footprints prove
+both, so they apply to every kind of statement. -/
 private inductive Requirement where
   | frame | completed | ordinary
 
@@ -67,11 +80,11 @@ private def requirement : Stmt → Requirement
 
 def stepAt? {ready pre} (base : Checkpoint ready pre) (a b : LinkedUnit) :
     Option (PLift (PairAt (fun w s => ∃ d, s = linkState w d ready) pre a b)) :=
-  match requirement a.stmt, requirement b.stmt with
-  | .frame, _ | _, .frame => reset? ready pre a b <|> KeptCrossing.step? ready pre a b
+  (match requirement a.stmt, requirement b.stmt with
+  | .frame, _ | _, .frame => reset? ready pre a b
   | .completed, _ | _, .completed => none
-  | .ordinary, .ordinary =>
-    linkedAt? base.cut a b <|> prefixPair? base a b
+  | .ordinary, .ordinary => linkedAt? base.cut a b <|> prefixPair? base a b)
+  <|> footprints? base a b
 
 def step? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :=
   stepAt? (checkpoint (linkedCut ready pre)) a b

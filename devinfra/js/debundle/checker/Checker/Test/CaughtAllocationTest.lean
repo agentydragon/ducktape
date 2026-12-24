@@ -1,7 +1,7 @@
 module
 
 import Checker.Graph
-import Checker.Machine.Exchange
+import Checker.Machine.Prefix
 import Checker.Startup.Checkpoint
 import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.Equivalence.StateMatch
@@ -28,8 +28,8 @@ private def checkRethrow : IO Unit := do
   let call :: record :: _ := unitsOf linked.linked | throw (IO.userError "missing rethrow schedule")
   if (LinkedExchange.step? linked.ready [] call record).isSome then
     throw (IO.userError "rethrow passed the linked machine guard")
-  if (MachineExchange.checkSchedule? [call, record] [record, call] 56 linked.ready).isSome then
-    throw (IO.userError "rethrow passed the exchange guard")
+  if (MachinePrefix.compare? linked.ready [call, record] [record, call]).isSome then
+    throw (IO.userError "rethrow passed the budget comparison")
   match Machine.runUnits 64 [call, record] linked.ready, Machine.runUnits 64 [record, call] linked.ready with
   | .throw (.num 0) a, .throw (.num 0) b =>
     let row := record.id + 1
@@ -59,8 +59,8 @@ public def main : IO Unit := do
   let linked := (← IO.ofExcept state.originalLink).link
   let call :: record :: labels :: _ := unitsOf linked.linked | throw (IO.userError "missing linked units")
   for (us, vs) in [([call, record], [record, call]), ([record, call, labels], [record, labels, call])] do
-    unless (MachineExchange.checkSchedule? us vs 56 linked.ready).isSome do
-      throw (IO.userError "machine did not certify the local call crossing at 64 ticks")
+    unless (MachinePrefix.compare? linked.ready us vs).isSome do
+      throw (IO.userError "machine did not certify the local call crossing at every budget")
   let some sourceCell := (LinkedBehavior.exports World.probe state.installed).bind (·.lookup "labels")
     | throw (IO.userError "missing source labels export")
   let some targetCell := (LinkedBehavior.exports World.probe moved.layout.installed).bind (·.lookup "labels")

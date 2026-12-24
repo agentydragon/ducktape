@@ -100,13 +100,17 @@ func nullableContextID(id string) any {
 }
 
 type StoredProviderRequest struct {
-	RequestID string
-	ContextID string
-	ProfileID content.ContentID
-	Method    string
-	URL       string
-	Headers   map[string]string
-	Body      []byte
+	Kind          PendingIntentKind
+	API           protocol.APIStyle
+	Connection    string
+	ProviderModel string
+	RequestID     string
+	ContextID     string
+	ProfileID     content.ContentID
+	Method        string
+	URL           string
+	Headers       map[string]string
+	Body          []byte
 }
 
 // Authorization is rooted in Session ownership; content hashes are never public read handles.
@@ -115,7 +119,9 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		return nil, protocol.ErrMissing
 	}
 	var result *StoredProviderRequest
-	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var raw []byte
 		if err := tx.QueryRowContext(ctx, `SELECT `+intentInput+` FROM sampler_provider_attempt a
 			JOIN sampler_intent i ON i.id=a.intent_id
@@ -139,7 +145,11 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		if err != nil {
 			return err
 		}
-		result = &StoredProviderRequest{RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID, Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body}
+		result = &StoredProviderRequest{
+			Kind: intent.Kind, API: intent.API, Connection: intent.Connection, ProviderModel: intent.ProviderModel,
+			RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID,
+			Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body,
+		}
 		return nil
 	})
 	return result, err

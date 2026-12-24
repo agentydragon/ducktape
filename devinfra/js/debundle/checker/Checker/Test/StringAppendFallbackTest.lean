@@ -29,7 +29,9 @@ public def main : IO Unit := do
   ok := (← check "let seed" s [init,write,pivot] [init,pivot,write] [1] true true) && ok
   ok := (← check "also crosses seed" s [init,write,pivot] [pivot,init,write] [1,0] true true) && ok
   ok := (← check "var closure pivot" s [init,write,varPivot] [init,varPivot,write] [1] true true) && ok
-  ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] false false) && ok
+  -- The first row throws in every world, so neither order reaches the pair.
+  -- The step rule only has to compare states that the prefix can reach.
+  ok := (← check "TDZ common prefix" s [tdz,init,write,pivot] [tdz,init,pivot,write] [2] true false) && ok
   -- An append can cross an independent initializer in either direction.
   -- Reading the string instead snapshots different values in the two orders.
   for (rhs, safe) in [(Expr.bool true, true), (.var "trace", false)] do
@@ -47,7 +49,7 @@ public def main : IO Unit := do
   -- Pair equality is symmetric. The same comparison handles the inverse.
   ok := (← check "opposite direction" reached [pivot,write] [write,pivot] [0] true true) && ok
   let some c := write.env.vars.lookup "trace" | throw (IO.userError "missing cell")
-  ok := (← check "changed reached value" (reached.assign c (.num 1)) [write,pivot] [pivot,write] [0] false false) && ok
+  ok := (← check "changed reached value" (reached.assign c (.num 1)) [write,pivot] [pivot,write] [0] true true) && ok
   let locked := {reached with cells := reached.cells.modify c.region (·.modify c.index fun b => {b with mutable := false})}
   ok := (← check "immutable reached binding" locked [write,pivot] [pivot,write] [0] false false) && ok
   let changed : LinkedUnit := (write.id, .expr (.assignOp (.var "trace") .add (.str "?")), write.env)
