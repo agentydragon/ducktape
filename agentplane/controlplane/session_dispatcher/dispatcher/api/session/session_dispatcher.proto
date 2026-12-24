@@ -166,11 +166,6 @@ service SessionDispatcher {
   rpc FollowMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // CLEANUP(added 2026-12-24): Remove once the App frontend that calls FollowMailbox runs on staging.
-  // FollowMailbox under its earlier name.
-  rpc WatchMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
