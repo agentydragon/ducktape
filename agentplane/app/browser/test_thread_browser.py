@@ -1968,6 +1968,7 @@ async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
     await expect_projected_cursor(page, source.entries[-1].cursor)
     through = source.entries[-1].cursor
     requests = recording_requests(page)
+    refused = asyncio.Event()
 
     async def refuse(route: Route) -> None:
         # As a Connect server refuses a server stream: no message, and the error ending the stream.
@@ -1975,22 +1976,22 @@ async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
         await route.fulfill(
             status=200, content_type="application/connect+proto", body=b"\x02" + len(error).to_bytes(4) + error
         )
+        refused.set()
 
     await route_once(page, HISTORY + "FollowSession", refuse)
     # Dropping the connection ends the live stream; the window's next stream is the one refused.
     await thread_browser.ingress.drop_connections()
-    failed = page.get_by_role("status").filter(has_text="History sync failed")
-    await expect(failed).to_contain_text("test stream refused")
+    async with asyncio.timeout(15):
+        await refused.wait()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect_pending_message_bubble(page, command.submit_input.text)
     # No click recovers it: the window follows again, by itself, from the cursor it had read through.
-    await expect(failed).to_have_count(0)
-    assert {following.after_cursor for following in follows(requests)} == {through}
-    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
-    await expect_pending_message_bubble(page, command.submit_input.text)
     source.confirm_input(command, message_id="test-command-after-refused-stream")
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect(pending).to_have_count(0)
+    assert len(follows(requests)) >= 2
+    assert {following.after_cursor for following in follows(requests)} == {through}
+    await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
 
 
 async def test_thread_says_it_is_reconnecting_while_history_retries_a_dropped_connection(
@@ -2027,7 +2028,7 @@ async def test_thread_says_it_is_reconnecting_while_history_retries_a_dropped_co
 
 async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser: ThreadBrowser) -> None:
     page = thread_browser.page
-    await expect(page.get_by_role("status")).to_have_text("Loading thread…")
+    await expect(page.get_by_role("status", name="Waiting for Thread")).to_be_attached()
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
     composer = message_composer(page)
     await expect(composer).to_be_editable()

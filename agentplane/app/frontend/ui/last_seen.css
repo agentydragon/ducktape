@@ -9,6 +9,14 @@
   opacity: 0.6;
 }
 
+.agentplane-last-seen[data-fill="true"],
+.agentplane-last-seen[data-fill="true"] > .agentplane-last-seen-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* Kept content is not moving, so nothing in it should look like it is. */
 .agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content *,
 .agentplane-last-seen[data-stale="true"] > .agentplane-last-seen-content *::before,

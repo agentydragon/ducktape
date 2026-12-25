@@ -37,7 +37,7 @@ import { ThreadCommandOutcome, ThreadFeedStatus } from "../../../history_service
 import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
-import { useOptionalStreamStatus } from "../transport/stream_status";
+import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
 import { pendingSentMessage } from "./thread_cards";
 import {
@@ -64,6 +64,8 @@ import { useOpenChronologicalDebug } from "./chronological_debug";
 import { observedSession, sessionActivityFresh, threadStatusFromSnapshot } from "./thread_status";
 import { timestampLabel } from "./thread_presentation";
 import { isoTime, timeAgo } from "../ui/format_time";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./sandbox_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
@@ -248,7 +250,12 @@ function ConversationBody({
   langfuseSearch,
   sandbox,
   delivery,
-}: ThreadConversationProps & { history: ThreadWindow }): JSX.Element {
+  stream,
+}: ThreadConversationProps & {
+  history: ThreadWindow;
+  /** The thread stream as the topbar reports it; null once the window has stopped following. */
+  stream: StreamStatus | null;
+}): JSX.Element {
   const entities = history.rows;
   const now = useNow();
   const summary = thread.summary;
@@ -529,20 +536,30 @@ function ConversationBody({
     </Stack>
   );
 
+  const historyView = (
+    <VirtualizedHistory
+      threadId={threadId}
+      rows={rows}
+      inputEchoes={inputEchoes}
+      onInputEchoLoaded={onInputEchoLoaded}
+      tail={commandTail}
+      projectedProgress={projectedProgress}
+      running={running}
+      activeTurn={activeTurn}
+      history={history}
+    />
+  );
+
   return (
     <RetainedDisclosureProvider>
       <Stack style={{ flex: 1, minHeight: 0 }} data-projection-cursor={view?.revisionCursor.toString()}>
-        <VirtualizedHistory
-          threadId={threadId}
-          rows={rows}
-          inputEchoes={inputEchoes}
-          onInputEchoLoaded={onInputEchoLoaded}
-          tail={commandTail}
-          projectedProgress={projectedProgress}
-          running={running}
-          activeTurn={activeTurn}
-          history={history}
-        />
+        {stream === null ? (
+          historyView
+        ) : (
+          <LastSeen status={stream} fill>
+            {historyView}
+          </LastSeen>
+        )}
         {operational?.feedError && (
           <Text role="alert" c="red">
             {operational.feedError.cursor === undefined
@@ -736,12 +753,18 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
   // A stopped window is not following the thread at all, and its alert says so.
-  useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
+  const stream = useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
+  const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));
+  if (waiting.threadId !== props.threadId) setWaiting({ threadId: props.threadId, since: streamRegistry.now() });
   if (!shown) {
     return (
       <>
         <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
-        {error ? <p role="alert">Thread sync failed: {error}</p> : <p role="status">Loading thread…</p>}
+        {error ? (
+          <p role="alert">Thread sync failed: {error}</p>
+        ) : (
+          <Placeholder waitingFor="Thread" since={waiting.since} shape="lines" count={6} />
+        )}
         <OutstandingDispatchCommands
           delivery={delivery}
           items={inlineDispatches(delivery)}
@@ -754,18 +777,13 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
   return (
     <>
       {error && <p role="alert">Thread sync failed: {error}; showing the current window and retrying.</p>}
-      {shown.connection.phase === "reconnecting" && !shown.error && (
-        <Text role="status" size="sm" c="red">
-          History sync failed{shown.connection.lastError ? `: ${shown.connection.lastError}` : ""}; retrying…
-        </Text>
-      )}
       {shown.error && (
         <p role="alert">
           Thread synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}
           <button onClick={shown.retry}>Retry now</button>
         </p>
       )}
-      <ConversationBody {...props} history={shown} />
+      <ConversationBody {...props} history={shown} stream={stream} />
     </>
   );
 }

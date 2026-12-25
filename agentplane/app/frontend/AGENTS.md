@@ -96,9 +96,9 @@ Keep the observed value separate from whether its source is current. In every li
   current source explicitly reporting an unknown state is a different fact and may warrant an item-level warning.
 - On disconnect or partial replay, retain the last complete observation for the same identity and
   target. Wrap it in `LastSeen` (`ui/last_seen.tsx`) with the stream's `StreamStatus`: it dims it, stops activity
-  animations, and labels it “Last seen” in accessible text and details, once the topbar's grace has passed. No
-  hand-set opacity, reconnect banners or Alerts. Report shared connection trouble once through the topbar stream
-  registry.
+  animations, and labels it “Last seen” in accessible text and details, once the topbar's grace has passed. Around a
+  scroller that fills a flex column, pass `fill`. No hand-set opacity, reconnect banners or Alerts. Report shared
+  connection trouble once through the topbar stream registry.
 - Apply replacements, removals, and recoveries only on an authoritative read or the watch's
   checkpoint. A socket opening and the indicator's grace period are not evidence of freshness.
   Never reuse prior data across caller or target changes.
