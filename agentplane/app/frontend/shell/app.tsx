@@ -1,5 +1,5 @@
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
-import { ActionIcon, Stack, Text, Title } from "@mantine/core";
+import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { IconMenu2 } from "../ui/icons";
 import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -21,6 +21,7 @@ import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
 import { lazyChunk, lazyScreen, ScreenBoundary } from "./lazy_screen";
+import { SuspensePlaceholder } from "../ui/placeholder";
 import "./shell.css";
 
 // Every screen but Home comes in its own chunk: Home needs little that the sidebar does not.
@@ -46,6 +47,15 @@ const SandboxList = lazyScreen("Sandboxes page", async () => (await import("../s
 const SandboxRoute = lazyScreen("Sandbox page", async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
 // A dialog: until its chunk arrives, nothing opens.
 const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
+
+/** The Settings dialog while its code loads: the same frame, its content a placeholder. */
+function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: () => void }): JSX.Element {
+  return (
+    <Modal opened={opened} onClose={onClose} title="Settings" size="xl">
+      <SuspensePlaceholder waitingFor="Settings" shape="lines" count={4} />
+    </Modal>
+  );
+}
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
 const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../sessions/authored")).ThreadIndex);
 const ThreadPage = lazyScreen("thread page", async () => (await import("../sessions/page")).ThreadPage);
@@ -217,7 +227,11 @@ function AppRoutes(): JSX.Element {
                 {routes}
                 {settingsLoaded && (
                   // A portal: its place here only puts its load failure in the content area.
-                  <Suspense fallback={null}>
+                  <Suspense
+                    fallback={
+                      <SettingsPlaceholder opened={settingsTab !== null} onClose={() => setSettingsTab(null)} />
+                    }
+                  >
                     <Settings
                       opened={settingsTab !== null}
                       tab={settingsTab ?? "oauth-clients"}

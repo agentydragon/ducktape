@@ -149,6 +149,7 @@ ts_library(
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
     ],
 )
 

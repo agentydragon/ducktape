@@ -51,7 +51,8 @@ The first load leaves out the code editor. Until it arrives, code shows as plain
 characters marked, and inline code is uncoloured. If it cannot load, the text stays that way.
 
 It also leaves out every screen but Home, and the Settings dialog: each loads the first time it
-opens. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
+opens, under a placeholder named for it. The Settings dialog opens at once with its title, its content a placeholder
+named "Settings" until its code arrives. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
 its place shows the error and a Reload button, and the sidebar and other routes keep working.
 
 The first load also leaves out the Action renderers, fetched when the first Action view opens:
