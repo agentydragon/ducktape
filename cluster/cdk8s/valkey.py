@@ -14,6 +14,8 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from redis_operator_redisreplication_crds.in_.opstreelabs.redis.redis import (
     RedisReplicationSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions,
+    RedisReplicationSpecKubernetesConfigUpdateStrategy,
+    RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate,
     RedisReplicationSpecTolerations,
 )
 
@@ -118,6 +120,12 @@ def valkey_instance(
             ),
         ],
         preferred_node_affinity=None,
+        # Gotcha: never drop this field once applied. Flux's server-side apply then sends
+        # `updateStrategy: null`, which the CRD rejects, and the Kustomization stops applying.
+        update_strategy=RedisReplicationSpecKubernetesConfigUpdateStrategy(
+            rolling_update=RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate(partition=0),
+            type="RollingUpdate",
+        ),
     )
     # The operator labels its Pods `app: <name>`.
     disruption_budget.add_disruption_budget(

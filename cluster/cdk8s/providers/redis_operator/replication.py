@@ -33,6 +33,7 @@ from redis_operator_redisreplication_crds.in_.opstreelabs.redis.redis import (
     RedisReplicationSpecKubernetesConfigResources,
     RedisReplicationSpecKubernetesConfigResourcesLimits,
     RedisReplicationSpecKubernetesConfigResourcesRequests,
+    RedisReplicationSpecKubernetesConfigUpdateStrategy,
     RedisReplicationSpecRedisConfig,
     RedisReplicationSpecStorage,
     RedisReplicationSpecStorageVolumeClaimTemplate,
@@ -82,6 +83,7 @@ class RedisReplication(_RedisReplication):
         ]
         | None,
         tolerations: Sequence[RedisReplicationSpecTolerations] | None = None,
+        update_strategy: RedisReplicationSpecKubernetesConfigUpdateStrategy | None = None,
     ) -> None:
         if metadata.name is None:
             raise ValueError("RedisReplication requires metadata.name (the pod anti-affinity match label uses it)")
@@ -95,6 +97,7 @@ class RedisReplication(_RedisReplication):
                 kubernetes_config=RedisReplicationSpecKubernetesConfig(
                     image=image,
                     image_pull_policy="IfNotPresent",
+                    update_strategy=update_strategy,
                     resources=RedisReplicationSpecKubernetesConfigResources(
                         requests={
                             "cpu": RedisReplicationSpecKubernetesConfigResourcesRequests.from_string(
