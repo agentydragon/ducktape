@@ -1,10 +1,10 @@
 import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { IconArrowLeft } from "../ui/icons";
-import { type JSX, useContext, useEffect, useState } from "react";
+import { type JSX, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import { actionGroupsQuery, actionRequestQuery, ActionRequestsContext, PendingActionCard } from "./requests";
+import { actionGroupsQuery, actionRequestQuery, PendingActionCard } from "./requests";
 import { displayableError } from "../transport/client";
 import { ActionHistoryCard } from "./history";
 import { ActionState } from "../../../action_service/api/contracts/action_service_pb";
@@ -37,9 +37,7 @@ function inAppReturnTo(value: unknown): InAppReturnTo | null {
 export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
-  const actions = useContext(ActionRequestsContext);
-  if (actions === null) throw new Error("Action details require an ActionRequestsProvider.");
-  const detail = useQuery(actionRequestQuery(requestId), actions.queryClient);
+  const detail = useQuery(actionRequestQuery(requestId));
   const [returnAfterDecision, setReturnAfterDecision] = useState<{ requestId: string; version: bigint } | null>(null);
   const historyState = location.state as { returnTo?: unknown } | null;
   const returnTo = inAppReturnTo(historyState?.returnTo);
@@ -95,21 +93,10 @@ export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.E
         <Text c="dimmed">This action is no longer available.</Text>
       )}
       {!loading && !stalePendingRequest && error === null && request?.state === ActionState.DECISION_PENDING && (
-        <Stack>
-          {actions.error !== null && (
-            <Alert color="red" title="Action update failed">
-              {actions.error}
-            </Alert>
-          )}
-          <PendingActionCard
-            request={request}
-            deciding={actions.deciding === request.id}
-            onDecide={(row, verdict) => {
-              setReturnAfterDecision({ requestId: row.id, version: row.version });
-              actions.decide(row, verdict);
-            }}
-          />
-        </Stack>
+        <PendingActionCard
+          request={request}
+          onDecisionStarted={() => setReturnAfterDecision({ requestId: request.id, version: request.version })}
+        />
       )}
       {!loading && error === null && request !== undefined && request.state !== ActionState.DECISION_PENDING && (
         <ActionHistoryCard request={request} mcp={executorKind === ExecutorKind.MCP} />

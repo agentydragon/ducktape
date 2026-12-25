@@ -8,6 +8,7 @@ import { ConnectError, Code } from "@connectrpc/connect";
 import {
   ActionService,
   ActionIdentitySchema,
+  type ActionRequest,
   ActionRequestSchema,
   ActionState,
   WatchActionRequestsResponseSchema,
@@ -230,6 +231,44 @@ describe("ActionRequests", () => {
       }),
     ]);
     expect(container.textContent).toContain("Pending (0)");
+  });
+
+  it("shows each request's own decision progress and failure while others are decided", async () => {
+    const first = request(ActionState.DECISION_PENDING, 1);
+    const second = request(ActionState.DECISION_PENDING, 2);
+    const answer = new Map<string, () => void>();
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.decideActionRequest, async (input) => {
+        await new Promise<void>((resolve) => answer.set(input.requestId, resolve));
+        if (input.requestId === first.id) throw new ConnectError("test decision refused", Code.FailedPrecondition);
+        return { actionRequest: { ...second, state: ActionState.ALLOWED, version: 2n } };
+      }),
+    ]);
+    const container = await renderLive(<ActionRequests />, [first, second]);
+    const card = (row: ActionRequest): HTMLElement => {
+      const found = [...container.querySelectorAll<HTMLElement>(".mantine-Paper-root")].find((candidate) =>
+        candidate.textContent?.includes(row.id)
+      );
+      if (found === undefined) throw new Error(`missing the card for ${row.id}`);
+      return found;
+    };
+    const deciding = (row: ActionRequest): boolean => button(card(row), "Approve").dataset.loading === "true";
+
+    await act(async () => button(card(first), "Approve").click());
+    await act(async () => button(card(second), "Approve").click());
+    await vi.waitFor(() => expect([deciding(first), deciding(second)]).toEqual([true, true]));
+    expect([...answer.keys()]).toEqual([first.id, second.id]);
+
+    await act(async () => answer.get(first.id)?.());
+    await vi.waitFor(() =>
+      expect(card(first).querySelector('[role="alert"]')?.textContent).toContain("test decision refused")
+    );
+    expect([deciding(first), deciding(second)]).toEqual([false, true]);
+    expect(card(second).querySelector('[role="alert"]')).toBeNull();
+
+    await act(async () => answer.get(second.id)?.());
+    await vi.waitFor(() => expect(container.textContent).toContain("Pending (1)"));
+    expect(card(first).querySelector('[role="alert"]')?.textContent).toContain("test decision refused");
   });
 
   it("renders server-pushed pending state without requests of its own and closes the stream", async () => {

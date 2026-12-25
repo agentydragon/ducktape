@@ -12,6 +12,8 @@ export function createAppQueryClient(): QueryClient {
         networkMode: "always",
         structuralSharing: false,
       },
+      // The default ("online") holds a change while the browser reports itself offline; send it and show its failure.
+      mutations: { networkMode: "always" },
     },
   });
 }
