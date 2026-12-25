@@ -170,6 +170,9 @@ export class MissingActionRendering extends ActionRendering {
   }
 }
 
+/** What an Action view waits for while its renderers' chunk loads, as its placeholder names it. */
+export const ACTION_RENDERERS = "Action renderers";
+
 /** Renderers fetched with their chunk the first time an Action view asks for them, or
  * `MissingActionRendering` if the fetch fails. */
 export class ActionRenderingChunk {

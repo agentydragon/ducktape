@@ -111,6 +111,7 @@ ts_library(
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/connections:service_accounts",
         "//agentplane/app/frontend/transport:response_fields",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:raw_switch",
         "//agentplane/app/frontend/ui:text_block",
         "//agentplane/app/frontend/ui:time_ago",

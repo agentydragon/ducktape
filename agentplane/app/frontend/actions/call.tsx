@@ -10,7 +10,8 @@ import { RawSwitch } from "../ui/raw_switch";
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { actionArguments, actionCaller, actionIdentity, executionPrincipal, type ActionCaller } from "./presentation";
-import { useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
+import { ACTION_RENDERERS, useActionRendering, type RenderedActionCall } from "./rendering/dispatch";
+import { SuspensePlaceholder } from "../ui/placeholder";
 
 /** Who asked and when, on one summary line ("claude-ai · 2 min ago"), over the request's own
  * verbose identifiers nobody reads at a glance: the UUID, the caller's namespace, and the later
@@ -95,8 +96,7 @@ function actionCallerDetails(caller: ActionCaller): string {
  * whole card, and shows only when something on the card renders other than as its stored JSON. */
 export function ActionCall(props: ActionCallProps): JSX.Element {
   return (
-    // Shows once the Action renderers have loaded.
-    <Suspense fallback={null}>
+    <Suspense fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="lines" count={3} />}>
       <RenderedCall {...props} />
     </Suspense>
   );

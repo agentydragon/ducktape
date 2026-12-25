@@ -142,7 +142,8 @@ and the notification settings, the storage usage and an OAuth consent request wa
 Refreshing the storage usage keeps its numbers on screen while it reads them again.
 A thread's notification panel, its delivery history and debug view, an Identity's egress decisions and the
 identity in the new-thread form wait the same way, and the notification panel keeps its last state under "Last
-seen" through a reconnect.
+seen" through a reconnect. A page whose code has not arrived waits the same way, named for the page, and so does an
+Action card for the Action renderers.
 
 ## Sandbox status
 

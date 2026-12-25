@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, type ReactNode, Suspense } from "react";
+import { act, type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { CHUNK_LOAD_FAILED } from "../../../../util/frontend/chunk_load";
@@ -12,18 +12,14 @@ afterEach(async () => {
 });
 
 function routed(path: string, screen: ReactNode): ReactNode {
-  return (
-    <ScreenBoundary path={path}>
-      <Suspense fallback={null}>{screen}</Suspense>
-    </ScreenBoundary>
-  );
+  return <ScreenBoundary path={path}>{screen}</ScreenBoundary>;
 }
 
 it("offers a reload in place of a screen whose chunk did not load, until the route changes", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {}); // React reports the caught error.
   const failures = vi.fn();
   window.addEventListener(CHUNK_LOAD_FAILED, failures);
-  const Removed = lazyScreen(() => Promise.reject(new Error("chunk removed by a rollout")));
+  const Removed = lazyScreen("removed screen", () => Promise.reject(new Error("chunk removed by a rollout")));
 
   const view = await mountWithMantine(routed("/removed", <Removed />));
 
@@ -41,10 +37,15 @@ function Screen({ label }: { label: string }): ReactNode {
   return <p>{label}</p>;
 }
 
-it("renders a screen once its chunk arrives", async () => {
-  const Loaded = lazyScreen(async () => Screen);
+it("waits under a placeholder named for the screen, then renders it once its chunk arrives", async () => {
+  let arrive!: (screen: typeof Screen) => void;
+  const Slow = lazyScreen("slow screen", () => new Promise<typeof Screen>((resolve) => (arrive = resolve)));
 
-  const view = await mountWithMantine(routed("/loaded", <Loaded label="Loaded screen" />));
+  const view = await mountWithMantine(routed("/slow", <Slow label="Loaded screen" />));
 
+  const waiting = () => view.container.querySelector('[role="status"]');
+  expect(waiting()?.getAttribute("aria-label")).toBe("Waiting for slow screen");
+  await act(async () => arrive(Screen));
   await vi.waitFor(() => expect(view.container.querySelector("p")?.textContent).toBe("Loaded screen"));
+  expect(waiting()).toBeNull();
 });

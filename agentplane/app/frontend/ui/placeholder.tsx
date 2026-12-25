@@ -84,3 +84,9 @@ export function Placeholder(
     </Tooltip>
   );
 }
+
+/** A `Placeholder` for a `Suspense` fallback: its wait begins when it mounts. */
+export function SuspensePlaceholder(props: { waitingFor: string } & PlaceholderShape): JSX.Element {
+  const [since] = useState(() => streamRegistry.now());
+  return <Placeholder {...props} since={since} />;
+}

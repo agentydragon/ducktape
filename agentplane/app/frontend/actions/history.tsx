@@ -25,7 +25,7 @@ import { displayableError } from "../transport/client";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
 import { JsonBlock } from "../ui/text_block";
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SuspensePlaceholder } from "../ui/placeholder";
 import type { StreamConnection } from "../transport/stream_reader";
 import { ActionCall } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
@@ -44,7 +44,7 @@ import {
 } from "./presentation";
 import { timestampText } from "../transport/response_fields";
 import { actionHistory, followActionRequests, getAction } from "./client";
-import { useActionRendering } from "./rendering/dispatch";
+import { ACTION_RENDERERS, useActionRendering } from "./rendering/dispatch";
 import { actionGroupsQuery, stateLabel } from "./requests";
 
 /** The stored result: its pretty rendering unless it has none or the action is switched to Raw, and
@@ -127,11 +127,11 @@ interface ActionHistoryCardProps {
 }
 
 /** A decided/terminal ActionRequest, kept as a durable receipt: the call as the operator saw it
- * when deciding, then the decision it is a record of and what came of it. Shows once the Action
- * renderers have loaded. */
+ * when deciding, then the decision it is a record of and what came of it. Waits for the Action
+ * renderers. */
 export function ActionHistoryCard(props: ActionHistoryCardProps): JSX.Element {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="rows" count={1} />}>
       <Receipt {...props} />
     </Suspense>
   );

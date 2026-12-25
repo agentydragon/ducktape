@@ -1,14 +1,36 @@
 import { Alert, Button, Stack, Text } from "@mantine/core";
-import { Component, type ComponentType, lazy, type LazyExoticComponent, type ReactNode } from "react";
+import {
+  Component,
+  type ComponentType,
+  type JSX,
+  lazy,
+  type LazyExoticComponent,
+  type ReactNode,
+  Suspense,
+} from "react";
 
 import { importChunk } from "../../../../util/frontend/chunk_load";
+import { SuspensePlaceholder } from "../ui/placeholder";
 
-/** A screen fetched with its chunk the first time a route renders it, so the first load leaves it
- * out. A failed fetch fires `CHUNK_LOAD_FAILED` and then reaches the nearest `ScreenBoundary`. */
-export function lazyScreen<P extends object>(
+/** A component fetched with its chunk the first time it renders, so the first load leaves it out. A failed fetch
+ * fires `CHUNK_LOAD_FAILED` and then reaches the nearest `ScreenBoundary`. */
+export function lazyChunk<P extends object>(
   load: () => Promise<ComponentType<P>>
 ): LazyExoticComponent<ComponentType<P>> {
   return lazy(async () => ({ default: await importChunk(load) }));
+}
+
+/** A `lazyChunk` screen that waits for its chunk under a placeholder named `name`. */
+export function lazyScreen<P extends object>(
+  name: string,
+  load: () => Promise<ComponentType<P>>
+): (props: P) => JSX.Element {
+  const Screen = lazyChunk(load);
+  return (props) => (
+    <Suspense fallback={<SuspensePlaceholder waitingFor={name} shape="lines" count={4} />}>
+      <Screen {...props} />
+    </Suspense>
+  );
 }
 
 interface ScreenBoundaryProps {
