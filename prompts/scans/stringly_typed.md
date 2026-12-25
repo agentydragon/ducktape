@@ -88,104 +88,11 @@ rg --type py 'Literal\[.*,.*\]'
 
 ### Detection Strategy
 
-**MANDATORY Step 0**: Run string literal and symbol histogram scanner.
+**MANDATORY** — Run [`scan_string_literals_bin`](scan_string_literals.py). Review the full `literal_histogram`, `symbol_histogram` and `overlaps`, prioritizing literals with 5+ occurrences.
 
-- This scan is **required** - do not skip this step
-- You **must** read and process the histogram output using your intelligence
-- High recall required, high precision NOT required - you determine which are categorical values vs messages
-- Review histogram for: repeated literals, literal/symbol overlaps, categorical patterns
-- Prevents lazy analysis by forcing examination of ALL string literal patterns
-
-**Tool**: `prompts/scans/scan_string_literals.py` - AST-based scanner for string literals and symbols
-
-**What it finds**:
-
-1. **Literal histogram**: All string literals (< 50 chars) sorted by frequency with file/line locations
-2. **Symbol histogram**: All symbol names (classes, functions, variables, fields) sorted by frequency
-3. **Overlaps**: String literals matching symbol names (STRONG stringly-typed indicator)
-   - Example: literal `"status"` + symbol `status` suggests using Status enum instead of strings
-4. **Repeated patterns**: Same string appearing many times → likely needs enum
-
-**Usage**:
-
-```bash
-# Run on entire codebase (from the repository root)
-bb run //prompts/scans:scan_string_literals_bin -- . > string_literals_scan.json
-
-# Pretty-print summary
-cat string_literals_scan.json | jq '.summary'
-
-# View most frequent literals
-cat string_literals_scan.json | jq '.literal_histogram | to_entries | .[0:20]'
-
-# View overlaps (literals matching symbol names)
-cat string_literals_scan.json | jq '.overlaps'
-
-# Find specific literal usage
-cat string_literals_scan.json | jq '.literal_histogram["completed"]'
-```
-
-**Key insight from overlaps**: When you see both a string literal `"status"` and a symbol name `status` appearing frequently, this strongly suggests the code is using strings where it should use an enum. The overlap section surfaces these cases automatically.
-
-**What to review in histogram:**
-
-1. **High-frequency literals**: Strings appearing 5+ times are enum candidates
-2. **Categorical patterns**: status/type/mode/state values
-3. **Overlaps**: Literal/symbol matches indicate stringly-typed patterns
-4. **Related groups**: Multiple literals that seem related (e.g., "queued", "completed", "failed")
-
-**Process ALL high-frequency output**: Focus on literals appearing 5+ times, use judgment to identify categorical values (not messages/URLs/IDs).
-
----
-
-**Primary Method**: Manual code reading - understand the domain, look for repeated categorical strings. Read code to understand which strings represent categorical values vs messages/IDs/etc.
-
-**Automated Preprocessing AFTER Step 0** (discovers candidates, NOT definitive):
-
-1. **String Literal Repetition Counter** (AST-based)
-   - **Now automated by scan_string_literals.py** - run this tool instead
-   - Walk AST extracting Constant nodes with string values
-   - Filter: 3-30 chars, alphanumeric (skip URLs/paths/messages)
-   - Count occurrences, report strings appearing 5+ times
-   - Strong LLM can build from description
-
-2. **String Comparison Detector** (AST-based)
-   - Find Compare nodes with Eq operator + string literals
-   - Group by compared values
-   - Shows which strings are used in conditionals
-
-3. **Categorical Field Analyzer** (AST-based)
-   - Find AnnAssign nodes where field name contains: "status", "type", "kind", "mode", "state", "level"
-   - Check if annotated as `str`
-   - These fields are prime enum candidates
-
-4. **Cross-Reference Existing Enums**
-
-```bash
-# Find enums already defined
-rg --type py "class \w+\(.*Enum\):" -A5
-
-# For each enum value, search for string literal usage
-# If Status has COMPLETED = "completed", search for "completed" strings
-rg --type py '"completed"' --glob '!**/enums.py'
-```
-
-5. **Assignment Pattern Analysis**
-
-```bash
-# Count status/type assignments to find common values
-rg --type py "(status|type|kind|mode|state)\s*=\s*\"([^\"]+)\"" -o | sort | uniq -c | sort -rn
-```
-
-**Critical Workflow**:
-
-1. Run automated tools → get candidate strings
-2. **MANUALLY READ CODE** - understand domain, group related values
-3. Determine if candidates are truly categorical (not messages/IDs)
-4. Create enums for related value groups
-5. Search codebase for specific enum values to replace
-
-**Warning**: Automated tools are preprocessing only. String "error" appears everywhere - manual judgment determines if it's an enum candidate or just a message.
+- The scanner collects strings of 1–49 characters. Follow comparisons and assignments to `str` fields such as `status`, `kind`, `mode`, `state` or `level` for values it misses.
+- A literal matching a symbol may be a field name. Group values by meaning (e.g. `queued`, `completed`, `failed`). Exclude messages, URLs and IDs unless they actually encode a category.
+- Check existing enums and SDK types. Search for uses of each value outside the enum definition.
 
 ## Fix Strategy
 
