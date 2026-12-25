@@ -11,6 +11,7 @@ from devinfra.ci.publication_test_verdicts import TestEvidence
 from devinfra.ci.release_assets import Release, load_releases
 from devinfra.ci.release_content_hash import release_content_hash_from_digests
 from devinfra.ci.release_lookup import ReleaseLookupError
+from skills.skills_registry import parse_skills
 
 # Relative to the runfiles root, which is cwd under `bazel test` — the same paths
 # the planner defaults to when it runs from the repo root in CI.
@@ -145,14 +146,14 @@ def test_no_invocation_releases_everything(tmp_path: Path, monkeypatch: pytest.M
     """`release` runs under always(), so a skipped or failed bazel-ci must publish
     everything rather than silently publish nothing."""
     artifact_targets = json.loads(ARTIFACT_TARGETS.read_text())
-    skills = json.loads(SKILLS_REGISTRY.read_text())["skills"]
+    skills = parse_skills(SKILLS_REGISTRY.read_text())
     targets_by_release: dict[str, list[str]] = {}
     for pin in artifact_targets["pins"].values():
         targets_by_release.setdefault(pin["release"], []).append(pin["target"])
     expected_targets_by_pkg = {
         pkg: " ".join(targets_by_release[pkg]) for pkg in artifact_targets["releases"] if pkg in targets_by_release
     }
-    expected_targets_by_pkg.update({skill["pkg"]: skill["target"] for skill in skills})
+    expected_targets_by_pkg.update({skill.pkg: skill.target for skill in skills})
 
     output_file = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))

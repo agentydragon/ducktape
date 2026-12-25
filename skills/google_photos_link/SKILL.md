@@ -108,18 +108,17 @@ Do this by hand only when the script fails and you need to see where.
   video, `=d` on the base may fetch the original file, but playback/streaming
   variants are out of scope here.
 - **Consent interstitials:** in some regions Google serves a cookie-consent page
-  to non-browser clients. If the script returns 0 photos but the link works in a
-  browser, fall back to `curl -sL` with a browser `User-Agent` and inspect the
-  HTML, or have the user open it in an incognito window to confirm it's public.
+  to non-browser clients (the script already sends a browser `User-Agent`). If it
+  returns 0 photos but the link works in a browser, inspect the HTML from
+  `curl -sL`, or have the user open it in an incognito window to confirm it's public.
 - **Respect privacy.** Only fetch links the user has supplied or clearly wants
   opened. Don't enumerate or guess album/photo IDs.
 
 ## Troubleshooting
 
-| Symptom                                        | Likely cause                                | Fix                                                                              |
-| ---------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------- |
-| "no photos found"                              | private album / missing `key`               | Confirm the link opens in an incognito window; ask owner to share by link        |
-| 0 photos but link works in browser             | consent page or odd UA handling             | Re-run with a browser `User-Agent`; inspect raw HTML for a redirect/consent form |
-| Downloaded file isn't a valid image            | grabbed an interstitial, not the image      | Check `file <name>`; re-extract the `lh3` base from the photo page               |
-| Image looks low-res                            | size suffix too small, or original is small | Use `--width 4096` or `--original`; remember `-no` won't upscale                 |
-| `Syntax error: "(" unexpected` in a shell loop | script ran under `/bin/sh`, not bash        | Use the Python helper, or write bash to a file and run `bash file.sh`            |
+| Symptom                             | Likely cause                                | Fix                                                                       |
+| ----------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------- |
+| "no photos found"                   | private album / missing `key`               | Confirm the link opens in an incognito window; ask owner to share by link |
+| 0 photos but link works in browser  | consent page or odd UA handling             | Inspect raw HTML for a redirect/consent form                              |
+| Downloaded file isn't a valid image | grabbed an interstitial, not the image      | Check `file <name>`; re-extract the `lh3` base from the photo page        |
+| Image looks low-res                 | size suffix too small, or original is small | Use `--width 4096` or `--original`; remember `-no` won't upscale          |

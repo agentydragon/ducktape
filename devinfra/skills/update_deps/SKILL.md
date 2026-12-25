@@ -78,14 +78,14 @@ declarations.
 
 **Protobuf** is the primary example:
 
-| Ecosystem           | Declaration                                                       | Current pin / role      |
-| ------------------- | ----------------------------------------------------------------- | ----------------------- |
-| Bazel root          | `MODULE.bazel`: `protobuf` module                                 | `37.0`                  |
-| Bazel nested        | `devinfra/claude/web_env/re/environment_manager/src/MODULE.bazel` | `36.2`                  |
-| pip root            | `pyproject.toml` / `requirements_bazel.txt`                       | `protobuf==7.37.0`      |
-| pip Tana            | `tana/litellm_proxy/requirements.in` / `.txt`                     | `protobuf==7.37.0`      |
-| Nix stable          | `nixpkgs` input on `nixos-26.05`                                  | Python runtime `7.34.1` |
-| Nix unstable/master | `nixpkgs-unstable` / `nixpkgs-master` inputs                      | Python runtime `7.36.2` |
+| Ecosystem           | Declaration                                                       |
+| ------------------- | ----------------------------------------------------------------- |
+| Bazel root          | `MODULE.bazel`: `protobuf` module                                 |
+| Bazel nested        | `devinfra/claude/web_env/re/environment_manager/src/MODULE.bazel` |
+| pip root            | `pyproject.toml` / `requirements_bazel.txt`                       |
+| pip Tana            | `tana/litellm_proxy/requirements.in` / `.txt`                     |
+| Nix stable          | `nixpkgs` input (`flake.nix`)                                     |
+| Nix unstable/master | `nixpkgs-unstable` / `nixpkgs-master` inputs                      |
 
 **Rule**: a Python protobuf runtime must be at least as new as the generated
 Python code loaded in that same environment. Root Bazel `py_proto_library` code
@@ -94,11 +94,17 @@ pip hub; its runtime pin is aligned here but does not load root Bazel gencode.
 The nested environment-manager module has its own Bazel build and Go protobuf
 runtime; its Go module version is a different release series.
 
-Stable Nixpkgs' Python closure is separate and uses its own `7.34.1` runtime;
-the pinned stable protoc is `34.1`. It does not consume root Bazel-generated
+Nixpkgs' Python closures are separate and do not consume root Bazel-generated
 Python code. If a future Nix package includes that code, update the runtime
-in that package's Python closure before shipping it. Verify each consuming
-environment when proposing a protobuf update and note the versions in the PR.
+in that package's Python closure before shipping it. Read a Nix input's
+versions with:
+
+```bash
+nix eval --raw --impure --expr 'let f = builtins.getFlake (toString ./.); p = import f.inputs.nixpkgs { system = "x86_64-linux"; }; in p.python3Packages.protobuf.version + " protoc " + p.protobuf.version'
+```
+
+Verify each consuming environment when proposing a protobuf update and note the
+versions in the PR.
 
 ## Build and diagnose
 

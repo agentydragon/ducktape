@@ -9,7 +9,7 @@ let
       sharedSkillsArgs = {
         inherit lib pkgs;
         siderolabs-docs = ./.;
-        skills-tar = ./.;
+        skillsDir = ./.;
       };
     };
     modules = [

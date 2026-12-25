@@ -23,10 +23,11 @@ its text in `GrafanaDashboard.spec.json`, with datasource inputs mapped to provi
 `spec.datasources`. Dashboards imported from grafana.com keep their upstream references.
 
 Synthesis, browser tests and candidate verification consume the same generated JSON.
-Keep generated JSON out of Git. Build a specific dashboard using its JSON target.
+Keep generated JSON out of Git. Build a specific dashboard using its JSON target;
+`bb build` (not `bbr`) leaves the output in the local `bazel-bin/`.
 
 ```sh
-bbr build //cluster/cdk8s/monitoring/dashboards:cpap-gateway-disk.json
+bb build //cluster/cdk8s/monitoring/dashboards:cpap-gateway-disk.json
 ```
 
 For a permitted live candidate check, pass the built dashboard to `--dashboard` and
@@ -44,19 +45,19 @@ start the verifier until the user grants permission.
 
 If the user declines, do not substitute another privileged credential. Perform
 static checks and non-credential validation only, and report that live query and
-render verification remains outstanding. A future read-only verifier mode may
-use a Viewer service-account token, but it must not be assumed to exist until
-the verifier supports it and the user provides permission for that credential.
+render verification remains outstanding.
 
 ## Required verifier
 
-Run the packaged verifier from the repository root:
+Run the packaged verifier from the repository root. Pass absolute paths: `bazel run`
+executes in the runfiles tree, and the verifier does not resolve paths against
+`BUILD_WORKING_DIRECTORY`.
 
 ```bash
 bb run //grafana/skill:verify_dashboard -- \
-  --dashboard bazel-bin/cluster/cdk8s/monitoring/dashboards/<dashboard>.json \
-  --grafana-dashboard-manifest cluster/generated/monitoring/grafana-instance/grafana-instance.k8s.yaml \
-  --screenshot-dir /tmp/agents/YYYY_MM_DD/grafana-<dashboard>-verify
+  --dashboard "$PWD/bazel-bin/cluster/cdk8s/monitoring/dashboards/<dashboard>.json" \
+  --grafana-dashboard-manifest "$PWD/cluster/generated/monitoring/grafana-instance/grafana-instance.k8s.yaml" \
+  --screenshot-dir "${TMPDIR:-/tmp}/agents/YYYY_MM_DD/grafana-<dashboard>-verify"
 ```
 
 This uses the live Grafana API and a real headless Chromium browser. Under
@@ -90,7 +91,7 @@ of viewports. It waits for datasource query requests to finish after each scroll
 before capturing that viewport, and fails if a request remains pending for 45s.
 
 The verifier writes a full-page PNG. The agent must open representative
-screenshots with `view_image` and inspect them visually, including at least one
+screenshots with its image viewer (Codex `view_image`, Claude Code `Read`) and inspect them visually, including at least one
 time-series panel, one table/stat panel, and every panel group likely to be
 empty. A screenshot file existing or a browser returning HTTP 200 is not visual
 verification.
@@ -161,7 +162,7 @@ wiring changed.
 ```bash
 bb run //grafana/skill:verify_dashboard -- \
   --live-uid <dashboard-uid> \
-  --screenshot-dir /tmp/agents/YYYY_MM_DD/grafana-<dashboard>-live
+  --screenshot-dir "${TMPDIR:-/tmp}/agents/YYYY_MM_DD/grafana-<dashboard>-live"
 ```
 
 Inspect the PNGs as described above. Grafana's `/render/d-solo` endpoint

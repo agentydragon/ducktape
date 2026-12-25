@@ -9,19 +9,17 @@ Capture screenshots of Hetzner Cloud servers via WebSocket VNC console.
 
 ## Usage
 
+No installed command: run the binary from a Ducktape checkout. Pass an absolute `--output`; `bazel run` executes in the runfiles tree.
+
 ```bash
 # By server name (requires HCLOUD_TOKEN env var)
-hetzner-vnc-screenshot my-server-name --output /tmp/screenshot.png
+bb run //cluster/skills/hetzner_vnc_screenshot:vnc_screenshot_bin -- my-server-name --output /tmp/screenshot.png
 
-# With explicit credentials
-hetzner-vnc-screenshot --url '<wss_url>' --password '<password>' --output /tmp/screenshot.png
+# With explicit credentials (from `hcloud server request-console`)
+bb run //cluster/skills/hetzner_vnc_screenshot:vnc_screenshot_bin -- --url '<wss_url>' --password '<password>' --output /tmp/screenshot.png
 
-# Custom API token
-hetzner-vnc-screenshot my-server --token <api-token> --output /tmp/screenshot.png
+# API token instead of HCLOUD_TOKEN; -v for debug logging
+bb run //cluster/skills/hetzner_vnc_screenshot:vnc_screenshot_bin -- my-server --token <api-token> --output /tmp/screenshot.png -v
 ```
 
 Then use the Read tool to view the screenshot.
-
-## Use Cases
-
-Debugging boot issues, viewing console when network is unreachable, checking kernel messages, diagnosing maintenance mode, viewing GRUB/BIOS screens.

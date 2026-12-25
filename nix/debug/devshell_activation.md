@@ -106,7 +106,7 @@ Feasible file-wise today: see [What the flake reads outside `nix/`](#what-the-fl
 - Must move inside: devshell definition (`nix/flake/devtools.nix`), `nix/packages/**`, pins, and `skills/skills_registry.json` (or drop `skills` from the devshell, see E).
 - `skills/skills_registry.json` is cheap to relocate (e.g. under `nix/`); few readers, all repo-internal:
   - CI: `devinfra/ci/release_assets.py` (`load_releases`, one `skill-<name>` release per entry; `--skills-registry` default), `devinfra/ci/plan_releases.py` (`--skills-registry` default; `release.yml`), `devinfra/ci/artifacts.py` (`skills_registry_path()`), `devinfra/ci/BUILD.bazel` data deps, `skills/BUILD.bazel` `exports_files`, `devinfra/ci/test_plan_releases.py`.
-  - Nix: `flake.nix` (`skillsUnpacked` → `skills-tar` → `nix/home/skills.nix`), `nix/packages/default.nix` (`ducktapePkgs.skills` → `devtools` profile).
+  - Nix: `nix/packages/default.nix` `ducktapePkgs.skills` → `devtools` profile, and → `flake.nix` `skillsDir` → `nix/home/skills.nix`.
   - Path trigger: `.github/workflows/buildbuddy-remote-runner-image.yml`.
   - Docs: `skills/{README,TODO}.md`, `skills/ground_skill/SKILL.md`, `release.yml` header comment.
 - `nix/artifact-pins.json` non-Nix readers to repoint: `.github/workflows/{bazel-ci,pr-visuals-publish}.yml`, `devinfra/ci/{artifacts,sync_pins,prune_releases}.py`, image path triggers (`devinfra/ci/nix_images.json`, `.github/workflows/{nix-images,buildbuddy-remote-runner-image}.yml`), docs.
@@ -126,7 +126,7 @@ Feasible file-wise today: see [What the flake reads outside `nix/`](#what-the-fl
 ### E. Fewer misses
 
 - Drop `skills` from the devshell; most pin churn is `skill-*`. Cheap, owner OK with it (draft: #20544): only the `devtools` profile reads
-  `share/claude-hooks/skills` (`web_setup.sh` profile mode, Haku `env_setup.sh` via `agent-haku`); local hosts and claude-web HM use
+  `share/ducktape/skills` (`web_setup.sh` profile mode, Haku `env_setup.sh` via `agent-haku`); local hosts and claude-web HM use
   `nix/home/skills.nix`. Also stops the devshell reading `skills/skills_registry.json`.
 - Narrow `watch_file`s to what the devshell reads.
 - `bbr`/`bbapi`/`claude-hook` bumps still miss. Combine with any of B–D.

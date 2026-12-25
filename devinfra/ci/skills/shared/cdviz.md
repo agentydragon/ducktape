@@ -61,8 +61,9 @@ so its presence does not identify a fork.
 ### Required gates, webhook delivery and rerun leads
 
 Verify the observed `devel` policy before reusing a list of check names.
-For example, `Pre-commit checks` became `Lint and syntax checks`. Check for a
-supported poll at or just before the start and regular coverage throughout.
+For example, `Pre-commit checks` became `Lint and syntax checks` on 2026-12-05
+(#22133). Check for a supported poll at or just before the start and regular
+coverage throughout.
 Split on changes or gaps. An absent poll does not establish an empty gate set.
 
 ```sql

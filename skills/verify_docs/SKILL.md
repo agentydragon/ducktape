@@ -5,7 +5,8 @@ description: Verify documentation claims against actual code, finding and fixing
 
 # Verify and Optimize Documentation
 
-Audit repo documentation for correctness and token efficiency.
+Audit repo documentation for correctness and token efficiency. For SSOT, ownership and
+information architecture across a knowledge system, use `knowledge_hygiene` instead.
 
 ## Principles
 

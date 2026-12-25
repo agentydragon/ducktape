@@ -536,7 +536,7 @@ rec {
     description = "BuildBuddy API CLI";
   };
 
-  # Skills data: $out/share/claude-hooks/skills/<name>/. Each skill ships as its
+  # Skills data: $out/share/ducktape/skills/<name>/. Each skill ships as its
   # own `skill-<name>` release artifact (registry: skills/skills_registry.json);
   # each `.skill` zip is already rooted under `<name>/`.
   skills =
@@ -546,10 +546,10 @@ rec {
         skill: (skill.nix or true) && builtins.hasAttr "skill-${skill.name}" artifacts
       ) registry.skills;
     in
-    pkgs.runCommand "claude-hooks-skills" { nativeBuildInputs = [ pkgs.libarchive ]; } (
-      "mkdir -p $out/share/claude-hooks/skills\n"
+    pkgs.runCommand "ducktape-skills" { nativeBuildInputs = [ pkgs.libarchive ]; } (
+      "mkdir -p $out/share/ducktape/skills\n"
       + lib.concatMapStringsSep "\n" (
-        s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out/share/claude-hooks/skills"
+        s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out/share/ducktape/skills"
       ) skillList
     );
 }

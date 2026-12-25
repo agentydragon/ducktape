@@ -37,19 +37,11 @@ preserved. Do not pipe it through `head`, `tail`, or a truncating pager when
 doing the recovery pass. For a large transcript, read the output in sequential
 chunks and verify the final user message number.
 
-For `/followups`, first check whether this context already contains either a
-full transcript recovery or a clean zero-compaction analysis. Reuse that state
-unless a newer compaction occurred. Otherwise run `analyze_session.py` before
-printing the conversation. When it reports `Compactions: 0` and
-`Malformed records skipped: 0`, skip `conversation.py`: no recorded compaction
-has removed earlier context. If compaction markers are present, read the full
-conversation once unless it was already recovered after the latest marker in
-this context. If malformed records were skipped, the scan is incomplete and
-the no-compaction shortcut is unsafe; report that the visible transcript may
-be incomplete.
-
-For routine followups, keep the default Codex filtering enabled. Do not pass
-`--no-strip-*`; the omitted harness-injected blocks are intentionally excluded.
+For `/followups`, reuse a full recovery or clean zero-compaction analysis
+already in this context unless a newer compaction occurred. Otherwise run
+`analyze_session.py` first and follow its `Followups replay guidance` line
+(skip `conversation.py`, replay it, or report that malformed records may hide
+compactions). Keep the default Codex filtering: no `--no-strip-*`.
 
 For Codex transcripts, harness-injected AGENTS.md instructions, environment
 context, and selected skill instructions are omitted by default using
@@ -124,14 +116,6 @@ After running `conversation.py`:
 
 ## Other queries
 
-For a compact inventory rather than the full conversation:
-
-```bash
-python3 ~/.codex/skills/session_logs/analyze_session.py codex
-python3 ~/.claude/skills/session_logs/analyze_session.py claude
-```
-
-Pass an explicit transcript path to either helper when reviewing an older
-session. The scripts distinguish the two JSONL schemas and count actual user
-turns, agent messages, tool calls, and compaction markers without relying on
-raw `grep` counts.
+`analyze_session.py` alone gives a compact inventory (user turns, agent
+messages, tool calls, compactions) without raw `grep` counts. Pass an explicit
+transcript path to either helper when reviewing an older session.

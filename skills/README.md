@@ -8,13 +8,14 @@ Each skill is its own `.skill` zip built by the `skill_package` macro (`defs.bzl
 for example `//skills/<name>:<name>_skill`. CI publishes the `skill-<name>` release group
 under `release/skill-<name>/sha256-<hash>`.
 
-- **Local machines**: `flake.nix` fetches each Nix-enabled `skill-*` pin into one
-  flat directory of `<name>/` subdirs (`skills-tar`); `nix/home/skills.nix` links it
-  into each agent home (`~/.claude/skills/`, `~/.gemini/skills/`,
-  `~/.codex/skills/`, …). Its `agentScopes` restricts a skill to some agents
-  (e.g. Claude-only orchestration skills); unlisted skills go to every agent.
-- **Claude Code Web**: the `devtools` profile's `ducktapePkgs.skills` assembles the
-  same artifacts at `share/claude-hooks/skills/`; `devinfra/claude/web_setup.sh`
+`ducktapePkgs.skills` (`nix/packages/default.nix`) extracts each Nix-enabled, pinned
+`skill-*` archive into `share/ducktape/skills/<name>/`. Both deployments use it:
+
+- **Local machines**: `nix/home/skills.nix` links skills from `skillsDir` into each agent
+  home (`~/.claude/skills/`, `~/.gemini/skills/`, `~/.codex/skills/`, …). Its
+  `agentScopes` restricts a skill to some agents (e.g. Claude-only orchestration
+  skills); unlisted skills go to every agent.
+- **Claude Code Web**: the `devtools` profile carries it; `devinfra/claude/web_setup.sh`
   symlinks each into `~/.claude/skills/`, preserving Anthropic's defaults.
 
 ### Refreshing managed skills
@@ -33,12 +34,13 @@ the installed skill descriptions and files.
 
 ## Registry
 
-`skills_registry.json` (hand-written) decides what is built and released. Each
-entry carries the skill `name`, release `pkg`, Bazel `target`, released `filename`,
-and optional `nix` setting (default `true`; `false` means released but not pinned
-or deployed by Nix). `release_assets.py` resolves each target's path from the
-build event stream. Consumers: `.github/workflows/release.yml`,
-`devinfra/ci/artifacts.py` (pin sync), `flake.nix` / `nix/packages/default.nix`. A
+`skills_registry.json` (hand-written; schema `skills_registry.py`) decides what is
+built and released. Each entry carries the skill `name`, its `<name>_skill` Bazel
+`target`, and optional `nix` (default `true`; `false` means released but not pinned
+or deployed by Nix). The release group `skill-<name>` and asset `<name>.skill` derive
+from `name`. `release_assets.py` resolves each target's path from the build event
+stream. Consumers: `.github/workflows/release.yml`,
+`devinfra/ci/artifacts.py` (pin sync), `nix/packages/default.nix`. A
 `skill_package` with no registry entry is valid — just not released or deployed.
 
 ## Adding a skill

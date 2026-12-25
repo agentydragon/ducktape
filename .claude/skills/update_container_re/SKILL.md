@@ -68,6 +68,9 @@ strings /proc/1/exe | grep 'process_api_20'  # Release string
 ### 2a. Binaries
 
 ```bash
+# Keep the old reference for Phase 4's string diff before overwriting it
+zcat devinfra/claude/web_env/reference/process_api.gz > /tmp/process_api_old
+
 # process_api
 cp /proc/1/exe /tmp/process_api_new
 gzip -c /tmp/process_api_new > devinfra/claude/web_env/reference/process_api.gz
@@ -80,11 +83,11 @@ gzip -c /tmp/env-manager-new > devinfra/claude/web_env/reference/environment-man
 ### 2b. Version Snapshot
 
 ```bash
-bazel run //devinfra/claude/web_env/tools:capture_versions_bin -- \
+bb run //devinfra/claude/web_env/tools:capture_versions_bin -- \
   > devinfra/claude/web_env/reference/versions-$(date +%Y-%m-%d).yaml
 
 # Diff against previous
-bazel run //devinfra/claude/web_env/tools:capture_versions_bin -- \
+bb run //devinfra/claude/web_env/tools:capture_versions_bin -- \
   --diff devinfra/claude/web_env/reference/versions-YYYY-MM-DD.yaml
 ```
 
@@ -116,8 +119,8 @@ env | grep -E '^(CLAUDE|CODESIGN|MCP_)' | sort \
 
 RE source lives directly under `re/process_api/src/` and
 `re/environment_manager/src/` (flat layout — no BuildID subdirectories).
-The current Build ID is documented in each binary's `README.md` and
-`PLAN.md`, not encoded in directory names.
+The current Build ID is documented in each binary's `README.md` (and
+`re/process_api/PLAN.md`), not encoded in directory names.
 
 ```bash
 NEW_EM_BUILDID=$(readelf -n /tmp/env-manager-new | grep 'Build ID' | awk '{print substr($NF,1,8)}')
@@ -210,7 +213,7 @@ strings "$BIN" | grep -E '^--(addr|port|max|block|fire|cgr|mem|cpu|oom|control)'
 
 ### Verification (after each subagent)
 
-1. **Build check**: `bazel build //devinfra/claude/web_env/re/...` succeeds
+1. **Build check**: `bbr build //devinfra/claude/web_env/re/...` succeeds
 2. **String coverage**: All application strings in the new binary appear in RE source
 3. **Function coverage**: All DWARF-listed functions (env-manager) have source files
 4. **Address annotations**: Every function has binary address annotation
@@ -233,10 +236,10 @@ Then fetch packages and rebuild:
 
 ```bash
 # Fetch .deb packages from pinned Ubuntu snapshot archives (no dpkg-repack needed)
-bazel run //devinfra/claude/web_env/tools:fetch_debs_bin
+bb run //devinfra/claude/web_env/tools:fetch_debs_bin
 
 # Build and diff (also calls fetch_debs automatically)
-bazel run //devinfra/claude/web_env/tools:build_and_diff_bin
+bb run //devinfra/claude/web_env/tools:build_and_diff_bin
 ```
 
 Review `diff_report.md`. Update `exclusions.yaml` if new runtime artifacts
@@ -255,7 +258,7 @@ Files to update:
 | `devinfra/claude/web_env/docs/container_spec.md`           | Binary info, new capabilities              |
 | `devinfra/claude/web_env/re/environment_manager/README.md` | Target binary table, source tree, CLI docs |
 | `devinfra/claude/web_env/re/process_api/README.md`         | Target binary, new features                |
-| `devinfra/claude/web_env/re/*/PLAN.md`                     | Reconstruction status                      |
+| `devinfra/claude/web_env/re/process_api/PLAN.md`           | Reconstruction status                      |
 
 For `environment_discovery.md`, verify:
 
@@ -271,7 +274,7 @@ For `environment_discovery.md`, verify:
 Commit together:
 
 - Updated reference binaries and version snapshot
-- New RE directories with reconstructed source
+- Updated RE source under `re/<binary>/src/`
 - Updated Dockerfile and diff report
 - Updated documentation
 
@@ -284,14 +287,10 @@ Commit together:
 - **Parallel subagents** for independent binary RE work.
 - **Verify results** — builds compile, strings match, functions covered.
 - **Delta-focused** — don't rewrite unchanged code, focus on what changed.
-- **Flat RE directories** — source lives under `re/<binary>/src/`, Build ID is
-  documented in README.md/PLAN.md headers, not encoded in directory names.
-  Previous versions are preserved in git history.
 - **Update references only where you edit.** Don't mass-replace Build ID strings
   across all files. Only update the Build ID marker in files where you actually
   change the RE source or documentation to match the new binary.
-- **Documentation shows current state only.** READMEs should describe the current
-  binary version without historical change summaries or diff sections.
+- **Documentation shows current state only** (`devinfra/claude/web_env/AGENTS.md`).
   Don't accumulate change history in PLAN.md — keep a single current status.
 
 See `/reverse_engineer` skill for the detailed binary RE methodology.

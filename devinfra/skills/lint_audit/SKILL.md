@@ -122,26 +122,29 @@ For each candidate check with violations, present:
 
 # After
 {fixed code}
-````
+```
 
 **Example 2** — `path/to/other.py:87`:
 ...
 
 **Effort:** {Low/Medium/High} — {auto-fixable? mechanical? needs judgment?}
-
-```text
+````
 
 Sort by: (value to repo × ease of fixing) descending. Consider:
+
 - Does the repo's style guide or AGENTS.md mention related conventions?
 - How many violations? (more = more impact)
 - Auto-fixable? (lower effort)
 - Does it catch real bugs vs style preferences?
 
 ### Category D: Existing cleanup PRs
+
 If open PRs already propose lint changes, mention them so the user can batch.
 
 ### Category E: Tightenings
+
 Opportunities to make existing rules stricter:
+
 - Lowering complexity thresholds
 - Removing broad per-file-ignores that could be narrowed
 - Enabling stricter modes of already-enabled rules
@@ -170,7 +173,7 @@ After presenting, ask the user which checks to act on. For each decision:
 ### When fixing violations
 
 - **Do not change logic** — only fix the lint violation
-- **Preserve existing behavior** — if unsure, use `# noqa` / `// eslint-disable` with a comment
+- **Preserve existing behavior** — if a fix is unsafe, leave that violation and ask; Ducktape forbids new lint ignores or per-line silencing without approval (`STYLE.md` § Testing)
 - **Check call sites** when renaming or changing signatures
 - **Run the repo's test suite** on changed files if feasible
 - **Format after fixing** — run the repo's formatter
@@ -178,52 +181,18 @@ After presenting, ask the user which checks to act on. For each decision:
 ## Phase 4: Verify
 
 After all PRs are created:
+
 1. List all PRs with their status
 2. Verify each branch's config diff adds exactly one rule (no duplicates, no dropped rules)
 3. Verify each branch passes its rule check with 0 violations
 4. Report any remaining candidates the user hasn't decided on
 
-## Language-specific knowledge
+## Ducktape specifics
 
-### Python (ruff)
-- `ruff check --select RULE --config CONFIG` to count violations
-- `ruff check --select RULE --fix` for auto-fixable rules
-- `ruff.toml` or `[tool.ruff]` in `pyproject.toml`
-- Key high-value rules by category:
-  - **Bug prevention**: B (bugbear), TRY (exception handling), BLE (blind except), PGH (type-ignore codes)
-  - **Dead code**: ERA (commented code), ARG (unused args), F841 (unused vars)
-  - **Modernization**: UP (pyupgrade), FA (future annotations), FURB (refurb)
-  - **Performance**: PERF, C4 (comprehensions)
-  - **Type safety**: TC (type-checking imports), ANN (annotations)
-  - **Style**: SIM (simplify), RET (returns), PTH (pathlib), N (naming)
-  - **Security**: S (bandit), DTZ (datetime timezone)
-  - **Framework**: FAST (FastAPI), DJ (Django), AIR (Airflow)
-  - **Logging**: G (format), LOG (calls), TRY400/401 (exception logging)
-  - **Boolean hygiene**: FBT (boolean trap)
-
-### JavaScript/TypeScript (eslint)
-- `npx eslint --rule '{rule: error}' .` to count violations
-- Check `eslint.config.js` or `.eslintrc.*`
-- Key rules: `@typescript-eslint/strict`, `no-unused-vars`, `no-explicit-any`,
-  `prefer-const`, `no-floating-promises`
-
-### Rust (clippy)
-- `cargo clippy -- -W clippy::all` for all warnings
-- Check for `#![allow(...)]` in lib.rs/main.rs
-- Key lint groups: `clippy::pedantic`, `clippy::nursery`, `clippy::cargo`
-
-### Go (golangci-lint)
-- Check `.golangci.yml` for enabled/disabled linters
-- Key linters: `errcheck`, `staticcheck`, `gosec`, `gocritic`, `exhaustive`
-
-### Shell (shellcheck)
-- Check for `.shellcheckrc` or inline directives
-- SC2086 (unquoted variables), SC2155 (declare+assign), SC2164 (cd without ||)
-
-### Pre-commit
-- Check hook versions vs latest
-- Look for hooks that could be added: `check-merge-conflict`, `check-ast`,
-  `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`, `check-toml`
+Ruff, mypy and ESLint run as Bazel aspects; pre-commit runs Buildifier and
+Prettier. Config owners, exclusions and how to run each check:
+`devinfra/docs/linting.md`. mypy/Ruff aspects lint only targets named on the
+command line (root `AGENTS.md` § Before Hand-off).
 
 ## Important constraints
 
@@ -235,4 +204,3 @@ After all PRs are created:
 - **Verify config diffs** — after every rebase, check the config file hasn't
   accumulated duplicates or lost existing rules
 - **Test before pushing** — run the check to verify 0 violations before committing
-```

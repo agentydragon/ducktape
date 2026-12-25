@@ -131,7 +131,7 @@ On Forgejo, logs are web UI endpoints, not documented REST routes. Treat these
 routes as Forgejo UI implementation details: discover the current URL shape from the run
 page each time, prefer page-provided attributes over hardcoded IDs, and expect this recipe
 to need adjustment after Forgejo upgrades. REST Basic auth is enough for `/api/v1/...`, but
-not for the web log endpoints. Start a temporary web session with the same credential:
+not for the web log endpoints, which need a web session with the same credential.
 
 Prefer the bundled helper when you need logs:
 

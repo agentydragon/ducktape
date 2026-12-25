@@ -92,7 +92,7 @@ fi
 
 # --- Step 4: Symlink skills into ~/.claude/skills/ ---
 mkdir -p ~/.claude/skills
-for skill in "${NIX_PROFILE}"/share/claude-hooks/skills/*/; do
+for skill in "${NIX_PROFILE}"/share/ducktape/skills/*/; do
   [ -d "$skill" ] && ln -sfn "$skill" ~/.claude/skills/"$(basename "$skill")"
 done
 

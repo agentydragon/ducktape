@@ -658,10 +658,7 @@ covering queue/runtime arithmetic and CodeQL contention. Package and tests are u
 ## Durable history and test-cost attribution
 
 Apply the shared [reporting and publication contract](references/reporting.md).
-This skill owns the `latency/` namespace. Its latest snapshot has a standalone
-`index.html`, `evidence.json`, and `manifest.json`, with `attribution.json` only
-when attribution was measured. `index.html` is the only published report; do not
-commit a duplicate `report.md`.
+This skill owns the `latency/` namespace.
 
 The `gh-pages` branch is not a mirror of `devel`. Its earlier commits preserve the
 explicitly labeled _historical_ copy of the former maintained report, not a fresh
@@ -677,7 +674,7 @@ profiles. Pin the actual inspected devel SHA
 `gh-pages` worktree root:
 
 ```bash
-python3 devinfra/ci/reports/publish.py --source "$DEVEL_SHA" --kind latency \
+python3 scripts/publish.py --source "$DEVEL_SHA" --kind latency \
   --window-start "$SINCE" --window-end "$UNTIL" \
   --report "$REPORT" --evidence "$EVIDENCE" --out "$HISTORY"
 # Add --attribution "$ATTRIBUTION" only when measured attribution is available.

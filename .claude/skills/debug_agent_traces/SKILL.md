@@ -14,18 +14,9 @@ optionally resurrecting past conversations to ask follow-up questions.
 
 ## Prerequisites
 
-- PostgreSQL running at `127.0.0.1:5433`
+- The local Props PostgreSQL (`127.0.0.1:5433`, database `eval_results`). `props/.envrc`
+  (direnv) exports the `PG*` variables, with the password in `props/.direnv/pg_password`.
 - `OPENAI_API_KEY` in environment (for speak-with-dead)
-
-## Database Connection
-
-```bash
-export PGHOST=127.0.0.1
-export PGPORT=5433
-export PGUSER=postgres
-export PGPASSWORD=$(cat props/.devenv/state/pg_password)
-export PGDATABASE=eval_results
-```
 
 ## Capabilities
 
@@ -55,17 +46,17 @@ ORDER BY created_at;
 
 ### 3. Parse Tool Calls from a Trace
 
-LLM requests/responses use **OpenAI Responses API** format:
+Bodies are stored raw in the shape the model's `model_metadata.api_shape` selects
+(`responses`, `chat_completions` or `anthropic`; `props/docs/backend_api.md`). For
+`responses` models (the format below):
 
 - `request_body` has keys: `input` (conversation array), `model`, `tools`,
   `instructions` (sometimes null — check `input[0]` for system message)
 - `response_body` has key: `output` (array of response items)
 
-**Input items** have `role`:
-
-- `system` — system prompt (check `content[0].text`)
-- `function_call` — tool call from model (has `name`, `arguments`, `call_id`)
-- `function_call_output` — tool result (has `call_id`, `output`)
+**Input items**: messages carry a `role` (`system` prompt text in `content[0].text`);
+tool items carry `type` `function_call` (`name`, `arguments`, `call_id`) or
+`function_call_output` (`call_id`, `output`).
 
 **Output items** have `type`:
 
@@ -234,8 +225,8 @@ WHERE ri.agent_run_id = '<critic_run_id>';
 ### 8. Cost Analysis
 
 ```sql
--- Per-run costs
-SELECT agent_run_id, model, total_cost, total_input_tokens, total_output_tokens
+-- Per-run, per-model costs
+SELECT agent_run_id, model, cost_usd, input_tokens, cached_input_tokens, output_tokens, request_count
 FROM llm_run_costs;
 
 -- Per-request breakdown
@@ -251,9 +242,5 @@ ORDER BY created_at;
   conversation. Use `ORDER BY created_at` to see chronological order.
 - **The last request has the longest input** — each turn appends to the
   conversation, so `input_tokens` grows monotonically.
-- **Reasoning models** (o-series, etc.) will have `reasoning` items in output
-  with `summary` arrays showing chain-of-thought.
-- **gpt-4.1-mini** is the default grader model — it doesn't produce reasoning
-  traces but is fast and cheap.
 - **For speak-with-dead**, using the same model preserves behavior fidelity.
   Using a stronger model may give better explanations but different reasoning.

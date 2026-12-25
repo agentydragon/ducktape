@@ -33,7 +33,7 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://gitlab.allegedly.works/d
 export GIT_CONFIG_VALUE_0="Authorization: Basic $(printf '%s:%s' "$USERNAME" "$PASSWORD" | base64 -w0)"
 
 # Fetch only the daily summary's blob from the multi-GB archive.
-cpap_archive=/tmp/agents/YYYY_MM_DD/cpap-analysis/checkout
+cpap_archive=${TMPDIR:-/tmp}/agents/YYYY_MM_DD/cpap-analysis/checkout
 mkdir -p "$(dirname "$cpap_archive")"
 git clone --filter=blob:none --no-checkout https://gitlab.allegedly.works/datasets/cpap-data.git "$cpap_archive"
 git -C "$cpap_archive" checkout main -- STR.EDF
@@ -61,19 +61,7 @@ nights' blobs.
 Note: filenames on the card use 8.3 short names (e.g., `202604~1.EDF`).
 The long names above come from the card's XML API `<name>` field.
 
-## EDF format overview
-
-EDF (European Data Format) is a simple binary format:
-
-1. **Main header** (256 bytes): version, patient, recording info, start date/time,
-   number of data records, record duration, number of signals.
-2. **Signal headers** (256 bytes per signal): label, units, physical/digital min/max,
-   samples per record.
-3. **Data records**: interleaved int16 samples for each signal.
-
-Physical value from digital: `phys_min + (digital - dig_min) * (phys_max - phys_min) / (dig_max - dig_min)`
-
-### STR.EDF signals (daily summary)
+## STR.EDF signals (daily summary)
 
 The `Date` signal stores days since Unix epoch (1970-01-01). Key signals:
 

@@ -295,7 +295,6 @@ returning nonzero. `invocation_complete` says whether BuildBuddy had already
 marked the invocation complete. If the watcher exits before it observes an
 outcome, or cannot persist the terminal result, the file can remain pending;
 do not treat that as a test result.
-The shell must capture `watch_exit` before reading the result file.
 
 The status is informational and settles to the final invocation result; the
 native `Test & Build` job remains authoritative.
@@ -446,9 +445,6 @@ git log --oneline <last-pass-commit>..<first-fail-commit>
 bbapi target log <first-failing-invocation-id> test_target
 ```
 
-This is much faster than `git bisect` because it doesn't require re-running the
-test — the results are already in BuildBuddy's database.
-
 ## Diagnosing Executor Environments
 
 Use `bb execute` to run one-off commands directly on a BuildBuddy executor to probe the container image, check installed tools, verify library paths, etc. Useful when builds fail due to missing dependencies or environment issues.
@@ -483,8 +479,6 @@ bb ssh-server my-debug-session
 # Connect from your machine (in another terminal)
 bb ssh my-debug-session
 ```
-
-This gives a full shell on the executor for investigating build failures, inspecting the filesystem, testing commands interactively, etc.
 
 ### Persistent dev boxes with `bb box`
 
@@ -522,10 +516,10 @@ the client needs a network path that allows UDP to the WireGuard gateway.
 Scopes API queries to the org's data. Auto-detected by `bbapi` from a recent invocation's
 ACL — no manual configuration needed.
 
-**Workflow ID**: For repos using `buildbuddy.yaml` + GitHub app, workflow IDs are synthetic:
-`WF#GitRepository:{group_id}:{repo_url}`. The `bbapi workflow run` command auto-constructs
-this from the detected group_id and repo URL. `GetWorkflows` returns empty for these repos
-(it only lists explicitly created workflows).
+**Workflow ID**: only for repos using BuildBuddy Workflows (`buildbuddy.yaml` + GitHub app);
+Ducktape has none — its CI runs from GitHub Actions via `bb remote`. Such IDs are synthetic:
+`WF#GitRepository:{group_id}:{repo_url}`, which `bbapi workflow run` constructs. `GetWorkflows`
+returns empty for these repos (it only lists explicitly created workflows).
 
 ## Raw API Fallback
 
@@ -536,8 +530,8 @@ parse it from `~/.config/bazel/buildbuddy.bazelrc` (`x-buildbuddy-api-key=...`).
 
 Proto definitions for request/response schemas:
 
-- <https://github.com/buildbuddy-io/buildbuddy/blob/master/proto/buildbuddy_service.proto> (internal, ~70 RPCs)
-- <https://github.com/buildbuddy-io/buildbuddy/blob/master/proto/api/v1/service.proto> (public, 9 endpoints)
+- <https://github.com/buildbuddy-io/buildbuddy/blob/master/proto/buildbuddy_service.proto> (internal)
+- <https://github.com/buildbuddy-io/buildbuddy/blob/master/proto/api/v1/service.proto> (public)
 
 ## Known Limitations
 

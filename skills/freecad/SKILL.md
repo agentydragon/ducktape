@@ -52,7 +52,9 @@ These are the most common silent failures. Read before writing any code:
 ## Setup
 
 **Target version: FreeCAD 1.1.0.** The API surface changed between 0.21 and 1.0 (Topological
-Naming Protection, PySide6 migration). Pin to 1.1.0 to avoid compatibility surprises.
+Naming Protection, PySide6 migration). Pin to 1.1.0 to avoid compatibility surprises. (The
+`freecad-test` eval image uses this AppImage; the Bazel recipe tests run the conda 1.2.dev
+build from <conda/pixi.toml>.)
 
 ```bash
 wget -q "https://github.com/FreeCAD/FreeCAD/releases/download/1.1.0/FreeCAD_1.1.0-Linux-x86_64-py311.AppImage" -O /opt/FreeCAD.AppImage
@@ -101,7 +103,7 @@ DISPLAY=:99 INPUT=/tmp/model.FCStd OUTDIR=/tmp/out /opt/FreeCAD.AppImage freecad
 **Headless geometry only (no rendering):**
 
 ```bash
-QT_QPA_PLATFORM=offscreen OUTDIR=/tmp/out /opt/FreeCAD.AppImage freecadcmd build_cube.py
+QT_QPA_PLATFORM=offscreen OUTDIR=/tmp/out /opt/FreeCAD.AppImage freecadcmd examples/cube_with_hole/build.py
 ```
 
 ### Fonts
@@ -124,24 +126,15 @@ Python variables as constraints are fine — but they won't survive GUI editing.
 
 ## Part Features
 
-TechDraw projects `Part::Feature` shapes via HLR. Shape topology rules:
-
-- `Part.Face` from closed wire: works
-- `Part.Compound` of Faces: works
-- Open `Part.Wire` or loose-edge Compound: crashes with `NCollection_Array1::Create`
-
-All geometry must be closed faces — model walls as closed polygons tracing inner and outer
-outlines (shell approach). See <examples/compound/build.py> for an L-shaped wall shell.
-
-**Single compound, single view.** Put ALL faces in one `Part.Compound` → one `Part::Feature`
-→ one `TechDraw::DrawViewPart`. Multiple features with multiple views lose relative positions
-because TechDraw centers each view's bounding box independently.
+TechDraw projects `Part::Feature` shapes via HLR. `Part.Face`s from closed wires and
+`Part.Compound`s of them work (see Critical Pitfalls for open wires and multiple features).
+Model walls as closed polygons tracing inner and outer outlines (shell approach), all faces in
+one `Part.Compound` → one `Part::Feature` → one `TechDraw::DrawViewPart`. See
+<examples/compound/build.py> for an L-shaped wall shell.
 
 ## TechDraw
 
-`DrawPage` + `DrawSVGTemplate`. Dimensions must reference projected edges via `References2D`,
-not hardcoded coordinates. The `wait_for_view()` pattern (polling `getVisibleEdges()` with
-`processEvents()`) is required after every `doc.recompute()`.
+`DrawPage` + `DrawSVGTemplate`; dimensions and HLR waiting per Critical Pitfalls.
 
 @techdraw.md
 
@@ -190,8 +183,9 @@ DISPLAY=:99 INPUT=/work/model.FCStd OUTDIR=/output /opt/FreeCAD.AppImage freecad
 face index, surface type, area, and center-of-mass. Same invocation, produces `debug_faces.png`.
 
 **Workflow:** produce FCStd → run debug renderer → inspect output PNGs → identify which
-Edge/Face to target → write geometric predicate → use `find_unique_edge` (asserts exactly 1
-match) or `find_ranked_edge` (deterministic ranking among multiple matches).
+Edge/Face to target → write geometric predicate → select it with a helper like `find_unique_edge` (asserts exactly 1
+match) or `find_ranked_edge` (deterministic ranking among multiple matches), both defined in
+<examples/bearing_block/build_techdraw.py>.
 
 ## Export
 
