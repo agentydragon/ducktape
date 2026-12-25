@@ -190,6 +190,7 @@ async def test_threads_updates_disconnected(view: VisualPage, app: AgentplaneFix
 
 async def test_threads_watch_stale(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
     await app.mount_app("/")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
@@ -290,6 +291,7 @@ async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFi
 
 async def test_sandboxes_stale(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
     await app.mount_app("/sandboxes")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
@@ -698,6 +700,7 @@ async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixtur
 
 async def test_session_inventory_stale(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
@@ -707,6 +710,7 @@ async def test_session_inventory_stale(view: VisualPage, app: AgentplaneFixture)
 @MOBILE_ONLY
 async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
     await app.mount_thread(DELETED_SANDBOX_THREAD)
     await view.page.wait_for_selector(':text("Current availability unknown")', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")

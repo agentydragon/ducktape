@@ -46,12 +46,7 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
     () => (items === null ? null : [...items].sort((a, b) => a.name.localeCompare(b.name))),
     [items]
   );
-  const stalled = !ready
-    ? connection.phase === "reconnecting"
-      ? (connection.lastError ?? "Inventory watch disconnected")
-      : "Waiting for inventory snapshot"
-    : null;
-  const stream = useStreamStatus("Sandboxes", connection, stalled);
+  const stream = useStreamStatus("Sandboxes", connection);
   const live: Live<EnvironmentDescriptor[]> = {
     snapshot,
     health: snapshot === null ? null : { healthy: ready, failing: {} },

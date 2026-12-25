@@ -364,14 +364,16 @@ const retainedVolumes = [
 
 const flags = new Set<Flag>();
 
-/** Watches flagged to drop whose first opening is already sent: their reconnects fail, so the outage lasts. */
-const droppedOpenings = new Set<Flag>();
+/** Watches flagged to drop whose first opening is already sent, by method and resource: their reconnects fail, so
+ * the outage lasts. */
+const droppedOpenings = new Set<string>();
 
-/** Whether the watch `flag` drops has sent its opening once, so this reconnect fails. */
-function droppedBefore(flag: Flag): boolean {
+/** Whether `flag` drops this watch and it has sent its opening once, so this reconnect fails. */
+function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boolean {
   if (!flags.has(flag)) return false;
-  if (droppedOpenings.has(flag)) return true;
-  droppedOpenings.add(flag);
+  const key = `${method.name} ${resource}`;
+  if (droppedOpenings.has(key)) return true;
+  droppedOpenings.add(key);
   return false;
 }
 
@@ -589,7 +591,8 @@ registerRoutes(
     },
   })),
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
-    if (droppedBefore("volumeStreamDropped")) fail(Code.Unavailable, "the harness dropped this stream");
+    if (droppedBefore("volumeStreamDropped", EnvironmentService.method.watchVolumes))
+      fail(Code.Unavailable, "the harness dropped this stream");
     let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
@@ -926,6 +929,8 @@ registerRoutes(
     (_match, _query, signal) => eventStream("output", btoa("guest console output\r\n"), signal),
   ],
   rpcRoute(EnvironmentService.method.watchEnvironment, (input, signal) => {
+    if (droppedBefore("watchStale", EnvironmentService.method.watchEnvironment, input.environmentUid))
+      fail(Code.Unavailable, "the harness dropped this stream");
     const frames = () => {
       const environment = sandboxByUid(input.environmentUid);
       return environment ? [{ environment }] : [];
@@ -940,6 +945,9 @@ registerRoutes(
     );
   }),
   rpcRoute(EnvironmentService.method.watchEnvironments, (_input, signal) => {
+    const dropped = flags.has("inventoryStreamDropped") ? "inventoryStreamDropped" : "watchStale";
+    if (droppedBefore(dropped, EnvironmentService.method.watchEnvironments))
+      fail(Code.Unavailable, "the harness dropped this stream");
     const opening = [...SANDBOXES.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp];
     let previous = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
     const updates = () => {
@@ -950,13 +958,7 @@ registerRoutes(
       previous = current;
       return [...removals, ...SANDBOXES.map((sandbox) => ({ frame: { case: "upsert" as const, value: sandbox } }))];
     };
-    return liveRpcWatch(
-      EnvironmentService.method.watchEnvironments,
-      opening,
-      updates,
-      signal,
-      flags.has("inventoryStreamDropped") || flags.has("watchStale")
-    );
+    return liveRpcWatch(EnvironmentService.method.watchEnvironments, opening, updates, signal, flags.has(dropped));
   }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);
@@ -1013,7 +1015,8 @@ registerRoutes(
     if (flags.has("identityWatchUnavailable")) {
       return fail(Code.Unavailable, "the Policy Service identity watch is unavailable");
     }
-    if (droppedBefore("identityStreamDropped")) fail(Code.Unavailable, "the harness dropped this stream");
+    if (droppedBefore("identityStreamDropped", PolicyService.method.watchIdentities))
+      fail(Code.Unavailable, "the harness dropped this stream");
     return liveRpcWatch(
       PolicyService.method.watchIdentities,
       [
