@@ -177,6 +177,8 @@ def overview(
 def _session_command(command: str, *, json_output: bool = False) -> None:
     try:
         asyncio.run(_session(command, json_output))
+    except typer.Exit:
+        raise
     except (*BUS_ERRORS, ValueError) as exc:
         typer.echo(f"Dashboard session unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
