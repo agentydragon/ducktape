@@ -5,7 +5,7 @@ import pytest_bazel
 import yaml
 from tenacity import wait_none
 
-from agentplane.system_tests.k3s import pki_infrastructure
+from agentplane.system_tests.k3s import crds, pki_infrastructure
 
 _CRDS = [{"kind": "CustomResourceDefinition", "metadata": {"name": "widgets.example.com"}}]
 _NULL_CONDITIONS = ".status.conditions accessor error: <nil> is of the type <nil>, expected []interface{}"
@@ -13,7 +13,7 @@ _NULL_CONDITIONS = ".status.conditions accessor error: <nil> is of the type <nil
 
 def test_crd_wait_retries_initial_null_conditions_with_remaining_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = iter([100.0, 100.0, 108.0])
-    monkeypatch.setattr(pki_infrastructure, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(crds, "monotonic", lambda: next(clock))
     timeouts: list[float] = []
 
     def kubectl(*args: str, **kwargs: object) -> str:

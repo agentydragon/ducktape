@@ -16,6 +16,7 @@ import yaml
 
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import operator_releases
+from agentplane.system_tests.k3s.crds import wait_for_established
 from agentplane.system_tests.k3s.release_manifests import release_manifest
 from agentplane.system_tests.vm.env_flags import strict_env_flag
 
@@ -108,7 +109,7 @@ def install(kubectl: Kubectl, objects: list[dict[str, Any]]) -> None:
     subprocess.run(["mount", "--make-rshared", "/"], check=True)
     # Server-side: Kyverno's CRDs exceed the client-side apply annotation limit.
     kubectl("apply", "--server-side", "-f", "-", input_text=yaml.safe_dump_all(objects))
-    kubectl("wait", "--for=condition=Established", "crd/kubevirts.kubevirt.io", "--timeout=60s")
+    wait_for_established(kubectl, ["crd/kubevirts.kubevirt.io"], timeout_seconds=60)
     kubectl("apply", "-f", "-", input_text=yaml.safe_dump(_kubevirt()))
 
 
@@ -122,7 +123,7 @@ def wait_for_apis(kubectl: Kubectl) -> None:
     ]
     # `condition=Established` fails at once on a CRD that does not exist yet.
     kubectl("wait", "--for=create", *crds, f"--timeout={READY_SECONDS}s")
-    kubectl("wait", "--for=condition=Established", *crds, f"--timeout={READY_SECONDS}s")
+    wait_for_established(kubectl, crds, timeout_seconds=READY_SECONDS)
     # A policy invokes Kyverno admission even before any VM is created.
     kubectl(
         "-n", KYVERNO_NAMESPACE, "wait", "--for=create", "endpoints/kyverno-svc",
