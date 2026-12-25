@@ -16,7 +16,8 @@ import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } fro
 import { createRoot } from "react-dom/client";
 
 import { App as QuotaPage } from "./quota/app";
-import type { AllQuotasView, ProviderView } from "./quota/schema";
+import { QuotaSummary } from "./quota/summary";
+import type { AllQuotasView } from "./quota/schema";
 import { SpendApp, type SpendView } from "./spend/app";
 import { SpendSummary } from "./spend/summary";
 import {
@@ -126,36 +127,6 @@ function SummaryCard<T>({
       </Group>
     </Card>
   );
-}
-
-function QuotaRow({ provider }: { provider: ProviderView }) {
-  const window = provider.display_windows?.[provider.summary_index ?? 0];
-  const balances = provider.balances ?? [];
-  const fallback = provider.error_summary || provider.status || "No reading available";
-  return (
-    <Group justify="space-between" align="baseline" gap="xs">
-      <Title order={3} size="sm" fw={600}>
-        {provider.label || provider.provider}
-      </Title>
-      <Text size="sm" c="dimmed">
-        {window
-          ? [
-              window.label,
-              window.used + "% used",
-              window.reset_pending ? "awaiting updated usage" : "resets in " + window.reset,
-            ].join(" · ")
-          : balances.map((balance) => [balance.label, balance.value].filter(Boolean).join(" ")).join(" · ") || fallback}
-        {provider.display.source === "last_success" && " · last successful reading"}
-      </Text>
-    </Group>
-  );
-}
-
-function QuotaSummary({ view }: { view: AllQuotasView }) {
-  if (!view.providers.length) return <Text c="dimmed">No quota accounts configured.</Text>;
-  return view.providers.map((provider) => (
-    <QuotaRow key={provider.provider + ":" + (provider.account_id ?? "")} provider={provider} />
-  ));
 }
 
 function Dashboard() {

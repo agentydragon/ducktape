@@ -1,10 +1,9 @@
-import { useEffect, useState, type JSX } from "react";
+import { type JSX } from "react";
 
 import type { EventStreamState } from "../event_stream";
+import { useLiveNow } from "../live_time";
 import type { AllQuotasView } from "./schema";
 import { Dashboard } from "./dashboard";
-
-const TICK_MS = 1_000;
 
 export function App({
   embedded = false,
@@ -13,12 +12,7 @@ export function App({
   embedded?: boolean;
   stream: EventStreamState<AllQuotasView>;
 }): JSX.Element {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const tick = globalThis.setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => globalThis.clearInterval(tick);
-  }, []);
+  const now = useLiveNow();
 
   const connecting = stream.connection === "connecting";
   const stopped = stream.connection === "offline" || stream.connection === "reconnecting";
