@@ -19,6 +19,14 @@ export interface Installation {
    * both request cancellation and retirement. Preserve HTTP errors as Responses.
    */
   fetch?(request: Request): Promise<Response>;
+
+  /**
+   * Serve a delegated GET on the configured API origin. Check the requested
+   * path before sending it. Return 403 for every unapproved path. Only return
+   * successful JSON that may be disclosed to every read-token holder.
+   * Omitting this method denies all delegated reads, even with a fetch override.
+   */
+  read?(request: Request): Promise<Response>;
 }
 
 /** Default export of a provider module. Each call owns one managed document's state. */

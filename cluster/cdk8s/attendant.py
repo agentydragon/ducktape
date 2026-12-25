@@ -92,7 +92,7 @@ def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
         immutable=True,
         target_annotations=mirror_annotations([DASHBOARD.pods.namespace]),
     )
-    env.append(billing.env_var("ATTENDANT_BILLING_TOKEN"))
+    env.append(billing.env_var("ATTENDANT_READ_TOKEN"))
 
     health = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_string(port.name))
     runtime = k8s.Container(

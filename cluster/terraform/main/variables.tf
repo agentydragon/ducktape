@@ -22,14 +22,6 @@ variable "talos_machine_secrets_version" {
   default     = "v1.12.3"
 }
 
-# CLEANUP(added 2026-03-26): Reassess this incident-era pin after validating
-# the target Talos release on Atlas. See debug/kvm_stalls/2026_03_atlas_guests.md.
-variable "proxmox_talos_version" {
-  description = "Talos version for Proxmox nodes, pinned during the Atlas guest stall investigation"
-  type        = string
-  default     = "v1.12.3"
-}
-
 # NixOS workers' kubelet (nix/nixos/modules/k8s-worker.nix) must not be newer than this minor and
 # at most three minors older. Bump this first, then `apiServerMinor` there.
 # Applying a change here upgrades the control plane and kubelets on the Talos nodes: one minor

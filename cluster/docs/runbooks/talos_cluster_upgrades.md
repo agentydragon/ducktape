@@ -38,9 +38,6 @@ replacement and loss of etcd quorum.
   eviction cannot proceed without force, stop and ask the operator. A
   disposable testing database may be unavailable only when that downtime has
   been explicitly approved; preserve and reuse its existing PVC.
-- Keep the Proxmox Talos pin separate. `proxmox_talos_version` is intentionally
-  held back for the documented AMD/KVM kernel issue; do not change it as part
-  of this fleet upgrade without a separate review.
 
 ## 1. Establish the baseline
 
@@ -172,8 +169,7 @@ upgrade. The target plan can still contain preexisting machine-configuration
 drift, so apply only if the complete config diff passes the image-only gate.
 Do not bump the shared configuration-generator version as part of a node roll:
 it can also change generated extension configuration (for example, Nebula peer
-data), which must be reviewed separately. Keep unrelated pins (including
-`proxmox_talos_version`) unchanged. Keep `talos_machine_secrets_version`
+data), which must be reviewed separately. Keep unrelated pins unchanged. Keep `talos_machine_secrets_version`
 pinned to the version contract that generated the durable cluster secrets; an
 OS upgrade does not require rotating those secrets.
 

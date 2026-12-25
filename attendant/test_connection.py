@@ -56,6 +56,7 @@ async def _exercise(context: BrowserContext, connection: Connection) -> None:
         page = connection.page
         assert page
         assert page != owner
+        assert await connection.read("/api/me") == {"json": '{"status":403}'}
         assert await connection.evaluate("async path => (await attendant.fetch(path)).text()", "me") == {
             "json": '"session=fixture"'
         }

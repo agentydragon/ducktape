@@ -25,9 +25,9 @@ from testing.threaded_http import serve_http_in_thread
 
 _TOKEN = "synthetic-owner-token-for-browser-test"
 _HEADERS = {"Authorization": f"Bearer {_TOKEN}"}
-_BILLING_TOKEN = "synthetic-billing-token-for-browser-test"
-_BILLING = {"Authorization": f"Bearer {_BILLING_TOKEN}"}
-_ORGS = "/proxy/anthropic/api/organizations"
+_READ_TOKEN = "synthetic-read-token-for-browser-test"
+_READ = {"Authorization": f"Bearer {_READ_TOKEN}"}
+_ITEMS = "/proxy/example/items"
 
 
 _APP = b"""<!doctype html><title>fixture</title><script>
@@ -58,17 +58,17 @@ def _config(directory: Path, port: int) -> str:
         "api_base": origin,
         "module": "provider.js",
     }
-    (directory / "connections.json").write_text(json.dumps({"anthropic": config}))
+    (directory / "connections.json").write_text(json.dumps({"example": config}))
     return str(directory)
 
 
-_EVALUATE = "/connections/anthropic/evaluate"
+_EVALUATE = "/connections/example/evaluate"
 _CALL = {"function": "async ({ path }) => (await attendant.fetch(path)).json()", "args": {"path": "/me"}}
 
 
 @retry(stop=stop_after_delay(15), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True)
 def _state(client: httpx.Client, expected: str) -> None:
-    assert client.get("/connections", headers=_HEADERS).json()["anthropic"]["state"] == expected
+    assert client.get("/connections", headers=_HEADERS).json()["example"]["state"] == expected
 
 
 def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: Page, origin: str) -> None:
@@ -85,7 +85,7 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     viewer = desktop.get_by_role("region", name="primary desktop")
     viewer.get_by_text("primary · Desktop connected").wait_for(timeout=12000)
     controls = viewer.get_by_role("group", name="Browser controls")
-    assert controls.get_by_role("combobox", name="Provider").input_value() == "anthropic"
+    assert controls.get_by_role("combobox", name="Provider").input_value() == "example"
     with context.expect_page() as window:
         controls.get_by_role("button", name="New window").click()
     window.value.close()
@@ -102,16 +102,16 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     page.wait_for_url(origin + "/app")
     _state(client, "ready")
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
-    # The compiled example handles the synthetic billing site. Only the page
+    # The compiled example handles the synthetic read site. Only the page
     # supplies its cookie and client header, even when the caller supplies others.
-    response = client.get(_ORGS, headers={**_BILLING, "X-Client": "untrusted"})
+    response = client.get(_ITEMS, headers={**_READ, "X-Client": "untrusted"})
     assert response.status_code == 200
     assert response.json() == [{"name": "fixture"}]
     assert response.headers["Cache-Control"] == "no-store"
-    denied = client.get(_ORGS + "/12345678-1234-1234-1234-123456789abc/prepaid/credits", headers=_BILLING)
+    denied = client.get("/proxy/example/me", headers=_READ)
     assert denied.status_code == 403
     assert denied.json() == {"error": "upstream_error"}
-    assert _value(client, "connection_ready", connection="anthropic") == 1
+    assert _value(client, "connection_ready", connection="example") == 1
     page.evaluate("client.verificationRequired=true; client.dispatchEvent(new Event('sessionchange'))")
     _state(client, "challenge_required")
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).status_code == 409
@@ -122,12 +122,12 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "paused"}
     assert client.post("/profiles/primary/resume", headers=_HEADERS).is_success
     with page.expect_event("close"):
-        assert client.post("/connections/anthropic/disable", headers=_HEADERS).is_success
+        assert client.post("/connections/example/disable", headers=_HEADERS).is_success
     _state(client, "disabled")
     assert not login.value.is_closed()
     assert not any(p.url == origin + "/app" for p in context.pages)
     desktop.get_by_role("button", name="Exit desktop").click()
-    assert client.post("/connections/anthropic/enable", headers=_HEADERS).is_success
+    assert client.post("/connections/example/enable", headers=_HEADERS).is_success
     _state(client, "ready")
 
 
@@ -138,7 +138,7 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     desktop.get_by_role("button", name="Connect", exact=True).click()
     desktop.set_viewport_size({"width": 390, "height": 844})
     table = desktop.get_by_role("table", name="primary providers")
-    table.get_by_role("rowheader", name="anthropic").wait_for()
+    table.get_by_role("rowheader", name="example").wait_for()
     assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
     requests = desktop.get_by_role("group", name="primary requests")
     requests.get_by_role("button", name="Pause requests").click()
@@ -173,9 +173,9 @@ class Site(BaseHTTPRequestHandler):
     logged_in = Event()
 
     def do_GET(self) -> None:
-        if self.path.startswith("/api/organizations"):
+        if self.path.startswith("/items"):
             ok = (
-                self.path == "/api/organizations"
+                self.path == "/items"
                 and self.headers.get("Cookie") == "session=alice"
                 and self.headers.get("X-Client") == "fixture"
                 and not self.headers.get("Authorization")
@@ -286,7 +286,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
         )
         .with_volume_mapping(_config(tmp_path, site.server_port), "/config", mode="ro")
         .with_env("ATTENDANT_OWNER_TOKEN", _TOKEN)
-        .with_env("ATTENDANT_BILLING_TOKEN", _BILLING_TOKEN)
+        .with_env("ATTENDANT_READ_TOKEN", _READ_TOKEN)
         .with_exposed_ports(8080) as container,
         sync_playwright() as playwright,
     ):
@@ -349,7 +349,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                     assert page.evaluate("localStorage.getItem('owner')") == "alice"
                     assert page.evaluate("async () => (await fetch('/private')).status") == 200
                     _sampled(restarted)
-                    assert restarted.post("/connections/anthropic/manual-login", headers=_HEADERS).status_code == 409
+                    assert restarted.post("/connections/example/manual-login", headers=_HEADERS).status_code == 409
                     browser.contexts[0].clear_cookies()
                 with attach(f"ws://{host}/profiles/alternate/cdp", headers=_HEADERS) as viewer:
                     _manual_login(restarted, viewer.contexts[0].new_page(), f"ws://{host}/profiles/primary/cdp")
