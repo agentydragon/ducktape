@@ -20,9 +20,9 @@ is summarized and uses a stand-in, with concrete rows for a recognized field hel
 and it exports every name the graph imports from it. `baseUrl` is the absolute URL path that `root` is served at. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
     (standIns : Bool) (sources absentKeys : List String) (hostModules : List String := []) (baseUrl : Option String := none)
-    (emptyMap := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
-    IO GraphInput := do
-  let mut result : GraphInput := { absentKeys, emptyMap, baseUrl, profile }
+    (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false)
+    (profile : CoreJS.HostProfile := .openWorldReferences) : IO GraphInput := do
+  let mut result : GraphInput := { absentKeys, emptyMap, staticResolve, baseUrl, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -41,7 +41,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         else if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
     let reading ← if names.isEmpty then pure none
-      else some <$> startReadModules root names collectConstructorOffsets baseUrl
+      else some <$> startReadModules root names collectConstructorOffsets staticResolve baseUrl
     let summarizing ← if summarized.isEmpty then pure none
       else some <$> startSummarizeModules root summarized baseUrl
     let cancel := do

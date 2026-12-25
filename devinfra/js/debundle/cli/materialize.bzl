@@ -37,6 +37,8 @@ def _lean_debundle_impl(ctx):
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:
         args.add("--frame-map")
+    if ctx.attr.static_import_meta_resolve:
+        args.add("--static-import-meta-resolve")
     if ctx.attr.equivalence_only:
         if ctx.attr.placement_only or ctx.file.deployment:
             fail("equivalence_only conflicts with placement_only and deployment")
@@ -102,6 +104,12 @@ Use `equivalence_only = True` for real bundles without a startup witness and
         "source_tree": attr.label(doc = "Bundle target containing one directory artifact."),
         "spec_config": attr.label(allow_single_file = [".yaml", ".yml"], mandatory = True),
         "srcs": attr.label_list(allow_files = True, doc = "Source graph files alongside an ordinary entry."),
+        "static_import_meta_resolve": attr.bool(
+            default = False,
+            doc = """Allow relocation of direct import.meta.url reads via native import.meta.resolve.
+Requires synchronous, total, effect-free resolution and the same canonical static module URLs before and after
+without redirects, import maps, custom loaders, queries or fragments.""",
+        ),
         "_driver": attr.label(default = ":materialize_bin", executable = True, cfg = "exec"),
         "_debundle": attr.label(default = "//devinfra/js/debundle:debundle_core", executable = True, cfg = "exec"),
     },

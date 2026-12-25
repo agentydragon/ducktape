@@ -57,6 +57,10 @@ def usage : String :=
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --base-url /PATH/, --browser-empty-import-map, " ++
+      "--static-import-meta-resolve (move import.meta.url reads only when every import.meta use in the module " ++
+      "is a direct, nonoptional .url read. Requires --equivalence-only, a native synchronous resolver that " ++
+      "always returns without side effects, and the same canonical static module URLs before and after without redirects, import maps, " ++
+      "custom loaders, queries or fragments), " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N and --reference-budget-ms N"
@@ -92,6 +96,8 @@ structure Flags where
   allowCompilation : Bool := false
   /-- `--browser-empty-import-map`: require a native browser without effective import mappings. -/
   emptyMap : Bool := false
+  /-- Allow direct import.meta.url reads to move under the static URL and native resolver contract. -/
+  staticResolve : Bool := false
   /-- `--host-module SPECIFIER`: imports the host answers without a file of the graph (`Checker.discover`). -/
   hostModules : List String := []
   /-- `--base-url /PATH/`: the absolute URL path of the entry's directory (`Checker.discover`). -/
@@ -103,7 +109,7 @@ structure Flags where
 
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`, `--host-promise ID` (repeatable),
 `--host-module SPECIFIER` (repeatable), `--base-url /PATH/`,
-`--browser-empty-import-map`, `--deployment FILE.json`, `--max-import-depth N` and
+`--browser-empty-import-map`, `--static-import-meta-resolve`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
   | "--equivalence-only" :: rest => do
@@ -116,6 +122,7 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
   | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--browser-empty-import-map" :: rest => flags { acc with emptyMap := true } rest
+  | "--static-import-meta-resolve" :: rest => flags { acc with staticResolve := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host-promise" :: id :: rest => do

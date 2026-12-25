@@ -104,6 +104,7 @@ private def Source.slice (source : Source) (start stop : Nat) : Except String St
 private structure Edit where
   span : Span
   text : String
+  resolver : Bool
 
 /-- Original text and the binding-resolved edits shared by all modules emitted from it. -/
 structure Original where
@@ -117,7 +118,7 @@ private partial def renameEdits (renames : List (String × String)) (classSelf :
     if id.binding == some .module || ClassSelf.references classSelf id then
       if let some text := renames.lookup id.name then
         let some span := id.span | throw s!"missing source range for binding {id.name}"
-        return edits.insert span.start ⟨span, text⟩
+        return edits.insert span.start ⟨span, text, false⟩
   node.children.foldlM (init := edits) fun edits child => renameEdits renames classSelf child edits
 
 /-- The parse of an original source that `original` needs for binding renames. -/
@@ -148,7 +149,12 @@ private partial def specifierEdits (source : Source) (node : Node) (edits : Arra
     Except String (Array Edit) := do
   if let .expr (.importCall (.literal { span := some span, raw := some raw, .. }) none) := node then
     if (← source.slice span.start span.stop) != raw then
-      return edits.push ⟨span, raw⟩
+      return edits.push ⟨span, raw, false⟩
+  -- The generated resolver member keeps the original URL property's span.
+  if let .expr (.call (.member { object := .metaProperty { name := "import", .. } { name := "meta", .. }, property := .identifier { name := "resolve", span := some span, .. }, optional := false })
+      #[.expr (.literal { value := some (.string path), span := none, .. })] false) := node then
+    if (← source.slice span.start span.stop) == "url" then
+      return edits.push ⟨span, "resolve(" ++ (Lean.Json.str path).compress ++ ")", true⟩
   node.children.foldlM (init := edits) fun edits child => specifierEdits source child edits
 
 private def Original.edits (original : Original) (span : Span) (node : Node) : Except String (Array Edit) := do
@@ -193,11 +199,13 @@ private def Original.matchesSlice (original : Original) (span : Span) (node : No
     let gap ← original.source.slice cursor edit.span.start
     let some tail := (rest.dropPrefix? gap).bind (·.dropPrefix? edit.text) | return false
     let before ← original.source.slice edit.span.start edit.span.stop
-    match ← singleToken before, ← singleToken edit.text with
-    | .word _, .word _ => pure ()
-    | .literal a, .literal b =>
-      unless a.string?.isSome && b.string?.isSome && a.string? != b.string? do return false
-    | _, _ => return false
+    if edit.resolver then
+      unless before == "url" do return false
+    else match ← singleToken before, ← singleToken edit.text with
+      | .word _, .word _ => pure ()
+      | .literal a, .literal b =>
+        unless a.string?.isSome && b.string?.isSome && a.string? != b.string? do return false
+      | _, _ => return false
     rest := tail
     cursor := edit.span.stop
   return rest == (← original.source.slice cursor span.stop).toSlice

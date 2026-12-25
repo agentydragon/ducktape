@@ -31,9 +31,9 @@ structure ParsedModule where
 
 /-- The graph uses the span-free identifier representation also produced by
 output readback. Retain the original identifiers separately for rename edits. -/
-private def withoutIdentifierSpans (program : ESTree.Program) : ESTree.Program := Id.run do
+private def withoutIdentifierSpans (program : ESTree.Program) (staticResolve : Bool) : ESTree.Program := Id.run do
   let hooks : ESTree.Map.Hooks Id := {
-    identifier := fun id => { id with span := none }
+    identifier := fun id => if staticResolve && id.name == "url" then id else { id with span := none }
     function := pure
     taggedQuasi := pure
   }
@@ -64,11 +64,12 @@ private def relativeRequests (baseUrl : Option String) (name : String) (program 
 
 /-- Parse the file at `path`, which is module `name` of a graph served at `baseUrl` (`relativeRequests`). -/
 def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
-    (identifierSpans := false) (baseUrl : Option String := none) (name := path.fileName.getD "") : IO ParsedModule := do
+    (identifierSpans := false) (staticResolve := false) (baseUrl : Option String := none)
+    (name := path.fileName.getD "") : IO ParsedModule := do
   let (resolved, constructorOffsets) ← readNative path collectConstructorOffsets identifierSpans
   let resolved := { resolved with program := relativeRequests baseUrl name resolved.program }
   return {
-    program := if identifierSpans then withoutIdentifierSpans resolved.program else resolved.program
+    program := if identifierSpans then withoutIdentifierSpans resolved.program staticResolve else resolved.program
     writtenImports := some resolved.writtenImports.toList
     constructorOffsets
     resolvedWithSpans := if identifierSpans then some resolved else none }
@@ -90,9 +91,10 @@ private def readProviders (root : System.FilePath) (requests : Array String)
 
 /-- Parse a dependency layer while the caller checks the preceding one. -/
 def startReadModules (root : System.FilePath) (requests : Array String)
-    (collectConstructorOffsets := false) (baseUrl : Option String := none) :
+    (collectConstructorOffsets := false) (identifierSpans := false) (baseUrl : Option String := none) :
     IO (Task (Except IO.Error (Std.TreeMap String ParsedModule))) :=
-  let read name path := loadModule path collectConstructorOffsets (baseUrl := baseUrl) (name := name)
+  let read name path := loadModule path collectConstructorOffsets (identifierSpans := identifierSpans)
+    (staticResolve := identifierSpans) (baseUrl := baseUrl) (name := name)
   IO.asTask (readProviders root requests read) Task.Priority.dedicated
 
 /-- Summarize requests for opaque stand-ins alongside any full module reads. -/

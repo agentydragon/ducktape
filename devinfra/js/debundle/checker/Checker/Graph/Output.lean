@@ -31,29 +31,29 @@ structure OutputLayout where
 abbrev OutputLayout.For (state : GraphState) :=
   { layout : OutputLayout // layout.program = state.checked.program }
 
-def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap staticResolve : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap staticResolve
 
-def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap staticResolve : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
-    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap staticResolve
 
 /-- Verify the staged tree once, including the raw writer reports. Run
 the caller's checks on that same decode before publishing any files. -/
 def OutputLayout.stage {α : Type} (layout : OutputLayout) (out work : System.FilePath)
-    (absentKeys : List String) (emptyMap : Bool)
+    (absentKeys : List String) (emptyMap staticResolve : Bool)
     (check : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap (layout.restoredFiles tree))
+      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap staticResolve (layout.restoredFiles tree))
         layout.standIns layout.program layout.literalWriter actual → Except String α)
     (collectOffsets := false) (onSuccess : Readback → ESTree.Files → IO Unit := fun _ _ => pure ()) :
     IO (Except String α) :=
   certifyOutput layout.parts out work (collectConstructorOffsets := collectOffsets) fun tree => do
     let files := layout.restoredFiles tree
     let verified := do
-      let ⟨actual, read⟩ ← GraphRealization.verifyDecode tree (layout.physical absentKeys emptyMap files)
+      let ⟨actual, read⟩ ← GraphRealization.verifyDecode tree (layout.physical absentKeys emptyMap staticResolve files)
         layout.standIns layout.program layout.literalWriter
       check tree actual read
     if verified.isOk then onSuccess tree files
@@ -77,7 +77,7 @@ def graphOutputParts (state : GraphState)
       if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
       else
         ESTreeEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
-          (some file.name) part.renames.display
+          (some file.name) part.renames.display part.staticResolve
     -- A comment describes the unit at its ordinal in the source file; check that this
     -- graph unit is that node before printing the comment above it.
     if comments.units.any (·.1 == file.name) then
