@@ -11,7 +11,7 @@ For private coding agents with long histories, keep **Qwen4 on Basalt
 The default placement incurs a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. This PR documents the experiment. Any change
-to serving flags goes in a separate PR.
+to serving flags goes in [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
 
 For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
 I would try given its published coding results. Leave the other GPU free
@@ -35,6 +35,38 @@ long-input column shows what passed. Treat these as lower bounds on
 accepted length. Input sizes differ. Every row passed the tool exchange.
 Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
 The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below.
+
+## Next four hours on Wyrm2
+
+**Proposed, no second run yet.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
+and [Agentplane budgets](https://github.com/agentydragon/ducktape/blob/f2803608b9/cluster/cdk8s/agentplane/wyrm2.md).
+The highest-value choice is whether to keep one switchable server or give Qwen4
+and Muse one GPU each. A second choice is how far the shorter routes can safely
+raise their context limits. Use the published evaluations above for coding ability.
+
+| Elapsed     | Work                                                                                                                                                                                                    | Decision                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0–15 min    | Check active requests, desktop memory, disk space, image and pack hashes. Save the live spec and Flux state. Arm automatic restoration and run a baseline tool turn.                                    | Start only when idle. Keep the last 25 minutes for recovery.                                                                                                                   |
+| 15–55 min   | Run the rendered router with the pod's 52 GiB limit. Switch Qwen → Muse → Nano → abliterated Nano → Qwen. Send a different model request during an active stream.                                       | Require all four aliases, clean drain, continuous readiness through swaps, no lost stream, and valid lookup arguments and return value. Separate load wait from generation.    |
+| 55–95 min   | On balanced Qwen, fill four unrelated 1M histories. Append concurrent 256-token generations to all four, then replay the oldest. Repeat with one long prefill alongside three warm agents.              | Quantify stalls, expert eviction and host parking during sustained decode. Compare against the [cached appends](#qwen4-with-an-equal-layer-split).                             |
+| 95–145 min  | Put Qwen4 on GPU 0 and single-card Muse on GPU 1. Compare alternating and overlapping turns with the switchable server. Check Muse retrieval at 112K input on low effort, then 256K and 512K if viable. | Determine the cost in Qwen context and aggregate throughput for eliminating reloads. Recheck high effort once with a larger answer budget if it exhausts 1,024 tokens.         |
+| 145–190 min | Nano peer with 2 GiB display reserve. Check 112K input and two concurrent histories. Try 256K then 512K on success. Verify the abliterated route at 24K input.                                          | Choose the largest useful window with exact retrieval, working tools and adequate GPU and host headroom. Compare the new reserve with the [earlier baseline](#mistral-5-nano). |
+| 190–215 min | Repeat the most promising layout under mixed traffic. If the PR has rolled out, use the real LiteLLM and Agentplane routes for one synthetic tool exchange and one long-context follow-up.              | Check selected alias, effort, tool replay and compaction. If unmerged, record direct-only evidence and leave proxy verification open.                                          |
+| 215–240 min | Stop trial servers, restore the saved deployment and reconciliation state, and check readiness, live alias, LiteLLM tool turn and desktop VRAM.                                                         | Confirm no leftover trial processes. Cancel the restore timer only after recovery. Record results and recommended changes here.                                                |
+
+Use [probe.py](probe.py) for lookup, retrieval and throughput. Its `--sessions`
+mode currently appends serially. Add a concurrent append mode before the session
+test. For context sweeps raise the trial server limit independently of the
+advertised client budget. Record actual token counts, cold and warm time to first
+delta, completed output tokens per second per stream and in total, prefix hits,
+parked bytes, expert count, peak board and cgroup use, and minimum desktop headroom.
+Keep prompts synthetic and store measurements without private text.
+
+Stop an arm on OOM, desktop disruption, corrupted tool calls, or repeated cache
+thrash. Skip longer contexts after a failed read. If time runs short, cut the
+larger context sweeps first. A load failure in the proposed router takes priority
+over any further tuning. Use the current production backend for recovery even
+if a candidate is faster.
 
 ## Original run plan
 
