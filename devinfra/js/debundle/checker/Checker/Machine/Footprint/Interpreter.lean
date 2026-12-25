@@ -622,14 +622,10 @@ private def run? (answers : Answers) : (n : Nat) → (c : Config) → (s : State
 
 end
 
-/-- The footprint of one statement at one fuel bound. A page can change the
-realm's own objects before the program starts, and an answer covers one read,
-not the content of the object it returns. So a statement that needs that content has none. -/
+/-- The footprint of one statement at one fuel bound. -/
 def statement? (answers : Answers) (fuel : Nat) (env : Env) (stmt : Stmt) (s : State World.probe) :
     Search (Symbolic s (fun w _ => (Machine.execStmt fuel env stmt : M w Flow))) := do
-  let x ← (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
-  guard (!x.reads.any (·.realm))
-  return x
+  (← run? answers fuel (.stmt env stmt, []) s).then_ fun r _ => blind_flow r
 
 end Debundle.Checker.Footprint
 end

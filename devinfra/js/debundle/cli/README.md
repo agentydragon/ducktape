@@ -1973,10 +1973,10 @@ because such a statement could replace the global. Refused: an unknown id; a pro
 directly or through an implication; two promises that fix one host read to
 different results.
 
-| Promise                                                                 | Statement                                                                                                                                                        | What it admits                                                                                                                           |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
-| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
+| Promise                                                                 | Statement                                                                                                                                                                                             | What it admits                                                                                                                           |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The built-in objects start with their standard properties. The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings. | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
+| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability.                                      | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
 A modeled deployment can extend its executable world with
 [`WindowEnvironment`](../EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean): the top window,
@@ -2002,6 +2002,13 @@ the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
+
+It also states that the built-in objects start with their standard properties
+and attributes. No code that ran before the program, such as a polyfill or a
+browser extension, may have changed them. So `Object.prototype.isPrototypeOf`
+is an ordinary data property, and reading it has no effects. The checker uses
+this only up to the first statement it cannot follow
+([test](tests/scheduling/standard_builtins_test.mjs)).
 
 When startup installs a stable host property read, it declines a write to
 the same key on that handle or another handle the world identifies as the

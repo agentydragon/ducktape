@@ -64,10 +64,9 @@ answer. Every promise lapses at the first unknown statement, because that statem
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
-An answer covers one read. It does not fix the content of the object that the read returns. `ecmascript` answers
-`Object.prototype`, but not `Object.prototype.isPrototypeOf`, because a page may install a getter there before the
-program starts. A statement that uses the content of a built-in object modeled in memory therefore has no summary.
-[Tests](tests/scheduling/realm_reads_test.mjs)
+The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
+leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
+forgets them there.
 
 ## Refusals
 

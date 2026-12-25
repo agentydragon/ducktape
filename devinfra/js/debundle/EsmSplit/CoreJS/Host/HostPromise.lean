@@ -122,8 +122,16 @@ def observedBinding? (ps : List HostPromise) (binding identity : String) :
       return ⟨fun w hw => read w (hw _ mem)⟩
     | _ => none
 
+/-- `%Object%.prototype` leads a program to built-in objects that the model holds
+in memory with their standard content. `Satisfied` speaks only of reads that the
+host answers, so the assumption about that content is stated here. -/
+def standardObjects (facts : HostPremises) : List String :=
+  if facts.refs.any (·.1 == .property IntrinsicName.object "prototype") then
+    ["the built-in objects start with their standard properties and attributes, so no code changed them before the program"]
+  else []
+
 def text : HostPromise → String
-  | .observations name facts => name ++ ": " ++ "; ".intercalate facts.assumptions
+  | .observations name facts => name ++ ": " ++ "; ".intercalate (standardObjects facts ++ facts.assumptions)
   | .intrinsic d => d.assumption
   | .importMetaAbsent key =>
     s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
