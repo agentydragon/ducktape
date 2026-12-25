@@ -105,7 +105,9 @@ it("waits for the identities, named for their watch", async () => {
   expect(container.querySelector('[role="status"][aria-busy="true"]')?.getAttribute("aria-label")).toBe(
     "Waiting for Identities"
   );
-  expect(container.querySelector("table")).toBeNull();
+  // The table's header stays; no rows claim it is empty.
+  expect(container.querySelector("thead")).not.toBeNull();
+  expect(container.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
 });
 
 it("keeps the rows through an outage, marked Last seen, and holds every delete until they are current", async () => {

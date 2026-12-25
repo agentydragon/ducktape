@@ -317,7 +317,13 @@ export function ActionRequests(): JSX.Element {
         <Title order={3}>{loading ? "Pending" : `Pending (${pending.length})`}</Title>
         {stream &&
           (loading ? (
-            <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={2} />
+            <Placeholder
+              waitingFor={stream.name}
+              since={stream.connection.since}
+              shape="cards"
+              count={1}
+              height={270}
+            />
           ) : (
             <LastSeen status={stream}>
               <Stack>

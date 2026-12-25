@@ -13,9 +13,42 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { TimeAgo } from "../ui/time_ago";
 import { archiveBlockReason, threadArchiveChange, threadDisplayStatus } from "./thread_status";
 import { useMutationProgress } from "../transport/query";
+import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
+import { Placeholder } from "../ui/placeholder";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { timestampLabel } from "./thread_presentation";
+
+function SandboxThreadsHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th />
+        <Table.Th>Thread</Table.Th>
+        <Table.Th visibleFrom="sm">Harness</Table.Th>
+        <Table.Th visibleFrom="sm">Last activity</Table.Th>
+        <Table.Th />
+      </Table.Tr>
+    </Table.Thead>
+  );
+}
+
+/** A `SandboxThreadsTable` whose rows wait on `status`. */
+export function SandboxThreadsPlaceholder({ status }: { status: StreamStatus }): JSX.Element {
+  return (
+    <Table>
+      <SandboxThreadsHead />
+      <Placeholder
+        waitingFor={status.name}
+        since={status.connection.since}
+        shape="table"
+        columns={5}
+        count={3}
+        height={51}
+      />
+    </Table>
+  );
+}
 
 /** A Sandbox's Threads, newest activity as History last projected it. */
 export function SandboxThreadsTable({
@@ -32,15 +65,7 @@ export function SandboxThreadsTable({
 }): JSX.Element {
   return (
     <Table>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th />
-          <Table.Th>Thread</Table.Th>
-          <Table.Th visibleFrom="sm">Harness</Table.Th>
-          <Table.Th visibleFrom="sm">Last activity</Table.Th>
-          <Table.Th />
-        </Table.Tr>
-      </Table.Thead>
+      <SandboxThreadsHead />
       <Table.Tbody>
         {threads.map((thread) => (
           <SandboxThreadRow

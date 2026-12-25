@@ -1056,9 +1056,11 @@ ts_library(
         "//agentplane/app/frontend/observability:trace_search",
         "//agentplane/app/frontend/sandboxes:client",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
     ],
 )

@@ -261,7 +261,13 @@ export function McpServers(): JSX.Element {
         oauth-linked server; Agents never receive these credentials.
       </Text>
       {waitingFor !== null ? (
-        <Placeholder waitingFor={waitingFor.name} since={waitingFor.connection.since} shape="rows" count={2} />
+        <Placeholder
+          waitingFor={waitingFor.name}
+          since={waitingFor.connection.since}
+          shape="cards"
+          count={2}
+          height={130}
+        />
       ) : (
         <LastSeen status={behind}>
           <Stack>

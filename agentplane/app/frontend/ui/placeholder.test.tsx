@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Table } from "@mantine/core";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
@@ -30,18 +31,50 @@ function caption(container: HTMLElement): string | null | undefined {
   return container.querySelector('[role="status"]')?.textContent;
 }
 
-it("keeps the space but shows nothing for the first moment, then a skeleton named for its source", async () => {
-  const view = await renderWithMantine(
-    <Placeholder waitingFor="Test watch" since={Date.now()} shape="rows" count={3} />
-  );
+/** Skeletons whose space is kept but not painted. */
+function hidden(container: HTMLElement): Element[] {
+  return skeletons(container).filter((skeleton) => skeleton.closest('[style*="visibility: hidden"]'));
+}
+
+it.each([
+  {
+    name: "rows",
+    mount: (since: number) => <Placeholder waitingFor="Test watch" since={since} shape="rows" count={3} height={32} />,
+  },
+  {
+    name: "cards",
+    mount: (since: number) => (
+      <Placeholder waitingFor="Test watch" since={since} shape="cards" count={3} height={120} />
+    ),
+  },
+  {
+    name: "table rows",
+    mount: (since: number) => (
+      <Table>
+        <Placeholder waitingFor="Test watch" since={since} shape="table" count={3} height={40} columns={4} />
+      </Table>
+    ),
+  },
+])("keeps the space of its $name but shows nothing for the first moment, then names its source", async ({ mount }) => {
+  const view = await renderWithMantine(mount(Date.now()));
   const status = view.querySelector('[role="status"]');
   expect(status?.getAttribute("aria-label")).toBe("Waiting for Test watch");
-  expect(skeletons(view)).toHaveLength(3);
-  expect(skeletons(view).filter((skeleton) => skeleton.hasAttribute("data-visible"))).toHaveLength(0);
+  expect(skeletons(view).length).toBeGreaterThanOrEqual(3);
+  expect(hidden(view)).toEqual(skeletons(view));
 
   await elapse(SHOW_AFTER_MS);
-  expect(skeletons(view).filter((skeleton) => skeleton.hasAttribute("data-visible"))).toHaveLength(3);
+  expect(hidden(view)).toEqual([]);
   expect(caption(view)).toBe("");
+});
+
+it("spans a table's columns with one skeleton row per row it stands for", async () => {
+  const view = await renderWithMantine(
+    <Table>
+      <Placeholder waitingFor="Test watch" since={Date.now()} shape="table" count={3} height={40} columns={4} />
+    </Table>
+  );
+  const cells = [...view.querySelectorAll('tbody[role="status"] > tr > td')];
+  expect(cells.map((cell) => cell.getAttribute("colspan"))).toEqual(["4", "4", "4"]);
 });
 
 it("names the source and how long it has waited once the wait passes the topbar's grace", async () => {

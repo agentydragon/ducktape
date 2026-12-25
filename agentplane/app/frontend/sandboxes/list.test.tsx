@@ -673,7 +673,9 @@ it("waits for the volumes, named for their watch", async () => {
     </MemoryRouter>
   );
   expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Waiting for Volumes");
-  expect(container.querySelector("table")).toBeNull();
+  // The table's header stays; no rows claim it is empty.
+  expect(container.querySelector("thead")).not.toBeNull();
+  expect(container.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
 });
 
 it("keeps the last rows read-only, marked Last seen, until the full replacement arrives", async () => {

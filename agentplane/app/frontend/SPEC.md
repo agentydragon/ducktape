@@ -129,8 +129,9 @@ with how long it has run, after any stream that is not current. Connection troub
 
 ## Waiting and stale content
 
-Until a watch sends its first value, a skeleton shaped like the content stands in for it. The skeleton shows
-nothing for the first 200 ms, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
+Until a watch sends its first value, a skeleton shaped like the content stands in for it, as large as the rows,
+cards or lines that replace it; a table keeps its header and search. The skeleton shows nothing for the first 200 ms,
+keeping its space, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
 long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
 stopped, under a "Last seen" label saying when the watch was last current; tapping or hovering the label gives the
 watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next

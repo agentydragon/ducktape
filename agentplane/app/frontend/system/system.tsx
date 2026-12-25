@@ -36,18 +36,22 @@ export function SystemStatus(): JSX.Element {
           Whether each service the app depends on answers a health check. Refreshes every {REFRESH_SECONDS} seconds.
         </Text>
         {components === null ? (
-          <Placeholder waitingFor={status.name} since={connection.since} shape="rows" count={2} />
+          // Phones show each loaded component as a card (system.css), the placeholder as table rows.
+          <Table>
+            <ComponentTableHead />
+            <Placeholder
+              waitingFor={status.name}
+              since={connection.since}
+              shape="table"
+              columns={4}
+              count={2}
+              height={35}
+            />
+          </Table>
         ) : (
           <LastSeen status={status}>
             <Table className="agentplane-system-status-table">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Component</Table.Th>
-                  <Table.Th>Status</Table.Th>
-                  <Table.Th>Detail</Table.Th>
-                  <Table.Th>Checked</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
+              <ComponentTableHead />
               {components.map((component) => (
                 <Table.Tbody key={component.name}>
                   <Table.Tr>
@@ -93,6 +97,19 @@ export function SystemStatus(): JSX.Element {
         );
       })}
     </Stack>
+  );
+}
+
+function ComponentTableHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th>Component</Table.Th>
+        <Table.Th>Status</Table.Th>
+        <Table.Th>Detail</Table.Th>
+        <Table.Th>Checked</Table.Th>
+      </Table.Tr>
+    </Table.Thead>
   );
 }
 

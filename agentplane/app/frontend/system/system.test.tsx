@@ -137,7 +137,9 @@ it("stands in for the health checks until they arrive, through a refused read, i
   initial = null;
   const container = await render();
   expect(waitingIn(container)).toBe("Waiting for Health checks");
-  expect(container.querySelector("table")).toBeNull();
+  // The table's header stays; no rows claim it is empty.
+  expect(container.querySelector("thead")).not.toBeNull();
+  expect(container.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
   await elapse(DEGRADED_AFTER_MS);
   expect(container.textContent).toContain("Waiting for Health checks · 5 s");
 });

@@ -329,6 +329,18 @@ function ConnectionRow({
   );
 }
 
+function ClientTableHead(): JSX.Element {
+  return (
+    <Table.Thead>
+      <Table.Tr>
+        <Table.Th>Client</Table.Th>
+        <Table.Th>Identity</Table.Th>
+        <Table.Th />
+      </Table.Tr>
+    </Table.Thead>
+  );
+}
+
 export function Connections(): JSX.Element {
   const { items, connection, current, replace, reset } = useWatchCollection(CONNECTIONS, followConnections);
   const stream = useStreamStatus("OAuth clients", connection);
@@ -372,20 +384,24 @@ export function Connections(): JSX.Element {
         </Alert>
       )}
       {items === null && !loadError && (
-        <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={2} />
+        <Table className="agentplane-connections">
+          <ClientTableHead />
+          <Placeholder
+            waitingFor={stream.name}
+            since={stream.connection.since}
+            shape="table"
+            columns={3}
+            count={2}
+            height={78}
+          />
+        </Table>
       )}
       {items !== null && (
         <LastSeen status={stream}>
           {rows.length === 0 && <Text c="dimmed">No OAuth clients yet. Authorize a client to create one.</Text>}
           {rows.length > 0 && (
             <Table className="agentplane-connections">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Client</Table.Th>
-                  <Table.Th>Identity</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
+              <ClientTableHead />
               <Table.Tbody>
                 {rows.map((row) => (
                   <ConnectionRow

@@ -55,7 +55,15 @@ interface PendingActionListProps {
 export function PendingActionList(props: PendingActionListProps): JSX.Element {
   return (
     <Suspense
-      fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="rows" count={props.pending.length} />}
+      fallback={
+        <SuspensePlaceholder
+          waitingFor={ACTION_RENDERERS}
+          shape="cards"
+          count={props.pending.length}
+          height={42}
+          gap={6}
+        />
+      }
     >
       <PendingActionRows {...props} />
     </Suspense>
@@ -342,11 +350,13 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
         <div id="agentplane-actions-sidebar-content" className="agentplane-actions-sidebar-content">
           {actions?.stream &&
             (actions.loading ? (
+              // The size of "No pending actions.": how many cards there are is unknown until the list arrives.
               <Placeholder
                 waitingFor={actions.stream.name}
                 since={actions.stream.connection.since}
-                shape="rows"
-                count={2}
+                shape="lines"
+                count={1}
+                size="xs"
               />
             ) : (
               <LastSeen status={actions.stream}>

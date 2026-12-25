@@ -159,7 +159,7 @@ function ObservationHistory({
           </Button>
         </>
       ) : page === null ? (
-        <Placeholder waitingFor="History Service" since={readSince} shape="rows" count={4} />
+        <Placeholder waitingFor="History Service" since={readSince} shape="rows" count={4} height={36} />
       ) : (
         <>
           <Group>
