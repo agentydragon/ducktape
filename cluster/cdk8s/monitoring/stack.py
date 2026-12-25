@@ -16,7 +16,8 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 
-from cluster.cdk8s import node_scheduling, ntfy, piraeus_storage
+from cluster.cdk8s import goldilocks, node_scheduling, ntfy, piraeus_storage
+from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -445,6 +446,8 @@ def chart(app: App) -> Chart:
     # because this endpoint is scraped by Alloy without a bearer token. A patch,
     # because synthesis drops a None inside `values`.
     release.add_json_patch(JsonPatch.add("/spec/values/coreDns/serviceMonitor/authorization", None))
+    # VPA rejects the operator-owned StatefulSet because its Alertmanager parent exposes /scale.
+    goldilocks.grant_owner_discovery(chart, NAMESPACE, [custom_resource("monitoring.coreos.com", "alertmanagers")])
     return chart
 
 

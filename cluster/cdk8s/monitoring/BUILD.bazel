@@ -73,7 +73,9 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":namespace",
+        "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:goldilocks",
         "//cluster/cdk8s:helm",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
