@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt
-    newTag: devel-20261225114111-d987025 # {"$imagepolicy": "flux-system:basalt:tag"}
+    newTag: devel-20261225182444-214438c # {"$imagepolicy": "flux-system:basalt:tag"}
