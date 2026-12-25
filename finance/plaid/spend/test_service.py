@@ -17,6 +17,7 @@ import asyncpg
 import httpx
 import pytest
 import pytest_bazel
+from fastapi import FastAPI, Request
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -31,7 +32,7 @@ from finance.plaid.spend.allowance import (
     Status,
     prepare_accounting,
 )
-from finance.plaid.spend.app import _event_stream, _require_spend_access, build_app
+from finance.plaid.spend.app import _event_stream, build_router
 from finance.plaid.spend.configuration import CardConfig, SpendConfiguration
 from finance.plaid.spend.models import (
     AlertState,
@@ -1251,21 +1252,25 @@ async def test_transactions_api_classifies_retained_rows_with_incomplete_coverag
         cards=[CardConfig(account_id="healthy-card", label="Everyday card", enabled=True)],
     ).model_copy(update={"account_labels": {other_account_id: "Checking"}})
     reader = SpendService(postgres_url, config, dashboard_url="https://spend.example.test")
-    app = build_app(lifespan=None)
+
+    async def authorize(_request: Request) -> None:
+        pass
+
+    app = FastAPI()
+    app.include_router(build_router(authorize=authorize, authorize_summary=authorize))
     app.state.spend_service = reader
-    app.dependency_overrides[_require_spend_access] = lambda: None
     async with (
         reader.lifespan(),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://spend.test") as client,
     ):
-        response = await client.get("/api/v2/transactions", params={"period": "credit_cycle"})
+        response = await client.get("/api/spend/v2/transactions", params={"period": "credit_cycle"})
         assert response.status_code == 200
         result = SpendTransactionsView.model_validate(response.json())
-        current = (await client.get("/api/v2/view")).json()["spending"]
+        current = (await client.get("/api/spend/v2/view")).json()["spending"]
         assert current["status"] == "partial"
         assert set(current) == {"status", "account_issues", "recent"}
         assert current == response.json()["spending"]
-        pace = (await client.get("/api/v1/pace-history")).json()
+        pace = (await client.get("/api/spend/v1/pace-history")).json()
         assert pace["daily"][-1]["coverage_complete"] is False
         assert all(window["points"][-1]["coverage_complete"] is False for window in pace["windows"])
         assert (
@@ -1276,7 +1281,7 @@ async def test_transactions_api_classifies_retained_rows_with_incomplete_coverag
             await connection.execute(
                 "UPDATE public.accounts SET detached_at = NULL WHERE account_id = $1", other_account_id
             )
-            restored = (await client.get("/api/v2/view")).json()["spending"]
+            restored = (await client.get("/api/spend/v2/view")).json()["spending"]
             assert restored["status"] == "complete"
             assert restored["allowance"]["available_minor_units"] == 6_500
             assert restored["recent"] == current["recent"]

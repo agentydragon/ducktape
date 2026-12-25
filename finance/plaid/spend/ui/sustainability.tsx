@@ -658,7 +658,7 @@ export function SustainabilityPage() {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch("/api/v1/sustainability/windows", {
+        const response = await fetch("/api/spend/v1/sustainability/windows", {
           cache: "no-store",
           credentials: "same-origin",
           signal: controller.signal,

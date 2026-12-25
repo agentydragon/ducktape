@@ -72,7 +72,7 @@ def _write_test_files(root: Path) -> None:
     (root / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
     (root / "dbus").mkdir()
     for filename, name in (
-        ("shell-test", "test.Extension"),
+        ("sample-shell-test", "test.Extension"),
         ("shell-test-common", "test.Shell"),
         ("fake-control", "test.Fake"),
     ):
@@ -107,6 +107,7 @@ def test_session_log_error_preserves_startup_failure(
             "test-image",
             extension_dir=tmp_path,
             fixture_dir=tmp_path,
+            indicator="sample",
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
             environment={},
@@ -135,6 +136,7 @@ def test_session_always_saves_shell_log(monkeypatch: pytest.MonkeyPatch, tmp_pat
             "test-image",
             extension_dir=tmp_path,
             fixture_dir=tmp_path,
+            indicator="sample",
             fake_daemon_script=tmp_path / "fake.js",
             screenshot_dir=tmp_path,
             environment={},

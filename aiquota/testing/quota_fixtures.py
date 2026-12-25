@@ -59,6 +59,6 @@ def meter_quota_view(used_percent: float) -> AllQuotasView:
 
 
 def load_quota_view_fixture(path: Path, *, now: datetime | None = None) -> dict[str, Any]:
-    """Return the same derived wire view used by `/v1/quotas` and the desktop daemon."""
+    """Return the same derived wire view used by `/api/quota/v1/quotas` and the desktop daemon."""
     quotas = _load(path)
     return to_view(quotas, now if now is not None else quotas.fetched_at).model_dump(mode="json")

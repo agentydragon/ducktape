@@ -3,9 +3,10 @@ import GLib from "gi://GLib";
 import { exportTestControl, loadInterfaceXml } from "./dbus.js";
 
 export class FakeViewDaemon {
-  constructor({ name, path, initialView }) {
+  constructor({ name, path, interfaceFile, initialView }) {
     this.name = name;
     this.path = path;
+    this.interfaceFile = interfaceFile;
     this.currentView = initialView;
     this.lastAttemptAt = 0;
     this.nextRetryAt = 0;
@@ -49,7 +50,7 @@ export class FakeViewDaemon {
 
   run(properties, controlMethods = {}) {
     const daemon = this;
-    const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml("daemon.xml"), {
+    const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(this.interfaceFile), {
       ...properties,
       GetViewAsync(_parameters, invocation) {
         daemon.getCalls += 1;

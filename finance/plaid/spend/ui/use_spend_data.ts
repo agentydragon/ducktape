@@ -35,7 +35,7 @@ export function useSpendData({
     let authProbe: AbortController | undefined;
     let authProbeStarted = false;
     const estimateQuery = selectedEstimatePeriodId ? `?estimate_period_id=${selectedEstimatePeriodId}` : "";
-    const events = new EventSource(`/api/v2/events${estimateQuery}`);
+    const events = new EventSource(`/api/spend/v2/events${estimateQuery}`);
     events.addEventListener("view", (event) => {
       try {
         if (mounted) {
@@ -63,7 +63,7 @@ export function useSpendData({
       authProbeStarted = true;
       const controller = new AbortController();
       authProbe = controller;
-      void fetch(`/api/v2/view${estimateQuery}`, {
+      void fetch(`/api/spend/v2/view${estimateQuery}`, {
         cache: "no-store",
         credentials: "same-origin",
         signal: controller.signal,
@@ -100,7 +100,7 @@ export function useSpendData({
       setConfigurationLoading(true);
       setConfigurationError(null);
       try {
-        const response = await fetch("/api/v1/configuration", {
+        const response = await fetch("/api/spend/v1/configuration", {
           cache: "no-store",
           credentials: "same-origin",
         });
@@ -131,7 +131,7 @@ export function useSpendData({
       setTransactionsLoading(true);
       setTransactionsError(null);
       try {
-        const response = await fetch(`/api/v2/transactions?period=${requestedPeriod}`, {
+        const response = await fetch(`/api/spend/v2/transactions?period=${requestedPeriod}`, {
           cache: "no-store",
           credentials: "same-origin",
           signal: controller.signal,

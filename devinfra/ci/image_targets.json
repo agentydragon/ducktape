@@ -15,11 +15,6 @@
       "test": "//airlock/...",
       "registries": ["gitlab"]
     },
-    "aiquota-api": {
-      "target": "//aiquota:api_image",
-      "test": "//aiquota:all",
-      "registries": ["gitlab"]
-    },
     "attendant-runtime": {
       "target": "//attendant:image",
       "test": "//attendant/...",
@@ -130,7 +125,8 @@
       "registries": ["gitlab"]
     },
     "plaid-spend": {
-      "target": "//finance/plaid/spend:server_image",
+      "target": "//dashboard/server:api_image",
+      "test": "//dashboard/server/...",
       "registries": ["gitlab"]
     },
     "study-casino": {

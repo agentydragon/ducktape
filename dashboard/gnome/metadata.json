@@ -1,0 +1,8 @@
+{
+  "uuid": "dashboard@allegedly.works",
+  "name": "Dashboard",
+  "description": "AI quotas and spending in the GNOME top bar",
+  "version": 1,
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/agentydragon/ducktape"
+}

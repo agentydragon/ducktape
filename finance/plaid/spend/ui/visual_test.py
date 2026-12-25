@@ -28,6 +28,22 @@ from testing.frontend_visual.capture import VisualPage
 pytest_plugins = ("util.playwright", "finance.plaid.spend.ui.testing.spend_page")
 
 
+async def test_overview_loads_both_streams_and_links_to_each_dashboard(
+    page: Page, view: VisualPage, dashboard_url: str
+) -> None:
+    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    await expect(page.get_by_text("Live updates connected", exact=True)).to_be_visible()
+    await expect(page.get_by_role("heading", name="Codex")).to_be_visible()
+    await expect(page.get_by_text("Available allowance", exact=True)).to_be_visible()
+    await view.capture("dashboard-overview")
+    await page.get_by_role("link", name="Open quotas").click()
+    await expect(page.get_by_role("heading", name="AI quota")).to_be_visible()
+    await expect(page).to_have_url(f"{dashboard_url}/quotas")
+    await page.get_by_role("navigation", name="Dashboard").get_by_role("link", name="Spending").click()
+    await expect(page.get_by_role("navigation", name="Spending navigation")).to_be_visible()
+
+
 @pytest.mark.parametrize(
     ("width", "inline_navigation"), [(320, False), (390, False), (1024, False), (1200, True), (1280, True)]
 )
@@ -35,48 +51,31 @@ async def test_header_navigation_and_sign_out(
     page: Page, dashboard_url: str, width: int, inline_navigation: bool
 ) -> None:
     await page.set_viewport_size({"width": width, "height": 844})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     menu_button = page.get_by_role("button", name="Open page navigation")
     tabs = page.get_by_role("tablist", name="Spend pages")
     direct_sign_out = page.get_by_role("button", name="Sign out")
     if inline_navigation:
         await expect(menu_button).to_be_hidden()
         await expect(tabs).to_be_visible()
-        sign_out = direct_sign_out
-        right_control = sign_out
     else:
-        await expect(direct_sign_out).to_be_hidden()
         await expect(tabs).to_be_hidden()
         await expect(menu_button).to_be_visible()
-        sign_out = page.get_by_role("menuitem", name="Sign out")
-        right_control = menu_button
-    await expect(right_control).to_be_visible()
-    badge = page.get_by_role("banner").get_by_text("Live updates", exact=True)
+    await expect(
+        page.get_by_role("navigation", name="Dashboard").get_by_role("link", name="Spending")
+    ).to_have_attribute("aria-current", "page")
+    badge = page.get_by_role("navigation", name="Spending navigation").get_by_text("Live updates", exact=True)
     await expect(badge).to_be_visible()
-    container = page.locator("header .mantine-Container-root")
-    container_bounds = await container.bounding_box()
-    button_bounds = await right_control.bounding_box()
-    badge_bounds = await badge.bounding_box()
-    assert container_bounds is not None
-    assert button_bounds is not None
-    assert badge_bounds is not None
-    assert badge_bounds["x"] + badge_bounds["width"] <= button_bounds["x"]
-    assert badge_bounds["y"] < button_bounds["y"] + button_bounds["height"]
-    assert button_bounds["y"] < badge_bounds["y"] + badge_bounds["height"]
-    if inline_navigation:
-        tabs_bounds = await tabs.bounding_box()
-        assert tabs_bounds is not None
-        assert tabs_bounds["x"] + tabs_bounds["width"] <= badge_bounds["x"]
-    assert abs(button_bounds["x"] + button_bounds["width"] - container_bounds["x"] - container_bounds["width"]) < 20
+    await expect(direct_sign_out).to_be_visible()
+    assert await direct_sign_out.locator("xpath=ancestor::form").get_attribute("action") == "/auth/logout"
+    assert await direct_sign_out.locator("xpath=ancestor::form").get_attribute("method") == "post"
     if not inline_navigation:
         await menu_button.click()
-    await expect(sign_out).to_be_visible()
-    assert await sign_out.locator("xpath=ancestor::form").get_attribute("action") == "/auth/logout"
-    assert await sign_out.locator("xpath=ancestor::form").get_attribute("method") == "post"
+        await expect(page.get_by_role("menuitem", name="Net Worth")).to_be_visible()
     if width == 1024:
         await page.set_viewport_size({"width": 1200, "height": 844})
-        await expect(sign_out).to_be_hidden()
-        await expect(direct_sign_out).to_be_visible()
+        await expect(menu_button).to_be_hidden()
+        await expect(tabs).to_be_visible()
 
 
 @pytest.mark.parametrize(("width", "height"), [(1280, 960), (390, 844)])
@@ -146,10 +145,10 @@ async def test_net_worth_navigation_and_history(
     )
 
     await page.set_viewport_size({"width": width, "height": height})
-    await page.route("**/api/v1/net-worth", serve_balances)
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.route("**/api/spend/v1/net-worth", serve_balances)
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Net Worth")
-    await expect(page).to_have_url(f"{dashboard_url}/#/net-worth")
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/net-worth")
     if width == 1280:
         spending = await page.get_by_role("tab", name="Spending", exact=True).bounding_box()
         net_worth = await page.get_by_role("tab", name="Net Worth", exact=True).bounding_box()
@@ -206,11 +205,13 @@ async def test_spending_decision_render(
 ) -> None:
     await page.set_viewport_size({"width": width, "height": height})
 
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await page.locator("canvas[aria-label]").wait_for()
     await page.get_by_text("$200", exact=True).wait_for()
     await expect(page.get_by_role("heading", name="Spending", level=1)).to_have_count(1)
-    await expect(page.get_by_role("banner").get_by_text("Live updates", exact=True)).to_be_visible()
+    await expect(
+        page.get_by_role("navigation", name="Spending navigation").get_by_text("Live updates", exact=True)
+    ).to_be_visible()
     await expect(page.get_by_text("Bars include recorded positive flexible purchases", exact=False)).to_be_hidden()
     await page.get_by_text("How this chart works", exact=True).click()
     await expect(page.get_by_text("Bars include recorded positive flexible purchases", exact=False)).to_be_visible()
@@ -280,7 +281,7 @@ async def test_spending_decision_render(
 
 
 async def test_history_controls_and_category_highlighting(page: Page, view: VisualPage, dashboard_url: str) -> None:
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     graph = page.get_by_role("region", name="Spending over time")
     await graph.locator("canvas").wait_for()
     await expect(graph.get_by_label("7-day moving average")).to_be_checked()
@@ -340,13 +341,13 @@ async def test_history_refresh_on_initial_event_without_view_get(page: Page, das
         view_requests.append(route.request.url)
         await route.abort()
 
-    await page.route("**/api/v2/view*", reject_view)
-    await page.route("**/api/v2/events*", delayed_events)
+    await page.route("**/api/spend/v2/view*", reject_view)
+    await page.route("**/api/spend/v2/events*", delayed_events)
     try:
-        await page.goto(dashboard_url, wait_until="domcontentloaded")
+        await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
         await events_requested.wait()
         assert view_requests == []
-        async with page.expect_request("**/api/v1/spending-history?history_days=30"):
+        async with page.expect_request("**/api/spend/v1/spending-history?history_days=30"):
             release_events.set()
         await page.locator("canvas[aria-label]").wait_for()
         assert view_requests == []
@@ -360,7 +361,7 @@ async def test_spending_decision_dark_theme(
 ) -> None:
     await page.emulate_media(color_scheme="dark")
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await page.get_by_role("heading", name="Where you stand").wait_for()
     await expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme", "dark")
     view.errors.assert_none(context="Spend")
@@ -393,14 +394,14 @@ async def test_partial_spending_shows_recent_reports_and_account_warning(
     page: Page, view: VisualPage, dashboard_url: str
 ) -> None:
     async def serve_partial(route: Route) -> None:
-        await route.continue_(url=f"{dashboard_url}/api/v2/events?partial=true")
+        await route.continue_(url=f"{dashboard_url}/api/spend/v2/events?partial=true")
 
     async def serve_partial_history(route: Route) -> None:
         await route.continue_(url=f"{route.request.url}&partial=true")
 
-    await page.route("**/api/v2/events*", serve_partial)
-    await page.route("**/api/v1/spending-history?*", serve_partial_history)
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.route("**/api/spend/v2/events*", serve_partial)
+    await page.route("**/api/spend/v1/spending-history?*", serve_partial_history)
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await expect(page.get_by_text("Recorded flexible spending · partial coverage")).to_be_visible()
     await expect(page.get_by_text("Example Checking is missing from the latest Plaid account list.")).to_be_visible()
     await expect(page.get_by_text("Last 7 days", exact=True)).to_be_visible()
@@ -416,10 +417,10 @@ async def test_partial_spending_shows_recent_reports_and_account_warning(
 
 async def test_new_allowance_has_no_fake_zero_pace(page: Page, view: VisualPage, dashboard_url: str) -> None:
     async def serve_warmup(route: Route) -> None:
-        await route.continue_(url=f"{dashboard_url}/api/v2/events?warmup=true")
+        await route.continue_(url=f"{dashboard_url}/api/spend/v2/events?warmup=true")
 
-    await page.route("**/api/v2/events*", serve_warmup)
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.route("**/api/spend/v2/events*", serve_warmup)
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await page.get_by_text("Not enough data", exact=True).wait_for()
     await expect(page.get_by_text("Pace warming up", exact=True)).to_have_count(1)
     await expect(page.get_by_text("Warming up", exact=True)).to_have_count(1)
@@ -434,7 +435,7 @@ async def test_new_allowance_has_no_fake_zero_pace(page: Page, view: VisualPage,
 
 
 async def test_purchase_check_distinguishes_exhausted_and_over_allowance(page: Page, dashboard_url: str) -> None:
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await page.get_by_text("$200", exact=True).wait_for()
 
     await page.get_by_label("Hypothetical flexible purchase").fill("200")
@@ -449,7 +450,7 @@ async def test_review_rule_configuration_render(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
 ) -> None:
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     await select_spend_page(page, "Configuration")
     rule_notes = page.locator("details").filter(
         has_text="Unverified credit; inspect the earlier purchase before netting it."
@@ -487,7 +488,7 @@ async def test_contextual_help_keyboard_and_hover(
     page: Page, view: VisualPage, dashboard_url: str, width: int, height: int
 ) -> None:
     await page.set_viewport_size({"width": width, "height": height})
-    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     help_button = page.get_by_role("button", name="About Estimate window", exact=True)
     await expect(help_button).to_be_visible()
     tooltip = page.get_by_role("tooltip")
@@ -507,7 +508,7 @@ async def test_contextual_help_keyboard_and_hover(
 
 
 async def test_contextual_help_touch(touch_page: Page, dashboard_url: str) -> None:
-    await touch_page.goto(dashboard_url, wait_until="domcontentloaded")
+    await touch_page.goto(f"{dashboard_url}/spending", wait_until="domcontentloaded")
     help_button = touch_page.get_by_role("button", name="About Estimate window", exact=True)
     tooltip = touch_page.get_by_role("tooltip")
     await help_button.tap()

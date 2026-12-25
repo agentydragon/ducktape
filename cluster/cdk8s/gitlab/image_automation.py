@@ -56,7 +56,6 @@ GITLAB_IMAGES = (
     "agentplane-thread-service",
     "ai-session-archive-importer",
     "ai-session-archive-web",
-    "aiquota-api",
     "airlock",
     "att-gateway-exporter",
     "attendant-runtime",

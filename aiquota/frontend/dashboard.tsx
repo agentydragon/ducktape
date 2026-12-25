@@ -1,9 +1,3 @@
-/**
- * The standalone dashboard page at aiquota.allegedly.works: a title, the stream status and the board itself.
- *
- * QuotaBoard owns quota rendering; this component supplies the standalone page controls.
- */
-
 import { Title } from "@mantine/core";
 import { type JSX } from "react";
 
@@ -16,17 +10,20 @@ export function Dashboard({
   error,
   connecting,
   stopped,
+  embedded = false,
 }: {
   quotas: AllQuotasView | null;
   now: number;
   error: string | null;
   connecting: boolean;
   stopped: boolean;
+  embedded?: boolean;
 }): JSX.Element {
+  const Region = embedded ? "section" : "main";
   return (
-    <main id="app">
+    <Region id="app" className="aiquota-scope aiquota-page">
       <header className="aiquota-page-heading">
-        <Title order={1}>AI quota</Title>
+        <Title order={embedded ? 2 : 1}>AI quota</Title>
         <div className="aiquota-page-status">
           <span className="aiquota-connection" role="status">
             {connecting ? "Connecting to live updates…" : error ? "Live updates unavailable" : "Live updates connected"}
@@ -46,6 +43,6 @@ export function Dashboard({
       ) : (
         <p className="aiquota-empty">{error ? "No snapshot loaded." : "Loading quota data…"}</p>
       )}
-    </main>
+    </Region>
   );
 }

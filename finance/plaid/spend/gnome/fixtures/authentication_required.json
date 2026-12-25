@@ -1,6 +1,6 @@
 {
   "status": "authentication-required",
-  "error": "Sign in to connect your Plaid account.",
+  "error": "Dashboard needs you to sign in",
   "last_attempt_seconds_ago": 75,
   "view": {
     "generated_at": null,

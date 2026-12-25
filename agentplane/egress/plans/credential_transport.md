@@ -28,15 +28,15 @@ The table's schemes and ports are the proposed permitted origins; current rules 
 either. This historical inventory omits later grants including `quest-read`; refresh it before
 choosing transport constraints. Retain existing host, method, path, and identity restrictions.
 
-| Credentials and destinations                                                                          | Proposed origins                 | Authoritative source                                                                       |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------ |
-| `github-pat`: GitHub API, Git, codeload, and GitHub content hosts; `buildbuddy`: app and remote hosts | HTTPS 443                        | `cluster/cdk8s/agentplane/egress.py`                                                       |
-| `google-readonly`, `grocy-sf-readonly`, `activitywatch-read`, public `aiquota-read`, `haku-mailbox`   | HTTPS 443                        | `cluster/cdk8s/agentplane/egress_staging_credentials.py` and `actions_staging_policies.py` |
-| Finance Git writers, `haku-gitlab`: `gitlab.allegedly.works`                                          | HTTPS 443                        | `egress_staging_credentials.py::_gitlab_git`                                               |
-| `agentplane-runner-ingress`: History ingress                                                          | HTTP/h2c 8081                    | `history_service.py::ingress_service`                                                      |
-| `ollama`, `litellm-cheap-experiments`                                                                 | HTTP 11435 and 4000 respectively | `egress.py::_egress_policies`, Ollama and LiteLLM Service definitions                      |
-| `home-assistant-readonly`; internal `aiquota-read`                                                    | HTTP 8123 and 8080 respectively  | `home_assistant_read_egress_rules`, `cluster/cdk8s/aiquota.py`                             |
-| `clickhouse-aiquota-history-credentials`                                                              | HTTP 8123                        | `cluster/cdk8s/clickhouse/client.py` and the granting PolicySets                           |
+| Credentials and destinations                                                                                                | Proposed origins                 | Authoritative source                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| `github-pat`: GitHub API, Git, codeload, and GitHub content hosts; `buildbuddy`: app and remote hosts                       | HTTPS 443                        | `cluster/cdk8s/agentplane/egress.py`                                                         |
+| `google-readonly`, `grocy-sf-readonly`, `activitywatch-read`, public `aiquota-read`, `dashboard-spend-read`, `haku-mailbox` | HTTPS 443                        | `cluster/cdk8s/agentplane/egress_staging_credentials.py` and `actions_staging_policies.py`   |
+| Finance Git writers, `haku-gitlab`: `gitlab.allegedly.works`                                                                | HTTPS 443                        | `egress_staging_credentials.py::_gitlab_git`                                                 |
+| `agentplane-runner-ingress`: History ingress                                                                                | HTTP/h2c 8081                    | `history_service.py::ingress_service`                                                        |
+| `ollama`, `litellm-cheap-experiments`                                                                                       | HTTP 11435 and 4000 respectively | `egress.py::_egress_policies`, Ollama and LiteLLM Service definitions                        |
+| `home-assistant-readonly`; internal `aiquota-read`                                                                          | HTTP 8123 and 8080 respectively  | `home_assistant_read_egress_rules`, `cluster/cdk8s/agentplane/egress_staging_credentials.py` |
+| `clickhouse-aiquota-history-credentials`                                                                                    | HTTP 8123                        | `cluster/cdk8s/clickhouse/client.py` and the granting PolicySets                             |
 
 ## Alternatives and recommendation
 

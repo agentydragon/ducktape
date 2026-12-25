@@ -32,7 +32,8 @@ Reaching that endpoint needed `pods_exec` in the `cli-proxy-api` namespace throu
 not `pods/exec`, the CLIProxyAPI image is distroless (no shell for `pods_exec` anyway), and Sandbox
 egress refuses `api.openai.com` and `chatgpt.com`. `services/proxy` is readable but not writable, so
 the management `POST` cannot go through `kubectl get --raw`. The driver therefore ran in the
-`aiquota-api` container, which already carries the management key and can resolve `cli-proxy-api`.
+then-current `aiquota-api` container, which had the management key and could resolve `cli-proxy-api`.
+The dashboard deployment now owns this integration.
 
 Two details of the API matter here: `wham/usage` reports `user_id` but leaves `account_id` empty for
 these auths, so distinctness rests on `user_id` and e-mail. And upstream calls must use the real

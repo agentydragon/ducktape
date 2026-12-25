@@ -318,21 +318,31 @@ let
       '';
     };
 
-  # aiquota and the Python statusline share this overridden Python package set
-  # (not stock pkgs.python3Packages). Nix's duplicate-package check fails if
-  # their dependencies resolve to different derivations of the same version;
-  # see idna.nix for an example of how packageOverrides can cause that ripple.
-  aiquota = pkgs.callPackage ./gnome-shell-aiquota.nix {
-    extension = gnomeExtension ../../aiquota/gnome/metadata.json artifacts.aiquota-extension;
-    inherit artifacts lib python314Packages;
-    claudeApi = ducktape-claude-api;
-    networkMonitor = ducktape-network-monitor;
-  };
-
-  plaid-spend-desktop = pkgs.callPackage ./plaid-spend-desktop.nix {
-    extension = gnomeExtension ../../finance/plaid/spend/gnome/metadata.json artifacts.plaid-spend-desktop-extension;
-    inherit artifacts lib python314Packages;
-    networkMonitor = ducktape-network-monitor;
+  # The dashboard and Claude status line consume the same quota models and cache.
+  aiquota = mkWheel {
+    pname = "aiquota";
+    mainProgram = null;
+    description = "AI subscription quota models, cache and presentation";
+    importsCheck = [
+      "aiquota.cache"
+      "aiquota.render.human"
+      "aiquota.render.tmux"
+    ];
+    propagatedBuildInputs = [
+      ducktape-claude-api
+      # Required by the previous release until the first library-only pin.
+      ducktape-network-monitor
+    ]
+    ++ (with python314Packages; [
+      atomicwrites
+      dbus-fast
+      httpx
+      httpx-sse
+      platformdirs
+      pydantic
+      rich
+      typer
+    ]);
   };
 
   mkBinaryArtifact =
@@ -375,7 +385,6 @@ rec {
   inherit ducktape-git-hooks;
   inherit ducktape-claude-api;
   inherit aiquota;
-  inherit plaid-spend-desktop;
 
   bbr = mkWheel {
     pname = "bbr";
@@ -433,7 +442,7 @@ rec {
     # The wheel declares pip-level deps; this provides Nix-level equivalents.
     # When adding a dependency, update BOTH places.
     #
-    # `aiquota` provides quota data and its CLI dependencies; the shared API
+    # `aiquota` provides quota data and presentation helpers, and the shared API
     # wheel provides the Claude Code model classes imported by both packages.
     propagatedBuildInputs = [
       aiquota
@@ -552,6 +561,18 @@ rec {
         s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out/share/claude-hooks/skills"
       ) skillList
     );
+}
+// lib.optionalAttrs (artifacts ? dashboard-desktop && artifacts ? dashboard-extension) {
+  dashboard-desktop = pkgs.callPackage ./dashboard-desktop.nix {
+    extension = gnomeExtension ../../dashboard/gnome/metadata.json artifacts.dashboard-extension;
+    inherit
+      artifacts
+      lib
+      python314Packages
+      aiquota
+      ;
+    networkMonitor = ducktape-network-monitor;
+  };
 }
 // lib.optionalAttrs (artifacts ? aw-importer) {
   inherit aw-importer;

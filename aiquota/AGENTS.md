@@ -6,8 +6,8 @@ Follow the shared [personal dashboard presentation expectations](../docs/persona
 
 Three surfaces render one data model (<models.py>):
 
-- **CLI** `aiquota` (<cli.py>, <render/human.py>)
-- **GNOME extension** (<gnome/extension.js>)
+- **CLI** `aiquota` (<../dashboard/desktop/quota.py>, <render/human.py>)
+- **GNOME extension** (<gnome/quota.js>)
 - **Browser dashboard** (<frontend/>, served by the API)
 
 ## Surfaces in lockstep
@@ -38,7 +38,7 @@ daemon forwards the server view and only writes its raw cache when the quota dat
 Scenarios in `testing/fixtures/*.yaml` are `AllQuotas` Pydantic model data with fixed timestamps.
 CLI snapshots (`render/test_human.py`) load those models directly; GNOME and browser fixtures
 are generated through `to_view(...).model_dump(mode="json")`, the same snake_case view contract
-served by `/v1/quotas` and the desktop daemon. GNOME passes that payload through `_loadViewData`.
+served by `/api/quota/v1/quotas` and the desktop daemon. GNOME passes that payload through `_loadViewData`.
 The scenarios feed GNOME renders (`gnome/test_render.py`) and dashboard screenshots in both
 themes (`frontend:screenshots`).
 

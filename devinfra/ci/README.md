@@ -174,13 +174,12 @@ checked-out pin file.
 
 ### Notes on specific entries
 
-**`aiquota` / `aiquota-extension`**
+**`dashboard-desktop` and `dashboard-extension`**
 
-Two pins ship on one release tag: the Python wheel and the GNOME Shell
-extension zip come out of one `bazel build //aiquota:aiquota_wheel
-//aiquota/gnome:aiquota_zip` invocation, and `nix/packages/gnome-shell-aiquota.nix`
-consumes both via `artifacts.aiquota` and `artifacts.aiquota-extension`.
-Changing either asset changes the release identity and publishes both assets.
+The dashboard wheel and GNOME Shell ZIP share one release tag. Changing
+either publishes both. `nix/packages/dashboard-desktop.nix` consumes both
+assets and the separately released `aiquota` library, which also feeds
+the Claude Code status line.
 
 ## Release refs
 

@@ -1,34 +1,26 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
-load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
-load("//gnome:devkit.bzl", "gnome_devkit")
 
 pkg_files(
-    name = "extension_files",
+    name = "indicator_files",
     srcs = [
-        "dbus/daemon.xml",
-        "dbus/shell-test.xml",
-        "extension.js",
-        "metadata.json",
+        "dbus/spend-shell-test.xml",
         "panelOrder.js",
-        "prefs.js",
         "schemas/org.gnome.shell.extensions.plaid-spend.gschema.xml",
-        "stylesheet.css",
+        "spend.js",
     ],
     strip_prefix = strip_prefix.from_pkg(),
-    visibility = ["//visibility:public"],
+    visibility = ["//dashboard/gnome:__pkg__"],
 )
 
-pkg_zip(
-    name = "plaid_spend_extension",
-    srcs = [
-        ":extension_files",
-        "//gnome:dbus",
+exports_files(
+    [
+        "fixtures/ready_allowance.json",
+        "stylesheet.css",
     ],
-    out = "plaid-spend-desktop.zip",
-    visibility = ["//visibility:public"],
+    visibility = ["//dashboard/gnome:__pkg__"],
 )
 
 filegroup(
@@ -56,10 +48,10 @@ py_test(
     srcs = ["test_render.py"],
     data = [
         ":fake_daemon",
-        ":plaid_spend_extension",
         ":test_fixtures",
+        "//dashboard/gnome:dashboard_zip",
     ],
-    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath :plaid_spend_extension)"},
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //dashboard/gnome:dashboard_zip)"},
     requires_docker = True,
     tags = ["visual"],
     deps = [
@@ -77,14 +69,4 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
-)
-
-gnome_devkit(
-    name = "devkit",
-    daemon = "//finance/plaid/spend/desktop:daemon_bin",
-    daemon_arg = "--ephemeral-credentials",
-    default_fixture = "fixtures/ready_allowance.json",
-    extension_zip = ":plaid_spend_extension",
-    fixture_env = "PLAID_SPEND_FIXTURE",
-    host_bus_env = "PLAID_SPEND_DEVKIT_HOST_BUS_ADDRESS",
 )

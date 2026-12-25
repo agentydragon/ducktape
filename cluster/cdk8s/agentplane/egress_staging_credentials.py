@@ -55,9 +55,10 @@ from cluster.cdk8s.agentplane.egress_credentials import (
 )
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
-from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER, SERVICE as AIQUOTA_SERVICE
+from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
+from cluster.cdk8s.dashboard_endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
@@ -90,6 +91,7 @@ HAKU_MAILBOX_POLICY = "haku-mailbox"
 GOOGLE_READONLY_POLICY = "google-readonly"
 ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
+DASHBOARD_SPEND_READ_POLICY = "dashboard-spend-read"
 QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
 POSTSCANMAIL_READ_POLICY = "postscanmail-read"
@@ -169,6 +171,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _aiquota_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _dashboard_spend_read(construct, namespace=namespace)
     _quest_scheduler_read(construct, namespace=namespace)
     _thrive_read(construct, namespace=namespace)
     _haku_mailbox(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -216,7 +219,7 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
         egress=[
             authentik.SERVER.egress(),  # _grocy_sf_readonly: the public route targets Authentik's outpost.
             activitywatch.READ.egress(),  # _activitywatch_read: bearer read sidecar.
-            AIQUOTA_SERVICE.egress(),  # _aiquota_read: public Gateway and internal Service routes.
+            DASHBOARD.egress(),  # Dashboard public Gateway and internal quota Service routes.
             platform_sessions.SERVICE.egress(),  # _quest_scheduler_read: public Gateway's read-only API backend.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
@@ -757,19 +760,17 @@ def _activitywatch_read(
 
 
 def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    """Live quotas from aiquota's API and their typed history in ClickHouse, one grant for both."""
+    """Live quotas from the dashboard and their typed ClickHouse history, one grant for both."""
     # The API bearer arrives by aiquota's own bearer mirror (aiquota.py), not a store here.
-    credential = "aiquota-read"
+    credential = AIQUOTA_READ_POLICY
     _credential(
         scope,
         AIQUOTA_READ_POLICY,
         namespace=namespace,
         credential=credential,
         description=(
-            "aiquota's shared API bearer (aiquota.py), mirrored into this namespace by "
-            "reflector. The API behind it serves only reads -- the Claude and Codex "
-            "subscription quotas and each provider's raw usage response -- and "
-            "`aiquota-read`'s rule presents it only on GETs under /v1/."
+            "Shared quota bearer mirrored into the proxy's credentials namespace. This rule "
+            "presents it only for GETs to quota snapshots, events, and raw provider responses."
         ),
         source=Source.secret_ref(
             name=AGENTPLANE_STAGING_BEARER.secret_key.secret.name, key=AGENTPLANE_STAGING_BEARER.secret_key.key
@@ -804,25 +805,23 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                 rules=[
                     _rule(
                         credential,
-                        "aiquota.allegedly.works",
+                        DASHBOARD_HOST,
                         method=PolicySetSpecForProviderRulesMethods.GET,
-                        paths=["/v1/**"],
+                        paths=[
+                            "/api/quota/v1/quotas",
+                            "/api/quota/v1/events",
+                            "/api/quota/v1/providers/*/raw",
+                            "/api/quota/v1/providers/*/prepaid-balance/raw",
+                        ],
                     ),
-                    # A second route over the cluster Service, beside the public one, because the public
-                    # Gateway leg intermittently loses connections to this API's pod in the other region -- a
-                    # flat-5.0 s `503 ... connection timeout`. Bursty, not a steady rate: 3 in its first 40
-                    # reads today, none in the 180 after. Budget a couple of retries; trust no fixed rate.
-                    # Two spelling traps, both re-verified 2026-10-09: the rule matches the host string
-                    # exactly, so the short `aiquota-api.cli-proxy-api` is refused `no-rule`; and the bare
-                    # FQDN dials port 80, which this backend's Cilium grant (8080 only) does not admit, so it
-                    # blackholes into a client timeout rather than refusing. Spell it
-                    # `aiquota-api.cli-proxy-api.svc.cluster.local:8080`.
+                    # The direct Service remains available when the public Gateway's
+                    # cross-region backend connection times out.
                     _rule(
                         credential,
-                        AIQUOTA_SERVICE.fqdn,
+                        DASHBOARD.fqdn,
                         cluster_internal=True,
                         method=PolicySetSpecForProviderRulesMethods.GET,
-                        paths=["/v1/quotas", "/v1/providers/*/raw"],
+                        paths=["/api/quota/v1/quotas", "/api/quota/v1/providers/*/raw"],
                     ),
                     # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
                     # what this password reads: the typed history, never raw provider responses.
@@ -837,6 +836,27 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             ),
             reference_policies=follow_git_credentials(credential, history),
         ),
+    )
+
+
+def _dashboard_spend_read(scope: Construct, *, namespace: str) -> None:
+    """An opt-in grant for the spending summary and its updates."""
+    _present(
+        scope,
+        DASHBOARD_SPEND_READ_POLICY,
+        namespace=namespace,
+        credential=DASHBOARD_SPEND_READ_POLICY,
+        description="Dashboard spending summary, change stream, and pace history.",
+        source=Source.secret_ref(name=SPEND_READ_BEARER.secret.name, key=SPEND_READ_BEARER.key),
+        targets=[_BEARER],
+        rules=[
+            _rule(
+                DASHBOARD_SPEND_READ_POLICY,
+                DASHBOARD_HOST,
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"],
+            )
+        ],
     )
 
 

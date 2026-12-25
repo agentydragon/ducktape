@@ -28,11 +28,9 @@ export function actorTree(actor) {
   };
 }
 
-// The caller gates this interface on fixture or test mode. `methods` implements the extension's own
-// `shell-test.xml`; the menu controls shared by every extension are `shell-test-common.xml`, exported
-// on the same object path.
-export function exportShellTest(menu, methods) {
-  return exportTestControl("shell-test.xml", methods, [
+// The caller gates this interface on fixture or test mode. Both test interfaces are exported on one object path.
+export function exportShellTest(filename, menu, methods) {
+  return exportTestControl(filename, methods, [
     {
       filename: "shell-test-common.xml",
       methods: {

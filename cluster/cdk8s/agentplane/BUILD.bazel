@@ -1371,6 +1371,7 @@ py_library(
     visibility = [
         "//agentplane/system_tests/deployment:__pkg__",
         "//cluster/cdk8s:__pkg__",
+        "//cluster/cdk8s/plaid_mcp:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
     deps = [
@@ -1419,6 +1420,7 @@ py_library(
         ":service_database",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:dashboard_endpoint",
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s/activitywatch:app",

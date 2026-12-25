@@ -99,6 +99,24 @@ locals {
         "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
       ]
     }
+    dashboard_desktop = {
+      name                  = "dashboard-desktop-oauth2"
+      client_id             = "dashboard-desktop"
+      client_type           = "public"
+      grant_types           = ["authorization_code", "refresh_token"]
+      sub_mode              = "user_uuid"
+      access_token_validity = "minutes=15"
+      property_mappings     = local.oidc_property_mappings.profile_offline_access
+      callback_urls         = ["http://127.0.0.1:43821/callback"]
+    }
+    dashboard_web = {
+      name                  = "dashboard-web-oidc"
+      client_id             = "dashboard-web"
+      grant_types           = ["authorization_code"]
+      access_token_validity = "hours=24"
+      property_mappings     = local.oidc_property_mappings.profile_email
+      callback_urls         = ["https://dashboard.allegedly.works/auth/callback"]
+    }
     gitlab = {
       name          = "gitlab-oauth2"
       client_id     = "gitlab"
@@ -142,24 +160,6 @@ locals {
       access_token_validity = "hours=24"
       property_mappings     = local.oidc_property_mappings.profile_email
       callback_urls         = ["https://plaid-mcp.allegedly.works/auth/callback"]
-    }
-    plaid_spend_desktop = {
-      name                  = "plaid-spend-desktop-oauth2"
-      client_id             = "plaid-spend-desktop"
-      client_type           = "public"
-      grant_types           = ["authorization_code", "refresh_token"]
-      sub_mode              = "user_uuid"
-      access_token_validity = "minutes=15"
-      property_mappings     = local.oidc_property_mappings.profile_offline_access
-      callback_urls         = ["http://127.0.0.1:43821/callback"]
-    }
-    plaid_spend_web = {
-      name                  = "plaid-spend-web-oidc"
-      client_id             = "plaid-spend-web"
-      grant_types           = ["authorization_code"]
-      access_token_validity = "hours=24"
-      property_mappings     = local.oidc_property_mappings.profile_email
-      callback_urls         = ["https://plaid-spend.allegedly.works/auth/callback"]
     }
     platform_sessions = {
       name                  = "platform-sessions-oidc"

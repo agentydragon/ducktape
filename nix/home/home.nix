@@ -92,8 +92,7 @@ in
     ./opencode
     ./modules/gnome-shell-keybindings.nix
     ./modules/flameshot-screenshots.nix
-    ./modules/aiquota.nix
-    ./modules/plaid-spend.nix
+    ./modules/dashboard.nix
   ];
   ducktape.codex.temporaryDirectory = codexTempDir;
   programs.claude-code.settings.env = {
@@ -547,26 +546,6 @@ in
 
       "org/gnome/settings-daemon/plugins/power" = lib.mkIf isK8sWorker {
         sleep-inactive-ac-type = "nothing";
-      };
-
-      "org/gnome/shell/extensions/plaid-spend" = lib.mkIf config.ducktape.plaidSpend.enable {
-        panel-order = [
-          "status"
-          "balance"
-          "pace-window"
-          "pace"
-          "sparkline"
-        ];
-        panel-visible = [
-          "status"
-          "pace"
-          "sparkline"
-        ];
-        pace-window = "7d";
-        sparkline-anchor-zero = true;
-        sparkline-show-leash = true;
-        sparkline-leash-color = "";
-        sparkline-history-days = "30";
       };
 
       "org/gnome/shell/extensions/panel-date-format" = {

@@ -9,7 +9,7 @@ import { DrawGauge, PortfolioDetails, SpendingComposition } from "../sustainabil
 const root = createRoot(document.getElementById("root")!);
 
 async function renderComponent(): Promise<void> {
-  const response = await fetch("/api/v1/sustainability/windows", { cache: "no-store" });
+  const response = await fetch("/api/spend/v1/sustainability/windows", { cache: "no-store" });
   if (!response.ok) throw new Error(`Sustainability request returned ${response.status}`);
   const dashboard = (await response.json()) as SustainabilityDashboard;
   const view =

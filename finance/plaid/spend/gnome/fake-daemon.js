@@ -1,10 +1,11 @@
 import { FakeViewDaemon } from "./gnome-fake-daemon.js";
 import GLib from "gi://GLib";
-const name = "works.allegedly.PlaidSpend";
-const path = "/works/allegedly/PlaidSpend";
+const name = "works.allegedly.Dashboard";
+const path = "/works/allegedly/Dashboard/Spend";
 const daemon = new FakeViewDaemon({
   name,
   path,
+  interfaceFile: "spend.xml",
   initialView: JSON.stringify({
     generated_at: "2026-10-15T12:00:00Z",
     spending: { status: "unconfigured" },
@@ -34,7 +35,7 @@ daemon.run(
       pending.invocation.return_value(new GLib.Variant("(s)", [pending.history]));
     },
     SetTiming(lastAttemptAt, nextRetryAt) {
-      daemon.setTiming("works.allegedly.PlaidSpend2", lastAttemptAt, nextRetryAt);
+      daemon.setTiming("works.allegedly.Dashboard.Spend1", lastAttemptAt, nextRetryAt);
     },
   }
 );

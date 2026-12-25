@@ -2,11 +2,18 @@
 
 import json
 
-from finance.plaid.spend.app import build_app
+from fastapi import FastAPI, Request
+
+from finance.plaid.spend.app import build_router
 
 
 def main() -> None:
-    print(json.dumps(build_app(lifespan=None).openapi(), indent=2))
+    async def authorize(_request: Request) -> None:
+        raise NotImplementedError("schema export serves no requests")
+
+    app = FastAPI(title="Spending API")
+    app.include_router(build_router(authorize=authorize, authorize_summary=authorize))
+    print(json.dumps(app.openapi(), indent=2))
 
 
 if __name__ == "__main__":

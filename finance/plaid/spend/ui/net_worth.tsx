@@ -236,7 +236,7 @@ export function NetWorthPage() {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch("/api/v1/net-worth", { signal: controller.signal });
+        const response = await fetch("/api/spend/v1/net-worth", { signal: controller.signal });
         if (!response.ok) {
           throw new Error(
             response.status === 401 ? "Sign in again to see net worth." : "Net worth could not be loaded."

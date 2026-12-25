@@ -70,20 +70,15 @@
       "filename": "aiquota-0.1.0-py3-none-any.whl",
       "release": "aiquota"
     },
-    "aiquota-extension": {
-      "target": "//aiquota/gnome:aiquota_zip",
-      "filename": "aiquota.zip",
-      "release": "aiquota"
+    "dashboard-desktop": {
+      "target": "//dashboard/desktop:dashboard_desktop_wheel",
+      "filename": "dashboard_desktop-0.1.0-py3-none-any.whl",
+      "release": "dashboard-desktop"
     },
-    "plaid-spend-desktop": {
-      "target": "//finance/plaid/spend/desktop:plaid_spend_desktop_wheel",
-      "filename": "plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "release": "plaid-spend-desktop"
-    },
-    "plaid-spend-desktop-extension": {
-      "target": "//finance/plaid/spend/gnome:plaid_spend_extension",
-      "filename": "plaid-spend-desktop.zip",
-      "release": "plaid-spend-desktop"
+    "dashboard-extension": {
+      "target": "//dashboard/gnome:dashboard_zip",
+      "filename": "dashboard.zip",
+      "release": "dashboard-desktop"
     },
     "bbapi": {
       "target": "//devinfra/buildbuddy/bbapi:bbapi",
@@ -177,8 +172,8 @@
       "tests": "//aiquota/...",
       "nixPackage": true
     },
-    "plaid-spend-desktop": {
-      "tests": "",
+    "dashboard-desktop": {
+      "tests": "//dashboard/desktop/... //finance/plaid/spend/desktop/... //aiquota/gnome/... //finance/plaid/spend/gnome/...",
       "nixPackage": true
     },
     "bbapi": {

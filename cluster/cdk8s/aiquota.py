@@ -1,114 +1,28 @@
-"""aiquota's API Deployment, Service, HTTPRoute and ServiceMonitor, the pull-credentials
-ExternalSecret, and the narrow per-consumer mirrors of its API bearer.
-
-Hand-written beside the generated output (cluster/docs/cdk8s.md): the bearer itself
-(aiquota-api-bearer.sops.yaml) and image-pins/kustomization.yaml, which overrides the API
-container's `unset` placeholder tag.
-"""
+"""The SOPS-managed AIQuota API bearer and its per-consumer copies."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
-import tomli_w
-from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import (
-    ConfigMap,
-    ContainerResources,
-    ContainerSecurityContextProps,
-    Cpu,
-    CpuResources,
-    Deployment,
-    EnvValue,
-    ImagePullPolicy,
-    LabelSelector,
-    MemoryResources,
-    PodSecurityContextProps,
-    Secret,
-    Service,
-    Volume,
-    VolumeMount,
-)
-from constructs import Construct
+from cdk8s import ApiObjectMetadata, App, Chart
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
     ExternalSecretSpecTargetTemplateMetadata,
 )
-from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from aiquota.config import (
-    AnthropicPlatformSettings,
-    ClaudeSettings,
-    CLIProxyAPISettings,
-    CodexSettings,
-    Config,
-    OpenAIPlatformAccountSettings,
-    OpenAIPlatformSettings,
-    ZaiSettings,
-)
-from aiquota.settings import Settings
-from cluster.cdk8s import pod_policy
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
-from cluster.cdk8s.cli_proxy_api import cli_proxy_api as cli_proxy_api_app
-from cluster.cdk8s.clickhouse import client
-from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.gateway import https_route
-from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
-from cluster.cdk8s.platform_sessions import app as platform_sessions
-from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
-from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretKey, SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
-from util.settings_contract import checked_value, env_name
 
 NAME = "aiquota"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/aiquota"
-NAMESPACE = cli_proxy_api_app.NAMESPACE  # created by CLIProxyAPI's Kustomization
-BEARER_SECRET_NAME = "aiquota-api-bearer"  # the SOPS-managed Secret; every mirror below copies its one key
-# The API reads its config at the Settings default; nothing sets AIQUOTA_CONFIG.
-_CONFIG_PATH: Path = Settings.model_fields["config_path"].default
-_PLATFORM_SESSIONS_READ_TOKEN = "platform-sessions-aiquota-bearer"
-# The CLIProxyAPI integration keeps the Claude and Codex OAuth credentials and performs
-# authenticated usage requests.
-_CONFIG = Config(
-    cli_proxy_api=CLIProxyAPISettings(url=f"{cli_proxy_api_app.SERVICE.url}/v0/management"),
-    claude=ClaudeSettings(enabled=True),
-    codex=CodexSettings(enabled=True),
-    openai_platform=OpenAIPlatformSettings(
-        enabled=True,
-        accounts={
-            "openai": OpenAIPlatformAccountSettings(url=f"{platform_sessions.SERVICE.url}/proxy/openai", label="Main"),
-            "openai-alt": OpenAIPlatformAccountSettings(
-                url=f"{platform_sessions.SERVICE.url}/proxy/openai-alt", label="Alt"
-            ),
-        },
-    ),
-    anthropic_platform=AnthropicPlatformSettings(enabled=True, url=f"{platform_sessions.SERVICE.url}/proxy/anthropic"),
-    zai=ZaiSettings(enabled=False),
-)
-CONFIG_CONFIG_MAP = ConfigMapArgs(
-    name="aiquota-api-config",
-    namespace=NAMESPACE,
-    data={_CONFIG_PATH.name: tomli_w.dumps(_CONFIG.model_dump(mode="json", exclude_unset=True))},
-)
-
-_API_NAME = "aiquota-api"
-_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/aiquota-api"
-_PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-_HOSTNAME = "aiquota.allegedly.works"
-SERVICE = ServiceRef(
-    name=_API_NAME, port=Port(name="http", number=8080), pods=Pods.for_app(namespace=NAMESPACE, name=NAME)
-)
+NAMESPACE = "cli-proxy-api"  # namespace of the SOPS-managed bearer
+BEARER_SECRET_NAME = "aiquota-api-bearer"
 _BEARER_KEY = "bearer-token"
-_BEARER = SecretRef(namespace=NAMESPACE, name=BEARER_SECRET_NAME).key(_BEARER_KEY)
-_CLICKHOUSE = SecretRef(namespace=NAMESPACE, name="clickhouse-aiquota-credentials")
-_OIDC = SecretRef(namespace=NAMESPACE, name="aiquota-oidc")
 
 
 @dataclass(frozen=True)
@@ -135,7 +49,7 @@ AGENTPLANE_STAGING_BEARER = BearerMirror(
 
 BEARER_MIRRORS = (
     # Haku's runtimes outside the egress fence (the Claude Code web home, plain kubectl) read
-    # /v1/quotas directly with no per-call approval.
+    # /api/quota/v1/quotas directly with no per-call approval.
     BearerMirror(
         consumer="haku-sandbox",
         namespace="haku-sandbox",
@@ -145,27 +59,11 @@ BEARER_MIRRORS = (
 )
 
 
-class Aiquota(Construct):
-    def __init__(self, scope: Construct, id: str) -> None:
-        super().__init__(scope, id)
-        for mirror in BEARER_MIRRORS:
-            self._add_bearer_mirror(mirror)
-        deployment = self._add_deployment()
-        self._add_service(deployment)
-        https_route(
-            self,
-            "httproute",
-            metadata=ApiObjectMetadata(name=_API_NAME, namespace=NAMESPACE),
-            hostnames=[_HOSTNAME],
-            backend=SERVICE,
-            hsts=False,
-            listener=None,
-        )
-        self._add_service_monitor()
-
-    def _add_bearer_mirror(self, mirror: BearerMirror) -> None:
+def chart(app: App) -> Chart:
+    chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    for mirror in BEARER_MIRRORS:
         ExternalSecret(
-            self,
+            chart,
             f"bearer-{mirror.consumer}",
             metadata=ApiObjectMetadata(name=mirror.secret_key.secret.name, namespace=NAMESPACE),
             refresh_interval="1h",
@@ -179,134 +77,4 @@ class Aiquota(Construct):
                 )
             ),
         )
-
-    def _add_deployment(self) -> Deployment:
-        deployment = Deployment(
-            self,
-            "deployment",
-            metadata=ApiObjectMetadata(
-                name=_API_NAME,
-                namespace=NAMESPACE,
-                labels=SERVICE.pods.selector,
-                annotations={"description": "AI subscription quotas and OpenAI Platform credits."},
-            ),
-            pod_metadata=ApiObjectMetadata(labels=SERVICE.pods.selector),
-            replicas=1,
-            # A Deployment's selector is immutable: keeping the hand-written one lets Flux
-            # adopt the live object instead of failing the apply.
-            select=False,
-            docker_registry_auth=Secret.from_secret_name(
-                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
-            ),
-            automount_service_account_token=False,
-            enable_service_links=False,
-            security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000),
-        )
-        deployment.select(LabelSelector.of(labels=SERVICE.pods.selector))
-
-        deployment.add_container(
-            name=_API_NAME,
-            image=f"{_IMAGE_NAME}:{_PLACEHOLDER_TAG}",
-            image_pull_policy=ImagePullPolicy.ALWAYS,
-            ports=[SERVICE.container_port()],
-            env_variables={
-                env_name(Settings, "api_bearer_token"): _BEARER.env_value(self, "bearer-ref"),
-                env_name(Settings, "cli_proxy_api_key"): cli_proxy_api_app.MANAGEMENT_PASSWORD.env_value(
-                    self, "cli-proxy-api-management-ref"
-                ),
-                env_name(Settings, "openai_platform_token"): SecretRef(
-                    namespace=NAMESPACE, name=_PLATFORM_SESSIONS_READ_TOKEN
-                )
-                .key("token")
-                .env_value(self, "openai-platform-token-ref", optional=True),
-                env_name(Settings, "anthropic_platform_token"): SecretRef(
-                    namespace=NAMESPACE, name=_PLATFORM_SESSIONS_READ_TOKEN
-                )
-                .key("token")
-                .env_value(self, "anthropic-platform-token-ref", optional=True),
-                env_name(Settings, "clickhouse_url"): EnvValue.from_value(client.HTTP.url),
-                env_name(Settings, "clickhouse_database"): EnvValue.from_value("aiquota"),
-                env_name(Settings, "clickhouse_username"): _CLICKHOUSE.key("username").env_value(
-                    self, "clickhouse-username-ref"
-                ),
-                env_name(Settings, "clickhouse_password"): _CLICKHOUSE.key("password").env_value(
-                    self, "clickhouse-password-ref"
-                ),
-                env_name(Settings, "poll_interval_seconds"): EnvValue.from_value(
-                    str(checked_value(Settings, "poll_interval_seconds", 300))
-                ),
-                # History endpoints restate the same months on every call; hourly is frequent
-                # enough to watch the current day accrue.
-                env_name(Settings, "history_interval_seconds"): EnvValue.from_value(
-                    str(checked_value(Settings, "history_interval_seconds", 3600))
-                ),
-                # App-owned Authentik authorization-code flow for the browser UI and `/api/v1/*`;
-                # the bearer-only `/v1/*` surface remains for clients.
-                env_name(Settings, "oauth_issuer"): EnvValue.from_value(
-                    "https://auth.allegedly.works/application/o/aiquota/"
-                ),
-                env_name(Settings, "oauth_client_id"): _OIDC.key("client_id").env_value(self, "oidc-client-id-ref"),
-                env_name(Settings, "oauth_client_secret"): _OIDC.key("client_secret").env_value(
-                    self, "oidc-client-secret-ref"
-                ),
-                env_name(Settings, "oauth_session_secret"): _OIDC.key("session_secret").env_value(
-                    self, "oidc-session-secret-ref"
-                ),
-            },
-            resources=ContainerResources(
-                cpu=CpuResources(request=Cpu.millis(25), limit=Cpu.millis(250)),
-                memory=MemoryResources(request=Size.mebibytes(64), limit=Size.mebibytes(256)),
-            ),
-            readiness=http_probe("/readyz", port=SERVICE.pod_port, initial_delay_seconds=5, failure_threshold=12),
-            liveness=http_probe(
-                "/healthz", port=SERVICE.pod_port, initial_delay_seconds=10, period_seconds=20, timeout_seconds=5
-            ),
-            security_context=ContainerSecurityContextProps(read_only_root_filesystem=False),
-            volume_mounts=[
-                VolumeMount(
-                    path=str(_CONFIG_PATH.parent),
-                    volume=Volume.from_config_map(
-                        self,
-                        "config-volume",
-                        ConfigMap.from_config_map_name(self, "config-ref", CONFIG_CONFIG_MAP.name),
-                        name="config",
-                    ),
-                    read_only=True,
-                )
-            ],
-        )
-        pod_policy.harden(deployment)
-        return deployment
-
-    def _add_service(self, deployment: Deployment) -> None:
-        Service(
-            self,
-            "service",
-            metadata=ApiObjectMetadata(
-                name=SERVICE.name,
-                namespace=NAMESPACE,
-                labels=SERVICE.labels,
-                annotations={
-                    "description": (
-                        "Internal bearer-authenticated API for normalized and raw Claude and Codex "
-                        "subscription quota responses via CLIProxyAPI."
-                    )
-                },
-            ),
-            selector=deployment,
-            ports=[SERVICE.service_port()],
-        )
-
-    def _add_service_monitor(self) -> None:
-        ServiceMonitor(
-            self,
-            "servicemonitor",
-            metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
-            spec=SERVICE.service_monitor_spec(Endpoint.plain(port=SERVICE.port.name, scrape_timeout="15s")),
-        )
-
-
-def chart(app: App) -> Chart:
-    chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    Aiquota(chart, NAME)
     return chart

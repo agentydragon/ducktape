@@ -51,20 +51,21 @@ Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; F
 Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
 account numbers, or balances to either repo's git history.
 
-The finance preset reads live AIQuota via GET on the internal `aiquota-api` Service
-(`aiquota-api.cli-proxy-api.svc.cluster.local:8080/v1/quotas`), using the
-`agentplane-credential-aiquota-read` Bearer placeholder; the public hostname may be
-unavailable even when the Service is healthy. For historical typed quota/spend
+The finance and Haku presets read live quotas with the
+`agentplane-credential-aiquota-read` bearer placeholder. Send GET to
+`https://dashboard.allegedly.works/api/quota/v1/quotas`. If the public Gateway
+times out, use `http://dashboard.plaid-mcp.svc.cluster.local:8080/api/quota/v1/quotas`. For historical typed quota/spend
 observations, query ClickHouse's HTTP endpoint at
 `clickhouse.clickhouse.svc.cluster.local:8123/` with GET and URL-encoded `query=`,
 HTTP Basic username `aiquota_history_reader` and password placeholder
 `agentplane-credential-clickhouse-aiquota-history-credentials`. This role is restricted
 to SELECT on `aiquota.aiquota_windows`, `aiquota.token_activity_daily` and
-`aiquota.reset_credits`; it cannot read raw provider bodies or other tenants. Check
+`aiquota.reset_credits`, and `aiquota.usage_breakdown_daily`. Check
 current egress rules before either request; no auth token or raw provider payload
 belongs in a public repo. The `finance-agent` sandbox
-preset grants `aiquota-read`, which covers both routes, to new sandboxes;
-verify the actual live `agentplane egress rules` before using either route. A minimal
+preset grants `aiquota-read` to new sandboxes. Verify the live
+`agentplane egress rules` before making a request. Reading the dashboard's
+spending summary requires an explicit `dashboard-spend-read` grant. A minimal
 read-only history probe is `SELECT count() FROM aiquota.aiquota_windows` via
 GET with URL-encoded `query=`.
 These typed windows report observed **usage against a Claude cap**, not purchases,

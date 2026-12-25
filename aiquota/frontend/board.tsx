@@ -1,5 +1,5 @@
 /**
- * Pure rendering of one `/v1/quotas` payload at one instant. Time enters through `now`;
+ * Pure rendering of one `/api/quota/v1/quotas` payload at one instant. Time enters through `now`;
  * the host owns fetching.
  */
 

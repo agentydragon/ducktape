@@ -1,16 +1,25 @@
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import { FakeViewDaemon } from "./gnome-fake-daemon.js";
-const name = "works.allegedly.AiQuota";
-const path = "/works/allegedly/AiQuota";
+const name = "works.allegedly.Dashboard";
+const path = "/works/allegedly/Dashboard/Quota";
 const daemon = new FakeViewDaemon({
   name,
   path,
+  interfaceFile: "quota.xml",
   initialView: JSON.stringify({ fetched_at: "2026-10-18T12:00:00Z", providers: [] }),
 });
+let loginCalls = 0;
 daemon.run(
-  { Status: "connected", Error: "" },
   {
+    Status: "connected",
+    LastError: "",
+    Login() {
+      loginCalls += 1;
+    },
+  },
+  {
+    GetLoginCalls: () => loginCalls,
     EmitStreamStatus(status, error) {
       Gio.DBus.session.emit_signal(
         null,
@@ -18,8 +27,8 @@ daemon.run(
         "org.freedesktop.DBus.Properties",
         "PropertiesChanged",
         new GLib.Variant("(sa{sv}as)", [
-          "works.allegedly.AiQuota1",
-          { Status: new GLib.Variant("s", status), Error: new GLib.Variant("s", error) },
+          "works.allegedly.Dashboard.Quota1",
+          { Status: new GLib.Variant("s", status), LastError: new GLib.Variant("s", error) },
           [],
         ])
       );

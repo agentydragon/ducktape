@@ -1,0 +1,79 @@
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    deps = [
+        "//finance/plaid/spend:app",
+        "//finance/plaid/spend:oidc_principal",
+        "//finance/plaid/spend:service",
+        "//finance/plaid/spend:settings",
+        "//util:oidc_login",
+        "//util:vite_bundle_files",
+        "@pypi//fastapi",
+        "@pypi//pydantic",
+        "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "main",
+    srcs = ["main.py"],
+    deps = [
+        ":app",
+        "//aiquota:server_main",
+        "//aiquota:settings",
+        "//finance/plaid/spend:configuration",
+        "//finance/plaid/spend:portfolio",
+        "//finance/plaid/spend:service",
+        "//finance/plaid/spend:settings",
+        "@pypi//uvicorn",
+    ],
+)
+
+py_binary(
+    name = "main_bin",
+    data = ["//dashboard/frontend:bundle"],
+    main_module = "dashboard.server.main",
+    deps = [":main"],
+)
+
+py_oci_image(
+    name = "api_image",
+    binary_name = "server_bin",
+    data = ["//dashboard/frontend:bundle"],
+    layer_name = "server_layers",
+    local_repo = "dashboard",
+    module = "main",
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "test_app",
+    srcs = ["test_app.py"],
+    data = ["//dashboard/frontend:bundle"],
+    deps = [
+        ":app",
+        ":main",
+        "//:conftest",
+        "//aiquota:api",
+        "//aiquota:models",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:configuration",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:net_worth",
+        "//finance/plaid/spend:oidc_principal",
+        "//finance/plaid/spend:pace_history_models",
+        "//finance/plaid/spend:service",
+        "//finance/plaid/spend:settings",
+        "//finance/plaid/spend:sustainability",
+        "//testing:asgi",
+        "//testing:oidc_session",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

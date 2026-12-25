@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+from atomicwrites import atomic_write
 from platformdirs import user_cache_dir
 
 from aiquota.config import Config
@@ -81,7 +82,8 @@ class QuotaCache:
     def write(self, quotas: AllQuotas | AllQuotasView) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(quotas.model_dump_json())
+            with atomic_write(self.path, overwrite=True, encoding="utf-8") as output:
+                output.write(quotas.model_dump_json())
         except OSError:
             pass
 

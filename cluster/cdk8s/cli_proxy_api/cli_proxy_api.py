@@ -24,6 +24,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
@@ -33,7 +34,7 @@ from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cli-proxy-api"
@@ -228,7 +229,7 @@ def _network_policy(scope: Construct) -> None:
             litellm.SERVICE.pods.admit(SERVICE.pod_port),
             # aiquota retrieves Claude and Codex subscription usage through the authenticated
             # CLIProxyAPI management endpoint.
-            Pods.for_app(namespace=NAMESPACE, name="aiquota").admit(SERVICE.pod_port),
+            DASHBOARD.pods.admit(SERVICE.pod_port),
             # Kubelet readiness/liveness tcpSocket probes originate from the node host.
             IngressRule.from_entities(Entity.HOST, ports=[SERVICE.pod_port]),
         ],

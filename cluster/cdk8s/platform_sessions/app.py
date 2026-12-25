@@ -11,6 +11,7 @@ from external_secrets_crds.io.external_secrets import (
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from cluster.cdk8s import namespaces, piraeus_storage
+from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
@@ -24,6 +25,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 
 NAME = "platform-sessions"
 NAMESPACE = NAME
+AIQUOTA_BEARER_NAME = "platform-sessions-aiquota-bearer"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 SERVICE = ServiceRef(
     name=NAME, port=remote.GATEWAY_PORT, pods=Pods(namespace=NAMESPACE, labels=(("app", remote.GATEWAY),))
@@ -46,17 +48,18 @@ def chart(app: App) -> Chart:
         ("owner", None),
         ("chatgpt-read", None),
         ("blueshield-read", None),
-        ("aiquota", "cli-proxy-api"),
+        ("aiquota", DASHBOARD.pods.namespace),
         ("quest-scheduler", "agentplane-staging-egress-credentials"),
         ("myquest-read", None),
         ("thrive-scraper", "thrive-scraper"),
         ("thrive-read", "agentplane-staging-egress-credentials"),
     ):
         annotations = None if target is None else mirror_annotations([target])
+        secret_name = AIQUOTA_BEARER_NAME if name == "aiquota" else f"platform-sessions-{name}-bearer"
         mint_bearer_secret(
             chart,
             f"{name}-bearer",
-            target=SecretRef(namespace=NAMESPACE, name=f"platform-sessions-{name}-bearer").key("token"),
+            target=SecretRef(namespace=NAMESPACE, name=secret_name).key("token"),
             creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
             deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
             immutable=True,

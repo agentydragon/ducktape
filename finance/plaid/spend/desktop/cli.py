@@ -11,26 +11,26 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+import httpx
 from babel.numbers import format_currency, get_currency_precision
-from dbus_fast import Message
 from dbus_fast.aio import MessageBus
-from dbus_fast.constants import MessageType
-from dbus_fast.errors import DBusError, InvalidAddressError
+from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
+from dashboard.desktop.bus import API_URL, BUS_ERRORS, SPEND, machine_token, require_desktop
 from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.desktop import cache
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
-BUS_NAME = "works.allegedly.PlaidSpend"
-OBJECT_PATH = "/works/allegedly/PlaidSpend"
-INTERFACE_NAME = "works.allegedly.PlaidSpend2"
-PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties"
+_call = SPEND.call
+_property = SPEND.get
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Read your current Plaid card spend and flexible allowance.")
+def _parser(prog: str | None = None) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=prog, description="Read your current Plaid card spend and flexible allowance."
+    )
     parser.add_argument(
         "command",
         nargs="?",
@@ -52,40 +52,6 @@ def _parser() -> argparse.ArgumentParser:
         "--color", choices=("auto", "always", "never"), default="auto", help="status and sparkline colors"
     )
     return parser
-
-
-async def _call(bus: MessageBus, member: str, *, interface: str = INTERFACE_NAME) -> list[Any]:
-    reply = await bus.call(Message(destination=BUS_NAME, path=OBJECT_PATH, interface=interface, member=member))
-    if reply is None:
-        raise RuntimeError(f"Plaid Spend D-Bus call {member} returned no reply")
-    if reply.message_type == MessageType.ERROR:
-        detail = str(reply.body[0]) if reply.body else reply.error_name
-        if reply.error_name == "org.freedesktop.DBus.Error.ServiceUnknown":
-            raise RuntimeError("the Plaid Spend desktop service is not running in this user session")
-        raise RuntimeError(detail)
-    return reply.body
-
-
-async def _property(bus: MessageBus, name: str) -> str:
-    reply = await bus.call(
-        Message(
-            destination=BUS_NAME,
-            path=OBJECT_PATH,
-            interface=PROPERTIES_INTERFACE,
-            member="Get",
-            signature="ss",
-            body=[INTERFACE_NAME, name],
-        )
-    )
-    if reply is None:
-        raise RuntimeError(f"Plaid Spend D-Bus property {name} returned no reply")
-    if reply.message_type == MessageType.ERROR:
-        detail = str(reply.body[0]) if reply.body else reply.error_name
-        raise RuntimeError(detail)
-    value = reply.body[0].value
-    if not isinstance(value, str):
-        raise RuntimeError(f"Plaid Spend returned an invalid {name} property")
-    return value
 
 
 def _format_money(minor_units: int | None, currency: str | None) -> str:
@@ -419,6 +385,33 @@ async def _history_line(
         return "Pace history unavailable"
 
 
+async def _direct(
+    token: str, json_output: bool, details: bool, window: str, days: int, scale: str, sparkline: bool, color: bool
+) -> None:
+    """Headless machine credentials must never fall back to the desktop user's cache."""
+    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=15) as http:
+        try:
+            response = await http.get(f"{API_URL}/api/spend/v2/view")
+        except httpx.LocalProtocolError:
+            raise RuntimeError("Invalid dashboard HTTP request") from None
+        response.raise_for_status()
+        view = SpendView.model_validate_json(response.content)
+        if json_output:
+            print(json.dumps(response.json(), indent=2, ensure_ascii=False))
+        elif details:
+            print(_format_view(view, "ready", "", color=color))
+        else:
+            line = None
+            if sparkline and view.spending.status != "unconfigured":
+                try:
+                    response = await http.get(f"{API_URL}/api/spend/v1/pace-history")
+                    response.raise_for_status()
+                    line = _sparkline(PaceHistory.model_validate_json(response.content), window, days, scale, color)
+                except ValueError, httpx.HTTPError:
+                    line = "Pace history unavailable"
+            print(_format_summary(view, "ready", "", window, line, color=color))
+
+
 async def _run(
     command: str,
     json_output: bool,
@@ -430,6 +423,11 @@ async def _run(
     show_sparkline: bool = True,
     color: bool = False,
 ) -> None:
+    if command != "show":
+        require_desktop()
+    elif token := machine_token():
+        await _direct(token, json_output, details, window, history_days, scale, show_sparkline, color)
+        return
     bus = None
     snapshot = None
     try:
@@ -452,7 +450,7 @@ async def _run(
             if not result or not isinstance(result[0], str):
                 raise RuntimeError("Plaid Spend returned an invalid view")
             view = json.loads(result[0])
-        except (DBusError, InvalidAddressError, OSError, RuntimeError, EOFError) as exc:
+        except BUS_ERRORS as exc:
             if command != "show":
                 raise
             view, snapshot = cache.read_cached_snapshot(cache.view_cache_path())
@@ -492,25 +490,25 @@ async def _run(
             bus.disconnect()
 
 
-def main() -> None:
-    args = _parser().parse_args()
+def main(args: list[str] | None = None) -> None:
+    options = _parser("dashboard spend" if args is not None else None).parse_args(args)
     try:
-        color = args.color == "always" or (
-            args.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        color = options.color == "always" or (
+            options.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ
         )
         asyncio.run(
             _run(
-                args.command,
-                args.json,
-                details=args.details,
-                window=args.pace_window,
-                history_days=args.history_days,
-                scale=args.scale,
-                show_sparkline=not args.no_sparkline,
+                options.command,
+                options.json,
+                details=options.details,
+                window=options.pace_window,
+                history_days=options.history_days,
+                scale=options.scale,
+                show_sparkline=not options.no_sparkline,
                 color=color,
             )
         )
-    except (DBusError, OSError, RuntimeError, ValueError, EOFError) as exc:
+    except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
         print(f"plaid-spend: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 

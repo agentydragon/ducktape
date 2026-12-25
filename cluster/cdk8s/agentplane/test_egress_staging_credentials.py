@@ -12,6 +12,7 @@ from cluster.cdk8s.agentplane import gaffer_archive, staging
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
 from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
+    DASHBOARD_SPEND_READ_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
     add_staging_egress_credentials,
 )
@@ -176,11 +177,33 @@ def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list
     credential = find_resource(credentials, "EgressCredential", history)
     assert credential["spec"]["forProvider"]["targets"] == [{"header": "Authorization", "method": "basicPassword"}]
 
-    [api_rule] = [rule for rule in rules if rule["hosts"] == ["aiquota-api.cli-proxy-api.svc.cluster.local"]]
-    assert api_rule["clusterInternal"]
-    assert api_rule["credentialRef"] == {"name": "aiquota-read"}
-    assert api_rule["methods"] == ["GET"]
-    assert set(api_rule["paths"]) == {"/v1/quotas", "/v1/providers/*/raw"}
+    quota_rules = [rule for rule in rules if rule.get("credentialRef") == {"name": AIQUOTA_READ_POLICY}]
+    [public_rule] = [rule for rule in quota_rules if not rule.get("clusterInternal")]
+    [internal_rule] = [rule for rule in quota_rules if rule.get("clusterInternal")]
+    assert public_rule["hosts"] == ["dashboard.allegedly.works"]
+    assert public_rule["methods"] == ["GET"]
+    assert set(public_rule["paths"]) == {
+        "/api/quota/v1/quotas",
+        "/api/quota/v1/events",
+        "/api/quota/v1/providers/*/raw",
+        "/api/quota/v1/providers/*/prepaid-balance/raw",
+    }
+    assert internal_rule["hosts"] == ["dashboard.plaid-mcp.svc.cluster.local"]
+    assert internal_rule["methods"] == ["GET"]
+    assert set(internal_rule["paths"]) == {"/api/quota/v1/quotas", "/api/quota/v1/providers/*/raw"}
+
+
+def test_dashboard_spend_grant_uses_a_separate_bearer_with_summary_only(credentials: list[dict[str, Any]]) -> None:
+    quota = find_resource(credentials, "EgressCredential", AIQUOTA_READ_POLICY)["spec"]["forProvider"]
+    spend = find_resource(credentials, "EgressCredential", DASHBOARD_SPEND_READ_POLICY)["spec"]["forProvider"]
+    assert spend["source"] != quota["source"]
+    assert spend["source"] == {"secretRef": {"name": "dashboard-spend-read-bearer", "key": "token"}}
+    assert spend["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
+    [rule] = find_resource(credentials, "PolicySet", DASHBOARD_SPEND_READ_POLICY)["spec"]["forProvider"]["rules"]
+    assert rule["credentialRef"] == {"name": DASHBOARD_SPEND_READ_POLICY}
+    assert rule["hosts"] == ["dashboard.allegedly.works"]
+    assert rule["methods"] == ["GET"]
+    assert set(rule["paths"]) == {"/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"}
 
 
 def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str, Any]]) -> None:

@@ -11,18 +11,19 @@ import httpx
 import pytest
 import pytest_asyncio
 import pytest_bazel
+from fastapi import FastAPI, Request
 from pydantic import ValidationError
 
 from aiquota import api
 from aiquota.api import (
     BackgroundCollector,
-    BrowserOAuth,
     CollectorMetrics,
     QuotaAPIService,
     SnapshotFeed,
+    SnapshotFetcher,
     _CapturingClientFactory,
     _next_view_transition,
-    create_app,
+    create_router,
 )
 from aiquota.cache import _instantiate, poll_quotas
 from aiquota.config import Config, load
@@ -41,7 +42,6 @@ from aiquota.models import (
 from aiquota.providers.claude import PROFILE_URL, USAGE_URL
 from aiquota.providers.codex import USAGE_URL as CODEX_USAGE_URL
 from aiquota.render.view_model import AllQuotasView, refresh_view
-from aiquota.server_main import _frontend_dir
 from aiquota.settings import Settings
 from testing.asgi import serve_app_in_loop
 
@@ -169,23 +169,27 @@ def test_reset_grant_expiry_schedules_view_refresh() -> None:
     assert _next_view_transition(QuotaSnapshot(quotas=quotas, raw_responses={})) == expiry
 
 
+def create_app(
+    *, fetcher: SnapshotFetcher, collector: BackgroundCollector | None = None, refresh_on_read: bool = True
+) -> FastAPI:
+    async def authorize(_request: Request) -> None:
+        pass
+
+    feed = fetcher if isinstance(fetcher, SnapshotFeed) else SnapshotFeed(fetcher)
+    app = FastAPI()
+    app.include_router(
+        create_router(authorize=authorize, feed=feed, collector=collector, refresh_on_read=refresh_on_read)
+    )
+    app.state.snapshot_feed = feed
+    return app
+
+
 @pytest_asyncio.fixture
 async def client() -> AsyncGenerator[httpx.AsyncClient]:
-    app = create_app(bearer_token="test-bearer", fetcher=FakeFetcher())
+    app = create_app(fetcher=FakeFetcher())
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as result:
         yield result
-
-
-async def test_declared_frontend_bundle_is_served() -> None:
-    app = create_app(bearer_token="test-bearer", fetcher=FakeFetcher(), frontend_dir=_frontend_dir())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as browser:
-        page = await browser.get("/")
-        script = await browser.get("/main.js")
-    assert page.status_code == 200
-    assert 'src="/main.js"' in page.text
-    assert script.status_code == 200
-    assert script.headers["content-type"].startswith("text/javascript")
 
 
 def test_settings_are_loaded_and_validated_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,14 +200,10 @@ def test_settings_are_loaded_and_validated_from_environment(monkeypatch: pytest.
     monkeypatch.setenv("AIQUOTA_CLICKHOUSE_URL", "http://clickhouse:8123")
     monkeypatch.setenv("AIQUOTA_CLICKHOUSE_PASSWORD", "clickhouse-password")
     monkeypatch.setenv("AIQUOTA_POLL_INTERVAL_SECONDS", "300")
-    monkeypatch.setenv("AIQUOTA_OAUTH_ISSUER", "https://auth.test/application/o/aiquota/")
-    monkeypatch.setenv("AIQUOTA_OAUTH_CLIENT_ID", "aiquota")
-    monkeypatch.setenv("AIQUOTA_OAUTH_CLIENT_SECRET", "client-secret")
-    monkeypatch.setenv("AIQUOTA_OAUTH_SESSION_SECRET", "session-secret")
 
     settings = Settings()
 
-    assert settings.api_bearer_token == "test-bearer"
+    assert settings.api_bearer_token.get_secret_value() == "test-bearer"
     assert settings.config_path == Path("/tmp/aiquota.toml")
     assert settings.cache_ttl.total_seconds() == 30
     assert settings.cli_proxy_api_key is not None
@@ -214,33 +214,8 @@ def test_settings_are_loaded_and_validated_from_environment(monkeypatch: pytest.
     assert settings.poll_interval_seconds == 300
 
 
-async def test_quota_api_requires_an_oauth_session_or_bearer() -> None:
-    app = create_app(
-        bearer_token="test-bearer",
-        fetcher=FakeFetcher(),
-        browser_oauth=BrowserOAuth(
-            issuer="https://auth.test/application/o/aiquota/",
-            client_id="aiquota",
-            client_secret="client-secret",
-            session_secret="session-secret",
-            public_base_url="https://aiquota.test",
-            username="agentydragon",
-        ),
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="https://aiquota.test") as browser:
-        response = await browser.get("/v1/events")
-    assert response.status_code == 401
-
-
-async def test_health_is_public(client: httpx.AsyncClient) -> None:
-    response = await client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-
-
 async def test_ready_is_public_when_background_collection_is_disabled(client: httpx.AsyncClient) -> None:
-    response = await client.get("/readyz")
+    response = await client.get("/readyz/quota")
     assert response.status_code == 200
     assert response.json() == {"status": "ready"}
 
@@ -251,21 +226,13 @@ async def test_metrics_are_public(client: httpx.AsyncClient) -> None:
     assert "aiquota_collector_ready" in response.text
 
 
-@pytest.mark.parametrize("path", ["/v1/quotas", "/v1/events"])
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic test-bearer"}])
-async def test_quota_endpoints_require_bearer(client: httpx.AsyncClient, path: str, headers: dict[str, str]) -> None:
-    response = await client.get(path, headers=headers)
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
-
-
 async def test_quotas_serve_the_view_model_without_the_raw_payload(client: httpx.AsyncClient) -> None:
     """The browser and the console both need the derived policy bits, not just the raw windows.
 
     Re-deriving `currently_over_plan` per surface is what drifted before (aiquota/AGENTS.md),
     so the endpoint serves the shared view model rather than the bare snapshot.
     """
-    response = await client.get("/v1/quotas", headers={"Authorization": "Bearer test-bearer"})
+    response = await client.get("/api/quota/v1/quotas", headers={"Authorization": "Bearer test-bearer"})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     provider = response.json()["providers"][0]
@@ -276,7 +243,7 @@ async def test_quotas_serve_the_view_model_without_the_raw_payload(client: httpx
 
 
 async def test_raw_provider_response_is_available_to_authenticated_callers(client: httpx.AsyncClient) -> None:
-    response = await client.get("/v1/providers/claude/raw", headers={"Authorization": "Bearer test-bearer"})
+    response = await client.get("/api/quota/v1/providers/claude/raw", headers={"Authorization": "Bearer test-bearer"})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["upstream"] == {
@@ -292,8 +259,8 @@ async def test_raw_provider_response_is_available_to_authenticated_callers(clien
 
 async def test_prepaid_balance_raw_capture_does_not_replace_claude_usage_raw(client: httpx.AsyncClient) -> None:
     headers = {"Authorization": "Bearer test-bearer"}
-    usage_response = await client.get("/v1/providers/claude/raw", headers=headers)
-    prepaid_response = await client.get("/v1/providers/claude/prepaid-balance/raw", headers=headers)
+    usage_response = await client.get("/api/quota/v1/providers/claude/raw", headers=headers)
+    prepaid_response = await client.get("/api/quota/v1/providers/claude/prepaid-balance/raw", headers=headers)
 
     assert usage_response.status_code == 200
     assert usage_response.json()["upstream"]["body"]["five_hour"]["utilization"] == 45.0
@@ -421,14 +388,14 @@ async def test_managed_claude_reuses_each_profiles_organization_for_prepaid_bala
 
 async def test_prepaid_balance_raw_capture_is_claude_only(client: httpx.AsyncClient) -> None:
     response = await client.get(
-        "/v1/providers/codex/prepaid-balance/raw", headers={"Authorization": "Bearer test-bearer"}
+        "/api/quota/v1/providers/codex/prepaid-balance/raw", headers={"Authorization": "Bearer test-bearer"}
     )
 
     assert response.status_code == 404
 
 
 async def test_unknown_provider_is_not_found(client: httpx.AsyncClient) -> None:
-    response = await client.get("/v1/providers/codex/raw", headers={"Authorization": "Bearer test-bearer"})
+    response = await client.get("/api/quota/v1/providers/codex/raw", headers={"Authorization": "Bearer test-bearer"})
     assert response.status_code == 404
 
 
@@ -520,15 +487,15 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
 
     monkeypatch.setattr(api, "_instantiate_accounts", instantiate_accounts)
     service = QuotaAPIService(Config())
-    app = create_app(bearer_token="test-bearer", fetcher=service)
+    app = create_app(fetcher=service)
     feed: SnapshotFeed = app.state.snapshot_feed
     auth = {"Authorization": "Bearer test-bearer"}
 
     async with (
         serve_app_in_loop(app) as url,
         httpx.AsyncClient(base_url=url) as client,
-        client.stream("GET", "/v1/events", headers=auth) as first,
-        client.stream("GET", "/v1/events", headers=auth) as second,
+        client.stream("GET", "/api/quota/v1/events", headers=auth) as first,
+        client.stream("GET", "/api/quota/v1/events", headers=auth) as second,
     ):
         first_lines = first.aiter_lines().__aiter__()
         initial = await _read_view(first_lines)
@@ -538,7 +505,7 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         initial_result = initial.providers[0].last_output.result
         assert isinstance(initial_result, FetchSuccess)
         assert initial_result.windows[0].used_percent == 45.0
-        quotas_response = await client.get("/v1/quotas", headers=auth)
+        quotas_response = await client.get("/api/quota/v1/quotas", headers=auth)
         assert quotas_response.status_code == 200
         assert initial.providers[0].display == AllQuotasView.model_validate(quotas_response.json()).providers[0].display
 
@@ -549,7 +516,7 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
 
         service._cache_ttl = timedelta(0)
         provider.used_percent = 52.0
-        quota_response = await client.get("/v1/quotas", headers=auth)
+        quota_response = await client.get("/api/quota/v1/quotas", headers=auth)
         assert quota_response.status_code == 200
         first_update = await _read_view(first_lines)
         second_update = await _read_view(second_lines)
@@ -560,7 +527,7 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
         assert provider.fetches == 2  # One refresh reached both clients.
 
         provider.fail = True
-        stale_response = await client.get("/v1/quotas", headers=auth)
+        stale_response = await client.get("/api/quota/v1/quotas", headers=auth)
         assert stale_response.status_code == 200
         stale_update = await _read_view(first_lines)
         assert (
@@ -629,15 +596,15 @@ async def test_background_collection_runs_without_clickhouse() -> None:
     fetcher = FakeFetcher()
     feed = SnapshotFeed(fetcher)
     collector = BackgroundCollector(feed, None, interval=timedelta(seconds=300), metrics=CollectorMetrics())
-    app = create_app(bearer_token="test-bearer", fetcher=feed, collector=collector)
+    app = create_app(fetcher=feed, collector=collector)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://aiquota.test") as client:
-        assert (await client.get("/readyz")).status_code == 503
+        assert (await client.get("/readyz/quota")).status_code == 503
         async with app.router.lifespan_context(app):
             await feed.wait_after(0)
             assert collector.is_running
             assert feed.latest is not None
-            assert (await client.get("/readyz")).status_code == 200
+            assert (await client.get("/readyz/quota")).status_code == 200
     assert not collector.is_running
 
 
@@ -657,20 +624,22 @@ async def test_scheduled_only_polling_serves_every_read_from_the_collector(tmp_p
     collector = BackgroundCollector(
         feed, None, interval=timedelta(seconds=polling.poll_interval_seconds), metrics=CollectorMetrics()
     )
-    app = create_app(
-        bearer_token="test-bearer", fetcher=feed, collector=collector, refresh_on_read=polling.refresh_on_read
-    )
+    app = create_app(fetcher=feed, collector=collector, refresh_on_read=polling.refresh_on_read)
     headers = {"Authorization": "Bearer test-bearer"}
-    read_paths = ["/v1/quotas", "/v1/providers/claude/raw", "/v1/providers/claude/prepaid-balance/raw"]
+    read_paths = [
+        "/api/quota/v1/quotas",
+        "/api/quota/v1/providers/claude/raw",
+        "/api/quota/v1/providers/claude/prepaid-balance/raw",
+    ]
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://aiquota.test", headers=headers) as client:
-        for path in [*read_paths, "/v1/events"]:
+        for path in [*read_paths, "/api/quota/v1/events"]:
             assert (await client.get(path)).status_code == 503
         assert fetcher.calls == 0
 
     async with serve_app_in_loop(app) as url, httpx.AsyncClient(base_url=url, headers=headers) as client:
         await feed.wait_after(0)
-        quota_response = await client.get("/v1/quotas")
+        quota_response = await client.get("/api/quota/v1/quotas")
         assert quota_response.status_code == 200
         view = AllQuotasView.model_validate_json(quota_response.content)
         observed_at = fetcher.snapshot.quotas.providers[0].last_output.fetched_at
@@ -679,7 +648,7 @@ async def test_scheduled_only_polling_serves_every_read_from_the_collector(tmp_p
         assert refresh_view(view, observed_at + timedelta(minutes=15)).providers[0].stale_since is None
         for path in read_paths:
             assert (await client.get(path)).status_code == 200
-        async with client.stream("GET", "/v1/events") as response:
+        async with client.stream("GET", "/api/quota/v1/events") as response:
             assert response.status_code == 200
             assert (await _read_view(response.aiter_lines())).providers[0].stale_at == stale_at
         assert fetcher.calls == 1
@@ -692,7 +661,7 @@ async def test_clickhouse_failure_does_not_block_snapshot_publication() -> None:
 
     feed = SnapshotFeed(FakeFetcher())
     collector = BackgroundCollector(feed, FailingSink(), interval=timedelta(seconds=300), metrics=CollectorMetrics())
-    app = create_app(bearer_token="test-bearer", fetcher=feed, collector=collector)
+    app = create_app(fetcher=feed, collector=collector)
     transport = httpx.ASGITransport(app=app)
     async with (
         httpx.AsyncClient(transport=transport, base_url="http://aiquota.test") as client,
@@ -701,45 +670,7 @@ async def test_clickhouse_failure_does_not_block_snapshot_publication() -> None:
         await feed.wait_after(0)
         assert feed.latest is not None
         assert not collector.has_persisted
-        assert (await client.get("/readyz")).status_code == 503
-
-
-async def test_storage_is_prepared_before_collection_starts() -> None:
-    events: list[str] = []
-
-    class RecordingFetcher(FakeFetcher):
-        async def fetch(self, force_refresh: bool = False) -> QuotaSnapshot:
-            events.append("fetch")
-            return await super().fetch(force_refresh)
-
-    async def prepare_storage() -> None:
-        events.append("prepare")
-
-    feed = SnapshotFeed(RecordingFetcher())
-    collector = BackgroundCollector(feed, None, interval=timedelta(seconds=300), metrics=CollectorMetrics())
-    app = create_app(bearer_token="test-bearer", fetcher=feed, collector=collector, prepare_storage=prepare_storage)
-    async with app.router.lifespan_context(app):
-        await feed.wait_after(0)
-
-    assert events[:2] == ["prepare", "fetch"]
-
-
-async def test_failed_storage_preparation_aborts_startup_before_collection() -> None:
-    fetcher = FakeFetcher()
-    feed = SnapshotFeed(fetcher)
-    collector = BackgroundCollector(feed, None, interval=timedelta(seconds=300), metrics=CollectorMetrics())
-
-    async def prepare_storage() -> None:
-        raise OSError("ClickHouse unavailable")
-
-    app = create_app(bearer_token="test-bearer", fetcher=feed, collector=collector, prepare_storage=prepare_storage)
-
-    with pytest.raises(OSError, match="ClickHouse unavailable"):
-        async with app.router.lifespan_context(app):
-            raise AssertionError("startup must not complete")
-
-    assert fetcher.calls == 0
-    assert not collector.is_running
+        assert (await client.get("/readyz/quota")).status_code == 503
 
 
 async def test_peak_transition_republishes_without_fetching(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -780,12 +711,12 @@ async def test_event_stream_updates_without_polling_and_disconnect_cleans_up(mon
     result = fetcher.snapshot.quotas.providers[0].last_output.result
     assert isinstance(result, FetchSuccess)
     result.windows[0].reset_at = datetime.now(UTC) + timedelta(hours=2)
-    app = create_app(bearer_token="test-bearer", fetcher=fetcher)
+    app = create_app(fetcher=fetcher)
     feed: SnapshotFeed = app.state.snapshot_feed
     async with (
         serve_app_in_loop(app) as url,
         httpx.AsyncClient(base_url=url) as client,
-        client.stream("GET", "/v1/events", headers={"Authorization": "Bearer test-bearer"}) as response,
+        client.stream("GET", "/api/quota/v1/events", headers={"Authorization": "Bearer test-bearer"}) as response,
     ):
         lines = response.aiter_lines().__aiter__()
         first = (await _read_view(lines)).providers[0].display_windows[0]

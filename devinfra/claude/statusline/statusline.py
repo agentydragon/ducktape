@@ -2,12 +2,10 @@
 
 Receives JSON on stdin, outputs formatted status to stdout.
 Displays session info, model, cwd, cost, context window usage, and subscription
-quota utilization. Quota data comes from `aiquota`'s shared cache (read +
-populated via `QuotaService`), selecting the provider matching the running
+quota utilization. Read the dashboard daemon's quota snapshot, selecting the provider matching the running
 session (Claude or Codex).
 """
 
-import asyncio
 import os
 import socket
 import sys
@@ -19,8 +17,7 @@ from urllib.parse import urlparse
 from rich.console import Console
 from rich.text import Text
 
-from aiquota.cache import QuotaService
-from aiquota.config import DEFAULT_CONFIG_PATH, load as load_config
+from aiquota.cache import QuotaCache
 from aiquota.models import ExtraSpend, FetchSuccess, ProviderQuota, QuotaWindow
 from aiquota.render.format import format_window_label
 from devinfra.claude.claude_api.credentials import read_credentials
@@ -243,18 +240,14 @@ def main() -> None:
 
     quota_route = _detect_quota_route(base_url=os.environ.get("ANTHROPIC_BASE_URL", ""))
 
-    # Quota comes from aiquota's shared cache (read + populated by fetch_all).
     # Do not fetch or display any provider's quota when attribution is unknown.
     quota: ProviderQuota | None = None
     quota_error: str | None = None
     if quota_route.provider is not None:
-        try:
-            config = load_config(DEFAULT_CONFIG_PATH)
-        except Exception:
-            quota_error = "aiquota config error"
+        quotas = QuotaCache().read()
+        if quotas is None:
+            quota_error = "quota unavailable"
         else:
-            service = QuotaService(config=config)
-            quotas = asyncio.run(service.fetch_all())
             quota = next((pq for pq in quotas.providers if pq.provider == quota_route.provider), None)
 
     home_env = os.environ.get("HOME")

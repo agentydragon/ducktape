@@ -17,15 +17,15 @@ Browser -> https://plaid-mcp.allegedly.works/link
 Plaid -> https://plaid-mcp.allegedly.works/webhooks/plaid
   Gateway -> plaid-mcp webhook receiver (:8080) -> authenticated sync queue
 
-GNOME panel app -> https://plaid-spend.allegedly.works/api/v2/view and `/api/v2/events`
-  Gateway -> separate plaid-spend Deployment -> Plaid CNPG database
+GNOME panel -> https://dashboard.allegedly.works/api/spend/v2/view and /api/spend/v2/events
+  Gateway -> dashboard Deployment -> Plaid CNPG database
     - validates Authentik public OIDC access tokens from the desktop PKCE client
     - computes one shared view from the `plaid-spend-policy` Secret copied into `plaid-mcp`
     - LISTEN/NOTIFY invalidates views after synced source rows commit
 
-Browser -> https://plaid-spend.allegedly.works/
-  Gateway -> same plaid-spend Deployment -> Authentik confidential OIDC login
-    - serves the same cards and notification-backed updates as the GNOME panel app
+Browser -> https://dashboard.allegedly.works/spending
+  Gateway -> dashboard Deployment -> Authentik confidential OIDC login
+    - serves AI quotas and the same notification-backed spend updates as the GNOME panel
 ```
 
 The synced database is available to agents as read-only PostgreSQL (`psql` through the Agentplane
@@ -48,9 +48,9 @@ egress proxy, or in-cluster for Haku); it is not exposed over MCP.
   `tf/gitops/sso-providers`; a get-only SecretStore and ExternalSecret copy it
   here for the web Deployment. Only the OIDC reader ServiceAccount can read that
   source Secret. The sync CronJob receives none of the OIDC values.
-- `plaid-spend-web-oidc-config` is minted in `authentik` by `tf/gitops/sso-providers`
+- `dashboard-web-oidc-config` is minted in `authentik` by `tf/gitops/sso-providers`
   and copied through a get-only SecretStore into the `plaid-mcp` namespace. The web
-  process uses the confidential `plaid-spend-web` OIDC client and a signed session
+  process uses the confidential `dashboard-web` OIDC client and a signed session
   cookie; desktop API authentication remains on the separate public client.
 - The private finance-agent repository's `config/plaid-spend/spend-policy.yaml` is reconciled
   as a Secret in the isolated `finance-spend-config` namespace. Finance Flux can only create
@@ -60,9 +60,9 @@ egress proxy, or in-cluster for Haku); it is not exposed over MCP.
   Reloader restarts the service after policy changes. Each device receives the same
   server-computed view.
   The desktop uses the public
-  `plaid-spend-desktop` provider with PKCE and a strict loopback callback.
+  `dashboard-desktop` provider with PKCE and a strict loopback callback.
 - `coinbase-api-credentials` is copied from the existing view-only SOPS source after a source-side exact-name grant.
-  Its `api_key` and `api_secret` properties are the only fields copied into `plaid-mcp`, where only the plaid-spend
+  Its `api_key` and `api_secret` properties are the only fields copied into `plaid-mcp`, where the dashboard
   container receives them as optional environment variables.
 - Plaid access tokens are stored one Secret per linked Item and are not written to Postgres.
 - `plaid_api_events` is append-only and stores redacted Plaid request/response metadata.
@@ -106,7 +106,11 @@ Expected external behavior:
 
 - `plaid-mcp.allegedly.works` redirects unauthenticated browser requests to the app's Authentik OIDC login.
 - The UI and its `/api/*` endpoints require a valid signed app session; only `/healthz` and OIDC endpoints are public.
-- `plaid-spend.allegedly.works/` redirects to Authentik when the browser has no valid session. Its
-  view and event routes use that session; `/api/v2/view` and `/api/v2/events` independently require
-  a valid desktop Bearer token.
+- `dashboard.allegedly.works/spending` redirects to Authentik when the browser has no valid session.
+  `/api/spend/v2/view` and `/api/spend/v2/events` accept the web session, desktop access token,
+  or a separately scoped `dashboard-spend-read` bearer presented by Agentplane egress.
+  No sandbox preset includes the spending bearer.
+- `kubectl -n plaid-mcp rollout status deployment/dashboard` checks the Deployment.
+  `/readyz/quota` and `/readyz/spend` report the quota and Plaid backends independently.
+  After switching URLs, sign in again in the browser and on the desktop.
 - The Plaid database has no public MCP endpoint; SQL access stays on the egress-proxy `psql` and in-cluster paths.

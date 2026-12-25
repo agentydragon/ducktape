@@ -62,13 +62,24 @@ export class DBusGetter {
   }
 }
 
-// Each extension packages its own versioned interface in dbus/daemon.xml.
-// The bus name and object path stay stable across interface versions.
-const [daemonInterface] = Gio.DBusNodeInfo.new_for_xml(loadInterfaceXml("daemon.xml")).interfaces;
-
 export class ViewDaemon {
-  constructor({ name, timeoutMs, onView, onProperties, onOwnerChanged, onConnectError, onReadError }) {
+  constructor({
+    name,
+    path,
+    interfaceFile,
+    busAddress,
+    timeoutMs,
+    onView,
+    onProperties,
+    onOwnerChanged,
+    onConnectError,
+    onReadError,
+  }) {
     this.name = name;
+    this._path = path;
+    this._interface = Gio.DBusNodeInfo.new_for_xml(loadInterfaceXml(interfaceFile)).interfaces[0];
+    this._busAddress = busAddress;
+    this._connection = null;
     // The indicator decides when an incoming view is valid enough to supersede a pending read.
     this.viewGetter = new DBusGetter("GetView", timeoutMs);
     this._onView = onView;
@@ -82,15 +93,47 @@ export class ViewDaemon {
     this._handlers = [];
   }
 
-  connect(connection = null) {
+  connect() {
     if (this.proxy || this._connecting || this.cancellable.is_cancelled()) return;
+    if (!this._busAddress) {
+      this._connectProxy(null);
+      return;
+    }
+    this._connecting = true;
+    Gio.DBusConnection.new_for_address(
+      this._busAddress,
+      Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+      null,
+      this.cancellable,
+      (_source, result) => {
+        this._connecting = false;
+        try {
+          const connection = Gio.DBusConnection.new_for_address_finish(result);
+          connection.set_exit_on_close(false);
+          if (this.cancellable.is_cancelled()) {
+            connection.close(null, null);
+            return;
+          }
+          this._connection = connection;
+          connection.connect("closed", () => {
+            if (!this.cancellable.is_cancelled()) this._onConnectError(new Error("Host session bus disconnected"));
+          });
+          this._connectProxy(connection);
+        } catch (error) {
+          if (!this.cancellable.is_cancelled()) this._onConnectError(error);
+        }
+      }
+    );
+  }
+
+  _connectProxy(connection) {
     this._connecting = true;
     const args = [
       Gio.DBusProxyFlags.NONE,
-      daemonInterface,
+      this._interface,
       this.name,
-      "/" + this.name.replaceAll(".", "/"),
-      daemonInterface.name,
+      this._path,
+      this._interface.name,
       this.cancellable,
       (_source, result) => {
         this._connecting = false;
@@ -149,5 +192,7 @@ export class ViewDaemon {
     for (const id of this._handlers) this.proxy.disconnect(id);
     this._handlers = [];
     this.proxy = null;
+    this._connection?.close(null, null);
+    this._connection = null;
   }
 }

@@ -1,4 +1,4 @@
-"""Bearer-authenticated HTTP API for the aiquota provider adapters.
+"""Quota HTTP routes and background collection for the provider adapters.
 
 Provider responses are cached in process memory; the optional ClickHouse sink
 appends each snapshot to analytics storage. With `cli_proxy_api.url` set (the
@@ -12,25 +12,19 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import hmac
 import json
 import logging
-import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from typing import Annotated, Protocol, cast
+from typing import Protocol
 
 import anyio
 import httpx
-from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
-from starlette.middleware.sessions import SessionMiddleware
 
 from aiquota.cache import _instantiate_accounts, poll_quotas
 from aiquota.config import Config
@@ -44,11 +38,9 @@ from aiquota.models import (
 )
 from aiquota.providers.base import SupportsHistory
 from aiquota.render.view_model import AllQuotasView, to_view
-from util.vite_bundle_files import ViteBundleFiles
 
 _CACHE_CONTROL = {"Cache-Control": "no-store"}
 _MAX_CAPTURE_BYTES = 1024 * 1024
-_bearer = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 
 _VIEW_UPDATE_SECONDS = 1
@@ -437,7 +429,7 @@ class QuotaAPIService:
         """Read every enabled provider's history endpoints once.
 
         Deliberately outside the quota cache and its lock: history collection
-        runs on its own schedule and must not make a `/v1/quotas` caller wait.
+        runs on its own schedule and must not make a `/api/quota/v1/quotas` caller wait.
         """
 
         factory = _CapturingClientFactory()
@@ -469,63 +461,22 @@ class QuotaAPIService:
         return snapshot is not None and datetime.now(UTC) - snapshot.quotas.fetched_at < self._cache_ttl
 
 
-def _require_api_auth(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)], request: Request
-) -> None:
-    expected = cast(str, request.app.state.bearer_token)
-    if (
-        credentials is not None
-        and credentials.scheme.lower() == "bearer"
-        and hmac.compare_digest(credentials.credentials, expected)
-    ):
-        return
-    oauth_username = request.app.state.oauth_username
-    if isinstance(oauth_username, str) and request.scope.get("session", {}).get("aiquota_user") == oauth_username:
-        return
-    raise HTTPException(status_code=401, detail="unauthorized", headers={"WWW-Authenticate": "Bearer"})
-
-
-@dataclass(frozen=True)
-class BrowserOAuth:
-    issuer: str
-    client_id: str
-    client_secret: str
-    session_secret: str
-    public_base_url: str
-    username: str
-
-    @property
-    def metadata_url(self) -> str:
-        return f"{self.issuer.rstrip('/')}/.well-known/openid-configuration"
-
-    @property
-    def callback_url(self) -> str:
-        return f"{self.public_base_url.rstrip('/')}/auth/callback"
-
-
-def create_app(
+def create_router(
+    authorize: Callable[[Request], Awaitable[None]],
     *,
-    bearer_token: str,
-    fetcher: SnapshotFetcher,
+    feed: SnapshotFeed,
     collector: BackgroundCollector | None = None,
     history_collector: HistoryCollector | None = None,
     metrics: CollectorMetrics | None = None,
     refresh_on_read: bool = True,
-    frontend_dir: Path | None = None,
-    browser_oauth: BrowserOAuth | None = None,
-    prepare_storage: Callable[[], Awaitable[None]] | None = None,
-) -> FastAPI:
+) -> APIRouter:
     app_metrics = metrics or (collector.metrics if collector else CollectorMetrics())
-    feed = fetcher if isinstance(fetcher, SnapshotFeed) else SnapshotFeed(fetcher)
     poll_interval = collector.interval if collector is not None else None
     if collector is not None:
         collector.bind_fetcher(feed)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        # A failure ends the process, so the Pod restarts until the schema applies.
-        if prepare_storage is not None:
-            await prepare_storage()
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(feed.run_time_transitions, name="aiquota-view-transitions")
             if collector is not None:
@@ -537,10 +488,7 @@ def create_app(
             finally:
                 tasks.cancel_scope.cancel()
 
-    app = FastAPI(title="aiquota API", version="1", lifespan=lifespan)
-    app.state.bearer_token = bearer_token
-    app.state.snapshot_feed = feed
-    app.state.oauth_username = browser_oauth.username if browser_oauth else None
+    router = APIRouter(lifespan=lifespan)
 
     async def read_snapshot() -> QuotaSnapshot:
         if refresh_on_read:
@@ -550,11 +498,7 @@ def create_app(
             raise HTTPException(status_code=503, detail="waiting for the first quota poll", headers=_CACHE_CONTROL)
         return snapshot
 
-    @app.get("/healthz")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
-
-    @app.get("/readyz")
+    @router.get("/readyz/quota", include_in_schema=False)
     async def readyz() -> JSONResponse:
         if not all(runner is None or runner.is_running for runner in (collector, history_collector)):
             return JSONResponse({"status": "unavailable"}, status_code=503)
@@ -564,17 +508,17 @@ def create_app(
             return JSONResponse({"status": "ready"})
         return JSONResponse({"status": "collecting"}, status_code=503)
 
-    @app.get("/metrics")
+    @router.get("/metrics", include_in_schema=False)
     async def prometheus_metrics() -> PlainTextResponse:
         return PlainTextResponse(generate_latest(app_metrics.registry).decode(), media_type=CONTENT_TYPE_LATEST)
 
-    @app.get("/v1/quotas", dependencies=[Depends(_require_api_auth)])
+    @router.get("/api/quota/v1/quotas", dependencies=[Depends(authorize)])
     async def quotas(response: Response) -> AllQuotasView:
         snapshot = await read_snapshot()
         response.headers.update(_CACHE_CONTROL)
         return to_view(snapshot.quotas, poll_interval=poll_interval)
 
-    @app.get("/v1/events", dependencies=[Depends(_require_api_auth)])
+    @router.get("/api/quota/v1/events", dependencies=[Depends(authorize)])
     async def events(request: Request) -> StreamingResponse:
         await read_snapshot()
 
@@ -604,13 +548,13 @@ def create_app(
             event_stream(), media_type="text/event-stream", headers={**_CACHE_CONTROL, "X-Accel-Buffering": "no"}
         )
 
-    @app.get("/v1/providers/{provider}/raw", dependencies=[Depends(_require_api_auth)])
+    @router.get("/api/quota/v1/providers/{provider}/raw", dependencies=[Depends(authorize)])
     async def provider_raw(provider: str, account_id: str | None = None) -> JSONResponse:
         snapshot = await read_snapshot()
         selected = select_account(provider, account_id, snapshot)
         return raw_response(provider, account_capture_key(provider, selected), snapshot)
 
-    @app.get("/v1/providers/{provider}/prepaid-balance/raw", dependencies=[Depends(_require_api_auth)])
+    @router.get("/api/quota/v1/providers/{provider}/prepaid-balance/raw", dependencies=[Depends(authorize)])
     async def provider_prepaid_balance_raw(provider: str, account_id: str | None = None) -> JSONResponse:
         snapshot = await read_snapshot()
         if provider not in {quota.provider for quota in snapshot.quotas.providers}:
@@ -643,58 +587,4 @@ def create_app(
             headers=_CACHE_CONTROL,
         )
 
-    if browser_oauth is not None:
-        oauth = OAuth()
-        oauth.register(
-            name="authentik",
-            client_id=browser_oauth.client_id,
-            client_secret=browser_oauth.client_secret,
-            server_metadata_url=browser_oauth.metadata_url,
-            client_kwargs={"scope": "openid email profile"},
-        )
-
-        @app.get("/auth/login")
-        async def oauth_login(request: Request) -> RedirectResponse:
-            client = oauth.create_client("authentik")
-            return cast(
-                RedirectResponse,
-                await client.authorize_redirect(request, browser_oauth.callback_url, nonce=secrets.token_urlsafe(32)),
-            )
-
-        @app.get("/auth/callback")
-        async def oauth_callback(request: Request) -> RedirectResponse:
-            client = oauth.create_client("authentik")
-            try:
-                token = await client.authorize_access_token(request)
-            except OAuthError as error:
-                logger.info("aiquota OAuth callback failed: %s", error.error)
-                raise HTTPException(status_code=401, detail="OAuth login failed") from error
-            userinfo = token.get("userinfo") or {}
-            if (
-                userinfo.get("iss") != browser_oauth.issuer
-                or userinfo.get("preferred_username") != browser_oauth.username
-            ):
-                raise HTTPException(status_code=403, detail="OAuth identity is not authorized")
-            request.session["aiquota_user"] = browser_oauth.username
-            return RedirectResponse(url="/", status_code=303)
-
-        @app.get("/", response_model=None)
-        async def frontend_entry(request: Request) -> RedirectResponse | object:
-            if request.session.get("aiquota_user") != browser_oauth.username:
-                return RedirectResponse(url="/auth/login", status_code=303)
-            if frontend_dir is None:
-                return {"status": "frontend unavailable"}
-            return FileResponse(frontend_dir / "index.html", headers=_CACHE_CONTROL)
-
-        app.add_middleware(
-            SessionMiddleware,
-            secret_key=browser_oauth.session_secret,
-            https_only=browser_oauth.public_base_url.startswith("https://"),
-            same_site="lax",
-            max_age=3600,
-        )
-
-    if frontend_dir is not None:
-        app.mount("/", ViteBundleFiles(directory=frontend_dir, html=True), name="frontend")
-
-    return app
+    return router

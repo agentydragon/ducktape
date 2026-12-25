@@ -1614,6 +1614,7 @@ def generate_manifests(root: Path) -> None:
         external_secrets_operator_kustomization,
         authentik_kustomization,
         seaweedfs_operator_kustomization,
+        monitoring_crds_kustomization,
     )
     tana_mcp_artifact = artifact("tana-mcp", tana_mcp.OUTPUT_DIR)
     tana_mcp.tana_mcp(
@@ -1966,22 +1967,13 @@ def generate_manifests(root: Path) -> None:
     flux.flux_kustomization(
         flux_chart,
         aiquota.NAME,
-        write_directory(
-            root,
-            aiquota_artifact,
-            aiquota.chart,
-            siblings=[f"{aiquota.BEARER_SECRET_NAME}.sops.yaml"],
-            components=["./image-pins"],
-            config_map_generator=[aiquota.CONFIG_CONFIG_MAP],
-        ),
-        description="aiquota API with Claude and Codex quota through the CLIProxyAPI integration.",
+        write_directory(root, aiquota_artifact, aiquota.chart, siblings=[f"{aiquota.BEARER_SECRET_NAME}.sops.yaml"]),
+        description="AIQuota API bearer for the dashboard and its machine consumers.",
         timeout="5m",
         depends_on=flux.flux_kustomization_depends_on_many(
             # Materializes the narrow mirrored copies of the API bearer for its
             # consumers; the source Secret stays SOPS-managed here.
-            external_secrets_operator_kustomization,
-            # Kyverno's failurePolicy: Fail webhooks admit the Deployment and HTTPRoute.
-            kyverno_kustomization,
+            external_secrets_operator_kustomization
         ),
     )
     grocy_sf_user_perms_artifact = artifact(

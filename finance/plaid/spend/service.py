@@ -142,8 +142,7 @@ class SpendService:
         async with contextlib.AsyncExitStack() as resources:
             read_engine, read_sessions = async_session_factory(self._database_url, pool_size=1, max_overflow=7)
             resources.push_async_callback(read_engine.dispose)
-            async with read_engine.connect() as connection:
-                await connection.execute(text("SELECT 1"))
+            # Open read connections lazily. The listener retries independently of app startup.
             self._read_sessions = read_sessions
             try:
                 async with anyio.create_task_group() as task_group:

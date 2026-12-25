@@ -633,10 +633,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: cli-proxy-api
+              kubernetes.io/metadata.name: plaid-mcp
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: aiquota
+              app.kubernetes.io/name: dashboard
       ports:
         - port: 8123
           protocol: TCP

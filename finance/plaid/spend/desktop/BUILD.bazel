@@ -1,42 +1,10 @@
 # gazelle:ignore
-load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
-
-py_library(
-    name = "credentials",
-    srcs = ["credentials.py"],
-)
-
-py_library(
-    name = "oauth",
-    srcs = ["oauth.py"],
-    deps = [
-        ":credentials",
-        "@pypi//aiohttp",
-        "@pypi//authlib",
-        "@pypi//httpx",
-        "@pypi//httpx2",
-    ],
-)
-
-py_test(
-    name = "test_oauth",
-    srcs = ["test_oauth.py"],
-    deps = [
-        ":oauth",
-        "//:conftest",
-        "@pypi//aiohttp",
-        "@pypi//authlib",
-        "@pypi//httpx",
-        "@pypi//httpx2",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "cache",
     srcs = ["cache.py"],
+    visibility = ["//dashboard/desktop:__pkg__"],
     deps = [
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",
@@ -45,30 +13,18 @@ py_library(
 )
 
 py_library(
-    name = "daemon",
-    srcs = ["daemon.py"],
-    deps = [
-        ":cache",
-        ":credentials",
-        ":oauth",
-        "//finance/plaid/spend:pace_history_models",
-        "//util:network_monitor",
-        "@pypi//dbus_fast",
-        "@pypi//httpx",
-        "@pypi//httpx_sse",
-    ],
-)
-
-py_library(
     name = "cli",
     srcs = ["cli.py"],
+    visibility = ["//dashboard/desktop:__pkg__"],
     deps = [
         ":cache",
+        "//dashboard/desktop:bus",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",
         "@pypi//babel",
         "@pypi//dbus_fast",
+        "@pypi//httpx",
         "@pypi//sparklines",
     ],
 )
@@ -91,92 +47,8 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_daemon",
-    srcs = ["test_daemon.py"],
-    data = ["//finance/plaid/spend/gnome:plaid_spend_extension"],
-    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //finance/plaid/spend/gnome:plaid_spend_extension)"},
-    deps = [
-        ":credentials",
-        ":daemon",
-        ":oauth",
-        "//:conftest",
-        "//finance/plaid/spend/testing:dashboard",
-        "//gnome/testing:view_daemon",
-        "@pypi//dbus_fast",
-        "@pypi//httpx",
-        "@pypi//httpx_sse",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//respx",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_binary(
-    name = "daemon_bin",
-    main_module = "finance.plaid.spend.desktop.daemon",
-    visibility = ["//finance/plaid/spend/gnome:__pkg__"],
-    deps = [":daemon"],
-)
-
-py_binary(
-    name = "plaid_spend_cli",
-    main_module = "finance.plaid.spend.desktop.cli",
-    visibility = ["//visibility:public"],
-    deps = [":cli"],
-)
-
 py_library(
     name = "package_init",
     srcs = ["__init__.py"],
-)
-
-py_package(
-    name = "plaid_spend_desktop_pkg",
-    packages = [
-        "finance",
-        "finance.plaid",
-        "finance.plaid.spend",
-        "finance.plaid.spend.desktop",
-    ],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":cli",
-        ":credentials",
-        ":daemon",
-        ":oauth",
-        ":package_init",
-        "//finance/plaid/spend:allowance",
-        "//finance/plaid/spend:models",
-        "//finance/plaid/spend:pace_history_models",
-    ],
-)
-
-py_wheel(
-    name = "plaid_spend_desktop_wheel",
-    distribution = "plaid-spend-desktop",
-    entry_points = {
-        "console_scripts": [
-            "plaid-spend = finance.plaid.spend.desktop.cli:main",
-            "plaid-spend-daemon = finance.plaid.spend.desktop.daemon:main",
-        ],
-    },
-    python_requires = ">=3.14",
-    requires = [
-        "aiohttp>=3.13.5",
-        "Babel>=2.15.0",
-        "ducktape-network-monitor",
-        "dbus-fast>=4.0.0",
-        "httpx>=0.27.0",
-        "httpx-sse>=0.4.3",
-        "httpx2>=2.13.0",
-        "Authlib>=1.8.0",
-        "platformdirs>=3.0",
-        "pydantic>=2.0",
-        "sparklines>=1.0.0",
-    ],
-    version = "0.1.0",
-    visibility = ["//visibility:public"],
-    deps = [":plaid_spend_desktop_pkg"],
+    visibility = ["//dashboard/desktop:__pkg__"],
 )

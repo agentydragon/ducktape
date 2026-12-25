@@ -142,6 +142,17 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - dashboard-web-oidc-config
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - gitlab-oidc
     resources:
       - secrets
@@ -908,6 +919,104 @@ spec:
         order  = 0
       }
 
+      # The native OAuth client uses PKCE and a strict loopback callback. The
+      # confidential browser client has its own issuer and callback.
+
+      resource "authentik_application" "dashboard_desktop" {
+        name              = "Dashboard Desktop"
+        slug              = "dashboard-desktop"
+        protocol_provider = authentik_provider_oauth2.providers["dashboard_desktop"].id
+        meta_description  = "Native GNOME client for AI quotas and card spending"
+        meta_launch_url   = "https://dashboard.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "dashboard_desktop_access" {
+        target = authentik_application.dashboard_desktop.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # The web UI is a confidential server-side client. The browser keeps only the
+      # short-lived signed session cookie; the OIDC tokens and client secret stay here.
+      resource "random_password" "dashboard_web_session_secret" {
+        length  = 64
+        special = false
+      }
+
+      resource "authentik_application" "dashboard_web" {
+        name              = "Dashboard"
+        slug              = "dashboard-web"
+        protocol_provider = authentik_provider_oauth2.providers["dashboard_web"].id
+        meta_description  = "AI quotas and card spending"
+        meta_launch_url   = "https://dashboard.allegedly.works/"
+        open_in_new_tab   = true
+      }
+
+      resource "authentik_policy_binding" "dashboard_web_access" {
+        target = authentik_application.dashboard_web.uuid
+        user   = tonumber(authentik_user.agentydragon.id)
+        order  = 0
+      }
+
+      # ESO grants plaid-mcp access to this one Secret only, then mirrors it into the
+      # service namespace for the web process.
+      resource "kubernetes_secret" "dashboard_web_oidc" {
+        metadata {
+          name      = "dashboard-web-oidc-config"
+          namespace = "authentik"
+          annotations = {
+            description = "OIDC client and session signing keys for dashboard web login"
+          }
+        }
+
+        data = {
+          client_id      = authentik_provider_oauth2.providers["dashboard_web"].client_id
+          client_secret  = authentik_provider_oauth2.providers["dashboard_web"].client_secret
+          session_secret = random_password.dashboard_web_session_secret.result
+        }
+      }
+
+      moved {
+        from = authentik_application.plaid_spend_desktop
+        to   = authentik_application.dashboard_desktop
+      }
+
+      moved {
+        from = authentik_policy_binding.plaid_spend_desktop_access
+        to   = authentik_policy_binding.dashboard_desktop_access
+      }
+
+      moved {
+        from = random_password.plaid_spend_web_session_secret
+        to   = random_password.dashboard_web_session_secret
+      }
+
+      moved {
+        from = authentik_application.plaid_spend_web
+        to   = authentik_application.dashboard_web
+      }
+
+      moved {
+        from = authentik_policy_binding.plaid_spend_web_access
+        to   = authentik_policy_binding.dashboard_web_access
+      }
+
+      moved {
+        from = kubernetes_secret.plaid_spend_web_oidc
+        to   = kubernetes_secret.dashboard_web_oidc
+      }
+
+      moved {
+        from = authentik_provider_oauth2.providers["plaid_spend_desktop"]
+        to   = authentik_provider_oauth2.providers["dashboard_desktop"]
+      }
+
+      moved {
+        from = authentik_provider_oauth2.providers["plaid_spend_web"]
+        to   = authentik_provider_oauth2.providers["dashboard_web"]
+      }
+
       # GitLab's OIDC subject uses Authentik's stable user UID; the GitLab module
       # reads the same UID from the reflected identity Secret before linking it.
 
@@ -1121,64 +1230,6 @@ spec:
           client_id      = authentik_provider_oauth2.providers["plaid_link"].client_id
           client_secret  = authentik_provider_oauth2.providers["plaid_link"].client_secret
           session_secret = random_password.plaid_link_session_secret.result
-        }
-      }
-
-      # Plaid Spend uses a public native OAuth client for GNOME. The server computes
-      # one shared view from the SOPS-managed cluster card configuration.
-
-      resource "authentik_application" "plaid_spend_desktop" {
-        name              = "Plaid Spend Desktop"
-        slug              = "plaid-spend-desktop"
-        protocol_provider = authentik_provider_oauth2.providers["plaid_spend_desktop"].id
-        meta_description  = "Native GNOME indicator for the shared Plaid card spend view"
-        meta_launch_url   = "https://plaid-spend.allegedly.works/"
-        open_in_new_tab   = true
-      }
-
-      resource "authentik_policy_binding" "plaid_spend_desktop_access" {
-        target = authentik_application.plaid_spend_desktop.uuid
-        user   = tonumber(authentik_user.agentydragon.id)
-        order  = 0
-      }
-
-      # The web UI is a confidential server-side client. The browser keeps only the
-      # short-lived signed session cookie; the OIDC tokens and client secret stay here.
-      resource "random_password" "plaid_spend_web_session_secret" {
-        length  = 64
-        special = false
-      }
-
-      resource "authentik_application" "plaid_spend_web" {
-        name              = "Plaid Spend"
-        slug              = "plaid-spend-web"
-        protocol_provider = authentik_provider_oauth2.providers["plaid_spend_web"].id
-        meta_description  = "Browser view of the shared Plaid card spend data"
-        meta_launch_url   = "https://plaid-spend.allegedly.works/"
-        open_in_new_tab   = true
-      }
-
-      resource "authentik_policy_binding" "plaid_spend_web_access" {
-        target = authentik_application.plaid_spend_web.uuid
-        user   = tonumber(authentik_user.agentydragon.id)
-        order  = 0
-      }
-
-      # ESO grants plaid-mcp access to this one Secret only, then mirrors it into the
-      # service namespace for the web process.
-      resource "kubernetes_secret" "plaid_spend_web_oidc" {
-        metadata {
-          name      = "plaid-spend-web-oidc-config"
-          namespace = "authentik"
-          annotations = {
-            description = "OIDC client and session signing keys for Plaid Spend web login"
-          }
-        }
-
-        data = {
-          client_id      = authentik_provider_oauth2.providers["plaid_spend_web"].client_id
-          client_secret  = authentik_provider_oauth2.providers["plaid_spend_web"].client_secret
-          session_secret = random_password.plaid_spend_web_session_secret.result
         }
       }
 
@@ -1477,6 +1528,24 @@ spec:
               "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
             ]
           }
+          dashboard_desktop = {
+            name                  = "dashboard-desktop-oauth2"
+            client_id             = "dashboard-desktop"
+            client_type           = "public"
+            grant_types           = ["authorization_code", "refresh_token"]
+            sub_mode              = "user_uuid"
+            access_token_validity = "minutes=15"
+            property_mappings     = local.oidc_property_mappings.profile_offline_access
+            callback_urls         = ["http://127.0.0.1:43821/callback"]
+          }
+          dashboard_web = {
+            name                  = "dashboard-web-oidc"
+            client_id             = "dashboard-web"
+            grant_types           = ["authorization_code"]
+            access_token_validity = "hours=24"
+            property_mappings     = local.oidc_property_mappings.profile_email
+            callback_urls         = ["https://dashboard.allegedly.works/auth/callback"]
+          }
           gitlab = {
             name          = "gitlab-oauth2"
             client_id     = "gitlab"
@@ -1520,24 +1589,6 @@ spec:
             access_token_validity = "hours=24"
             property_mappings     = local.oidc_property_mappings.profile_email
             callback_urls         = ["https://plaid-mcp.allegedly.works/auth/callback"]
-          }
-          plaid_spend_desktop = {
-            name                  = "plaid-spend-desktop-oauth2"
-            client_id             = "plaid-spend-desktop"
-            client_type           = "public"
-            grant_types           = ["authorization_code", "refresh_token"]
-            sub_mode              = "user_uuid"
-            access_token_validity = "minutes=15"
-            property_mappings     = local.oidc_property_mappings.profile_offline_access
-            callback_urls         = ["http://127.0.0.1:43821/callback"]
-          }
-          plaid_spend_web = {
-            name                  = "plaid-spend-web-oidc"
-            client_id             = "plaid-spend-web"
-            grant_types           = ["authorization_code"]
-            access_token_validity = "hours=24"
-            property_mappings     = local.oidc_property_mappings.profile_email
-            callback_urls         = ["https://plaid-spend.allegedly.works/auth/callback"]
           }
           platform_sessions = {
             name                  = "platform-sessions-oidc"

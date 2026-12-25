@@ -1,30 +1,30 @@
 # aiquota API
 
-`aiquota` can run as a small in-cluster API and an Authentik-gated browser
-dashboard in addition to the CLI and GNOME extension. Its Kubernetes manifests
-and Deployment are separate from CLIProxyAPI. The API's Claude and Codex adapters
-use the CLIProxyAPI integration; they do not mount or access CLIProxyAPI's OAuth PVC.
+[Dashboard](../dashboard/README.md) serves quota data alongside Plaid Spend. The quota
+collector uses CLIProxyAPI's management integration for Claude and Codex account usage.
+CLIProxyAPI owns credential refresh and its OAuth PVC.
 
 ## Endpoints
 
 ```text
 GET /healthz
-GET /readyz
+GET /readyz/quota
 GET /metrics
-GET /v1/quotas
-GET /v1/events
-GET /v1/providers/{provider}/raw
-GET /v1/providers/claude/prepaid-balance/raw
+GET /api/quota/v1/quotas
+GET /api/quota/v1/events
+GET /api/quota/v1/providers/{provider}/raw
+GET /api/quota/v1/providers/claude/prepaid-balance/raw
 ```
 
-`/healthz`, `/readyz`, and `/metrics` are public for Kubernetes and Alloy.
-Quota endpoints accept either a signed browser OAuth session or:
+`/healthz`, `/readyz/quota`, and `/metrics` are public probes.
+Quota routes accept the shared Dashboard browser session, a `dashboard-desktop` OIDC
+access token, or the machine credential below.
 
 ```http
 Authorization: Bearer <AIQUOTA_API_BEARER_TOKEN>
 ```
 
-`/v1/quotas` returns the shared view model (`aiquota/render/view_model.py`): each
+`/api/quota/v1/quotas` returns the shared view model (`aiquota/render/view_model.py`): each
 provider's selected display snapshot, its provenance and the latest fetch status, plus the derived policy bits every surface renders —
 `currently_over_plan`, `extra_status`, `monthly_extra_spend`, the peak-burn schedule, and per-window presentation (pace, forecast, tint and meter position). Serving those rather
 than letting each client re-derive them is what keeps the CLI, GNOME popup, browser
@@ -37,8 +37,8 @@ OAuth refresh responses, cookies, or credentials.
 The Claude prepaid endpoint has a separate raw route and capture slot so it does
 not replace the normal Claude usage response.
 
-`/v1/events` uses the same browser-session or bearer authentication and sends
-Server-Sent Events. It first emits `event: view` with the complete `/v1/quotas`
+`/api/quota/v1/events` uses the same browser-session or bearer authentication and sends
+Server-Sent Events. It first emits `event: view` with the complete `/api/quota/v1/quotas`
 view JSON, then emits the latest view after each newly published quota snapshot.
 Updates coalesce to the newest snapshot for slow clients; reconnecting starts with
 the current view instead of replaying history. While connected, each stream also sends
@@ -48,30 +48,20 @@ time-derived peak-burn status changes between provider polls.
 
 ## Browser dashboard and OAuth API
 
-`https://aiquota.allegedly.works/` is a React dashboard rendering the same state as the
-CLI and the GNOME popup. Browser and GNOME meters pair usage fill with a tick for elapsed
-window time; CLI rows show usage and the same reset countdown and forecast, plus banked
-resets, extra spend, and peak-burn hours. Its wire types are generated from this API's
-OpenAPI schema (`//aiquota/frontend:schema`). aiquota owns an
-Authentik OAuth authorization-code flow: `/auth/login` redirects to the
-`aiquota` OIDC provider, `/auth/callback` verifies the returned token, and a
-signed, HTTP-only app session gates both the frontend entry point and the
-existing `/v1/*` API. That API also continues to accept its existing bearer
-credential for unattended clients. Authentik's application policy and
-aiquota's expected `preferred_username` both restrict browser access to
-`agentydragon`.
-
-Do not put the bearer token in browser code or an OAuth session.
+The [quota dashboard](https://dashboard.allegedly.works/quotas) renders the same state as
+CLI and GNOME. Browser and GNOME meters pair usage fill with a tick for elapsed window
+time. CLI rows show usage and the same reset countdown and forecast, plus banked resets,
+extra spend, and peak-burn hours. The browser types come from the quota route models
+(`//aiquota/frontend:schema`). [Dashboard server authentication](../dashboard/server/README.md)
+covers the shared browser login and desktop client.
 
 ## Local clients
 
-The CLI and desktop daemon use the same API through
-`~/.config/aiquota/config.toml`. Home Manager materializes that file with the
-bearer token and configures it for `https://aiquota.allegedly.works`; the token
-is not kept in the source tree. GNOME receives the daemon's live view over the
-session D-Bus. The daemon starts only when `ducktape.aiquota.remoteApi.enable`
-is set. Local clients require this configuration file; without it they fail
-instead of enabling the local provider defaults.
+The [dashboard desktop service](../dashboard/README.md) handles login and
+streams the quota view over the session bus. Use `dashboard quota` or
+`aiquota` for a summary, `--details` for full errors and pace, `--json`
+for the normalized view, and `tmux` for a status segment. An explicit
+`--config PATH` selects standalone provider or remote API configuration.
 
 Remote results use the normal local `~/.cache/aiquota/quotas.json` cache. The
 CLI can use the last cached snapshot while offline, and the desktop daemon
@@ -80,7 +70,7 @@ disconnected. The browser and GNOME popup display stream connection status inste
 of routine server snapshot-age counters. Provider errors and stale-data warnings remain
 visible even when the stream is live.
 
-The desktop D-Bus interface exposes `Status`, `Error`, `LastAttemptAt`, and
+The desktop D-Bus interface exposes `Status`, `LastError`, `LastAttemptAt`, and
 `NextRetryAt`. The two timestamps are Unix epoch seconds; `0` means unset.
 `LastAttemptAt` is recorded before each desktop stream connection attempt, and
 `NextRetryAt` is set only while the daemon waits through retry backoff. The GNOME
@@ -105,7 +95,7 @@ refresh_on_read = false
 The quota collector starts immediately and waits `poll_interval_seconds` after
 each collection (default 300 seconds). It runs with or without ClickHouse and
 whether or not clients are connected. With ClickHouse configured, the collector
-persists its snapshots and readiness waits for the first successful write.
+persists its snapshots, and `/readyz/quota` reports ready after the first successful write.
 
 By default, `refresh_on_read` is true. Authenticated quota and raw GETs or a new
 event stream can refresh an in-memory snapshot once it reaches
@@ -276,7 +266,7 @@ Fable resets are distinct from full resets. Paused and scheduled grants stay
 labelled; a held count does not imply every grant is redeemable right now. An
 absent, ineligible or malformed inventory means unknown, not
 zero. If Anthropic rejects the optional query, the scrape retries ordinary usage.
-Raw responses, including the inventory, remain in `/v1/providers/claude/raw`
+Raw responses, including the inventory, remain in `/api/quota/v1/providers/claude/raw`
 and `aiquota.raw_http_observations`. AIQuota never redeems resets.
 
 Claude's OAuth provider also reports a prepaid monetary balance through its
@@ -288,7 +278,7 @@ or tranche totals. This balance is displayed as money, separately from Codex pai
 credits. Profile and balance lookups are supplemental: if either fails while the
 usage request succeeds, quota data stays successful and the Claude prepaid row
 shows `unavailable`. The prepaid response is retained under its own raw-capture
-key and is available at `/v1/providers/claude/prepaid-balance/raw`.
+key and is available at `/api/quota/v1/providers/claude/prepaid-balance/raw`.
 
 OpenAI Platform credit grants are a separate API billing pool from Codex paid
 credits. The CLI, browser board, and GNOME popup show the available API credit
@@ -346,13 +336,12 @@ stopped appearing on 2026-09-17.
 ### Schema
 
 `schema.sql` defines every table, materialized view, and column aiquota owns
-inside the (admin-bootstrapped) `aiquota` database. The API server applies it
-over ClickHouse's HTTP interface, one statement per request, before it starts
-collecting (`ClickHouseSnapshotSink.apply_schema`); a failure ends the process,
-so the Pod restarts until the schema applies. A schema change therefore ships
-in the same PR as the code that needs it, with no Job or version number to
-bump. `CREATE` and column additions use `IF NOT EXISTS`; materialized view
-queries are replaced with the same definition on each start.
+inside the admin-bootstrapped `aiquota` database. The collector applies it over ClickHouse's
+HTTP interface one statement at a time before its first write. Failed schema requests
+retry with subsequent collection attempts. The quota HTTP routes use the in-memory feed,
+which receives snapshots before the ClickHouse write. `CREATE` and column additions use
+`IF NOT EXISTS`; materialized view queries are replaced with the same definition on each
+start.
 
 ## Credential ownership
 
@@ -385,7 +374,7 @@ not attributed retroactively. Percentages from separate accounts are not added.
 If a raw endpoint has multiple matching accounts, pass `?account_id=...`.
 
 The server config can provide an owner-chosen label and tier for an account.
-Copy the exact account ID from the authenticated `/v1/quotas` response. A
+Copy the exact account ID from the authenticated `/api/quota/v1/quotas` response. A
 configured tier is a user annotation, distinct from `plan_type`, the category
 reported by the provider; the latter may not identify an exact subscription.
 For example:

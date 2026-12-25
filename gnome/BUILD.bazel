@@ -1,10 +1,5 @@
 load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
 
-exports_files(
-    ["devkit.sh"],
-    visibility = ["//visibility:public"],
-)
-
 pkg_files(
     name = "dbus_modules",
     srcs = [
