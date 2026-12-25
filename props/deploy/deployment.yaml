@@ -61,11 +61,6 @@ spec:
                 secretKeyRef:
                   name: props-agent-password-salt
                   key: salt
-            - name: OLLAMA_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: litellm-master-key
-                  key: api-key
             # Auth for the in-cluster LiteLLM upstream (config.toml [upstreams.litellm]).
             - name: LITELLM_API_KEY
               valueFrom:

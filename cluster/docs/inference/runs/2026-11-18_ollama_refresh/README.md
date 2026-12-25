@@ -119,7 +119,7 @@ into the claim and mount weights read-only in the serving pod. Before creating
 the claim, verify that the extra space is visible at each layer (Atlas zvol,
 guest block device and LVM PV, thin-data LV, and LINSTOR's free-space report).
 Recheck pool utilization after populating it. See [Piraeus capacity policy](../../../piraeus.md#capacity-policy)
-and the [Ollama mount layout](../../../../cdk8s/ollama/README.md#ssd-weights-alongside-hdd-models).
+and the [Ollama mount layout](https://github.com/agentydragon/ducktape/blob/3c3c1ffe504/cluster/cdk8s/ollama/README.md#ssd-weights-alongside-hdd-models).
 
 ## Local comparison
 

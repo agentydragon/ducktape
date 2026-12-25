@@ -4,6 +4,8 @@ Research date: **2026-10-10**. Part of [#9574](https://github.com/agentydragon/d
 following the [routing-first review](routing_review.md). **Source/documentation research,
 not a live compatibility certification or a replacement decision.** No inference, model
 loading, credential changes, deployment changes or catalogue suppression performed.
+Update 2026-12-25: the shared cluster Ollama routes described in this historical audit
+have since been retired. This document records research context, not current availability.
 
 ## Current operator requirements
 

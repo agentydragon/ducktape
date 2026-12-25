@@ -15,7 +15,6 @@ from model_catalog.catalog import (
     GPT6_2_ASTRA_RESPONSES,
     GPT6_2_SOL_RESPONSES,
     GPT6_LUNA_RESPONSES,
-    OLLAMA_EMBEDDING_ROUTE,
     Provider,
     Route,
 )
@@ -68,19 +67,9 @@ def config(*, litellm_url: str) -> dict:
         # Route the Matrix account to the public coder agent explicitly; multi-agent
         # configurations do not infer a channel owner.
         "bindings": [{"agentId": "coder", "match": {"channel": "matrix"}}],
-        # Memory uses LiteLLM's OpenAI-compatible embeddings route; keep it out
-        # of the public egress proxy because LiteLLM is an in-cluster Service.
-        "memory": {
-            "search": {
-                "enabled": True,
-                "sources": ["memory"],
-                "provider": "openai-compatible",
-                # This is a new embedding identity; changing it deliberately requires a
-                # full rebuild of the durable index after the rollout.
-                "model": OLLAMA_EMBEDDING_ROUTE.id,
-                "remote": {"baseUrl": f"{litellm_url}/v1", "apiKey": "${OPENCLAW_LITELLM_API_KEY}"},
-            }
-        },
+        # Public Coder is paused. Before re-enabling search, select an embedding
+        # provider and rebuild the durable index if its embedding identity changes.
+        "memory": {"search": {"enabled": False}},
         "commands": disabled_commands(),
         "channels": {
             "matrix": {

@@ -74,7 +74,6 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import AGENTPLANE_AGENTS_ALL_MODELS_KEY, CHEAP_EXPERIMENTS_KEY
-from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
@@ -184,7 +183,6 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
 
 
 _GITHUB_PAT_CREDENTIAL = "github-pat"
-_OLLAMA_CREDENTIAL = "ollama"
 _LITELLM_ALL_MODELS_CREDENTIAL = "litellm-all-models"
 _LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
 
@@ -236,13 +234,6 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
     )
 
     for name, source, description in (
-        (
-            _OLLAMA_CREDENTIAL,
-            ollama.DIRECT_TOKEN,
-            f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.authority}. "
-            "Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. "
-            "Shared local GPUs; avoid unbounded or concurrent load experiments.",
-        ),
         (
             _LITELLM_EXPERIMENTS_CREDENTIAL,
             CHEAP_EXPERIMENTS_KEY,
@@ -334,35 +325,9 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=INFERENCE_EXPERIMENTS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
-                    Rule.egress(
-                        hosts=[ollama.AUTH_PROXY.fqdn],
-                        cluster_internal=True,
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
-                        paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
-                    ),
-                    Rule.egress(
-                        hosts=[ollama.AUTH_PROXY.fqdn],
-                        cluster_internal=True,
-                        methods=[PolicySetSpecForProviderRulesMethods.POST],
-                        paths=[
-                            "/api/show",
-                            "/api/chat",
-                            "/api/generate",
-                            "/api/embed",
-                            "/api/embeddings",
-                            "/v1/chat/completions",
-                            "/v1/completions",
-                            "/v1/responses",
-                            "/v1/embeddings",
-                        ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
-                    ),
-                    *_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL),
-                ]
+                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL)
             ),
-            reference_policies=follow_git_credentials(_OLLAMA_CREDENTIAL, _LITELLM_EXPERIMENTS_CREDENTIAL),
+            reference_policies=follow_git_credentials(_LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
@@ -886,7 +851,6 @@ class Egress(Construct):
                 actions.service(namespace).egress(),
                 runner_gateway.sessions_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
-                ollama.AUTH_PROXY.egress(),
                 litellm.SERVICE.egress(),
                 # hostNetwork: Cilium sees the node, not an endpoint.
                 EgressRule.to_entities(Entity.REMOTE_NODE, Entity.HOST, ports=[home_assistant.SERVICE.port.number]),

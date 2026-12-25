@@ -155,20 +155,17 @@ until a rule needs one.
 
 ## Inference experiments
 
-The `inference-experiments` set in staging grants direct Ollama
-inference and LiteLLM's existing `cheap-experiments` key. It is separate from
-`basic`, which contains Agentplane platform operations. The default selection for a newly created Identity
-includes both sets. Launches reusing an Identity keep its existing grants. Standing caller bindings
-explicitly include `inference-experiments`. Changing the defaults does not rewrite existing grants. Run `agentplane egress rules` for the active
+The `inference-experiments` set in staging grants LiteLLM's existing
+`cheap-experiments` key. It is separate from `basic`, which contains Agentplane
+platform operations. The default selection for a newly created Identity includes
+both sets. Launches reusing an Identity keep its existing grants. Standing caller
+bindings explicitly include `inference-experiments`. Changing the defaults does not
+rewrite existing grants. Run `agentplane egress rules` for the active
 hosts, methods, paths, and credential placeholders; send the returned placeholder
 as `Authorization: Bearer ...` through the configured proxy. Override any matching
 `NO_PROXY` entry for these experiment calls (`curl --noproxy ''`). The real tokens stay
 in the isolated egress-credentials namespaces, not in agent sandboxes.
 
-Ollama uses its authenticated listener at
-`http://ollama.ollama.svc.cluster.local:11435`, including `/api/show`, `/api/chat`,
-and the OpenAI-compatible inference endpoints. Model pull/create/delete is not
-allowed. The GPUs are shared: keep probes bounded and avoid concurrent load tests.
 LiteLLM is at `http://litellm.litellm.svc.cluster.local:4000`; its cheap-experiments
 key retains the Terraform-managed model allowlist and shared spending budget.
 Key-management and admin endpoints are not granted. This access is independent of

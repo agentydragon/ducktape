@@ -431,24 +431,21 @@ def test_inference_is_granted_separately_from_platform_operations(staging_manife
     assert inference_hosts.isdisjoint(
         host for rule in basic["spec"]["forProvider"]["rules"] for host in rule.get("hosts", [])
     )
-    for name, denied_paths in (
-        ("ollama", {"/api/pull", "/api/push", "/api/create", "/api/delete", "/api/copy", "/api/blobs/*"}),
-        ("litellm-cheap-experiments", {"/key/generate", "/key/info", "/user/new", "/config/update"}),
-    ):
-        rules = [
-            rule for rule in granted["spec"]["forProvider"]["rules"] if rule.get("credentialRef") == {"name": name}
-        ]
-        assert rules
-        assert all(rule["clusterInternal"] and rule["paths"] for rule in rules)
-        assert all("*" not in path for rule in rules for path in rule["paths"])
-        assert denied_paths.isdisjoint(path for rule in rules for path in rule["paths"])
-        assert any("POST" in rule["methods"] and "/v1/chat/completions" in rule["paths"] for rule in rules)
-        assert all(set(rule["methods"]) <= {"GET", "POST"} for rule in rules)
-        credential = find_resource(staging_manifests, "EgressCredential", name)
-        source = credential["spec"]["forProvider"]["source"]["secretRef"]
-        secret = find_resource(staging_manifests, "ExternalSecret", source["name"])
-        assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
-        assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}
+    name = "litellm-cheap-experiments"
+    denied_paths = {"/key/generate", "/key/info", "/user/new", "/config/update"}
+    rules = granted["spec"]["forProvider"]["rules"]
+    assert rules
+    assert all(rule["credentialRef"] == {"name": name} for rule in rules)
+    assert all(rule["clusterInternal"] and rule["paths"] for rule in rules)
+    assert all("*" not in path for rule in rules for path in rule["paths"])
+    assert denied_paths.isdisjoint(path for rule in rules for path in rule["paths"])
+    assert any("POST" in rule["methods"] and "/v1/chat/completions" in rule["paths"] for rule in rules)
+    assert all(set(rule["methods"]) <= {"GET", "POST"} for rule in rules)
+    credential = find_resource(staging_manifests, "EgressCredential", name)
+    source = credential["spec"]["forProvider"]["source"]["secretRef"]
+    secret = find_resource(staging_manifests, "ExternalSecret", source["name"])
+    assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
+    assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}
 
 
 def test_all_models_grants_only_the_existing_litellm_endpoints(staging_manifests: list[dict[str, Any]]) -> None:

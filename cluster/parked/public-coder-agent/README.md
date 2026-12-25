@@ -73,7 +73,10 @@ so it extracts `openclaw.json5` from the [rendered config](app/app.k8s.yaml)
 and mounts it alongside the [in-container script](ci/smoke-openclaw-image.sh).
 Publish and pin the fresh image. Ensure it contains the gRPC-capable
 `agentplane` CLI and verify `agentplane egress rules` through the sidecar.
-Verify model budgets and credentials first. Keep the embedding identity.
+Verify model budgets and credentials first. Memory search is disabled. The
+previous route used Qwen3 Embedding 4B on Wyrm2. Before enabling search,
+configure an available embedding service. Rebuild the durable index if the
+embedding identity changes.
 
 ## Kubernetes API access removed
 

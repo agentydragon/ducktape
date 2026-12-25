@@ -18,7 +18,6 @@ Contains:
 
 - `claude-sandbox` namespace, ResourceQuota, LimitRange
 - Sandbox-internal Role + RoleBinding (`admin`)
-- Sandbox-internal `claude-ollama-consumer` RoleBinding (binds ClusterRole in claude-sandbox ns)
 - ClusterRoles including `cluster-diagnostics-reader`, `agent-readable-namespace-metadata`,
   `agent-readable-namespace-logs`, and the narrow inventory readers
   `public-coder-agent-{node,cluster-metadata}-reader`

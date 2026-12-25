@@ -66,16 +66,7 @@ data:
       ],
       "memory": {
         "search": {
-          "enabled": true,
-          "sources": [
-            "memory"
-          ],
-          "provider": "openai-compatible",
-          "model": "ollama/olm-embed/qwen3-embedding-4b",
-          "remote": {
-            "baseUrl": "http://litellm.litellm.svc.cluster.local:4000/v1",
-            "apiKey": "${OPENCLAW_LITELLM_API_KEY}"
-          }
+          "enabled": false
         }
       },
       "commands": {
@@ -510,12 +501,6 @@ spec:
               value: /home/openclaw/.local
             - name: NPM_CONFIG_CACHE
               value: /home/openclaw/.cache/npm
-            - name: OPENCLAW_MEMORY_INDEX_CONCURRENCY
-              value: "1"
-            - name: OPENCLAW_MEMORY_RETRY_BASE_DELAY_MS
-              value: "30000"
-            - name: OPENCLAW_MEMORY_RETRY_MAX_DELAY_MS
-              value: "120000"
             - name: OPENCLAW_AGENT_DB_STARTUP_INTEGRITY_CHECK
               value: none
             - name: OPENCLAW_AGENT_DB_MAINTENANCE_LEASE_MS

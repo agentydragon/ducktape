@@ -17,7 +17,6 @@ from agentplane.system_tests.driver.app_sandbox import sandbox_scope
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import native_client
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.ollama_warmup import warm_ollama
 from agentplane.system_tests.driver.sandbox import Sandboxes
 
 # Generated Session annotations import protobuf during mypy's dependency traversal.
@@ -71,23 +70,13 @@ async def client(
 
 
 @pytest.fixture
-async def offered_model(client: Client, harness: session_pb2.Harness, phase_tracer: trace.Tracer) -> str:
+async def model(client: Client, harness: session_pb2.Harness, phase_tracer: trace.Tracer) -> str:
     """A model this deployment offers for this harness, asked of the app rather than hardcoded."""
     with phase_tracer.start_as_current_span(
         "system_test.model.discovery", record_exception=False, set_status_on_exception=False
     ):
         offered = await models_offered_for(client, [harness])
     return offered[harness]
-
-
-@pytest.fixture
-async def model(offered_model: str, phase_tracer: trace.Tracer) -> str:
-    """`offered_model`, loaded first if Ollama serves it: a real model's turn does not wait out a cold load."""
-    with phase_tracer.start_as_current_span(
-        "system_test.model.warmup", record_exception=False, set_status_on_exception=False
-    ):
-        await warm_ollama(offered_model)
-    return offered_model
 
 
 @pytest.fixture

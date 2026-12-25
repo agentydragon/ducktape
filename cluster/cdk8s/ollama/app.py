@@ -1,83 +1,29 @@
-"""Ollama on the GPU node, behind an nginx bearer-token proxy, plus the RBAC and the one-shot
-model bootstrap Job around it.
-
-The ConfigMaps' payloads are the files beside this module; `README.md` there covers operations.
-"""
+"""Basalt on Wyrm2 and retained storage in the original ollama namespace."""
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart
-from cdk8s_plus_34 import ConfigMap, k8s
+from cdk8s import App, Chart
+from cdk8s_plus_34 import k8s
 from constructs import Construct
-from external_secrets_crds.io.external_secrets import (
-    ExternalSecretSpecTargetCreationPolicy,
-    ExternalSecretSpecTargetDeletionPolicy,
-)
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy, KustomizationSpecHealthChecks
-from jinja2 import Environment, StrictUndefined
-from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces, piraeus_storage
-from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.ollama import basalt, gpu
 from cluster.cdk8s.ollama.backend import NAMESPACE
-from cluster.cdk8s.reflector import mirror_annotations
-from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
-
-# Avoid colliding with this module's ollama Flux constructor.
-from model_catalog import ollama as models
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/ollama"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/ollama/image-pins"
-_SOURCE_DIR = "ducktape/cluster/cdk8s/ollama"
-_NAME = "ollama"
-_PODS = Pods.for_app(namespace=NAMESPACE, name=_NAME)
-# Ollama's own API, without auth, for in-cluster clients.
-SERVICE = ServiceRef(name=_NAME, port=Port(name="http", number=11434), pods=_PODS)
-# The bearer-checking nginx in front of it, which the public route targets.
-AUTH_PROXY = ServiceRef(name=_NAME, port=Port(name="auth-proxy", number=11435), pods=_PODS)
-_MODELS_CLAIM = "models"
-_SSD_MODELS_CLAIM = "qwen38-iq4"
-DIRECT_TOKEN = SecretRef(namespace=NAMESPACE, name="ollama-direct-token").key("token")
-_AUTH_PROXY_CONFIG_MAP = "auth-proxy"
-_SCRIPTS_CONFIG_MAP = "gpt-oss-scripts"
-_SETUP_SCRIPT = "setup-gpt-oss-v2.sh"
-_LINK_SCRIPT = "link-ssd-models.sh"
-_NGINX_CONF = "nginx.conf"
-# Container-side mount paths; link-ssd-models.sh and setup-gpt-oss-v2.sh spell them too.
-_MODELS_DIR = "/models"
-_SSD_MODELS_DIR = "/ssd-models"
-_SCRIPTS_DIR = "/scripts"
 
 
-def _namespace(scope: Construct) -> None:
-    namespaces.namespace(
-        scope,
-        "namespace",
-        name=NAMESPACE,
-        # `auto` mode rewrites pod limits at admission time using the VPA's
-        # idle-history recommendations. For a bursty LLM workload that sits at
-        # ~50 MiB until a model loads (then needs tens of GiB) this caused the
-        # ollama pod to ship with a 1 GiB memory limit and OOM on every model
-        # load. Stay opted-in for recommendation reports, but don't let
-        # goldilocks mutate pods.
-        vpa=Vpa.RECOMMEND,
-    )
-
-
-def _claims(scope: Construct) -> None:
-    # Both on wyrm2's own Piraeus pools, which pins Ollama to the GPU host.
+def _ollama_claims(scope: Construct) -> None:
     volume_claim(
         scope,
         "piraeus-models",
-        name=_MODELS_CLAIM,
+        name="models",
         namespace=NAMESPACE,
         storage_class=piraeus_storage.HDD_LOCAL,
         size="200Gi",
@@ -85,166 +31,23 @@ def _claims(scope: Construct) -> None:
     volume_claim(
         scope,
         "piraeus-ssd-models",
-        name=_SSD_MODELS_CLAIM,
+        name="qwen38-iq4",
         namespace=NAMESPACE,
         storage_class=piraeus_storage.SSD_LOCAL,
         size="100Gi",
     )
 
 
-def _ollama_container() -> k8s.Container:
-    probe_action = k8s.HttpGetAction(path="/", port=k8s.IntOrString.from_string("ollama"))
-    return k8s.Container(
-        name="ollama",
-        image="ollama/ollama:0.40.19",
-        ports=[k8s.ContainerPort(name="ollama", container_port=SERVICE.pod_port, protocol="TCP")],
-        env=[
-            k8s.EnvVar(name="OLLAMA_MODELS", value=_MODELS_DIR),
-            # SSD blobs are externally managed read-only symlinks. Keep startup GC
-            # from unlinking them before the bootstrap Job registers the model.
-            k8s.EnvVar(name="OLLAMA_NOPRUNE", value="true"),
-            k8s.EnvVar(name="OLLAMA_NUM_PARALLEL", value="1"),
-            k8s.EnvVar(name="OLLAMA_MAX_LOADED_MODELS", value="1"),
-            # This NVIDIA-only service uses CUDA in PCI bus order. Verify the
-            # child runner's CUDA_VISIBLE_DEVICES before interpreting fit margins.
-            k8s.EnvVar(name="OLLAMA_VULKAN", value="false"),
-            k8s.EnvVar(name="CUDA_DEVICE_ORDER", value="PCI_BUS_ID"),
-            # 2/0 GiB passed short requests but GPU1 OOMed during 145K prefill.
-            # Leave runtime allocation room on both GPUs plus desktop headroom.
-            k8s.EnvVar(name="LLAMA_ARG_FIT_TARGET", value="4096,2048"),
-            k8s.EnvVar(name="OLLAMA_HOST", value=f"0.0.0.0:{SERVICE.pod_port}"),
-            k8s.EnvVar(name="NVIDIA_VISIBLE_DEVICES", value="all"),
-            k8s.EnvVar(name="OLLAMA_KV_CACHE_TYPE", value="q8_0"),
-            k8s.EnvVar(name="OLLAMA_FLASH_ATTENTION", value="1"),
-            k8s.EnvVar(name="OLLAMA_CONTEXT_LENGTH", value=str(models.DEFAULT_NUM_CTX)),
-            # Default 5m is shorter than a cold read of the 112GB qwen3.8-flash-next-q4
-            # weights off HDD-backed piraeus-hdd-local; Ollama abandons the load attempt
-            # (and does not retry) once this elapses.
-            k8s.EnvVar(name="OLLAMA_LOAD_TIMEOUT", value="30m"),
-        ],
-        resources=k8s.ResourceRequirements(
-            requests={
-                "nvidia.com/gpu": k8s.Quantity.from_number(2),
-                "memory": k8s.Quantity.from_string("24Gi"),
-                "cpu": k8s.Quantity.from_string("2"),
-            },
-            limits={"nvidia.com/gpu": k8s.Quantity.from_number(2), "memory": k8s.Quantity.from_string("40Gi")},
-        ),
-        volume_mounts=[
-            k8s.VolumeMount(name="models", mount_path=_MODELS_DIR),
-            k8s.VolumeMount(name="ssd-models", mount_path=_SSD_MODELS_DIR, read_only=True),
-        ],
-        liveness_probe=k8s.Probe(http_get=probe_action, initial_delay_seconds=30, period_seconds=30),
-        readiness_probe=k8s.Probe(http_get=probe_action, initial_delay_seconds=10, period_seconds=10),
-    )
+def _tabby_claims(scope: Construct) -> None:
+    root = gpu.MODELS_ROOT
+    gpu.local_claim(scope, f"{root}/qwen38-exl3-268", "tabbyapi-flash-next", "100Gi")
+    gpu.local_claim(scope, f"{root}/tabbyapi-checkpoints/qwen38-exl3-318", "tabbyapi-flash-next-318", "100Gi")
+    gpu.local_claim(scope, f"{root}/qwen38-exl3-250-abliterated", "tabbyapi-flash-next-abliterated", "61Gi")
+    gpu.local_claim(scope, f"{root}/tabbyapi-checkpoints/qwen4-exl3-513", "tabbyapi-qwen4-513", "43Gi")
+    gpu.local_claim(scope, "/games/tabbyapi-prefix-cache", "tabbyapi-prefix-cache", "16Gi")
 
 
-def _link_ssd_models_container() -> k8s.Container:
-    return k8s.Container(
-        name="link-ssd-models",
-        image="ollama/ollama:0.40.19",
-        command=["/bin/sh", f"{_SCRIPTS_DIR}/{_LINK_SCRIPT}"],
-        resources=container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi"),
-        volume_mounts=[
-            k8s.VolumeMount(name="models", mount_path=_MODELS_DIR),
-            k8s.VolumeMount(name="ssd-models", mount_path=_SSD_MODELS_DIR, read_only=True),
-            k8s.VolumeMount(name="scripts", mount_path=_SCRIPTS_DIR, read_only=True),
-        ],
-    )
-
-
-def _auth_proxy_container() -> k8s.Container:
-    return k8s.Container(
-        name="auth-proxy",
-        image="nginx:1.31-alpine",
-        # activitywatch's nginx:alpine sidecar peaks at a 60Mi VPA upper bound.
-        resources=container_resources(cpu="10m", memory="32Mi", memory_limit="256Mi"),
-        ports=[AUTH_PROXY.k8s_container_port()],
-        # nginx-auth-proxy.conf.template reads all three.
-        env=[
-            DIRECT_TOKEN.env_var("OLLAMA_DIRECT_TOKEN"),
-            k8s.EnvVar(name="AUTH_PROXY_PORT", value=str(AUTH_PROXY.pod_port)),
-            k8s.EnvVar(name="OLLAMA_API_PORT", value=str(SERVICE.pod_port)),
-        ],
-        volume_mounts=[
-            k8s.VolumeMount(name="nginx-templates", mount_path="/etc/nginx/templates"),
-            k8s.VolumeMount(name="nginx-config", mount_path=f"/etc/nginx/{_NGINX_CONF}", sub_path=_NGINX_CONF),
-        ],
-        liveness_probe=k8s.Probe(
-            tcp_socket=k8s.TcpSocketAction(port=k8s.IntOrString.from_string(AUTH_PROXY.port.name)),
-            initial_delay_seconds=5,
-            period_seconds=30,
-        ),
-    )
-
-
-def _deployment(scope: Construct, scripts: ConfigMap, auth_proxy_config: ConfigMap) -> None:
-    k8s.KubeDeployment(
-        scope,
-        "deployment",
-        metadata=k8s.ObjectMeta(name=_NAME, namespace=NAMESPACE, labels=_PODS.selector),
-        spec=k8s.DeploymentSpec(
-            # Basalt owns both GPUs. Keep Ollama available for GitOps rollback.
-            replicas=0,
-            strategy=k8s.DeploymentStrategy(type="Recreate"),
-            selector=k8s.LabelSelector(match_labels=_PODS.selector),
-            template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=_PODS.selector),
-                spec=k8s.PodSpec(
-                    security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
-                    automount_service_account_token=False,
-                    runtime_class_name="nvidia",
-                    node_selector={"feature.node.kubernetes.io/pci-10de.present": "true"},
-                    tolerations=[k8s.Toleration(key="nvidia.com/gpu", operator="Exists", effect="PreferNoSchedule")],
-                    init_containers=[_link_ssd_models_container()],
-                    containers=[_ollama_container(), _auth_proxy_container()],
-                    volumes=[
-                        k8s.Volume(
-                            name="ssd-models",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(
-                                claim_name=_SSD_MODELS_CLAIM, read_only=True
-                            ),
-                        ),
-                        k8s.Volume(name="scripts", config_map=k8s.ConfigMapVolumeSource(name=scripts.name)),
-                        k8s.Volume(
-                            name="models",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_MODELS_CLAIM),
-                        ),
-                        k8s.Volume(
-                            name="nginx-templates", config_map=k8s.ConfigMapVolumeSource(name=auth_proxy_config.name)
-                        ),
-                        k8s.Volume(
-                            name="nginx-config", config_map=k8s.ConfigMapVolumeSource(name=auth_proxy_config.name)
-                        ),
-                    ],
-                ),
-            ),
-        ),
-    )
-
-
-def _service(scope: Construct) -> None:
-    k8s.KubeService(
-        scope,
-        "service",
-        metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE, labels={"app": "ollama"}),
-        spec=k8s.ServiceSpec(
-            type="ClusterIP", selector=_PODS.selector, ports=[SERVICE.k8s_service_port(), AUTH_PROXY.k8s_service_port()]
-        ),
-    )
-
-
-def _rbac(scope: Construct) -> None:
-    k8s.KubeClusterRole(
-        scope,
-        "api-consumer",
-        metadata=k8s.ObjectMeta(name="ollama-api-consumer"),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""], resources=["secrets"], resource_names=[DIRECT_TOKEN.secret.name], verbs=["get"]
-            )
-        ],
-    )
+def _namespace_reader(scope: Construct) -> None:
     k8s.KubeRole(
         scope,
         "reader",
@@ -274,170 +77,24 @@ def _rbac(scope: Construct) -> None:
     )
 
 
-def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
-    k8s.KubeJob(
-        scope,
-        "setup-gpt-oss",
-        # Explicit version bumps own reruns.
-        metadata=k8s.ObjectMeta(
-            name="setup-gpt-oss-v10",
-            namespace=NAMESPACE,
-            annotations={"kustomize.toolkit.fluxcd.io/ssa": "IfNotPresent"},
-        ),
-        spec=k8s.JobSpec(
-            template=k8s.PodTemplateSpec(
-                spec=k8s.PodSpec(
-                    security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
-                    automount_service_account_token=False,
-                    restart_policy="OnFailure",
-                    node_selector={"kubernetes.io/hostname": "wyrm2"},
-                    volumes=[
-                        k8s.Volume(
-                            name="scripts", config_map=k8s.ConfigMapVolumeSource(name=scripts.name, default_mode=0o755)
-                        ),
-                        k8s.Volume(
-                            name="models",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_MODELS_CLAIM),
-                        ),
-                        k8s.Volume(
-                            name="ssd-models",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=_SSD_MODELS_CLAIM),
-                        ),
-                    ],
-                    init_containers=[
-                        _link_ssd_models_container(),
-                        # Native sidecar exits when the setup container finishes.
-                        # Import touches blob mtimes, requiring a writable mount here.
-                        # No GPU resources/runtime and no generation requests: the
-                        # serving Deployment keeps its SSD mount read-only.
-                        k8s.Container(
-                            name="registration-api",
-                            image="ollama/ollama:0.40.19",
-                            args=["serve"],
-                            restart_policy="Always",
-                            env=[
-                                k8s.EnvVar(name="OLLAMA_HOST", value="127.0.0.1:11434"),
-                                k8s.EnvVar(name="OLLAMA_MODELS", value=_MODELS_DIR),
-                                k8s.EnvVar(name="OLLAMA_NOPRUNE", value="true"),
-                                k8s.EnvVar(name="OLLAMA_NO_CLOUD", value="true"),
-                            ],
-                            resources=k8s.ResourceRequirements(
-                                requests={
-                                    "cpu": k8s.Quantity.from_string("100m"),
-                                    "memory": k8s.Quantity.from_string("128Mi"),
-                                },
-                                limits={"cpu": k8s.Quantity.from_number(1), "memory": k8s.Quantity.from_string("1Gi")},
-                            ),
-                            volume_mounts=[
-                                k8s.VolumeMount(name="models", mount_path=_MODELS_DIR),
-                                k8s.VolumeMount(name="ssd-models", mount_path=_SSD_MODELS_DIR),
-                            ],
-                        ),
-                    ],
-                    containers=[
-                        k8s.Container(
-                            name="setup",
-                            image="curlimages/curl:8.23.0",
-                            command=[f"{_SCRIPTS_DIR}/{_SETUP_SCRIPT}"],
-                            env=[k8s.EnvVar(name="OLLAMA_HOST", value="http://127.0.0.1:11434")],
-                            # curl calls against the local registration API.
-                            resources=container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi"),
-                            volume_mounts=[k8s.VolumeMount(name="scripts", mount_path=_SCRIPTS_DIR, read_only=True)],
-                        )
-                    ],
-                )
-            )
-        ),
-    )
-
-
-def _direct_token(scope: Construct) -> None:
-    """ESO owns a fresh direct-Ollama bearer token. The separate name makes this cutover
-    safe: Flux can prune the Terraform-owned Secret only after every consumer has switched
-    to this target."""
-    mint_bearer_secret(
-        scope,
-        "direct-token",
-        target=DIRECT_TOKEN,
-        # A direct-API credential is generated once, not periodically rotated.
-        refresh="8760h",
-        creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
-        deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
-        target_annotations=mirror_annotations(["claude-sandbox"]),
-    )
-
-
 def chart(app: App) -> Chart:
-    chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _namespace(chart)
-    _claims(chart)
-    source_dir = Runfiles.CreateOrRaise().root() / _SOURCE_DIR
-    scripts = ConfigMap(
-        chart,
-        "scripts",
-        metadata=ApiObjectMetadata(name=_SCRIPTS_CONFIG_MAP, namespace=NAMESPACE),
-        data={
-            _SETUP_SCRIPT: Environment(undefined=StrictUndefined, keep_trailing_newline=True)
-            .from_string((source_dir / f"{_SETUP_SCRIPT}.j2").read_text())
-            .render(
-                qwen=models.QWEN_IQ4XS_128K,
-                qwen_256k=models.QWEN_IQ4XS_256K,
-                gpt_oss_20b=models.GPT_OSS_20B,
-                gpt_oss_120b=models.GPT_OSS_120B,
-                gemma4=models.GEMMA4,
-                embedding=models.QWEN_EMBEDDING,
-            ),
-            **{
-                name: (source_dir / name).read_text()
-                for name in (_LINK_SCRIPT, "qwen38-ssd-shards.tsv", "qwen38-ssd-derived-shards.tsv")
-            },
-        },
-    )
-    auth_proxy_config = ConfigMap(
-        chart,
-        "auth-proxy-config",
-        metadata=ApiObjectMetadata(name=_AUTH_PROXY_CONFIG_MAP, namespace=NAMESPACE),
-        data={
-            "default.conf.template": (source_dir / "nginx-auth-proxy.conf.template").read_text(),
-            _NGINX_CONF: (source_dir / _NGINX_CONF).read_text(),
-        },
-    )
-    _deployment(chart, scripts, auth_proxy_config)
-    _service(chart)
-    https_route(
-        chart,
-        "route",
-        metadata=ApiObjectMetadata(name=_NAME, namespace=NAMESPACE),
-        hostnames=["ollama.allegedly.works"],
-        backend=AUTH_PROXY,
-        timeout="600s",
-        hsts=False,
-        listener=None,
-    )
-    _rbac(chart)
-    _setup_job(chart, scripts)
-    _direct_token(chart)
-    # Keep the retired server's static volumes bound. Flux prunes objects removed from this chart.
-    root = gpu.MODELS_ROOT
-    gpu.local_claim(chart, f"{root}/qwen38-exl3-268", "tabbyapi-flash-next", "100Gi")
-    gpu.local_claim(chart, f"{root}/tabbyapi-checkpoints/qwen38-exl3-318", "tabbyapi-flash-next-318", "100Gi")
-    gpu.local_claim(chart, f"{root}/qwen38-exl3-250-abliterated", "tabbyapi-flash-next-abliterated", "61Gi")
-    gpu.local_claim(chart, f"{root}/tabbyapi-checkpoints/qwen4-exl3-513", "tabbyapi-qwen4-513", "43Gi")
-    gpu.local_claim(chart, "/games/tabbyapi-prefix-cache", "tabbyapi-prefix-cache", "16Gi")
+    chart = Chart(app, NAMESPACE, disable_resource_name_hashes=True)
+    # VPA recommendations at idle can severely underestimate memory after loading a model.
+    namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND)
+    # Keep the existing PVCs bound. Flux prunes objects removed from this chart.
+    _ollama_claims(chart)
+    _namespace_reader(chart)
+    _tabby_claims(chart)
     basalt.add_basalt(chart)
     return chart
 
 
 def ollama(
-    chart: Chart,
-    directory: RenderedDirectory,
-    external_secrets_operator: Kustomization,
-    kyverno: Kustomization,
-    monitoring_crds: Kustomization,
+    chart: Chart, directory: RenderedDirectory, kyverno: Kustomization, monitoring_crds: Kustomization
 ) -> Kustomization:
     return flux_kustomization(
         chart,
-        _NAME,
+        NAMESPACE,
         directory,
         wait=None,
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
@@ -445,20 +102,11 @@ def ollama(
         health_checks=[
             KustomizationSpecHealthChecks(
                 api_version="apps/v1", kind="Deployment", name=basalt.SERVICE.name, namespace=NAMESPACE
-            ),
-            KustomizationSpecHealthChecks(
-                api_version="external-secrets.io/v1",
-                kind="ExternalSecret",
-                name=DIRECT_TOKEN.secret.name,
-                namespace=NAMESPACE,
-            ),
+            )
         ],
         depends_on=flux_kustomization_depends_on_many(
-            # ExternalSecret CRD and ESO's failurePolicy: Fail webhook
-            external_secrets_operator,
-            # Kyverno's failurePolicy: Fail webhooks admit the Deployment, HTTPRoute and Namespace.
+            # Kyverno admits Deployments and Namespaces. Basalt also needs the PodMonitor CRD.
             kyverno,
-            # Basalt's PodMonitor.
             monitoring_crds,
         ),
     )

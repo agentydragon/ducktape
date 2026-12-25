@@ -18,7 +18,6 @@ resources:
   - registry-proxy-service.yaml
   - registry-pull-secret.yaml
   - role-props-reader.yaml
-  - rolebinding-ollama-consumer.yaml
   - rolebinding-props-reader.yaml
   - service.yaml
   # keep-sorted end

@@ -211,7 +211,7 @@ Sandbox.
 
 For agents Agentplane hosts itself, the runner drives native harnesses (Claude Code and Codex)
 through their own protocols, and model calls go through LiteLLM, so a harness is not tied to its
-vendor's models (Ollama-served models run under both).
+vendor's models.
 
 **Question for a proposal:** does it work only for one vendor's client, harness or private
 protocol? If so, is that confined to an adapter rather than the contract?

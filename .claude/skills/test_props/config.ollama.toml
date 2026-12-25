@@ -1,10 +1,5 @@
-# Props configuration for the remote LiteLLM cluster (litellm.allegedly.works).
-# Used by the test_props skill when running critics and graders with gpt-oss:20b.
-# Pointed to by PROPS_CONFIG_FILE env var when starting the backend.
-#
-# Requires OLLAMA_API_KEY in environment:
-#   export OLLAMA_API_KEY=$(kubectl get secret ollama-api-key -n claude-sandbox \
-#     -o jsonpath='{.data.api-key}' | base64 -d)
+# Local example. Point the proxy at the server as seen from its network namespace.
+# Set OLLAMA_API_KEY to a nonempty dummy value for an unauthenticated local server.
 
 backend_url = "http://127.0.0.1:8000"
 grader_model = "gpt-oss-20b"
@@ -23,11 +18,11 @@ PGPORT = "5433"
 PGDATABASE = "eval_results"
 
 [upstreams.ollama]
-url = "https://litellm.allegedly.works/v1"
+url = "http://localhost:11434/v1"
 api_key_env = "OLLAMA_API_KEY"
 
 # gpt-oss:20b — 20B MoE model (4 of 32 experts active), 128k native context.
-# The cluster configures OLLAMA_NUM_CTX=131072, so the full context is available.
+# Verify the local server allocates the context declared below.
 # Zero cost — inference is on our own hardware.
 [[models]]
 name = "gpt-oss-20b"

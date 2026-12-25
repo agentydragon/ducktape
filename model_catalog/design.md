@@ -1,7 +1,9 @@
 # Model rosters and consumer configuration
 
-Status: ownership design and implementation plan, reconciled 2026-10-10. Consumer
-pauses are approved and recorded under [approved pauses](#approved-pauses-and-remaining-decisions); no shared route retirement is implied.
+This design records the 2026-10-10 plan. See the [pause decisions](#approved-pauses-and-remaining-decisions)
+and the [December 25 retirement of Wyrm2 Ollama](migration_inventory.md#cluster-ollama-routes-retired)
+for changes since then.
+
 The active Codex path has been [audited](client_budgets.md#active-codex-path-audit-2026-10-05). The overall consumer-wiring refactor,
 including limits publication and its end-to-end validation, remains incomplete.
 
@@ -44,7 +46,7 @@ the [end-to-end requirements](routing_review.md#primary-success-criterion-workin
 
 - **This design:** [goals](#scope-and-priorities), [ownership and examples](#ownership-and-data-flow),
   [rollout](#proposed-shape-and-rollout), [pause constraints](#approved-pauses-and-remaining-decisions),
-  [shared token vocabulary](#token-limit-vocabulary), and [Ollama serving constraints](#ollama-serving-configuration).
+  and [shared token vocabulary](#token-limit-vocabulary).
 - [Migration inventory](migration_inventory.md): files and consumers requiring disposition
   decisions, approved moves, and documentation consolidation options. Listing is not approval.
 - [LiteLLM metadata](litellm_metadata.md): catalogue/override behavior, publication experiments,
@@ -137,19 +139,17 @@ per fact or decision, not one gateway-owned registry that determines every backe
 
 **Preferred direction (operator leaning): layered declarations outside cdk8s.**
 Source ownership does not require putting serving declarations inside the deployment
-generator. Ollama-specific and LiteLLM-specific declarations can both be ordinary shared
-configuration, with the gateway layer depending on source declarations, not vice versa.
+generator. Provider-specific and LiteLLM-specific declarations can both be ordinary
+shared configuration, with gateway declarations depending on source declarations.
 
 ```text
 Outside cdk8s:
-  Ollama model/variant declarations ─→ LiteLLM declarations ← other source declarations
-                │                              │
-                │                              └─→ gateway-client selections/settings
-                │                                             └─→ Nix wrapper projection
-                └─→ direct-source consumer selections
+  Provider source declarations ─→ LiteLLM declarations ← other source declarations
+                                           │
+                                           └─→ gateway-client selections/settings
+                                                          └─→ Nix wrapper projection
 
 cdk8s consumers:
-  Ollama declarations  ─→ Ollama provisioning/deployment
   LiteLLM declarations ─→ LiteLLM configuration/deployment
   client selections    ─→ Agentplane/OpenClaw configuration
 ```
@@ -162,9 +162,7 @@ cdk8s consumers:
   becoming the universal definition of every source or consumer.
 - **cdk8s** consumes the appropriate declaration layer and adds deployment endpoints,
   credential bindings, storage/GPU/workload configuration, provisioning execution and
-  environment-specific selections. Which models Ollama provisions and which LiteLLM
-  exposes remain separate choices; selecting a gateway route is not a provisioning
-  command.
+  environment-specific selections.
 - **Nix and other non-cdk8s consumers** can consume the relevant declaration layers
   directly and project their own settings. Nix may still use generated JSON, but does
   not need a cdk8s-owned export merely to obtain shared gateway route identities.
@@ -189,7 +187,6 @@ model/route instances to remain in `model_catalog/catalog.py`:
 | `model_catalog/catalog.py`                     | Account/model identities, upstream slugs, shared display names/capabilities, evidenced facts, named routes and aliases | Nix and cluster generators                                                          |
 | `model_catalog/policies.py`                    | Allowed routes plus ordered fallbacks in one lane record                                                               | Virtual-key/team configuration; not implicit picker policy                          |
 | `cluster/cdk8s/litellm/`                       | Endpoint/auth bindings and LiteLLM projection                                                                          | Generated proxy config                                                              |
-| Ollama deployment and model definitions        | Server defaults, model tags/aliases, runtime serving options                                                           | Ollama; route must resolve to the intended model definition                         |
 | `model_catalog/nix.py` and Nix gateway modules | Wrapper route selections and Claude-specific settings                                                                  | Generated wrapper JSON → process environment                                        |
 | `cluster/cdk8s/public_coder/app.py`            | OpenClaw model selections and client budgets                                                                           | OpenClaw configuration                                                              |
 | `cluster/cdk8s/agentplane/model_selections.py` | Agentplane offers/defaults and explicit runner budget selections                                                       | App catalogue, ingress and runner configuration                                     |
@@ -240,54 +237,17 @@ Unknown provider facts stay unknown, and equal numbers do not imply equal client
 semantics, capacity or output-cap enforcement. Prefer small consumer-local
 projections to a universal budget API or another registry. OpenClaw and Nix gateway
 wrappers remain paused; describing their renderers does not authorize activation.
-Existing wrapper projection: [`nix.py`](nix.py); source-owned Ollama declarations:
-[`ollama.py`](ollama.py). These are examples of boundaries, not approval of exact APIs.
+Existing wrapper projection: [`nix.py`](nix.py). The old source-owned Ollama declaration
+example was removed with the cluster route integration; this section remains historical.
 
-### Ollama serving-variant pattern (tentative agreement)
+### Retired cluster Ollama route integration
 
-Ollama owns model/tag/serving declarations outside cdk8s. Both its provisioning
-projection and LiteLLM route declarations consume them; LiteLLM does not own the
-source. Other sources/direct clients do not need to depend on gateway policy.
-The first landed slice is recorded [below](#first-source-declaration-extraction);
-other exact records/modules remain undecided, and existing records may suffice.
-
-- Provisioning gets base/tag/parameters from source declarations. The setup shell's
-  fate is open; credentials, placement, storage and readiness remain deployment-local.
-- LiteLLM chooses which source variants/wires to expose and adds adapter/endpoint/auth
-  bindings. Prefer one baked-in variant for both wires only after verifying it:
-  OpenAI-compatible Ollama ignores native `options.num_ctx`; identical bodies are
-  insufficient. Server defaults must not determine explicitly named variant semantics.
-- Requested `num_ctx` is allocation, not measured capacity, a provider input/output
-  pair, or a client budget. Discovery must not reintroduce unjustified limits;
-  deriving client settings requires explicit evidence and a separate decision.
-
-Acceptance checks provisioning and each selected wire's effective tag/settings,
-not just generated strings. This pattern approves no activation/retirement,
-capacity claim, client-budget change or provisioning change; open file decisions
-remain in the [inventory](migration_inventory.md).
-
-### First source-declaration extraction
-
-`model_catalog/ollama.py` now owns Ollama tags, names, the server's default
-`num_ctx`, and the two Qwen serving variants. `catalog.py` projects them into
-LiteLLM identities; Ollama cdk8s renders its existing setup shell from the same
-source declarations. Storage/shard handling, other generation parameters and the
-choice of models to provision remain local to Ollama cdk8s. This is not a generic
-provisioning system or approval of the remaining tentative APIs.
-
-Provisioning, route identities and client budgets are unchanged. Native Ollama
-routes now always send their explicitly requested `options.num_ctx`, including
-128K: matching the server default is not a reason to inherit it (or a model's baked
-parameters). OpenAI-compatible routes omit this ignored option and rely on their
-selected tag's baked settings instead.
-
-GPT-OSS 20B's 256K/512K/1M OpenAI-compatible exposures are now parked by explicit
-operator decision: the base tag had no baked aliases to select those contexts.
-Native variants remain and still request `num_ctx`; that is not proof of attended
-capacity. The 128K route, provisioning and storage are unchanged. Restoration needs
-correct aliases and a serving-path check; see the
-[parking record](migration_inventory.md#parked-gpt-oss-20b-openai-exposures).
-Requested `num_ctx` is not projected into provider limits.
+The earlier implementation shared Ollama model facts between provisioning and
+LiteLLM route declarations. That integration was retired on 2026-12-25: its source
+module, route identities, key lanes and LiteLLM projection were removed. Historical
+context and throughput evidence remains in [supporting research](litellm_metadata.md),
+but it no longer defines an active route or restoration plan. User-local Ollama
+consumers remain outside this catalog.
 
 ## Current token-limit shape
 
@@ -296,7 +256,7 @@ Requested `num_ctx` is not projected into provider limits.
 There is no generic model `context_window`: input allowance is not combined context
 capacity, and a pair does not imply simultaneous attainability of both maxima.
 LiteLLM projects the mode-appropriate limits; Nix wrappers, OpenClaw, and Agentplane own their
-client budgets separately and do not read it. Ollama `num_ctx` stays independent.
+client budgets separately and do not read it.
 
 The mode-specific representation does **not** finish the source audit. ChatGPT's
 six retained entries still include Astra's inherited Codex window and Sol/Luna's
@@ -306,8 +266,7 @@ Antigravity text declarations now use the recorded Google response/gateway conve
 and the refreshed Claude subscription roster uses sourced gateway declarations.
 Neither constitutes a capacity measurement.
 
-Ollama GGUF context facts are now source-owned separately from requested `num_ctx`;
-they do not establish generative pairs. The [migration inventory](migration_inventory.md#token-metadata-ownership-migration)
+The [migration inventory](migration_inventory.md#token-metadata-ownership-migration)
 records remaining provenance and mode-specific gaps. The tracker owns current
 PR/rollout status; dated research remains evidence rather than an activation claim.
 
@@ -375,8 +334,7 @@ with the already-configured output limit is intentional, not response-only filte
    fates rather than retaining implicit fallback. Cover DB-backed paths if retained,
    and preserve pricing, capabilities and request settings.
 4. Verify retained harness startup arguments/environment and reported window with
-   a bounded request. Test model switching where budgets differ. Test Ollama alias
-   effectiveness only for variants we decide to keep. No silent live deployment.
+   a bounded request. Test model switching where budgets differ. No silent live deployment.
 5. Regenerate artifacts and check route/name propagation, key-versus-picker policy,
    fallback ordering and unknown-metadata behavior at their real boundaries. Confirm
    Nix remains independent of cdk8s and runtime code cannot import generator internals.
@@ -409,9 +367,8 @@ Keep the paused Nix rendering code in place as requested, rather than deleting i
 just because Git could restore it.
 
 The remaining simplification question is **which experimental backends must remain
-actively usable now**: Ollama Qwen 128K/256K, other Ollama variants, direct Google,
-Antigravity, Tana, Mistral and Groq. No blanket removal is approved. Identify key lanes,
-fallbacks, aliases, monitoring and embedding dependents before proposing withdrawal.
+actively usable now**: direct Google, Antigravity, Tana, Mistral and Groq. Identify key
+lanes, fallbacks, aliases, monitoring and embedding dependents before proposing withdrawal.
 An experiment-key grant is not a maintenance commitment for every route it admits.
 
 Publication policy and any Codex recognition/budget change remain separate decisions.
@@ -427,8 +384,6 @@ LiteLLM's fallback metadata or establish new provider limits.
 | Combined context capacity | Tokens jointly retained/attended, with backend-specific accounting              | An independent maximum input and maximum output pair |
 | Client context budget     | Client assumption used for accounting, reserves, and compaction                 | Backend capacity or successful long-context quality  |
 | Request output budget     | Requested generation limit, if the serving path supports it                     | Model capability metadata or guaranteed enforcement  |
-| Ollama `num_ctx`          | Requested runtime context allocation                                            | Proven attended capacity or an output ceiling        |
-| Ollama `num_predict`      | Generation-length option                                                        | Context allocation                                   |
 | Reported harness window   | Harness's resolved view of its context budget                                   | Measurement of what the backend actually attended    |
 
 Even a justified input/output pair need not mean that both maxima can be attained
@@ -439,25 +394,10 @@ If an active path needs a combined constraint enforced, design that explicitly.
 `model_info.max_tokens` is legacy **metadata**. Request-body `max_tokens` is a
 **generation setting**. Projecting the former must not set or remove the latter.
 
-## Ollama serving configuration
+## Historical Ollama serving configuration
 
-The inspected live/source version was **0.34.4**. Our deployment sets
-`OLLAMA_CONTEXT_LENGTH=131072`; the Qwen 256K model alias bakes in `num_ctx=262144`.
-See the [Ollama deployment notes](../cluster/cdk8s/ollama/README.md).
-
-- `num_ctx` requests runtime context allocation. On the inspected GGUF path, the
-  scheduler can clamp it to recorded training context. Allocation, prompt handling,
-  and model quality are different evidence.
-- `num_predict` controls generation length. The OpenAI-compatible `max_tokens`
-  request field maps to it. It is not LiteLLM's `model_info.max_tokens`.
-- Native Ollama requests can carry `options.num_ctx`. The OpenAI-compatible wire
-  ignores that native option; a model alias/definition must select the context there.
-- Server defaults, model-definition options, and request options are separate
-  precedence layers. Inspect the effective loaded runner, not just our route name.
-- Truncation/context shifting can allow successful requests without retaining all
-  input. A short tool call or accepted long prompt does not prove attended capacity.
-
-Do not auto-project `Route.num_ctx` into provider limits or every harness's budget.
-Audit whether each retained variant changes actual serving behavior. In particular,
-other GPT-OSS variants must not be considered validated just because Qwen's 256K
-alias is wired. Pausing unused variants avoids preserving a misleading matrix.
+The retired integration was inspected against Ollama 0.34.4 and used a configured
+`OLLAMA_CONTEXT_LENGTH=131072`; Qwen's 256K alias baked in `num_ctx=262144`. The
+dated deployment notes and [metadata audit](litellm_metadata.md#ollama-gguf-context-audit-2026-10-09)
+remain historical evidence. Neither the route names nor those observations imply
+current cluster service availability or attended-capacity guarantees.

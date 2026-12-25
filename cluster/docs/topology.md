@@ -21,7 +21,7 @@
 | Grafana        | <https://grafana.allegedly.works> | Monitoring              |
 | Nix Cache      | <https://cache.allegedly.works>   | Binary cache            |
 | Gatus          | <https://status.allegedly.works>  | Health monitoring       |
-| Ollama         | <https://ollama.allegedly.works>  | LLM inference (GPU)     |
+| LiteLLM        | <https://litellm.allegedly.works> | LLM inference gateway   |
 | Airlock        | <https://airlock.allegedly.works> | OAuth credential broker |
 
 ## Storage

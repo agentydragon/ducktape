@@ -120,20 +120,6 @@ subjects:
     kind: Group
     name: oidc-ksbx-groups:kubectl-sandbox-users
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: claude-ollama-consumer
-  namespace: claude-sandbox
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: ollama-api-consumer
-subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: oidc-ksbx-groups:kubectl-sandbox-users
----
 apiVersion: policies.kyverno.io/v1
 kind: NamespacedDeletingPolicy
 metadata:

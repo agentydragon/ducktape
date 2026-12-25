@@ -27,8 +27,7 @@ Before deletion or renaming, check these as well as the obvious clients:
 - Hidden Codex recognition aliases and the public embedding compatibility alias.
 - OpenClaw durable memory: stored embedding identities can outlive a running agent.
   Pausing the app is not permission to delete/rebuild its index or change its model.
-- Gatus's selected Ollama probe, inference/probe scripts, and live harness acceptance
-  cases.
+- Inference probes and live harness acceptance cases.
 - Nix wrapper JSON, binaries, imports, and credential provisioning. Moving a source
   file to `x/` alone does not stop deploying its generated outputs.
 - LiteLLM pricing/budget accounting and telemetry labels. Route cleanup must not
@@ -107,14 +106,6 @@ renderers, secrets and direct Codex/Claude modules; no centralized-gateway migra
 or reactivation is implied. Source review does not verify workstation activation
 or the current behavior of installed clients (#9112).
 
-#### Ollama serving variants
-
-| Current file(s)                                                                                         | Question to resolve                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cluster/cdk8s/ollama/app.py`                                                                           | Where should server defaults and serving-variant configuration be declared, and what should deployment rendering consume?                                                                                                 |
-| `cluster/cdk8s/ollama/setup-gpt-oss-v2.sh.j2`                                                           | Now rendered from Ollama source declarations; shell remains the executor. Further script/interface changes remain open.                                                                                                   |
-| Ollama definitions in `model_catalog/catalog.py`; their projection in `cluster/cdk8s/litellm/config.py` | Decide jointly with the two files above: who defines variant identity, upstream tag and requested context, and how each wire actually applies them? Do not infer provider limits or client budgets from serving settings. |
-
 #### Public Coder and smaller consumers
 
 Reviewed 2026-10-10; no structural rewrite justified:
@@ -122,10 +113,9 @@ Reviewed 2026-10-10; no structural rewrite justified:
 - `cluster/cdk8s/public_coder/config.py` owns the paused OpenClaw client's named
   route selections, labels and explicit context/output budgets. `app.py` serializes
   that config; workload, egress, devbox and backup modules are not model rosters.
-  Keep the renderer and embedding route identity. The current default is GPT-6
-  Luna, not a capacity measurement; the stale “measured 5.6” comment is corrected.
-- `cluster/cdk8s/gatus/config.py` selects the named GPT-OSS 20B 128K route for its
-  probe. It does not reconstruct route slugs or maintain a second model catalogue.
+  The default is GPT-6 Luna. Memory search is disabled while the embedding
+  service is unavailable. Keep the stored index intact.
+- Gatus checks service availability without selecting an inference model.
 - `model_catalog/policies.py` owns key lanes and fallback subsets;
   `cluster/cdk8s/litellm/crossplane_keys.py` serializes them, and Crossplane owns explicit
   key/team/accounting bindings. Combining lanes is authorization policy, not
@@ -178,19 +168,19 @@ GPT-5.6 Sol/Terra/Luna have been removed from both ChatGPT wires and derived key
 allowlists; GPT-6 selections and consumer budgets are unchanged.
 
 Direct-provider chat, Antigravity text, the refreshed Claude subscription roster and
-embedding declarations have landed. The three larger GPT-OSS OpenAI exposures and
-three Tana routes are parked; their restoration constraints below remain in force.
+embedding declarations have landed. The three Tana routes are parked; their restoration
+constraints below remain in force. Cluster Ollama route declarations and key lanes were
+retired on 2026-12-25; see [the retirement record](#cluster-ollama-routes-retired).
 The tracker retains the PR ledger and dated rollout evidence rather than repeating
 successive implementation/CI states here.
 
-| Family                                                           | Remaining work                                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ChatGPT GPT-6, both wires (six published entries)                | The [2026-10-10 source recheck](client_budgets.md#gateway-maintainer-account-of-the-subscription-backend) found no justified replacement pair. [Two approved Luna probes](client_budgets.md#luna-subscription-path-probes-2026-10-10) establish 900419 accepted input, not an exact maximum; the ~990K failure masked its cause. Publication policy remains open; client budgets stay unchanged. |
-| Anthropic subscription                                           | Opus/Sonnet/Haiku 5.5 and Fable 5.1 have sourced gateway declarations. Registration/configuration/pricing presence was verified on 2026-10-09 ([record](litellm_metadata.md#claude-subscription-refresh-2026-10-09)); account request success and beta-dependent/full-output/joint capacity remain untested.                                                                                     |
-| Antigravity                                                      | Text publication is complete from the recorded response and gateway convention; Claude/GPT-OSS boundaries and joint capacity remain untested. The one image entry still needs applicable metadata or an explicit disposition.                                                                                                                                                                    |
-| Ollama chat (13 unpublished entries)                             | Installed GGUF context facts are recorded ([audit](litellm_metadata.md#ollama-gguf-context-audit-2026-10-09)). Choose defensible publication semantics: GGUF context and requested `num_ctx` are not an input/output pair. Larger native GPT-OSS variants remain; the audit does not prove their labeled capacities.                                                                             |
-| Groq transcription (two unpublished entries)                     | Research applicable audio metadata and projection behavior without inventing a generative output ceiling.                                                                                                                                                                                                                                                                                        |
-| Embeddings (four published entries, including the durable alias) | Declarations are complete. Ollama full-input/boundary verification with truncation disabled remains explicitly deferred; batch/special-token limits may be lower ([record](litellm_metadata.md#ollama-embedding-input-metadata-2026-10-09)). Preserve dimensions and stored indexes.                                                                                                             |
+| Family                                                         | Remaining work                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ChatGPT GPT-6, both wires (six published entries)              | The [2026-10-10 source recheck](client_budgets.md#gateway-maintainer-account-of-the-subscription-backend) found no justified replacement pair. [Two approved Luna probes](client_budgets.md#luna-subscription-path-probes-2026-10-10) establish 900419 accepted input, not an exact maximum; the ~990K failure masked its cause. Publication policy remains open; client budgets stay unchanged. |
+| Anthropic subscription                                         | Opus/Sonnet/Haiku 5.5 and Fable 5.1 have sourced gateway declarations. Registration/configuration/pricing presence was verified on 2026-10-09 ([record](litellm_metadata.md#claude-subscription-refresh-2026-10-09)); account request success and beta-dependent/full-output/joint capacity remain untested.                                                                                     |
+| Antigravity                                                    | Text publication is complete from the recorded response and gateway convention; Claude/GPT-OSS boundaries and joint capacity remain untested. The one image entry still needs applicable metadata or an explicit disposition.                                                                                                                                                                    |
+| Groq transcription (two unpublished entries)                   | Research applicable audio metadata and projection behavior without inventing a generative output ceiling.                                                                                                                                                                                                                                                                                        |
+| Embeddings (three served entries, including the durable alias) | Gemini declarations are complete. The compatibility alias remains until the durable OpenClaw index is deliberately rebuilt under the prefixed identity.                                                                                                                                                                                                                                          |
 
 These are **remaining data/disposition decisions**, not a second runtime registry.
 The `publish_limits` flag remains transitional until retained declarations and
@@ -198,26 +188,12 @@ mode-appropriate publication rules are complete. Metadata research does not bloc
 behavior-preserving consumer simplification. The tracker owns lane ordering and
 current PR/rollout status; this inventory owns unresolved file/data decisions.
 
-### Parked GPT-OSS 20B OpenAI exposures
+### Cluster Ollama routes retired
 
-Approved 2026-10-09: remove only `ollama/oai-chat/gpt-oss-20b-{256k,512k,1m}`
-from serving, derived key allowlists, and Agentplane staging/testing offerings.
-Those exposures used the base `gpt-oss:20b` tag without baked-context aliases;
-Ollama's OpenAI-compatible endpoint ignores native `options.num_ctx`.
-
-Retain all three `ollama/olm-chat/` counterparts with their explicit request options,
-both 128K wires, other models, existing fallback/default choices, and the unchanged
-Ollama provisioning code, models and storage. This removes exposures, not stored
-state or the ability to make native requests. Existing sessions configured to use a
-parked route will need a retained compatible route after rollout; there is no silent
-rerouting to the base model or to the native wire.
-
-To restore: deliberately provision/select appropriate baked tags (or another proven
-OpenAI-compatible context-selection mechanism), verify the effective serving path,
-then restore the selected exposures in `catalog.py` and regenerate consumers. A tag
-name or successful oversized request is not capacity proof. No alias provisioning,
-model pruning, client-budget increase or automatic unpause is approved by this change.
-[#9574](https://github.com/agentydragon/ducktape/issues/9574) tracks source/rollout status.
+On 2026-12-25 we removed Wyrm2's Ollama chat and embedding routes, LiteLLM
+bindings and grants. This supersedes the 2026-10-09 partial pause. Public
+Coder's memory search stays disabled pending a new embedding service. Rugged
+still serves its independent `rugged-local/*` routes.
 
 ## Documentation ownership
 

@@ -6,14 +6,12 @@ match `api_key_env` to the LLM proxy's `PROPS_EVAL_KEY` and keep Compose network
 Both samples predate the separate LLM proxy. Their loopback service addresses apply
 only to processes sharing a network namespace.
 
-## Remote Ollama via LiteLLM
+## Local Ollama
 
 [`config.ollama.toml`](../../../.claude/skills/test_props/config.ollama.toml)
-defines `gpt-oss-20b`. Verify the endpoint, served model name, context size and
-[API shape](../backend_api.md#available-endpoints) with the operator. The historical
-sandbox used the `api-key` field of `claude-sandbox/ollama-api-key`. Supply an
-authorized credential privately to the proxy. The sample's zero prices assume
-unbilled inference.
+defines `gpt-oss-20b`. Check that the proxy can reach the local server and
+verify its model tag, context size and [API shape](../backend_api.md#available-endpoints).
+The sample assumes unbilled inference.
 
 ## Self-hosted llama-server
 

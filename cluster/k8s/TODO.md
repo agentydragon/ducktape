@@ -149,7 +149,7 @@ Follow-up on the mechanism itself:
 Talos enforces `baseline` Pod Security Standards by default via PSA.
 Explicit `securityContext` on Deployments is defense-in-depth. Low urgency.
 
-Missing securityContext: ollama, grocy-sf, grocy-vallejo, proxmox-proxy,
+Missing securityContext: grocy-sf, grocy-vallejo, proxmox-proxy,
 tana-mcp, props, atuin.
 
 ## SeaweedFS operator keeps `Bucket` placement rules after delete

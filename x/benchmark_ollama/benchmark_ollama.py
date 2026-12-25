@@ -1,4 +1,4 @@
-"""Benchmark Ollama models via the LiteLLM OpenAI-compatible proxy.
+"""Benchmark Ollama models via an OpenAI-compatible endpoint.
 
 Measures output speed, input speed at multiple context lengths, and
 needle-in-haystack recall (NIAH). Each throughput configuration collects up to
@@ -7,12 +7,13 @@ A request in flight can run past the time limit. NIAH has its own sample limit.
 
 Usage:
     bb run //x/benchmark_ollama:benchmark_ollama_bin
-    bb run //x/benchmark_ollama:benchmark_ollama_bin -- --models gpt-oss-20b-128k
+    bb run //x/benchmark_ollama:benchmark_ollama_bin -- --models gpt-oss:20b
     bb run //x/benchmark_ollama:benchmark_ollama_bin -- --niah-samples 0  # skip NIAH
     bb run //x/benchmark_ollama:benchmark_ollama_bin -- --unload-between-models
 
 Environment:
-    OLLAMA_API_KEY  API key for litellm.allegedly.works (optional)
+    OLLAMA_BASE_URL  OpenAI-compatible base URL (default http://localhost:11434/v1)
+    OLLAMA_API_KEY   API key for the endpoint (optional)
 
 Methodology:
     prewarm: one throwaway request per context size to allocate KV cache.
@@ -59,8 +60,8 @@ from openai.types.chat import ChatCompletionChunk
 
 from devinfra.bazel.workspace import get_build_working_directory
 
-OLLAMA_BASE_URL = "https://litellm.allegedly.works/v1"
-DEFAULT_MODELS = ["gpt-oss-20b-128k", "gpt-oss-120b-128k"]
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+DEFAULT_MODELS = ["gpt-oss:20b", "gpt-oss:120b"]
 
 TIME_LIMIT_S = 60
 MAX_THROUGHPUT_SAMPLES = 10

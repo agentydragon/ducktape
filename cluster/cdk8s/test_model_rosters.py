@@ -15,8 +15,6 @@ from model_catalog.catalog import (
     GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
     HIDDEN_ALIASES,
-    OLLAMA_CHAT_ROUTES,
-    OLLAMA_EMBEDDING_ROUTE,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     SERVED_ROUTES,
@@ -83,19 +81,6 @@ def test_rugged_local_candidates_are_served_and_experiment_only() -> None:
     assert all(route.publish_limits for route in routes)
 
 
-@pytest.mark.parametrize("context_kib", [256, 512, 1024])
-def test_large_gpt_oss_variants_only_serve_native_requests(context_kib: int) -> None:
-    [native] = [
-        route
-        for route in OLLAMA_CHAT_ROUTES
-        if route.upstream_model == "gpt-oss:20b" and route.num_ctx == context_kib * 1024
-    ]
-    # Parking the misleading wire must neither leave it served nor drop the native
-    # variant's explicit allocation. Other models/wires are outside this pause.
-    assert [route for route in SERVED_ROUTES if isinstance(route, Route) and route.model == native.model] == [native]
-    assert model_entry(native)["litellm_params"]["extra_body"] == {"options": {"num_ctx": context_kib * 1024}}
-
-
 def test_equal_model_slugs_do_not_collapse_account_routes() -> None:
     direct = ANTHROPIC_API_ROUTES[0]
     # Construct a shared slug with unknown subscription limits: production rosters
@@ -123,15 +108,10 @@ def test_unknown_limits_are_not_invented_or_published(publish_limits: bool) -> N
         assert not {"max_input_tokens", "max_output_tokens", "max_tokens"} & model_entry(route)["model_info"].keys()
 
 
-@pytest.mark.parametrize("entry", [*GEMINI_EMBEDDING_ROUTES, GEMINI_EMBEDDING_ALIAS, OLLAMA_EMBEDDING_ROUTE])
+@pytest.mark.parametrize("entry", [*GEMINI_EMBEDDING_ROUTES, GEMINI_EMBEDDING_ALIAS])
 def test_embedding_input_aliases_follow_the_declaration_without_output_limits(entry: Route | RouteAlias) -> None:
     original = model_entry(entry)
-    if entry == OLLAMA_EMBEDDING_ROUTE:
-        assert original["litellm_params"]["truncate"] is False
-        assert "extra_body" not in original["litellm_params"]
-        assert "options" not in original["litellm_params"]
-    else:
-        assert "truncate" not in original["litellm_params"]
+    assert "truncate" not in original["litellm_params"]
     route = entry.target if isinstance(entry, RouteAlias) else entry
     changed = replace(route, model=replace(route.model, limits=EmbeddingLimits(max_input_tokens=12345)))
     projected = model_entry(replace(entry, target=changed) if isinstance(entry, RouteAlias) else changed)

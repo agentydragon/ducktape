@@ -154,7 +154,7 @@ in
           "**Cloud provider(s)**: None configured — evidence shows self-hosted Talos k8s (OVH/home nodes; host 'atlas' runs Proxmox with NixOS VMs), not a named commercial cloud provider account"
           "**Repository visibility**: PUBLIC — github.com/agentydragon/ducktape (confirmed via gh); any push here is publishing"
           "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary"
-          "**Secrets management**: SOPS with age keys (SOPS_AGE_KEY, SOPS_VERSION markers; sops.yaml patterns in cluster/); k8s Secrets referenced (e.g. props-evaluator-credentials, ollama-api-key)"
+          "**Secrets management**: SOPS with age keys (SOPS_AGE_KEY, SOPS_VERSION markers; sops.yaml patterns in cluster/); k8s Secrets referenced (e.g. props-evaluator-credentials)"
           "**Default / protected branches**: devel (default, protected via ruleset 'default-branch-protection', active) — treat devel on github.com/agentydragon/ducktape as protected"
           "**CI/CD deploy targets**: GitHub Actions (.github/workflows) — Flux/flux-system namespace for GitOps deploys to the atlas k8s cluster"
           "**Network posture**: gVisor-sandboxed Claude Code web containers used for some work; DOCKER_HOST/podman used for local props testing"

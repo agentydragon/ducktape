@@ -40,8 +40,6 @@ spec:
                 secretKeyRef:
                   name: openhands-secrets
                   key: JWT_SECRET
-            - name: OLLAMA_BASE_URL
-              value: http://ollama.ollama:11434
           volumeMounts:
             - name: data
               mountPath: /.openhands

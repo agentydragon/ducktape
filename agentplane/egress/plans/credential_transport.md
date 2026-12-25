@@ -28,6 +28,9 @@ The table's schemes and ports are the proposed permitted origins; current rules 
 either. This historical inventory omits later grants including `quest-read`; refresh it before
 choosing transport constraints. Retain existing host, method, path, and identity restrictions.
 
+Current staging no longer grants direct Ollama egress. `inference-experiments` now carries only the
+LiteLLM `cheap-experiments` credential; the Ollama row below records the older audit state.
+
 | Credentials and destinations                                                                                                | Proposed origins                 | Authoritative source                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
 | `github-pat`: GitHub API, Git, codeload, and GitHub content hosts; `buildbuddy`: app and remote hosts                       | HTTPS 443                        | `cluster/cdk8s/agentplane/egress.py`                                                         |

@@ -17,8 +17,6 @@ from model_catalog.catalog import (
     GPT6_RESPONSES_ROUTES,
     HAIKU_5_5_API,
     MISTRAL_ROUTES,
-    OLLAMA_CHAT_ROUTES,
-    OLLAMA_EMBEDDING_ROUTE,
     OPENAI_API_ROUTES,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
@@ -27,18 +25,11 @@ from model_catalog.catalog import (
     RouteAlias,
 )
 
-# Keys may admit more routes than a picker offers. In particular, Ollama keys admit
-# both wires, but the picker avoids the native adapter's Codex reasoning-option issue.
-EMBEDDING_ROUTES: tuple[Route | RouteAlias, ...] = (
-    GEMINI_EMBEDDING_ALIAS,
-    *GEMINI_EMBEDDING_ROUTES,
-    OLLAMA_EMBEDDING_ROUTE,
-)
+EMBEDDING_ROUTES: tuple[Route | RouteAlias, ...] = (GEMINI_EMBEDDING_ALIAS, *GEMINI_EMBEDDING_ROUTES)
 CHEAP_EXPERIMENTS_ROUTES = (
     *GEMINI_ROUTES,
     *GEMINI_EMBEDDING_ROUTES,
     *MISTRAL_ROUTES,
-    *OLLAMA_CHAT_ROUTES,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     HAIKU_5_5_API,
@@ -76,7 +67,6 @@ KEY_MODEL_LANES = {
     "embedding_client_models": ModelLaneRoutes(allowed=EMBEDDING_ROUTES),
     "gemini_client_models": ModelLaneRoutes(allowed=GEMINI_ROUTES, fallbacks=(GEMINI_FLASH_LITE,)),
     "antigravity_client_models": ModelLaneRoutes(allowed=ANTIGRAVITY_ROUTES),
-    "ollama_chat_client_models": ModelLaneRoutes(allowed=OLLAMA_CHAT_ROUTES),
     "basalt_chat_client_models": ModelLaneRoutes(allowed=BASALT_ROUTES),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
@@ -87,6 +77,5 @@ AGENTPLANE_STAGING_MODEL_LANES = (
     "openai_api_client_models",
     "claude_client_models",
     "antigravity_client_models",
-    "ollama_chat_client_models",
     "basalt_chat_client_models",
 )

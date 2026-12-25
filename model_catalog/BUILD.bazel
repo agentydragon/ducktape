@@ -4,7 +4,6 @@ py_library(
     name = "catalog",
     srcs = ["catalog.py"],
     visibility = ["//visibility:public"],
-    deps = [":ollama"],
 )
 
 py_library(
@@ -53,10 +52,4 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
-)
-
-py_library(
-    name = "ollama",
-    srcs = ["ollama.py"],
-    visibility = ["//visibility:public"],
 )

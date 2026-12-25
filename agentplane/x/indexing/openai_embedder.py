@@ -1,7 +1,7 @@
 """An `Embedder` over any OpenAI-compatible `/v1/embeddings` endpoint.
 
-The wire format is the one everything speaks — Ollama (where this points today), LiteLLM, OpenAI
-itself — so moving between them is a base URL and a model name, not an implementation.
+The wire format is supported by LiteLLM and OpenAI itself, so moving between them is a base URL
+and a model name, not an implementation.
 
 Two things the endpoint does not do for you, both because it is model-generic:
 
@@ -34,8 +34,8 @@ class OpenAIEmbedder:
     def model_key(self) -> str:
         """The model, not the transport.
 
-        So pointing the same model at a different server — Ollama today, anything else that speaks
-        `/v1/embeddings` later — re-uses every cached vector instead of re-embedding the corpus.
+        Pointing the same model at a different `/v1/embeddings` server re-uses every cached vector
+        instead of re-embedding the corpus.
         """
         return self._model
 
