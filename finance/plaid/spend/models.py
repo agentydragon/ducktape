@@ -181,6 +181,17 @@ class SpendView(_SpendResponseModel):
     spending: SpendingView
     dashboard_url: str | None = None
 
+    @property
+    def observed_at(self) -> datetime_type | None:
+        """Oldest known bank observation behind this view."""
+        observations = [card.last_synced_at for card in self.cards if card.last_synced_at is not None]
+        if (
+            isinstance(self.spending, (CompleteSpending, PartialSpending))
+            and self.spending.recent.last_synced_at is not None
+        ):
+            observations.append(self.spending.recent.last_synced_at)
+        return min(observations, default=None)
+
 
 class PlaidTransactionLocation(BaseModel):
     """Plaid's location fields for a transaction at a physical location."""

@@ -89,6 +89,14 @@ class FakeFetcher:
         return self.snapshot
 
 
+def test_empty_success_is_not_a_current_reading() -> None:
+    snapshot = FakeFetcher().snapshot
+    snapshot.quotas.providers[0].last_output.result = FetchSuccess()
+    health = quota._quota_health(snapshot, fetch_error=None, collector_error=None, poll_interval=None)
+    assert health.status is HealthStatus.UNAVAILABLE
+    assert health.observed_at is None
+
+
 async def test_openai_platform_accounts_keep_balances_and_raw_responses_separate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

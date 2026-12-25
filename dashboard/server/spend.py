@@ -16,7 +16,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from dashboard.health import Freshness, HealthStatus, SourceHealth
 from finance.plaid.spend.allowance import EstimatePeriodId, PeriodId, TransactionPeriodId
 from finance.plaid.spend.models import (
-    CompleteSpending,
     PartialSpending,
     SpendConfigurationView,
     SpendTransactionsView,
@@ -184,18 +183,9 @@ def _spend_health(view: SpendView | None, service: SpendService, *, read_error: 
             waiting=failed is None and not service.listening.is_set(),
         )
 
-    observations = [card.last_synced_at for card in view.cards if card.last_synced_at is not None]
     spending = view.spending
-    issues = []
-    if isinstance(spending, PartialSpending):
-        issues.extend(spending.account_issues)
-        observations.extend([spending.recent.last_synced_at] if spending.recent.last_synced_at is not None else [])
-    elif isinstance(spending, CompleteSpending):
-        observations.extend([spending.recent.last_synced_at] if spending.recent.last_synced_at is not None else [])
-    elif isinstance(spending, UnavailableSpending):
-        issues.extend(spending.account_issues)
-
-    observed_at = min(observations, default=None)
+    issues = spending.account_issues if isinstance(spending, (PartialSpending, UnavailableSpending)) else []
+    observed_at = view.observed_at
     stale = any(issue.reason is TransactionCoverageReason.STALE for issue in issues)
     unavailable_data = isinstance(spending, UnavailableSpending)
     incomplete = (

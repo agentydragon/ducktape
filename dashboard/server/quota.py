@@ -22,7 +22,7 @@ from dashboard.aiquota.collector import (
     SnapshotFeed,
 )
 from dashboard.aiquota.config import load
-from dashboard.aiquota.models import FetchSuccess, QuotaSnapshot, account_capture_key
+from dashboard.aiquota.models import QuotaSnapshot, account_capture_key
 from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.health import Freshness, HealthStatus, SourceHealth
 from dashboard.server.settings import QuotaSettings
@@ -104,7 +104,8 @@ def _quota_health(
             waiting=fetch_error is None and collector_error is None,
         )
 
-    providers = to_view(snapshot.quotas, poll_interval=poll_interval).providers
+    view = to_view(snapshot.quotas, poll_interval=poll_interval)
+    providers = view.providers
     if not providers:
         return SourceHealth(
             source="quota",
@@ -114,13 +115,12 @@ def _quota_health(
             freshness=Freshness.UNKNOWN,
         )
 
-    observed = [provider.display.observed_at for provider in providers if provider.display.observed_at is not None]
     stale = any(provider.stale_since is not None for provider in providers)
-    unknown = len(observed) != len(providers)
-    fresh = sum(isinstance(provider.last_output.result, FetchSuccess) for provider in providers)
+    unknown = any(provider.display.observed_at is None for provider in providers)
+    fresh = sum(provider.display.source == "current" for provider in providers)
     provider_failure = fresh != len(providers)
     partial_balance_failure = any(balance.error is not None for provider in providers for balance in provider.balances)
-    observed_at = min(observed, default=None)
+    observed_at = view.observed_at
     freshness = Freshness.STALE if stale else Freshness.UNKNOWN if unknown else Freshness.CURRENT
 
     if fresh == 0 and unknown:

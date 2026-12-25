@@ -7,6 +7,15 @@ from tempfile import NamedTemporaryFile
 logger = logging.getLogger(__name__)
 
 
+def timestamp(value: object) -> float:
+    # Damaged optional metadata must not hide a valid view.
+    return (
+        float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 253402300800
+        else 0.0
+    )
+
+
 def write_snapshot(path: Path, data: str) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

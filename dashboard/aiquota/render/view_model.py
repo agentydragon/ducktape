@@ -126,6 +126,23 @@ class AllQuotasView(BaseModel):
     fetched_at: datetime
     providers: list[ProviderView]
 
+    def with_retained_readings(self, quotas: AllQuotas) -> AllQuotasView:
+        """Rebuild only fallback rows. Keep every unaffected server projection intact."""
+        originals = {(p.provider, p.account_id): p for p in self.providers}
+        now = self.presentation_at or datetime.now(UTC)
+        providers = []
+        for quota in quotas.providers:
+            current = originals.get((quota.provider, quota.account_id))
+            if current and (current.display.source != "none" or quota.last_success is None):
+                providers.append(current)
+            else:
+                providers.append(_provider_view(quota, now, stale_after=_STALE_AFTER))
+        return self.model_copy(update={"providers": providers})
+
+    @property
+    def observed_at(self) -> datetime | None:
+        return min((p.display.observed_at for p in self.providers if p.display.observed_at is not None), default=None)
+
 
 # Leave room for the next scheduled poll to finish before warning about staleness.
 _STALE_AFTER = timedelta(minutes=10)

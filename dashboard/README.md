@@ -73,11 +73,19 @@ first reading, degraded, or unable to load its source. The server sends
 `health` events independently of `view` events, so a working heartbeat
 cannot mask a failed database listener. `Freshness` distinguishes current,
 stale, cached and unknown data. `ObservedAt` is the source timestamp in Unix
-seconds, with zero for unknown. On disconnect, the daemon retains the last
-view and clears the previous source health.
+seconds, with zero for unknown. It comes from the oldest displayed provider
+reading or linked bank sync. The session JSON also includes `generated_at`
+when the server assembled the snapshot and `received_at` when the desktop
+received it. Presentation ticks leave all three unchanged. On disconnect,
+the daemon retains the last view and clears the previous source health.
+After a collector restart, a failed refresh can reuse the same account's
+last successful reading from the desktop cache. The error remains visible.
+A successful discovery removes accounts that are no longer present.
 
 `dashboard login` opens the browser and waits for the daemon to receive both
-initial snapshots. The server sends its latest quota reading immediately without
+initial snapshots and the corresponding source health events. A source
+outage ends the wait with an error even if cached data is available. The
+server sends its latest quota reading immediately without
 polling providers again. If a stream fails or is still loading 30 seconds after
 authorization, the command exits with an error identifying that stream.
 The daemon keeps running and the other section stays available. Refresh
@@ -111,6 +119,8 @@ Outside a graphical session, supply the appropriate `DASHBOARD_BEARER_TOKEN` to
 `dashboard aiquota` or `dashboard spend` for a direct API read. `DASHBOARD_API_URL`
 overrides the base URL. Machine reads never fall back to a desktop cache or session.
 Browser and desktop sign-in each provide access to both sections.
+
+See the [Dashboard TODO](TODO.md) for planned stream changes.
 
 ## Breaking rollout
 

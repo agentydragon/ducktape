@@ -227,10 +227,40 @@ class ProviderQuota(BaseModel):
     last_output: ProviderFetch
     last_success: SuccessfulProviderFetch | None = None
 
+    @property
+    def reading(self) -> SuccessfulProviderFetch | None:
+        output = self.last_output
+        if isinstance(output.result, FetchSuccess) and is_substantive(output.result):
+            return SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
+        return self.last_success
+
 
 class AllQuotas(BaseModel):
     providers: list[ProviderQuota]
     fetched_at: datetime
+
+    def retain_readings(self, previous: AllQuotas | None) -> AllQuotas:
+        """Apply the same account boundaries after a failed poll or a collector restart."""
+        prior = {(q.provider, q.account_id): q for q in previous.providers} if previous else {}
+        providers = []
+        discovery_errors = {}
+        for current in self.providers:
+            old = prior.pop((current.provider, current.account_id), None)
+            reading = current.reading or (old.reading if old else None)
+            providers.append(
+                current if reading == current.last_success else current.model_copy(update={"last_success": reading})
+            )
+            if current.account_id is None and isinstance(current.last_output.result, FetchError):
+                discovery_errors[current.provider] = current.last_output
+
+        # A failed discovery cannot establish which accounts were removed. Keep
+        # their identities separate until the next successful discovery.
+        providers.extend(
+            old.model_copy(update={"last_output": failure, "last_success": old.reading})
+            for old in prior.values()
+            if (failure := discovery_errors.get(old.provider))
+        )
+        return self.model_copy(update={"providers": providers})
 
 
 class TokenActivityDay(BaseModel):

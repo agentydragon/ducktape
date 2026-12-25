@@ -11,19 +11,6 @@ from finance.plaid.spend.models import SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
 
-def timestamp(value: object) -> float:
-    # Metadata is optional. A damaged field must not hide a valid view or prevent daemon startup.
-    return (
-        float(value)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 253402300800
-        else 0.0
-    )
-
-
-def observed_at(view: dict[str, Any]) -> float:
-    return SpendView.model_validate(view).generated_at.timestamp()
-
-
 def view_cache_path() -> Path:
     return Path(user_cache_dir("plaid-spend")) / "view-v2.json"
 

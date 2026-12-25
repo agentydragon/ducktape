@@ -5,15 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from dashboard.aiquota.config import Config
-from dashboard.aiquota.models import (
-    AllQuotas,
-    FetchError,
-    FetchSuccess,
-    ProviderFetch,
-    ProviderQuota,
-    SuccessfulProviderFetch,
-    is_substantive,
-)
+from dashboard.aiquota.models import AllQuotas, FetchError, ProviderFetch, ProviderQuota
 from dashboard.aiquota.providers.anthropic_platform import AnthropicPlatformProvider
 from dashboard.aiquota.providers.base import Provider
 from dashboard.aiquota.providers.claude import ClaudeProvider
@@ -26,38 +18,19 @@ from dashboard.aiquota.providers.zai import ZaiProvider
 
 async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> AllQuotas:
     """Poll concurrently, preserving display order and each account's own last good reading."""
-    prior = {(q.provider, q.account_id): q for q in previous.providers} if previous else {}
     outputs = await asyncio.gather(*(provider.fetch() for provider in providers))
-    results = []
-    for provider, output in zip(providers, outputs, strict=True):
-        old = prior.get((provider.name, provider.account_id))
-        success = old.last_success if old else None
-        if isinstance(output.result, FetchSuccess) and is_substantive(output.result):
-            success = SuccessfulProviderFetch(fetched_at=output.fetched_at, result=output.result)
-        results.append(
-            ProviderQuota(
-                provider=provider.name,
-                account_id=provider.account_id,
-                account_label=provider.account_label,
-                plan_type=provider.plan_type,
-                account_tier=provider.account_tier,
-                last_output=output,
-                last_success=success,
-            )
+    results = [
+        ProviderQuota(
+            provider=provider.name,
+            account_id=provider.account_id,
+            account_label=provider.account_label,
+            plan_type=provider.plan_type,
+            account_tier=provider.account_tier,
+            last_output=output,
         )
-
-    # Discovery can fail before identifying one or more accounts. Keep missing
-    # accounts visible with that error, without transferring a success to another ID.
-    failures = {
-        q.provider: q.last_output
-        for q in results
-        if q.account_id is None and isinstance(q.last_output.result, FetchError)
-    }
-    present = {(q.provider, q.account_id) for q in results}
-    for key, old in prior.items():
-        if key not in present and old.provider in failures:
-            results.append(old.model_copy(update={"last_output": failures[old.provider]}))
-    return AllQuotas(providers=results, fetched_at=datetime.now(UTC))
+        for provider, output in zip(providers, outputs, strict=True)
+    ]
+    return AllQuotas(providers=results, fetched_at=datetime.now(UTC)).retain_readings(previous)
 
 
 def _instantiate(
