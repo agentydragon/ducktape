@@ -1,0 +1,151 @@
+"""Check owner login and the separation between public desktop and private callers."""
+
+import asyncio
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+import pytest_bazel
+from playwright.sync_api import Route, sync_playwright
+from starlette.applications import Starlette
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from attendant.browser import Profile
+from attendant.config import load_connections
+from attendant.metrics import Metrics
+from attendant.owner import owner_config
+from attendant.service import create_app
+from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
+
+_ORIGIN = "https://attendant.example.test"
+_HEADERS = {"Origin": _ORIGIN}
+_ENV = {
+    "ATTENDANT_ISSUER": "https://auth.example.test/",
+    "ATTENDANT_CLIENT_ID": "attendant",
+    "ATTENDANT_CLIENT_SECRET": "client-secret",
+    "ATTENDANT_SESSION_SECRET": "session-secret",
+    "ATTENDANT_ALLOWED_SUBJECT": "17",
+}
+
+
+def test_require_bound_owner() -> None:
+    with pytest.raises(ValueError, match="owner-bound"):
+        owner_config(_ORIGIN, {**_ENV, "ATTENDANT_ALLOWED_SUBJECT": ""})
+    with pytest.raises(ValueError, match="HTTPS"):
+        owner_config("http://example.test", _ENV.copy())
+
+
+def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def no_browsers(app: Starlette) -> AsyncIterator[None]:
+        yield
+
+    async def desktop(client: WebSocket, display: str) -> None:
+        await client.send_bytes(b"RFB 003.008\n")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("attendant.service.serve_desktop", desktop)
+    config = owner_config(_ORIGIN, _ENV.copy())
+    path = tmp_path / "connections.json"
+    path.write_text(
+        '{"shop":{"profile":"main","url":"https://shop.test","api_base":"https://shop.test","module":"shop.js"}}'
+    )
+    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    state = tmp_path / "state"
+    (state / "main").mkdir(parents=True)
+    profile = Profile("main", state / "main", Metrics())
+    profile.display = ":1"
+    profile.browser = Mock()
+    monkeypatch.setattr("attendant.service.Profile", Mock(return_value=profile))
+    app = create_app(["main"], state, "o" * 32, sandbox=True, oidc=config, configs=load_connections(path))
+    app.router.lifespan_context = no_browsers
+    claims = {
+        "iss": config.issuer,
+        "aud": config.client_id,
+        "sub": "18",
+        "preferred_username": "owner",
+        "exp": time.time() + 300,
+    }
+    app.state.oauth = Mock()
+    app.state.oauth.create_client.return_value.authorize_access_token = AsyncMock(return_value={"userinfo": claims})
+    with TestClient(app, base_url=_ORIGIN, follow_redirects=False) as client:
+        assert client.get("/").headers["location"] == "/auth/login"
+        assert client.get("/main.js").status_code == 401
+        assert client.get("/owner/profiles").status_code == 401
+        assert client.get("/auth/callback").status_code == 401
+        assert client.get("/owner/connections").status_code == 401
+        claims["sub"] = "17"
+        assert client.get("/auth/callback").headers["location"] == "/"
+        assert client.get("/").status_code == 200
+        assert client.get("/owner/session").json() == {"oidc": True}
+        assert "main" in client.get("/owner/profiles").json()
+        assert "shop" in client.get("/owner/connections").json()
+        assert client.get("/profiles").status_code == 401
+        assert client.get("/profiles", headers={"Authorization": "Bearer " + "o" * 32}).status_code == 200
+        assert client.post("/connections/shop/evaluate", headers=_HEADERS).status_code == 401
+        assert client.post("/owner/connections/shop/evaluate", headers=_HEADERS).status_code == 404
+        assert client.post("/owner/profiles/main/pause").status_code == 403
+        assert client.post("/owner/profiles/main/pause", headers={"Origin": "https://wrong.test"}).status_code == 403
+        assert client.post("/owner/profiles/main/pause", headers=_HEADERS).status_code == 204
+        assert client.post("/owner/connections/shop/disable", headers=_HEADERS).status_code == 204
+        ticket = client.post("/owner/profiles/main/desktop", headers=_HEADERS).json()["ticket"]
+        url = "wss://attendant.example.test/owner/profiles/main/desktop"
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(url, subprotocols=[ticket], headers={"Origin": "https://wrong.test"}),
+        ):
+            pytest.fail("Unexpected cross-origin connection")
+        with client.websocket_connect(url, subprotocols=[ticket], headers=_HEADERS) as viewer:
+            assert viewer.receive_bytes() == b"RFB 003.008\n"
+            assert client.post("/auth/logout", headers=_HEADERS).headers["location"] == "/auth/signed-out"
+            assert viewer.receive()["type"] == "websocket.close"
+        assert client.get("/owner/profiles").status_code == 401
+
+
+def test_owner_ui(tmp_path: Path) -> None:
+    """Drive the bundled UI with Chromium's real Origin headers through the ASGI routes."""
+    config = owner_config(_ORIGIN, _ENV.copy())
+    (tmp_path / "main").mkdir()
+    app = create_app(["main"], tmp_path, "o" * 32, sandbox=True, oidc=config)
+    claims = {
+        "iss": config.issuer,
+        "aud": config.client_id,
+        "sub": config.allowed_subject,
+        "preferred_username": "owner",
+        "exp": time.time() + 300,
+    }
+    app.state.oauth = Mock()
+    app.state.oauth.create_client.return_value.authorize_access_token = AsyncMock(return_value={"userinfo": claims})
+    client = TestClient(app, base_url=_ORIGIN, follow_redirects=False)
+    assert client.get("/auth/callback").status_code == 303
+
+    def serve(route: Route) -> None:
+        request = route.request
+        headers = {k: v for k, v in request.headers.items() if k in ("origin", "sec-fetch-site")}
+        # Playwright only intercepts the first request of a redirect chain.
+        response = client.request(request.method, request.url, headers=headers, follow_redirects=True)
+        route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
+
+    with (
+        sync_playwright() as playwright,
+        playwright.chromium.launch(executable_path=chromium_executable(), args=CONTAINER_BASE_BROWSER_ARGS) as browser,
+    ):
+        page = browser.new_page()
+        page.set_default_timeout(6000)
+        page.route(_ORIGIN + "/**", serve)
+        page.goto(_ORIGIN)
+        page.get_by_role("button", name="Pause requests").click()
+        page.get_by_role("button", name="Resume requests").wait_for()
+        assert page.locator('input[name="token"]').count() == 0
+        page.get_by_role("button", name="Sign out").click()
+        page.wait_for_load_state()
+        assert "You are signed out of Attendant." in page.locator("body").inner_text()
+        assert client.get("/owner/profiles").status_code == 401
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

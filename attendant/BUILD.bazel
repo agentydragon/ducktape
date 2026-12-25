@@ -53,6 +53,17 @@ py_library(
 )
 
 py_library(
+    name = "owner",
+    srcs = ["owner.py"],
+    deps = [
+        "//util:oidc_login",
+        "@pypi//fastapi",
+        "@pypi//pydantic",
+        "@pypi//starlette",
+    ],
+)
+
+py_library(
     name = "service",
     srcs = ["service.py"],
     data = ["//attendant/ui:bundle"],
@@ -62,7 +73,10 @@ py_library(
         ":connection",
         ":desktop",
         ":metrics",
+        ":owner",
+        "//util:oidc_login",
         "//util:vite_bundle_files",
+        "@pypi//fastapi",
         "@pypi//playwright",
         "@pypi//prometheus_client",
         "@pypi//pydantic",
@@ -150,6 +164,7 @@ py_test(
         "//:conftest",
         "//attendant:image_layout",
         "//devinfra/oci",
+        "//devinfra/testing:undeclared_outputs",
         "//testing:container_logs",
         "//testing:ryuk",
         "//testing:threaded_http",
@@ -161,6 +176,25 @@ py_test(
         "@pypi//tenacity",
         "@pypi//websockets",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_owner",
+    srcs = ["test_owner.py"],
+    deps = [
+        ":browser",
+        ":config",
+        ":metrics",
+        ":owner",
+        ":service",
+        "//:conftest",
+        "//testing/browser:launcher",
+        "@pypi//httpx",  # keep: TestClient
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
     ],
 )
 

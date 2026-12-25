@@ -155,3 +155,11 @@ class Profile:
                             await connection.bind(None)
                         for gauge in (self.metrics.up, self.metrics.tabs, self.metrics.uptime, self.metrics.memory):
                             gauge.labels(self.name).set(0)
+                        # Close via CDP so Chromium can flush its profile and release
+                        # its singleton before falling back to process termination.
+                        if browser.is_connected() and chrome.returncode is None:
+                            with suppress(PlaywrightError, TimeoutError):
+                                async with asyncio.timeout(4):
+                                    session = await browser.new_browser_cdp_session()
+                                    await session.send("Browser.close")
+                                    await chrome.wait()

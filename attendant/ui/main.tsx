@@ -32,6 +32,7 @@ interface Connection {
   expected: string | null;
 }
 interface Viewer {
+  prefix: string;
   profile: string;
   ticket: string;
 }
@@ -41,7 +42,7 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!screen.current) return;
-    const url = new URL(`/profiles/${viewer.profile}/desktop`, location.href);
+    const url = new URL(`${viewer.prefix}/profiles/${viewer.profile}/desktop`, location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const rfb = new RFB(screen.current, url.href, { wsProtocols: [viewer.ticket] });
     rfb.scaleViewport = true;
@@ -69,18 +70,40 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
 
 function App() {
   const [token, setToken] = useState("");
+  const [oidc, setOidc] = useState<boolean>();
+  const prefix = oidc ? "/owner" : "";
+  const connected = oidc || Boolean(token);
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [connections, setConnections] = useState<Record<string, Connection>>({});
   const [error, setError] = useState("");
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
+  useEffect(() => {
+    void fetch("/owner/session")
+      .then(async (response) => {
+        if (response.status === 401) {
+          location.replace("/auth/login");
+          return;
+        }
+        if (!response.ok) throw new Error("Unable to load dashboard session");
+        setOidc((await response.json()).oidc);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, []);
   const api = useCallback(
     async (path: string, method = "GET") => {
-      const response = await fetch(path, { method, headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(prefix + path, {
+        method,
+        headers: oidc ? {} : { Authorization: `Bearer ${token}` },
+      });
+      if (oidc && response.status === 401) {
+        close();
+        location.replace("/auth/signed-out");
+      }
       if (!response.ok) throw new Error(`${path} failed (HTTP ${response.status})`);
       return response;
     },
-    [token]
+    [token, oidc, prefix, close]
   );
   const refresh = useCallback(async () => {
     const [p, c] = await Promise.all([api("/profiles"), api("/connections")]);
@@ -88,17 +111,17 @@ function App() {
     setConnections(await c.json());
   }, [api]);
   useEffect(() => {
-    if (!token) return;
+    if (!connected) return;
     void refresh().catch((e: Error) => setError(e.message));
     const id = setInterval(() => void refresh().catch((e: Error) => setError(e.message)), 2500);
     return () => clearInterval(id);
-  }, [refresh, token]);
+  }, [refresh, connected]);
   async function act(path: string, desktop?: string) {
     try {
       setError("");
       if (desktop && viewer?.profile !== desktop) {
         const { ticket } = (await (await api(`/profiles/${desktop}/desktop`, "POST")).json()) as Viewer;
-        setViewer({ profile: desktop, ticket });
+        setViewer({ prefix, profile: desktop, ticket });
       }
       if (path) await api(path, "POST");
       await refresh();
@@ -113,6 +136,13 @@ function App() {
           <Title order={1} size="h2">
             Attendant
           </Title>
+          {oidc && (
+            <form action="/auth/logout" method="post">
+              <Button variant="subtle" type="submit">
+                Sign out
+              </Button>
+            </form>
+          )}
           {token && (
             <Button
               variant="subtle"
@@ -133,7 +163,7 @@ function App() {
             {error}
           </Alert>
         )}
-        {!token && (
+        {oidc === false && !token && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -146,7 +176,7 @@ function App() {
             </Group>
           </form>
         )}
-        {token &&
+        {connected &&
           Object.entries(profiles).map(([name, p]) => (
             <Paper key={name} withBorder p="md">
               <Stack gap="sm">
@@ -226,7 +256,7 @@ function App() {
             </Paper>
           ))}
         {viewer && <Desktop key={viewer.ticket} viewer={viewer} close={close} />}
-        {token && (
+        {connected && (
           <Text size="sm" c="dimmed">
             Windows share a login. Pause requests and wait for active calls to finish before switching accounts.
           </Text>
