@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# `buf breaking` (WIRE_JSON) for Agentplane settings protos and the messages they import.
-# Settings files are YAML/JSON keyed by field name, so a field renamed or removed without
-# `reserved` (number and name) breaks deployed config.
+# `buf breaking` for Agentplane protos: the binary rules (WIRE, from buf.yaml) for all of them, and
+# WIRE_JSON for the protos read as JSON by field name and the messages they import. There, a field
+# renamed or removed without `reserved` (number and name) breaks the files and requests written for
+# the other release.
 # Compares the working tree with the `BUF_BREAKING_AGAINST` revision (default `HEAD`; CI passes the PR base).
 # Runs as `agentplane-buf-breaking` (nix/packages/agentplane-buf-breaking.nix), which sets `BUF_DEPS` and the
 # `*_VERSION` variables.
@@ -40,5 +41,23 @@ git archive "$against" agentplane | tar -x -C "$scratch/base"
 # The base uses the current buf.yaml: it may predate it.
 workspace "$scratch/base"
 
-mapfile -t paths < <(git ls-files ':(glob)agentplane/**/config.proto' ':(glob)agentplane/**/public_config.proto')
-buf breaking "$scratch/head.binpb" --against "$scratch/base.binpb" "${paths[@]/#/--path=}"
+# Both passes run, so one failure doesn't hide the other's findings.
+status=0
+buf breaking "$scratch/head.binpb" --against "$scratch/base.binpb" || status=$?
+
+# Settings files are YAML keyed by field name.
+mapfile -t json_read < <(git ls-files ':(glob)agentplane/**/config.proto' ':(glob)agentplane/**/public_config.proto')
+json_read+=(
+  # The browser sends the App a SessionSpec as JSON; `agentplane session-dispatcher create --spec` reads one.
+  agentplane/proto/session.proto
+  # `agentplane notifications subscribe create --request-file` reads a CreateSubscriptionRequest; closing a
+  # Session writes the cancelled Sources into its mailbox as JSON.
+  agentplane/subscriptions/api/notifications.proto
+  # The Crossplane provider fills these from declared resources (cluster/providers/agentplane).
+  agentplane/policy/api/resourcev1/policy_types.proto
+)
+# Same exception as buf.yaml.
+json_rules='{"version": "v2", "breaking": {"use": ["WIRE_JSON"], "except": ["FIELD_SAME_ONEOF"]}}'
+buf breaking "$scratch/head.binpb" --against "$scratch/base.binpb" --config "$json_rules" "${json_read[@]/#/--path=}" \
+  || status=$?
+exit "$status"
