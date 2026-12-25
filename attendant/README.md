@@ -127,7 +127,7 @@ full access to every profile, including deletion.
   (`viewing`), request state (`paused`, `busy`) and reset progress
   (`resetting`, `resetFailed`).
 - `GET /connections` reports each connection's profile, enabled preference,
-  session state, observed account and expected account.
+  session state, display metadata, observed account and expected account.
 - `POST /profiles/{profile}/{start,stop,pause,resume,window,desktop,reset}`
   takes no body. **A direct reset request erases the profile data without a
   second confirmation.** The desktop action returns a single-use ticket valid
@@ -198,6 +198,11 @@ tabs it creates. On a top-level navigation commit, it checks the exact app
 origin before running the provider in that document's main JavaScript world.
 Owner windows, subframes and cross-origin sign-in pages receive no provider
 code. A new document needs a new installation.
+
+An observation may include `metadata`, a map of labels to strings such as
+`{ Level: "Orchard 7" }`. The owner sees these details until the next observation
+or a tab change. They stay out of profile preferences, metrics and access
+decisions. Never put secrets in display metadata.
 
 Return an async `observeSession()` iterable. Yield the current state promptly,
 then use site events or polling to report changes. Return an account ID with

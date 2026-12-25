@@ -53,6 +53,7 @@ interface Connection {
   enabled: boolean;
   account: string | null;
   expected: string | null;
+  metadata: Record<string, string>;
 }
 interface Viewer {
   prefix: string;
@@ -436,13 +437,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                       <Table.Tr>
                         <Table.Th>Provider</Table.Th>
                         <Table.Th>Status</Table.Th>
-                        <Table.Th>Account</Table.Th>
+                        <Table.Th>Details</Table.Th>
                         <Table.Th>Actions</Table.Th>
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
                       {providers.map(([id, c]) => {
                         const path = `/connections/${id}/`;
+                        const fields = Object.entries(c.metadata);
                         return (
                           <Table.Tr key={id}>
                             <Table.Th scope="row">{id}</Table.Th>
@@ -451,11 +453,23 @@ function App({ initial }: { initial: Dashboard | null }) {
                                 {c.state.replaceAll("_", " ")}
                               </Badge>
                             </Table.Td>
-                            <Table.Td className="account">
-                              <Text size="sm">
-                                {c.account ?? "—"}
-                                {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
-                              </Text>
+                            <Table.Td className="details">
+                              {fields.map(([label, value]) => (
+                                <Text key={label} size="sm">
+                                  <Text component="span" c="dimmed" mr="xs">
+                                    {label}
+                                  </Text>
+                                  <bdi>{value}</bdi>
+                                </Text>
+                              ))}
+                              {c.account || c.expected ? (
+                                <Text size="sm">
+                                  {c.account && `Account ${c.account}`}
+                                  {c.expected && c.account !== c.expected && ` Expected ${c.expected}`}
+                                </Text>
+                              ) : (
+                                fields.length === 0 && "—"
+                              )}
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>

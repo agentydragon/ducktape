@@ -1,6 +1,10 @@
-/** One observation in the managed page. Attendant compares account identities. */
-export type SessionCheck =
-  { state: "ready"; accountId?: string } | { state: "sign_in_needed" | "challenge_required" | "upstream_unavailable" };
+/** One observation in the managed page. */
+export type SessionCheck = {
+  /** Owner-visible labels and values. Never include credentials. These do not affect reads. */
+  metadata?: Readonly<Record<string, string>>;
+} & (
+  { state: "ready"; accountId?: string } | { state: "sign_in_needed" | "challenge_required" | "upstream_unavailable" }
+);
 
 export interface InstallContext {
   /** Aborted when Attendant retires this installation, including during setup. */

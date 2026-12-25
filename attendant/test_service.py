@@ -206,7 +206,10 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
     }
     connection.observe(event)
     assert connection.is_ready()
+    connection.observe({**event, "value": {"state": "ready", "accountId": "alice", "metadata": {"Level": "3"}}})
+    assert connection.status()["metadata"] == {"Level": "3"}
     assert Preferences.load(profile.preference_path).accounts == {"shop": "alice"}
+    assert "Level" not in profile.preference_path.read_text()
     with patch.object(profile.keys, "request", new_callable=AsyncMock) as request:
 
         async def navigate(*args: object, **kwargs: object) -> dict[str, str]:
@@ -216,6 +219,7 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
         request.side_effect = navigate
         assert await connection.read("/items") == {"error": "session_changed"}
         request.assert_awaited_once()
+        assert connection.status()["metadata"] == {}
         request.side_effect = None
         request.return_value = {"error": "session_changed"}
         assert await connection.read("/items") == {"error": "session_changed"}

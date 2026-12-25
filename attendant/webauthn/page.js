@@ -26,7 +26,7 @@ window[slot] = {
     signal.throwIfAborted();
     if (done) throw new Error("Observation ended");
     latest = value;
-    return { state: value.state, accountId: value.accountId ?? null };
+    return { state: value.state, accountId: value.accountId ?? null, metadata: value.metadata ?? {} };
   },
   async read({ account = null, path, timeout, apiBase }) {
     if (signal.aborted || latest?.state !== "ready" || (latest.accountId ?? null) !== account)

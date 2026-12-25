@@ -52,7 +52,7 @@ def _config(directory: Path, port: int) -> str:
     (directory / "unbound.js").write_text("""
 export default async () => ({
   async *observeSession() {
-    yield {state: "ready"};
+    yield {state: "ready", metadata: {Level: "Orchard 7"}};
     await new Promise(() => {});
   }
 });
@@ -94,6 +94,7 @@ def _sign_in(client: httpx.Client, desktop: Page) -> None:
     Site.logged_in.clear()
     _connect(client, desktop)
     desktop.set_viewport_size({"width": 390, "height": 844})
+    desktop.get_by_role("table", name="alternate providers").get_by_text("Orchard 7").wait_for()
     table = desktop.get_by_role("table", name="primary providers")
     table.get_by_role("rowheader", name="example").wait_for()
     assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")
