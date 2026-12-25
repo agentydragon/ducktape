@@ -1,17 +1,4 @@
-"""
-Analyze SPICE latency measurement recordings.
-
-Reads a recording directory produced by record.py and computes
-input-to-display latency using pixel-diff or OpenAI vision API.
-
-Usage:
-    python analyze.py <recording-dir>              # pixel-diff (default)
-    python analyze.py <recording-dir> --vision     # OpenAI vision API
-
-Requirements:
-    - python3-pil, numpy (system packages)
-    - For --vision: openai package (installed by direnv), OPENAI_API_KEY
-"""
+"""Time visible updates in a record.py capture. With --vision, uncached screen frames go to OpenAI."""
 
 import argparse
 import asyncio

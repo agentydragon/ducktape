@@ -1,21 +1,4 @@
-"""
-Record SPICE latency measurement data (Wayland/GNOME).
-
-Captures a screencast with an embedded millisecond clock while typing
-timestamps into a focused SPICE/vim window. Saves video, extracted frames,
-and metadata for offline analysis by analyze.py.
-
-Setup:
-    1. cd nix/debug/wyrm2/spice/lag
-    2. Open SPICE client to VM, place window so it has focus
-    3. In VM: nvim --clean -c "set guicursor=a:blinkon0" -c "startinsert"
-    4. Run: python record.py [--samples N] [--fps F] [--delay D]
-
-Requirements:
-    - ffmpeg, ydotool (installed via ansible/atlas.yaml)
-    - ydotoold running
-    - python3-gi (system package)
-"""
+"""Record the Atlas clock and SPICE window while injecting markers. See README.md for setup and focus timing."""
 
 import argparse
 import datetime
