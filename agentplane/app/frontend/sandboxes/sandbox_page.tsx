@@ -421,7 +421,7 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<GrafanaIcon size={18} />}
+                  leftSection={<GrafanaIcon size={15} />}
                 >
                   Sandbox traces Grafana
                 </Menu.Item>

@@ -713,7 +713,7 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<GrafanaIcon size={18} />}
+                    leftSection={<GrafanaIcon size={15} />}
                   >
                     Thread traces Grafana
                   </Menu.Item>
