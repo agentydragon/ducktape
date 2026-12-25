@@ -1,6 +1,6 @@
-# Rugged coding experiments, December 23–24, 2026
+# Rugged coding experiments, December 23–25, 2026
 
-See the [December 24 results](#december-24),
+See the [December 25 results](#december-25), [December 24 results](#december-24),
 [published coding evidence](#2046--published-coding-evidence) and
 [experiment plan](PLAN.md).
 
@@ -1970,3 +1970,104 @@ The Neutrino-2 build source transfer stopped at 18,742,576 of
 27,819,849 compressed bytes. Resume from the Nix cache and verify
 the source against the pinned llama.cpp 1.1.1 hash before building.
 No new model weights were downloaded in this wave.
+
+### 06:56 PST · Qwen4 drafting at 64k with a smaller allocation
+
+Repeat the [64k attempt](#06280634--qwen4-64k-attempt-and-pause)
+with a 98,304-position slot. The request uses 65,493 source tokens
+and 43 tokens of instructions and template. Keep b13676, all layers
+on Arc, lazy CPU embeddings, 512/512 batches, Q4_0 K/V and reasoning.
+Use the [same cache advice](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+during startup. The server group has a 19 GiB limit and no swap.
+The fast guard checks every 250 ms. It stops on AC loss, less than
+2.8 GiB available, at least 24% full memory PSI over 10 s, more than
+1.5 GiB of swap growth or more than 128 MiB of disk swap growth.
+
+Run three-token MTP with Q4_0 draft K/V first. The comparison starts
+a separate server with drafting off. Each run replays its own assistant
+messages including reasoning. Request 96 tokens of debugging tips
+after the initial prompt and each of two additions from the same Nix
+file. Then ask for Python binary search with annotations and tests,
+allowing up to 512 tokens. This measures generation speed, with no
+scoring of the generated code.
+
+First and Visible are seconds to first streamed output and to visible
+text. A dash under Visible means the entire budget went to reasoning.
+Total is wall time for the request. It excludes server load.
+
+| MTP limit |  Input | Cached |    New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| --------- | -----: | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| 3         | 65,536 |      0 | 65,536 |     96 |    370.66 |           — |    375.72 |        176.83 |        18.75 |           58 / 110 |
+| 3         | 65,761 | 65,631 |    130 |     96 |      1.55 |        2.50 |      5.75 |         85.30 |        22.58 |           58 / 108 |
+| 3         | 66,369 | 65,856 |    513 |     96 |      3.73 |           — |      6.65 |        138.31 |        32.49 |            66 / 87 |
+| 3         | 66,591 | 66,464 |    127 |    512 |      1.37 |           — |     18.55 |         94.06 |        29.73 |          340 / 510 |
+| Off       | 65,536 |      0 | 65,536 |     96 |    316.78 |      320.42 |    321.71 |        206.90 |        19.29 |                  — |
+| Off       | 65,760 | 65,631 |    129 |     96 |      1.64 |           — |      6.31 |         79.21 |        20.34 |                  — |
+| Off       | 66,369 | 65,855 |    514 |     96 |      3.24 |        6.36 |      7.88 |        159.54 |        20.47 |                  — |
+| Off       | 66,590 | 66,464 |    126 |    512 |      1.32 |           — |     26.13 |         96.47 |        20.60 |                  — |
+
+**Drafting saved 9.37 s on the three cached turns but cost 54.01 s on
+the first request.** Summing unrounded request times gives 406.68 s
+with drafting versus 362.04 s without for the same 800 output tokens.
+The cached turns took 30.96 s versus 40.33 s. The final decode was
+44% faster with drafting. Both final requests spent all 512 tokens on
+reasoning. Neither produced visible code.
+
+Both runs held AC, performance and 27 W MMIO PL1. Main KV buffers
+used 540 + 135 MiB. Drafting added 54 + 13.5 MiB of KV buffers.
+The server reported 17,056 versus 16,585 MiB total Vulkan memory.
+The following host measurements include the desktop.
+
+| MTP limit |    Load | Wait for pressure to settle | Peak GPU active | Minimum available RAM | Peak full PSI |
+| --------- | ------: | --------------------------: | --------------: | --------------------: | ------------: |
+| 3         | 15.07 s |                     12.03 s |       18.38 GiB |              5.25 GiB |        21.70% |
+| Off       | 17.58 s |                     18.03 s |       17.57 GiB |              6.60 GiB |        15.94% |
+
+This pair alone cannot establish how much the smaller allocation helped.
+Memory pressure varied between runs.
+
+### 07:11–07:15 · Sustained decode after restoring 64k
+
+Use the existing [MiniCPM5](#22032216--minicpm5-through-120k) and
+[Flint](#0137-onward--flint-with-a-growing-prompt) slots saved at the
+65,536-token milestone. Replay the first 24 messages of each original
+conversation. The histories contain synthetic text and each model's
+own responses. They differ from Qwen4's fresh code prompts.
+
+Keep b13676, 163,840 positions, Q4_0 K/V, batches of 512, resident
+experts and no drafting. Keep reasoning off for MiniCPM5 and on for
+Flint as in the saved sessions. Append the same three user turns to
+both histories. Each adds 96 filler words and asks for a numbered list
+of Python debugging tips. Force 512 generated tokens per turn, including
+reasoning, and replay each response. Check for reuse within 16 tokens
+of the prior history and fewer than 250 new input tokens per turn.
+
+| Model    | Turn |  Input | Cached | New | First (s) | Total (s) | Decode tok/s |
+| -------- | ---: | -----: | -----: | --: | --------: | --------: | -----------: |
+| MiniCPM5 |    1 | 66,609 | 66,472 | 137 |      3.83 |     30.72 |        19.00 |
+| MiniCPM5 |    2 | 67,257 | 67,120 | 137 |      2.21 |     27.77 |        19.99 |
+| MiniCPM5 |    3 | 67,905 | 67,768 | 137 |      2.22 |     27.80 |        19.97 |
+| Flint    |    1 | 66,561 | 66,436 | 125 |      2.29 |     28.80 |        19.15 |
+| Flint    |    2 | 67,197 | 67,072 | 125 |      1.62 |     28.32 |        19.10 |
+
+**Flint's third turn failed the reuse check.** The 67,832-token prompt
+reused 67,576 tokens, 133 short of the previous prompt plus output.
+The server confirmed 256 prompt tokens evaluated in 3.11 s. It streamed
+all 512 tokens at 19.02 tokens/s before the harness rejected the row.
+The logs do not establish why the prefix differed.
+
+MiniCPM5 showed text on every turn. Flint spent all three budgets on
+reasoning. The servers loaded in 7.29 and 13.31 s and restored their
+slots in 197 and 246 ms respectively. On AC at performance and 27 W
+MMIO PL1, peak GPU active memory including the desktop was 11.11 and
+16.26 GiB. Minimum available RAM was 9.56 and 8.60 GiB. These are
+throughput measurements with different templates and reasoning modes.
+
+### 07:16–07:18 · Qwen4 reverse order, first attempt
+
+Start with drafting off at the [same allocation](#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation).
+Raise the cap on the final coding turn to 2,048 tokens. During the
+first prefill, the last progress report showed 16,397 of 65,536
+tokens. The guard stopped the run at 26.29% full memory PSI with
+6.60 GiB available. The MTP half did not start. A smaller allocation
+alone cannot guarantee that a run will finish.

@@ -6,13 +6,15 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 06:34 PST
+## Status on December 25 at 07:18 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
 completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
 led on cached 16k turns. Memory pressure stopped the
 [64k attempt](README.md#06280634--qwen4-64k-attempt-and-pause).
-Experiments and transfers are paused.
+[Both 64k runs](README.md#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation)
+completed at 98,304 positions. MTP saved 9.37 s across three cached
+turns. Drafting off saved about 45 s across the full sequence.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -22,18 +24,23 @@ layer placements on some extensions. Flint and the two OpenCode
 selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
 blobs are cached. Activation is separate.
 
+[Restored 64k histories](README.md#07110715--sustained-decode-after-restoring-64k)
+ran at about 19–20 tokens/s for both models. MiniCPM5 returned visible
+text on all three turns. Flint used the full budgets for reasoning
+and missed the cache reuse target on its third turn.
+
 ## December 25 priorities
 
-Keep transfers paused on limited bandwidth. After resuming, check AC,
+Keep model downloads paused on limited bandwidth. Check AC,
 profile and available RAM. Keep the pressure guards and use the direct
 server for timings. Rank coding ability by [external evaluations](README.md#independent-coding-evaluations).
 
 1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
    774.82 s to first reasoning. The two cached additions reached
    visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
-   Retry 64k with a 98,304-position slot and Q4_0 draft K/V.
-   Compare three-token MTP with drafting off. Track prefill time,
-   cached decode and visible latency on a longer generation.
+   Repeat the 64k pair in reverse order before selecting a default.
+   Give the final request enough room to reach visible code and
+   record latency to that point. Neither 512-token request got there.
    Keep the pressure guard and record actual context occupancy.
 2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
    on a good connection.** It leads on both coding benchmarks. About
