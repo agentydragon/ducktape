@@ -14,7 +14,6 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
-from playwright.async_api import async_playwright
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import Base64Bytes, BaseModel, Field, JsonValue, ValidationError
 from python.runfiles import Runfiles
@@ -28,6 +27,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from attendant.browser import Profile
+from attendant.cdp import CDPError
 from attendant.config import Config, load_config
 from attendant.connection import Connection
 from attendant.desktop import serve_desktop
@@ -118,8 +118,8 @@ def create_app(
         with ExitStack() as claims:
             for profile in profiles.values():
                 claims.enter_context(profile.claim())
-            async with async_playwright() as playwright, asyncio.TaskGroup() as group:
-                workers = [group.create_task(p.supervise(playwright, sandbox=sandbox)) for p in profiles.values()]
+            async with asyncio.TaskGroup() as group:
+                workers = [group.create_task(p.supervise(sandbox=sandbox)) for p in profiles.values()]
                 try:
                     yield
                 finally:
@@ -146,8 +146,7 @@ def create_app(
         return {
             name: {
                 "ready": p.ready,
-                "manualLogin": p.preferences.manual_login,
-                "resumeIn": p.resume_in,
+                "controllerConnected": p.browser is not None,
                 "attached": p.attached,
                 "viewing": p.viewing,
                 "paused": p.preferences.paused,
@@ -173,12 +172,13 @@ def create_app(
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
-        elif profile.restarting:
-            return Response(status_code=409)
         elif action == "window":
             if not profile.browser:
                 return Response(status_code=503)
-            await profile.window("about:blank")
+            try:
+                await profile.window("about:blank")
+            except CDPError, TimeoutError:
+                return Response(status_code=503)
         elif action == "desktop":
             if not profile.display:
                 return Response(status_code=503)
@@ -199,13 +199,13 @@ def create_app(
         if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
             return await client.close()
         profile.ticket = None
-        profile.set_viewing(True)
+        profile.viewing = True
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
             await serve_desktop(client, display)
         finally:
-            profile.set_viewing(False)
+            profile.viewing = False
             with suppress(WebSocketDisconnect):
                 await client.close()
 
@@ -226,8 +226,6 @@ def create_app(
                 call = Evaluation.model_validate_json(body)
             except ValidationError:
                 return fail("invalid_request", 400)
-        if profile.restarting or profile.preferences.manual_login is not None:
-            return fail("manual_login", 409)
         if profile.preferences.paused:
             return fail("paused", 409)
         if profile.busy:
@@ -289,18 +287,19 @@ def create_app(
         if connection is None:
             return Response(status_code=404)
         profile = profiles[connection.config.profile]
-        if action == "manual-login":
-            return Response(status_code=202 if profile.switch_login(connection.name) else 409)
-        if profile.restarting or profile.preferences.manual_login is not None:
-            return Response(status_code=409)
         if action in ("enable", "disable", "retry"):
             await connection.control_provider(action)
-        elif action == "login" and profile.browser:
-            await profile.window(str(connection.provider.login_url or connection.provider.url))
-        elif action == "focus" and connection.page:
-            await connection.page.bring_to_front()
         elif action in ("login", "focus"):
-            return Response(status_code=503)
+            try:
+                if action == "login":
+                    await profile.window(str(connection.provider.login_url or connection.provider.url))
+                elif connection.page:
+                    async with asyncio.timeout(10):
+                        await connection.page.send("Page.bringToFront")
+                else:
+                    return Response(status_code=503)
+            except CDPError, TimeoutError:
+                return Response(status_code=503)
         else:
             return Response(status_code=404)
         return Response(status_code=204)
@@ -322,7 +321,7 @@ def create_app(
             return await reject(code)
         if profile is None:
             return await reject(404)
-        if profile.attached or profile.restarting or profile.preferences.manual_login is not None:
+        if profile.attached:
             return await reject(409)
         endpoint = profile.endpoint
         if endpoint is None:

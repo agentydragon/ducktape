@@ -6,15 +6,15 @@ from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.async_api import BrowserContext, Error as PlaywrightError, JSHandle, Page
 from pydantic import JsonValue
 from python.runfiles import Runfiles
 
+from attendant.cdp import Browser, CDPError, Installation, Tab
 from attendant.config import ConnectionConfig, Observation, Preferences, ProviderConfig
 
 logger = logging.getLogger(__name__)
 
-_PAGE = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/page.js")).read_text()
+_PAGE = Path(str(Runfiles.CreateOrRaise().root() / "ducktape/attendant/page.js")).read_text().rstrip().removesuffix(";")
 _RESULT_LIMIT = 4 * 1024 * 1024
 
 
@@ -29,14 +29,14 @@ class Connection:
         self.path = path
         self.source = provider.module.read_text()
         self.origin = urlsplit(str(provider.url))[:2]
-        self.page: Page | None = None
+        self.page: Tab | None = None
         self.target_id: str | None = None
-        self.handle: JSHandle | None = None
+        self.handle: Installation | None = None
         self.state = "starting"
         self.account: str | None = None
         self.task: asyncio.Task[None] | None = None
         self.control = asyncio.Lock()
-        self.context: BrowserContext | None = None
+        self.browser: Browser | None = None
 
     @property
     def enabled(self) -> bool:
@@ -50,40 +50,33 @@ class Connection:
         return float(self.enabled and self.state == "ready")
 
     def status(self) -> dict[str, object]:
-        state = "manual_login" if self.preferences.manual_login is not None else self.state
         return {
             "profile": self.config.profile,
             "enabled": self.enabled,
-            "state": state if self.enabled else "disabled",
+            "state": self.state if self.enabled else "disabled",
             "account": self.account,
             "expected": self.expected,
         }
 
-    async def bind(self, context: BrowserContext | None) -> None:
+    async def bind(self, browser: Browser | None) -> None:
         async with self.control:
-            if context and self.target_id:
-                await self._retire_orphan(context)
-            self.context = context
+            if browser and self.target_id:
+                await self._retire_orphan(browser)
+            self.browser = browser
             await self._restart()
 
     def _owned_url(self, url: str) -> bool:
         return url == "about:blank" or urlsplit(url)[:2] == self.origin
 
-    async def _retire_orphan(self, context: BrowserContext) -> None:
+    async def _retire_orphan(self, browser: Browser) -> None:
         # A transport failure can leave the old observer running in Chrome.
         # Never infer ownership from a URL alone or close a redirected SSO window.
         target, self.target_id = self.target_id, None
-        if context.browser is None:
-            return
-        with suppress(PlaywrightError, TimeoutError):
+        with suppress(CDPError, TimeoutError):
             async with asyncio.timeout(3):
-                session = await context.browser.new_browser_cdp_session()
-                try:
-                    info = await session.send("Target.getTargetInfo", {"targetId": target})
-                    if self._owned_url(info["targetInfo"]["url"]):
-                        await session.send("Target.closeTarget", {"targetId": target})
-                finally:
-                    await session.detach()
+                info = await browser.send("Target.getTargetInfo", targetId=target)
+                if self._owned_url(info["targetInfo"]["url"]):
+                    await browser.send("Target.closeTarget", targetId=target)
 
     async def control_provider(self, action: str) -> None:
         async with self.control:
@@ -100,57 +93,60 @@ class Connection:
             with suppress(asyncio.CancelledError):
                 await self.task
             self.task = None
-        if self.enabled and self.context:
-            self.task = asyncio.create_task(self._maintain(self.context), name=self.name)
+        if self.enabled and self.browser:
+            self.task = asyncio.create_task(self._maintain(self.browser), name=self.name)
 
-    async def _maintain(self, context: BrowserContext) -> None:
+    async def _maintain(self, browser: Browser) -> None:
         delay = 1
         while True:
             try:
                 self.state = "starting"
-                self.page = await context.new_page()
-                session = await context.new_cdp_session(self.page)
-                try:
-                    self.target_id = (await session.send("Target.getTargetInfo"))["targetInfo"]["targetId"]
-                finally:
-                    await session.detach()
-                await self.page.goto(str(self.provider.url), wait_until="domcontentloaded")
-                while not self.page.is_closed():
-                    if urlsplit(self.page.url)[:2] != self.origin:
-                        # An SSO redirect may take arbitrarily long. Never inject on the other origin.
+                async with asyncio.timeout(self.config.timeout_seconds):
+                    page = self.page = await browser.new_tab()
+                    self.target_id = page.target
+                    await page.navigate(str(self.provider.url))
+                    url = await page.next_document()
+                while True:
+                    if urlsplit(url)[:2] == self.origin:
+                        try:
+                            await self._observe(page)
+                        except CDPError:
+                            if urlsplit(page.url)[:2] == self.origin:
+                                raise
+                    else:
                         self.state = "sign_in_needed"
-                        await self.page.wait_for_url(
-                            lambda url: urlsplit(url)[:2] == self.origin, wait_until="commit", timeout=0
-                        )
-                    await self.page.wait_for_load_state("domcontentloaded")
-                    try:
-                        await self._observe(self.page)
-                    except PlaywrightError:
-                        # A redirect can commit between the URL check and the
-                        # in-page origin guard. Keep the sign-in tab in that case.
-                        if self.page.is_closed() or urlsplit(self.page.url)[:2] == self.origin:
-                            raise
-            except (PlaywrightError, TimeoutError, ValueError, OSError, RuntimeError) as exc:
-                logger.warning("connection=%s installation failed: %s", self.name, type(exc).__name__)
+                    url = await page.next_document()
+            except (CDPError, TimeoutError, ValueError, OSError, RuntimeError) as exc:
+                logger.warning(
+                    "connection=%s installation failed: %s",
+                    self.name,
+                    str(exc) if isinstance(exc, CDPError) else type(exc).__name__,
+                )
             finally:
                 self.state = "integration_error"
                 self.account = None
-                page, self.page = self.page, None
-                if page and not page.is_closed() and self._owned_url(page.url):
-                    with suppress(PlaywrightError, TimeoutError):
-                        await asyncio.wait_for(page.close(), 3)
-                        self.target_id = None
+                retired, self.page = self.page, None
+                if retired:
+                    with suppress(CDPError, TimeoutError):
+                        async with asyncio.timeout(3):
+                            if self._owned_url(retired.url):
+                                await browser.send("Target.closeTarget", targetId=retired.target)
+                            elif not retired.closed:
+                                await browser.send("Target.detachFromTarget", sessionId=retired.session)
+                            self.target_id = None
+            if browser.disconnected.is_set():
+                return
             await asyncio.sleep(delay)
             delay = min(30, delay * 2)
 
-    async def _observe(self, page: Page) -> None:
+    async def _observe(self, page: Tab) -> None:
         args = {
             "source": self.source,
             "apiBase": str(self.provider.api_base),
             "origin": f"{self.origin[0]}://{self.origin[1]}",
         }
         async with asyncio.timeout(self.config.timeout_seconds):
-            handle = await page.evaluate_handle(_PAGE, args)
+            handle = await page.install(_PAGE, args)
         self.handle = handle
         try:
             first = True
@@ -167,20 +163,20 @@ class Connection:
                     elif self.expected is None and self.account:
                         self.preferences.accounts[self.name] = self.account
                         self.preferences.save(self.path)
-        except PlaywrightError:
+        except CDPError:
             # Navigation destroys handles even on same-origin reload. Reinstall in
             # place if the document disappeared. A live, failed observer needs backoff.
             self.state = "starting"
             try:
                 if await handle.evaluate("host => host.active"):
                     raise RuntimeError("Provider failed")
-            except PlaywrightError:
+            except CDPError:
                 return
         finally:
             self.handle = None
             self.account = None
             self.state = "starting"
-            with suppress(PlaywrightError, TimeoutError):
+            with suppress(CDPError, TimeoutError):
                 async with asyncio.timeout(2):
                     await handle.evaluate("host => host.retire()")
                     await handle.dispose()
@@ -206,7 +202,7 @@ class Connection:
         try:
             async with asyncio.timeout(self.config.timeout_seconds):
                 result = await handle.evaluate(script, params)
-        except PlaywrightError:
+        except CDPError:
             return {"error": "outcome_unknown"}
         except TimeoutError:
             async with self.control:

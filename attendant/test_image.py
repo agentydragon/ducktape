@@ -91,6 +91,8 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     assert not errors, errors
     desktop.locator('input[name="token"]').fill(_TOKEN, timeout=5000)
     desktop.get_by_role("button", name="Connect", exact=True).click()
+    desktop.get_by_text("Attendant connected", exact=True).first.wait_for()
+    desktop.get_by_text("External debugger attached", exact=True).first.wait_for()
     desktop.get_by_role("button", name="Open desktop").first.click()
     viewer = desktop.get_by_role("region", name="primary desktop")
     viewer.get_by_text("primary · Desktop connected").wait_for(timeout=12000)
@@ -145,7 +147,15 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     _state(client, "ready")
 
 
-def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
+@retry(stop=stop_after_delay(10), wait=wait_fixed(0.2), retry=retry_if_exception_type(AssertionError), reraise=True)
+def _viewer_left(client: httpx.Client) -> None:
+    primary = client.get("/profiles", headers=_HEADERS).json()["primary"]
+    assert not primary["viewing"]
+    assert primary["controllerConnected"]
+    assert _value(client, "browser_restarts_total") == 0
+
+
+def _sign_in(client: httpx.Client, desktop: Page) -> None:
     Site.logged_in.clear()
     desktop.goto("http://127.0.0.1:8080/")
     desktop.locator('input[name="token"]').fill(_TOKEN)
@@ -159,27 +169,20 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     requests.get_by_text("Requests paused").wait_for()
     requests.get_by_role("button", name="Resume requests").click()
     requests.get_by_text("Requests enabled").wait_for()
-    table.get_by_role("button", name="Manual sign-in").click()
-    desktop.get_by_role("button", name="Restart for sign-in").click()
+    table.get_by_role("button", name="Sign in").click()
     desktop.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
-    assert desktop.get_by_role("group", name="Browser controls").count() == 0
+    desktop.get_by_role("group", name="Browser controls").wait_for()
     assert client.get("/healthz").is_success
-    _state(client, "manual_login")
-    _denied(url, _HEADERS, 409)
-    assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"error": "manual_login"}
+    assert _value(client, "browser_restarts_total") == 0
     for _ in range(8):
         desktop.locator("canvas").click()
         if Site.logged_in.wait(1):
             break
     assert Site.logged_in.is_set()
-    desktop.get_by_role("button", name="Exit desktop").click()
-    desktop.get_by_text("Providers resume in", exact=False).wait_for()
-    desktop.get_by_role("button", name="Open desktop").first.click()
-    desktop.get_by_text("primary · Desktop connected").wait_for()
-    assert client.get("/profiles", headers=_HEADERS).json()["primary"]["resumeIn"] is None
-    # Close the whole tab. No client remains to tell the server to resume.
     desktop.close()
-    _state.retry_with(stop=stop_after_delay(40))(client, "ready")
+    _viewer_left(client)
+    assert client.post("/connections/example/retry", headers=_HEADERS).is_success
+    _state(client, "ready")
     assert client.post(_EVALUATE, headers=_EVALUATOR, json=_CALL).json() == {"id": "alice"}
 
 
@@ -255,8 +258,7 @@ def _ready(client: httpx.Client, *, restarts: int = 0) -> None:
         "viewing": False,
         "busy": False,
         "paused": False,
-        "manualLogin": None,
-        "resumeIn": None,
+        "controllerConnected": True,
     }
     assert client.get("/profiles", headers=_HEADERS).json() == {"primary": expected, "alternate": expected}
 
@@ -374,10 +376,9 @@ def test_persistent_profiles(tmp_path: Path) -> None:
                     assert page.evaluate("localStorage.getItem('owner')") == "alice"
                     assert page.evaluate("async () => (await fetch('/private')).status") == 200
                     _sampled(restarted)
-                    assert restarted.post("/connections/example/manual-login", headers=_HEADERS).status_code == 409
                     browser.contexts[0].clear_cookies()
                 with attach(f"ws://{host}/profiles/alternate/cdp", headers=_HEADERS) as viewer:
-                    _manual_login(restarted, viewer.contexts[0].new_page(), f"ws://{host}/profiles/primary/cdp")
+                    _sign_in(restarted, viewer.contexts[0].new_page())
 
 
 if __name__ == "__main__":
