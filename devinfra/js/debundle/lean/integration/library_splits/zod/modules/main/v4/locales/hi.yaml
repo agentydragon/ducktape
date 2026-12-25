@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var hiErrorMap = AST_CONTAINS_STRING("क्रेडिट कार्ड संख्या");
-      function localeHi() { return { localeError: hiErrorMap() }; }
-    bindings: [hiErrorMap, localeHi]

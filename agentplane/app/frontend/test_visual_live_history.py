@@ -1,0 +1,500 @@
+"""How the history follows, and stops following, a running thread whose rows stream in.
+
+The fixture app's `LiveThread` hands the thread view each protocol event's fold rows as one commit.
+History's streams, cursors and reconnects stay in `agentplane/app/browser/test_thread_browser.py`.
+"""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import replace
+
+import pytest
+import pytest_asyncio
+import pytest_bazel
+from playwright.async_api import Locator, Page, expect
+
+from agentplane.app.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
+from agentplane.app.frontend.testing.history_interactions import (
+    capture_reading_anchor,
+    expect_history_bottom,
+    expect_projected_cursor,
+    expect_reading_anchor,
+    frames,
+    holding_still,
+    install_history_recorders,
+    read_at,
+    scroll_into_tool_output,
+    tool_call_in,
+    wheel,
+)
+from agentplane.app.testing import thread_view_marks
+from agentplane.proto import event_pb2
+from testing.frontend_visual.capture import VisualPage
+from testing.frontend_visual.viewports import DESKTOP, MOBILE, SMALL_MOBILE, Viewport
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+ASSISTANT_TEXT = event_pb2.ITEM_KIND_ASSISTANT_TEXT
+DESKTOP_AND_PHONE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "phone"])
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def live(view: VisualPage, app: AgentplaneFixture) -> LiveThread:
+    """The running thread, mounted once its first message is in."""
+    thread = await app.live_thread()
+    await thread.message("retained-prefix", "Test retained prefix")
+    await install_history_recorders(view.page)
+    await app.mount_thread(RUNNING_THREAD)
+    await expect(view.page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
+    return thread
+
+
+def history_of(page: Page) -> Locator:
+    return page.get_by_role("region", name="Thread history", exact=True)
+
+
+async def append_messages(live: LiveThread, prefix: str, numbers: range) -> int:
+    """One finished assistant message per number, of varying height; the cursor of the last."""
+    cursor = 0
+    for number in numbers:
+        text = f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1)
+        cursor = await live.message(f"{prefix}-{number:03d}", text)
+    return cursor
+
+
+async def append_tool_call(live: LiveThread, name: str) -> int:
+    """A finished `Bash` call whose command and output are each taller than their clamps."""
+    item_id = f"resize-tool-{name}"
+    await live.item_started(item_id, event_pb2.ITEM_KIND_TOOL_CALL, "Bash")
+    arguments = {
+        "command": "\n".join(f"echo command line {number}" for number in range(24)),
+        "description": f"Run tool {name}",
+    }
+    await live.tool_arguments(item_id, json.dumps(arguments))
+    output = "\n".join(f"output line {number}" for number in range(60))
+    return await live.tool_completed(item_id, output, succeeded=True)
+
+
+async def append_run_among_rows(page: Page, live: LiveThread, *, below: int) -> None:
+    """Reading rows, a run of three finished tool calls, then `below` more rows, all in the thread."""
+    await append_messages(live, "above", range(25))
+    for name in ("a", "b", "c"):
+        cursor = await append_tool_call(live, name)
+    if below:
+        cursor = await append_messages(live, "below", range(below))
+    await expect_projected_cursor(page, cursor)
+    # The rows are in before their text is, and each grows when its text arrives.
+    await expect(history_of(page)).to_have_attribute("data-layout-settled", "true")
+
+
+@asynccontextmanager
+async def output_streaming_in(page: Page, live: LiveThread) -> AsyncIterator[tuple[list[int], asyncio.Event]]:
+    """Stream tail output while the block runs; yield projected cursors and a three-update event."""
+    await live.item_started("resize-live", event_pb2.ITEM_KIND_TOOL_CALL, "Bash")
+    await live.tool_arguments("resize-live", json.dumps({"command": "tail -f /var/log/test.log"}))
+    delivered: list[int] = []
+    three_delivered = asyncio.Event()
+
+    async def stream() -> None:
+        while True:
+            cursor = await live.tool_output_delta("resize-live", f"streamed line {len(delivered)}\n")
+            await expect_projected_cursor(page, cursor)
+            delivered.append(cursor)
+            if len(delivered) >= 3:
+                three_delivered.set()
+
+    async with asyncio.TaskGroup() as tasks:
+        streaming = tasks.create_task(stream(), name="thread-output-stream")
+        try:
+            yield delivered, three_delivered
+        finally:
+            streaming.cancel()
+
+
+@DESKTOP_AND_PHONE
+async def test_streaming_message_taller_than_the_viewport_keeps_its_growing_tail_visible(
+    view: VisualPage, live: LiveThread
+) -> None:
+    page = view.page
+    history = history_of(page)
+    await live.item_started("growing-tail", ASSISTANT_TEXT)
+    for number in range(3):
+        paragraphs = "\n\n".join("A paragraph in the growing streaming message. " * 16 for _ in range(8))
+        marker = f"Visible streaming end {number}."
+        cursor = await live.text_delta("growing-tail", f"\n\n{paragraphs}\n\n{marker}")
+        await expect_projected_cursor(page, cursor)
+        await expect(history.get_by_text(marker, exact=True)).to_be_visible()
+        await expect(history).to_have_attribute("data-layout-settled", "true")
+        assert await history.locator(".ui-markdown").last.evaluate(
+            "message => message.getBoundingClientRect().height > message.closest('[aria-label=\"Thread history\"]').clientHeight"
+        )
+        await expect_history_bottom(page)
+    await view.capture(label="Following the end of one tall streaming message")
+
+
+@pytest.mark.parametrize(
+    ("viewport", "resized_viewport"),
+    [(DESKTOP, replace(DESKTOP, height=SMALL_MOBILE.height)), (MOBILE, SMALL_MOBILE)],
+    ids=["desktop", "phone"],
+)
+async def test_thread_follows_bottom_until_reader_scrolls_up(
+    view: VisualPage, live: LiveThread, viewport: Viewport, resized_viewport: Viewport
+) -> None:
+    page = view.page
+    history = history_of(page)
+    # Offscreen cards may stay at the placeholder height (~30 px) until scrolled into view.
+    # Even then, supply more than two desktop history viewports (2 × 730 px).
+    for number in range(52):
+        text = f"Test earlier message {number}\n\n" + "A retained paragraph for the reading viewport. " * 8
+        await live.message(f"test-scroll-item-{number}", text)
+    await live.item_started("test-scroll-tail", ASSISTANT_TEXT)
+    await expect_projected_cursor(page, await live.text_delta("test-scroll-tail", "Test tail seed"))
+    await expect(page.get_by_text("Test tail seed", exact=True)).to_have_count(1)
+    await page.wait_for_function(
+        """() => {
+            const area = document.querySelector('[aria-label="Thread history"]');
+            return area.scrollHeight > area.clientHeight * 2 &&
+                area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
+        }"""
+    )
+
+    # One existing card grows through several native deltas, without a new message or scroll.
+    for number in range(5):
+        await live.text_delta("test-scroll-tail", f"\n\nTest streaming paragraph {number}")
+    await expect(page.get_by_text("Test streaming paragraph 4", exact=True)).to_have_count(1)
+    await expect_history_bottom(page)
+    await page.set_viewport_size(resized_viewport.size)
+    await expect_history_bottom(page)
+
+    await history.hover()
+    # The app adopts the reader's position at the gesture's scrollend. Rows entering the window can
+    # still load and be re-measured after it, and the scroll correction for a re-measure lands a
+    # frame after its commit; capture_reading_anchor samples once two consecutive frames agree.
+    gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
+    await page.mouse.wheel(0, -600)
+    async with asyncio.timeout(30):
+        await gesture.evaluate("gesture => gesture.ended")
+        reading_anchor = await capture_reading_anchor(history)
+    await gesture.dispose()
+    await expect_projected_cursor(page, await live.text_delta("test-scroll-tail", "\n\nTest output while reading"))
+    await expect_projected_cursor(page, await live.message("test-scroll-next", "Test new message while reading"))
+    # Wait for the paint following layout/ResizeObserver, so a premature assertion cannot miss
+    # an unwanted jump scheduled by that observer. No elapsed-time delay stands in for rendering.
+    await frames(page)
+    await expect_reading_anchor(page, reading_anchor)
+    await page.set_viewport_size({**resized_viewport.size, "height": resized_viewport.height + 50})
+    await frames(page)
+    await expect_reading_anchor(page, reading_anchor)
+    # A late expansion above the reader can advance scrollTop through browser anchoring.
+    # Passing the old bottom that way must not be mistaken for returning to it.
+    previous_bottom = await history.evaluate("area => area.scrollHeight - area.clientHeight")
+    await history.locator(".ui-markdown").first.evaluate(
+        """message => {
+            const area = message.closest('[aria-label="Thread history"]');
+            message.style.minHeight = `${area.scrollHeight}px`;
+        }"""
+    )
+    await frames(page)
+    assert await history.evaluate("area => area.scrollTop") > previous_bottom
+    await expect_reading_anchor(page, reading_anchor)
+    assert await history.evaluate("area => area.scrollHeight - area.clientHeight - area.scrollTop") > 24
+
+    # Scroll events are queued. Grow a rendered item in the same task as returning to the
+    # bottom: when that event arrives, the old bottom is already behind the new content.
+    # This reproduces a late layout expansion without relying on network/frame timing.
+    await history.evaluate(
+        """area => {
+            area.scrollTo({ top: area.scrollHeight });
+            const message = [...area.querySelectorAll('.ui-markdown')].at(-1);
+            message.style.minHeight = `${message.offsetHeight + 240}px`;
+        }"""
+    )
+    await expect_history_bottom(page)
+    await expect_projected_cursor(page, await live.text_delta("test-scroll-tail", "\n\nTest following again"))
+    await expect(page.get_by_text("Test following again", exact=True)).to_have_count(1)
+    await expect_history_bottom(page)
+    # Increasing the viewport height must keep following too, including browser scroll clamping.
+    await page.set_viewport_size(viewport.size)
+    await expect_history_bottom(page)
+
+
+@DESKTOP_AND_PHONE
+async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
+    view: VisualPage, live: LiveThread
+) -> None:
+    page = view.page
+    await expect_projected_cursor(page, await append_messages(live, "scroll-resize", range(40)))
+    history = history_of(page)
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    await wheel(page, -200)
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    gesture_distance = 120
+    state = await history.evaluate_handle(
+        """(area, distance) => {
+            const top = area.getBoundingClientRect().top;
+            const rows = [...area.querySelectorAll('[data-thread-anchor]')];
+            // Keep the row above the viewport for the entire upward gesture. A nearby row
+            // can enter the viewport before its ResizeObserver measurement is delivered.
+            const growing = rows.filter(row => row.getBoundingClientRect().bottom <= top - distance - 2).at(-1);
+            const anchor = rows.find(row => row.getBoundingClientRect().bottom > top);
+            if (!growing || !anchor) throw new Error('the resize needs mounted rows above the reader');
+            const state = {
+                area, growing, anchor, top: anchor.getBoundingClientRect().top,
+                scrollTop: area.scrollTop, events: [],
+                ended: new Promise(resolve => area.addEventListener('scrollend', () => {
+                    state.events.push('scrollend');
+                    if (state.events.includes('resized')) resolve();
+                })),
+            };
+            area.addEventListener('wheel', () => state.events.push('wheel'));
+            return state;
+        }""",
+        gesture_distance,
+    )
+    initial_top = await state.evaluate("state => state.scrollTop")
+    bounds = await history.bounding_box()
+    assert bounds is not None
+    cdp = await page.context.new_cdp_session(page)
+    gesture = asyncio.create_task(
+        cdp.send(
+            "Input.synthesizeScrollGesture",
+            {
+                "x": bounds["x"] + bounds["width"] / 2,
+                "y": bounds["y"] + bounds["height"] / 2,
+                "gestureSourceType": "mouse",
+                "preventFling": True,
+                "speed": 60,
+                "yDistance": gesture_distance,
+            },
+        )
+    )
+    try:
+        await page.wait_for_function(
+            "initial => document.querySelector('[aria-label=\"Thread history\"]').scrollTop < initial", arg=initial_top
+        )
+        # A remounted row can replace its short loading body with a tall message mid-gesture.
+        await state.evaluate(
+            """state => {
+                const {area, growing} = state;
+                if (growing.getBoundingClientRect().bottom > area.getBoundingClientRect().top)
+                    throw new Error('the growing row must still be above the viewport');
+                const height = growing.getBoundingClientRect().height;
+                const observer = new ResizeObserver(() => {
+                    if (growing.getBoundingClientRect().height < height + 599) return;
+                    observer.disconnect();
+                    state.events.push('resized');
+                });
+                observer.observe(growing);
+                growing.style.minHeight = `${height + 600}px`;
+            }"""
+        )
+    finally:
+        await gesture
+        await cdp.detach()
+    await state.evaluate("state => state.ended")
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    outcome = await state.evaluate(
+        """state => ({
+            events: state.events,
+            connected: state.anchor.isConnected,
+            movement: state.anchor.getBoundingClientRect().top - state.top,
+        })"""
+    )
+    await state.dispose()
+    # An application scroll correction can emit its own scrollend before the test's resize
+    # observer runs. Native wheel events on both sides prove the resize landed mid-gesture;
+    # the last scrollend must follow it, regardless of when the CDP response reached Python.
+    resized = outcome["events"].index("resized")
+    assert "wheel" in outcome["events"][:resized], outcome
+    assert "wheel" in outcome["events"][resized + 1 :], outcome
+    assert outcome["events"][-1] == "scrollend", outcome
+    assert outcome["connected"], outcome
+    # Only the requested scroll should move the line, irrespective of the 600px resize.
+    assert abs(outcome["movement"] - gesture_distance) <= 2, (
+        f"{outcome}; recent history decisions:\n{await thread_view_marks.recent(page, 60)}"
+    )
+
+
+async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_view(
+    view: VisualPage, app: AgentplaneFixture, live: LiveThread
+) -> None:
+    page = view.page
+    await app.set_flag(Flag.COMMAND_ADMISSION_TIMED_OUT)
+    composer = page.get_by_role("textbox", name="Message", exact=True)
+    await composer.fill("\n".join(f"Test unsent line {number}" for number in range(100)))
+    await composer.press("Enter")
+    await expect(page.get_by_role("button", name="Retry", exact=True)).to_be_enabled()
+    history = history_of(page)
+    unsent = history.get_by_role("region", name="Input messages", exact=True)
+    await expect_history_bottom(page)
+    # The unsent message waits below the last history row, so the reader scrolls through the tail alone.
+    assert await unsent.evaluate(
+        "tail => tail.offsetHeight > tail.closest('[aria-label=\"Thread history\"]').clientHeight + 400"
+    )
+
+    await wheel(page, -300)
+    await expect(history).to_have_attribute("data-scroll-mode", "reading")
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    assert await history.evaluate("area => area.scrollHeight - area.clientHeight - area.scrollTop") > 24
+    extent = await history.evaluate("area => area.scrollHeight")
+    async with holding_still(page, unsent):
+        await expect_projected_cursor(page, await append_messages(live, "unsent-tail-reader", range(1)))
+        await page.wait_for_function(
+            "extent => document.querySelector('[aria-label=\"Thread history\"]').scrollHeight > extent", arg=extent
+        )
+
+
+async def test_small_upward_scroll_stays_detached_when_tail_streams(view: VisualPage, live: LiveThread) -> None:
+    """A streamed update during a slow, sub-slack mouse scroll must not reattach following."""
+    page = view.page
+    for number in range(18):
+        cursor = await live.message(
+            f"slow-scroll-item-{number}", f"Earlier message {number}. " + "A retained paragraph. " * 8
+        )
+    await expect_projected_cursor(page, cursor)
+    await live.item_started("slow-scroll-tail", ASSISTANT_TEXT)
+    await expect_projected_cursor(page, await live.text_delta("slow-scroll-tail", "Tail seed"))
+
+    history = history_of(page)
+    await expect_history_bottom(page)
+    await frames(page)
+    initial_scroll_top = await history.evaluate("area => area.scrollTop")
+    gesture = await history.evaluate_handle(
+        """area => {
+            const state = { events: [], ended: new Promise(resolve => {
+                area.addEventListener("scrollend", () => {
+                    state.events.push("scrollend");
+                    resolve();
+                }, { once: true });
+            }) };
+            const observer = new MutationObserver(() => {
+                if (area.textContent.includes("Small-scroll stream update")) {
+                    observer.disconnect();
+                    requestAnimationFrame(() => state.events.push("stream-rendered"));
+                }
+            });
+            observer.observe(area, { subtree: true, childList: true, characterData: true });
+            return state;
+        }"""
+    )
+    bounds = await history.bounding_box()
+    assert bounds is not None
+    # Keep one native mouse gesture open while streaming updates, within the 24px follow slack.
+    cdp = await page.context.new_cdp_session(page)
+    scroll_gesture = asyncio.create_task(
+        cdp.send(
+            "Input.synthesizeScrollGesture",
+            {
+                "x": bounds["x"] + bounds["width"] / 2,
+                "y": bounds["y"] + bounds["height"] / 2,
+                "gestureSourceType": "mouse",
+                "preventFling": True,
+                "speed": 10,
+                "yDistance": 20,
+            },
+        )
+    )
+    try:
+        await page.wait_for_function(
+            """initial => {
+                const area = document.querySelector('[aria-label="Thread history"]');
+                const gap = area.scrollHeight - area.scrollTop - area.clientHeight;
+                return area.scrollTop < initial && gap > 0 && gap < 24;
+            }""",
+            arg=initial_scroll_top,
+        )
+
+        tail_markdown = history.locator(".ui-markdown").last
+        previous_height = await tail_markdown.evaluate("message => message.getBoundingClientRect().height")
+        updated = await live.text_delta(
+            "slow-scroll-tail", "\n\nSmall-scroll stream update\n\n" + "Streaming continuation. " * 240
+        )
+        await expect_projected_cursor(page, updated)
+        await expect(page.get_by_text("Small-scroll stream update", exact=True)).to_have_count(1)
+        await page.wait_for_function(
+            """previous => {
+                const messages = document.querySelectorAll('[aria-label="Thread history"] .ui-markdown');
+                return messages.length > 0 && messages[messages.length - 1].getBoundingClientRect().height > previous + 24;
+            }""",
+            arg=previous_height,
+        )
+        await frames(page)
+    finally:
+        await scroll_gesture
+        await cdp.detach()
+
+    async with asyncio.timeout(5):
+        await gesture.evaluate("state => state.ended")
+    events_after_scrollend = await gesture.evaluate("state => state.events")
+    assert events_after_scrollend.index("stream-rendered") < events_after_scrollend.index("scrollend"), (
+        f"expected the streamed update to render before scrollend: {events_after_scrollend}"
+    )
+    await frames(page)
+    bottom_gap = await history.evaluate("area => area.scrollHeight - area.scrollTop - area.clientHeight")
+    assert bottom_gap > 24, f"streaming growth pulled the reader back to the bottom (gap={bottom_gap:.1f}px)"
+    await gesture.dispose()
+
+
+async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view: VisualPage, live: LiveThread) -> None:
+    page = view.page
+    await append_run_among_rows(page, live, below=40)
+    run = history_of(page).locator("[data-thread-anchor]").filter(has_text="3 tool calls")
+    await read_at(page, run, 0.1)
+
+    call, card = tool_call_in(run, "a")
+    show_all = call.get_by_role("button", name="Show all 60 lines")
+    async with output_streaming_in(page, live) as (delivered, three_delivered):
+        async with holding_still(page, run, rest_first=False):
+            await run.locator(".ui-disclosure-summary").first.click()
+            await expect(call).to_be_visible()
+        async with holding_still(page, card, rest_first=False):
+            await call.locator(".ui-disclosure-summary").first.click()
+            await expect(show_all).to_be_visible()
+        await three_delivered.wait()
+        await read_at(page, show_all, 0.3)
+        collapse, _ = await scroll_into_tool_output(page, call, show_all)
+        await collapse.click()
+        await expect(collapse).to_have_attribute("aria-expanded", "false")
+    assert len(delivered) >= 3, "the tail's output was not arriving while the call was opened"
+
+
+@pytest.mark.parametrize("leaving", ["opening a row", "scrolling up"])
+@DESKTOP_AND_PHONE
+async def test_a_reader_away_from_the_end_of_a_live_thread_can_jump_back_to_it(
+    view: VisualPage, live: LiveThread, leaving: str
+) -> None:
+    """The thread is running. A reader who has left its end, by scrolling up or by opening a row that
+    grew past the view, is shown that they are not following it; one click returns to the end, and
+    following resumes."""
+    page = view.page
+    await append_run_among_rows(page, live, below=8)
+    history = history_of(page)
+    jump = page.get_by_role("button", name="Jump to latest")
+    await expect_history_bottom(page)
+    await expect(jump).to_have_count(0)
+
+    if leaving == "opening a row":
+        await (
+            history.locator("[data-thread-anchor]")
+            .filter(has_text="3 tool calls")
+            .locator(".ui-disclosure-summary")
+            .first.click()
+        )
+    else:
+        await wheel(page, -1500)
+    await expect(jump).to_be_visible()
+    # Events keep arriving; the reader is not carried along.
+    await expect_projected_cursor(page, await append_messages(live, "arriving", range(3)))
+    assert await history.evaluate("area => area.scrollHeight - area.clientHeight - area.scrollTop") > 24
+
+    await jump.click()
+    await expect_history_bottom(page)
+    await expect(jump).to_have_count(0)
+    await expect_projected_cursor(page, await append_messages(live, "following-again", range(3, 6)))
+    await expect_history_bottom(page)
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

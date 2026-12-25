@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "initializers.mjs",
+    "units": [0, 2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["initializers.mjs"] }
+  }
+]

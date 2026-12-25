@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      var kmErrorMap = AST_CONTAINS_STRING("លេខប័ណ្ណឥណទាន");
-      function localeKm() { return { localeError: kmErrorMap() }; }
-      function localeKh() { return localeKm(); }
-    bindings: [localeKh]

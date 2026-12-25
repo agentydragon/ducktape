@@ -1,43 +1,46 @@
 // @vitest-environment happy-dom
+import { create, type MessageShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
+import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app_service_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
+import { createAppQueryClient } from "../transport/query";
 import type { ThreadView } from "./client";
-import { ThreadTitle } from "./thread_title";
+import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { threadView } from "./testing/state";
 
-const fetchMock = vi.hoisted(() => {
-  const fetch = vi.fn<(request: Request) => Promise<Response>>();
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
-});
-
-const CREATED_AT = "2026-01-01T00:00:00Z";
 const THREAD: ThreadView = threadView({
   metadata: {
     threadId: "10000000-0000-4000-8000-000000000001",
-    createdAt: timestampFromDate(new Date(CREATED_AT)),
+    createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Test stored name",
   },
   summary: { environment: { name: "title-test" } },
 });
+const renameRequests: MessageShape<typeof RenameThreadRequestSchema>[] = [];
+let refusal: ConnectError | null = null;
 let container: HTMLDivElement;
 beforeEach(() => {
-  vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockImplementation(async (request: Request) => {
-    const body = (await request.clone().json()) as { name?: string };
-    return Response.json({
-      threadId: THREAD.metadata.threadId,
-      createdAt: CREATED_AT,
-      ...(body.name === undefined ? {} : { name: body.name }),
-    });
-  });
+  renameRequests.length = 0;
+  refusal = null;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(AppService.method.renameThread, (body) => {
+        renameRequests.push(body);
+        if (refusal) throw refusal;
+        return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
+      }),
+    ])
+  );
 });
 afterEach(async () => {
   await cleanupMounted();
-  vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -47,8 +50,12 @@ async function render(thread: ThreadView | null): Promise<{
   rerender: (next: ThreadView) => Promise<void>;
 }> {
   const onRenamed = vi.fn();
+  const client = createAppQueryClient();
   const view = (next: ThreadView | null) => (
-    <ThreadTitle threadId={THREAD.metadata.threadId} thread={next} onRenamed={onRenamed} onError={() => {}} />
+    <QueryClientProvider client={client}>
+      <ThreadTitle threadId={THREAD.metadata.threadId} thread={next} onRenamed={onRenamed} />
+      <ThreadRenameFailure threadId={THREAD.metadata.threadId} />
+    </QueryClientProvider>
   );
   const mounted = await mountWithMantine(view(thread));
   container = mounted.container;
@@ -70,18 +77,6 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
   });
 }
 
-async function renames(): Promise<Array<{ path: string; method: string; body: unknown }>> {
-  return Promise.all(
-    fetchMock.mock.calls
-      .filter(([request]) => request.method === "PATCH")
-      .map(async ([request]) => ({
-        path: new URL(request.url).pathname,
-        method: request.method,
-        body: await request.json(),
-      }))
-  );
-}
-
 it("waits for the thread before taking typing, with the thread id as its placeholder", async () => {
   const { input } = await render(null);
 
@@ -97,16 +92,27 @@ it("commits the trimmed name on Enter", async () => {
   await type(input, "  Test typed name  ");
   await press(input, "Enter");
 
-  expect(await renames()).toEqual([
-    {
-      path: `/upstream/app/v1/threads/${THREAD.metadata.threadId}`,
-      method: "PATCH",
-      body: { threadId: THREAD.metadata.threadId, name: "Test typed name" },
-    },
+  expect(renameRequests).toEqual([
+    create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId, name: "Test typed name" }),
   ]);
-  expect(onRenamed).toHaveBeenCalledWith(
-    expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
+  await vi.waitFor(() =>
+    expect(onRenamed).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
+    )
   );
+});
+
+it("shows why a refused rename failed, and keeps the stored name", async () => {
+  refusal = new ConnectError("Test rename refused", Code.FailedPrecondition);
+  const { input, onRenamed } = await render(THREAD);
+
+  await type(input, "Test refused name");
+  await press(input, "Enter");
+
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Test rename refused")
+  );
+  expect(onRenamed).not.toHaveBeenCalled();
 });
 
 it("puts the stored name back on Escape and sends nothing", async () => {
@@ -117,7 +123,7 @@ it("puts the stored name back on Escape and sends nothing", async () => {
   expect(input.value).toBe("Test stored name");
   await act(async () => input.blur());
 
-  expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(false);
+  expect(renameRequests).toEqual([]);
 });
 
 it("sends nothing when the committed name is the stored one", async () => {
@@ -126,7 +132,7 @@ it("sends nothing when the committed name is the stored one", async () => {
   await type(input, " Test stored name ");
   await press(input, "Enter");
 
-  expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(false);
+  expect(renameRequests).toEqual([]);
 });
 
 it("keeps historical Thread names read only", async () => {
@@ -142,7 +148,7 @@ it("keeps historical Thread names read only", async () => {
   await type(input, "Changed name");
   await press(input, "Enter");
 
-  expect(fetchMock.mock.calls.some(([request]) => request.method === "PATCH")).toBe(false);
+  expect(renameRequests).toEqual([]);
 });
 
 it("clears the name when a blank one is committed by moving away", async () => {
@@ -151,14 +157,10 @@ it("clears the name when a blank one is committed by moving away", async () => {
   await type(input, "   ");
   await act(async () => input.blur());
 
-  expect(await renames()).toEqual([
-    {
-      path: `/upstream/app/v1/threads/${THREAD.metadata.threadId}`,
-      method: "PATCH",
-      body: { threadId: THREAD.metadata.threadId },
-    },
-  ]);
-  expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }));
+  expect(renameRequests).toEqual([create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId })]);
+  await vi.waitFor(() =>
+    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }))
+  );
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
 

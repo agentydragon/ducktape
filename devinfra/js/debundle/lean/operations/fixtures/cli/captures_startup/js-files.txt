@@ -1,8 +1,0 @@
-entry.mjs
-argument.mjs
-read.mjs
-constant.mjs
-extra.mjs
-write.mjs
-identity.mjs
-capture.mjs

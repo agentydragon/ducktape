@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
+
 	"github.com/google/uuid"
 )
 
@@ -24,26 +25,20 @@ type executionLock struct {
 }
 
 // lockExecution locks the Execution of the request, or returns ErrNotFound.
-func lockExecution(ctx context.Context, q querier, id uuid.UUID) (executionLock, error) {
-	var lock executionLock
-	var state string
-	var executorID *string
-	var token uuid.NullUUID
-	err := q.QueryRowContext(ctx,
-		`SELECT id, state, executor_id, lease_token FROM action_execution WHERE request_id = $1 FOR UPDATE`, id).
-		Scan(&lock.ID, &state, &executorID, &token)
+func lockExecution(ctx context.Context, q *sql.Tx, id uuid.UUID) (executionLock, error) {
+	row, err := sqlcdb.New(q).LockExecution(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return executionLock{}, ErrNotFound
 	}
 	if err != nil {
 		return executionLock{}, err
 	}
-	lock.State = ExecutionState(state)
+	lock := executionLock{ID: row.ID, State: ExecutionState(row.State)}
 	if !lock.State.valid() {
-		return executionLock{}, fmt.Errorf("execution of request %s has unknown state %q", id, state)
+		return executionLock{}, fmt.Errorf("execution of request %s has unknown state %q", id, row.State)
 	}
-	if executorID != nil && token.Valid {
-		lock.Lease = &Lease{ExecutorID: *executorID, Token: token.UUID}
+	if row.ExecutorID != nil && row.LeaseToken != nil {
+		lock.Lease = &Lease{ExecutorID: *row.ExecutorID, Token: *row.LeaseToken}
 	}
 	return lock, nil
 }
@@ -52,8 +47,7 @@ func (l executionLock) ownedBy(lease Lease) bool { return l.Lease != nil && *l.L
 
 // PendingDispatches returns the requests whose Execution awaits dispatch, oldest first.
 func (s *Store) PendingDispatches(ctx context.Context) ([]uuid.UUID, error) {
-	return postgres.QueryColumn[uuid.UUID](ctx, s.db,
-		`SELECT request_id FROM action_execution WHERE state = $1 ORDER BY created_at, request_id`, ExecutionPendingDispatch)
+	return sqlcdb.New(s.db).PendingExecutions(ctx, string(ExecutionPendingDispatch))
 }
 
 // ClaimExecution reserves the one dispatch of an allowed request for the executor and grants its first lease
@@ -86,10 +80,14 @@ func (s *Store) ClaimExecution(ctx context.Context, id uuid.UUID, executorID str
 		}
 		at := now()
 		started := &ExecutionClaim{RequestID: id, Lease: Lease{ExecutorID: executorID, Token: uuid.New()}}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE action_execution SET state = $2, executor_id = $3, lease_token = $4, lease_expires_at = $5
-			WHERE request_id = $1`,
-			id, ExecutionDispatching, executorID, started.Token, at.Add(leaseDuration).Truncate(time.Microsecond)); err != nil {
+		expires := at.Add(leaseDuration).Truncate(time.Microsecond)
+		if err := sqlcdb.New(tx).ClaimExecution(ctx, sqlcdb.ClaimExecutionParams{
+			RequestID:      id,
+			State:          string(ExecutionDispatching),
+			ExecutorID:     &executorID,
+			LeaseToken:     &started.Token,
+			LeaseExpiresAt: &expires,
+		}); err != nil {
 			return err
 		}
 		if err := advance(ctx, tx, &row, action_servicepb.ActionState_ACTION_STATE_DISPATCHING, at, nil); err != nil {
@@ -116,8 +114,8 @@ func (s *Store) HeartbeatExecution(ctx context.Context, id uuid.UUID, lease Leas
 		if !execution.ownedBy(lease) || execution.State != ExecutionDispatching && execution.State != ExecutionRunning {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE action_execution SET lease_expires_at = $2 WHERE request_id = $1`,
-			id, now().Add(leaseDuration).Truncate(time.Microsecond)); err != nil {
+		expires := now().Add(leaseDuration).Truncate(time.Microsecond)
+		if err := sqlcdb.New(tx).RenewLease(ctx, id, &expires); err != nil {
 			return err
 		}
 		renewed = true
@@ -146,9 +144,7 @@ func (s *Store) MarkRunning(ctx context.Context, id uuid.UUID) (ExecutionRequest
 			}
 		}
 		at := now()
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE action_execution SET state = $2, started_at = $3 WHERE request_id = $1`,
-			id, ExecutionRunning, at); err != nil {
+		if err := sqlcdb.New(tx).StartExecution(ctx, id, string(ExecutionRunning), &at); err != nil {
 			return err
 		}
 		if err := advance(ctx, tx, &row, action_servicepb.ActionState_ACTION_STATE_RUNNING, at, nil); err != nil {
@@ -171,6 +167,20 @@ func (s *Store) MarkRunning(ctx context.Context, id uuid.UUID) (ExecutionRequest
 func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, outcome ExecutionOutcome) error {
 	if err := outcome.Validate(); err != nil {
 		return err
+	}
+	document := jsonParam(jsonValue(outcome.Result))
+	var encoded []byte
+	var field *string
+	if typed := outcome.RPCResult; typed != nil {
+		data, err := typed.Binary()
+		if err != nil {
+			return err
+		}
+		encoded = data
+		if typed.Field != "" {
+			field = &typed.Field
+		}
+		document = nil
 	}
 	failure, err := encodeExecutionError(outcome.Error)
 	if err != nil {
@@ -201,13 +211,15 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		default:
 			return &ConflictError{Reason: ConflictNotFinishable, Message: fmt.Sprintf("cannot finish execution in %s", execution.State)}
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE action_execution
-			SET state = $2, result = $3::json, error = $4::json, completed_at = COALESCE($5, completed_at),
-				reconciled_at = COALESCE($6, reconciled_at)
-			WHERE request_id = $1`,
-			id, outcome.State, jsonParam(jsonValue(outcome.Result)), jsonParam(failure), completedAt,
-			reconciledAt); err != nil {
+		if err := sqlcdb.New(tx).FinishExecution(ctx, sqlcdb.FinishExecutionParams{
+			RequestID:   id,
+			State:       string(outcome.State),
+			ResultJson:  document,
+			ResultProto: encoded, ResultField: field,
+			Failure:      failure,
+			CompletedAt:  completedAt,
+			ReconciledAt: reconciledAt,
+		}); err != nil {
 			return err
 		}
 		return advance(ctx, tx, &row, terminalActionStates[outcome.State], at, nil)
@@ -224,9 +236,8 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 	var expired []uuid.UUID
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		at := now()
-		candidates, err := postgres.QueryColumn[uuid.UUID](ctx, tx, `
-			SELECT request_id FROM action_execution
-			WHERE state IN ('dispatching', 'running') AND lease_expires_at < $1 ORDER BY request_id`, at)
+		q := sqlcdb.New(tx)
+		candidates, err := q.ExpiredCandidates(ctx, &at)
 		if err != nil {
 			return err
 		}
@@ -236,11 +247,7 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 				return err
 			}
 			// The Execution may have finished or renewed while this waited for the request.
-			var executorID *string
-			err = tx.QueryRowContext(ctx, `
-				SELECT executor_id FROM action_execution
-				WHERE request_id = $1 AND state IN ('dispatching', 'running') AND lease_expires_at < $2 FOR UPDATE`,
-				id, at).Scan(&executorID)
+			executorID, err := q.LockExpired(ctx, id, &at)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
@@ -255,9 +262,12 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 			if silent {
 				reason = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTOR_LOST
 			}
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE action_execution SET state = $2, error = $3::json, completed_at = $4 WHERE request_id = $1`,
-				id, ExecutionUnknown, unknownOutcomeError(reason), at); err != nil {
+			if err := sqlcdb.New(tx).ExpireExecution(ctx, sqlcdb.ExpireExecutionParams{
+				RequestID:   id,
+				State:       string(ExecutionUnknown),
+				Failure:     unknownOutcomeError(reason),
+				CompletedAt: &at,
+			}); err != nil {
 				return err
 			}
 			if err := advance(ctx, tx, &row, action_servicepb.ActionState_ACTION_STATE_EXECUTION_UNKNOWN, at, nil); err != nil {
@@ -271,13 +281,11 @@ func (s *Store) ExpireStaleLeases(ctx context.Context, executorHealthTimeout tim
 }
 
 // executorSilentSince reports whether the executor has not recorded a heartbeat since the time, or ever.
-func executorSilentSince(ctx context.Context, q querier, executorID *string, since time.Time) (bool, error) {
+func executorSilentSince(ctx context.Context, q *sql.Tx, executorID *string, since time.Time) (bool, error) {
 	if executorID == nil {
 		return true, nil
 	}
-	var heartbeatAt time.Time
-	err := q.QueryRowContext(ctx,
-		`SELECT heartbeat_at FROM action_executor_heartbeat WHERE executor_id = $1`, *executorID).Scan(&heartbeatAt)
+	heartbeatAt, err := sqlcdb.New(q).Heartbeat(ctx, *executorID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
@@ -292,8 +300,5 @@ func (s *Store) RecordExecutorHeartbeat(ctx context.Context, executorID string) 
 	if executorID == "" {
 		return invalid("an executor heartbeat needs an executor")
 	}
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO action_executor_heartbeat (executor_id, started_at, heartbeat_at) VALUES ($1, $2, $2)
-		ON CONFLICT (executor_id) DO UPDATE SET heartbeat_at = EXCLUDED.heartbeat_at`, executorID, now())
-	return err
+	return sqlcdb.New(s.db).RecordHeartbeat(ctx, executorID, now())
 }

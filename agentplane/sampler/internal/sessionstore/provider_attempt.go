@@ -12,9 +12,9 @@ import (
 	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -27,25 +27,25 @@ func (policy ProviderAttemptPolicy) validate() error {
 }
 
 // providerRetryPolicy is the transient provider retry policy. Transient retries continue until
-// window has elapsed since the step's first transient failure; zero disables them.
+// window has elapsed since the step's first transient failure, and while backoff allows another
+// attempt; a zero window disables them.
 type providerRetryPolicy struct {
-	initialBackoff, maxBackoff, window time.Duration
+	backoff protosettings.Backoff
+	window  time.Duration
 }
 
-// delay doubles the initial backoff for each failed attempt, honoring the provider's hint, up to
-// the cap.
+// delay is the backoff after the given failed attempt (counting from 1), raised to the provider's
+// hint and capped at the backoff's maximum.
 func (p providerRetryPolicy) delay(attempt int, hint time.Duration) time.Duration {
-	delay := p.initialBackoff
-	for i := 1; i < attempt && delay < p.maxBackoff; i++ {
-		delay += min(delay, p.maxBackoff-delay)
-	}
-	return min(max(delay, hint), p.maxBackoff)
+	delay, _ := p.backoff.Attempt(attempt - 1)
+	return min(max(delay, hint), p.backoff.Max)
 }
 
-// providerRetryDue holds when a transient attempt's successor may start now. Callers that act on
-// it re-evaluate it under the intent's row lock.
-const providerRetryDue = `COALESCE(a.failure_class,'')='transient' AND a.retry_not_before<=clock_timestamp()
-	AND a.attempt_no<step.budget`
+// allows reports whether a transient failure of the given attempt may be retried.
+func (p providerRetryPolicy) allows(attempt int) bool {
+	_, ok := p.backoff.Attempt(attempt - 1)
+	return ok
+}
 
 func validateProviderFailure(failure ProviderAttemptFailure) error {
 	if failure.Reason == "" || len(failure.Reason) > 4096 {
@@ -78,35 +78,32 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
-	var contextID, profileID, sourceContextID, projectionKey, api, connection, providerModel, url any
-	var prefixIDs, suffixIDs []content.ContentID
-	if request != nil {
-		contextID, profileID = nullableContextID(request.ContextID), request.ProfileID
-		sourceContextID, projectionKey = nullableContextID(request.SourceContextID), request.ProjectionKey
-		prefixIDs, suffixIDs = request.PrefixIDs, request.SuffixIDs
-		api, connection, providerModel, url = string(request.API), request.Connection, request.ProviderModel, request.URL
+	params := sqlcdb.BeginProviderAttemptParams{
+		IntentID: id, ConversationID: owner.ConversationID, Generation: int32(owner.Generation), Kind: string(kind), Input: requestWire,
+		StepID: stepID, Attempt: int16(number), Budget: int16(policy.Budget), LeaseSeconds: policy.Lease.Seconds(),
+		Predecessor: previousID, CommandID: session.ActiveCommand, PrefixIds: []string{}, SuffixIds: []string{},
 	}
-	_, err := tx.ExecContext(ctx, `SELECT sampler_begin_provider_attempt(
-		$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
-		id, owner.ConversationID, owner.Generation, kind, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(),
-		nullableString(previousID), nullableString(session.ActiveCommand), contextID, profileID, sourceContextID,
-		projectionKey, contentIDArray(prefixIDs), contentIDArray(suffixIDs), api, connection, providerModel, url)
-	return err
+	if request != nil {
+		api, profile, projection := string(request.API), string(request.ProfileID), string(request.ProjectionKey)
+		params.ContextID, params.ProfileID = optionalID(request.ContextID), &profile
+		params.SourceContextID, params.ProjectionKey = optionalID(request.SourceContextID), &projection
+		params.PrefixIds, params.SuffixIds = contentIDArray(request.PrefixIDs), contentIDArray(request.SuffixIDs)
+		params.RouteApi, params.RouteConnection, params.RouteModel, params.RouteURL = &api, &request.Connection, &request.ProviderModel, &request.URL
+	}
+	return sqlcdb.New(tx).BeginProviderAttempt(ctx, params)
 }
 
 func requireLiveProviderAttempt(ctx context.Context, tx *sql.Tx, intentID string) error {
-	var leaseUntil time.Time
-	err := tx.QueryRowContext(ctx, `SELECT a.lease_until FROM sampler_provider_attempt a
-		JOIN sampler_intent i ON i.id=a.intent_id
-		WHERE i.id=$1 AND i.result_json IS NULL FOR UPDATE OF i`, intentID).Scan(&leaseUntil)
+	q := sqlcdb.New(tx)
+	leaseUntil, err := q.LockProviderAttemptLease(ctx, intentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ErrPrecondition
 	}
 	if err != nil {
 		return err
 	}
-	var live bool
-	if err := tx.QueryRowContext(ctx, `SELECT $1::timestamptz > clock_timestamp()`, leaseUntil).Scan(&live); err != nil {
+	live, err := q.LeaseLive(ctx, leaseUntil)
+	if err != nil {
 		return err
 	}
 	if !live {
@@ -124,20 +121,19 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 	if err != nil {
 		return err
 	}
-	tag, err := tx.ExecContext(ctx, `WITH settled AS (
-		UPDATE sampler_intent SET result_json=$2::json
-		WHERE id=$1 AND ($3::boolean OR result_json IS NULL) RETURNING id
-	)
-	UPDATE sampler_provider_attempt a
-	SET result_status=$4,has_result_status=$5,failure_class=$6,
-		retry_suppression=$7,has_retry_suppression=$8,capacity_retry_until=$9
-	FROM settled WHERE a.intent_id=settled.id`, intentID, resultWire, overwrite,
-		control.status, control.hasStatus, control.failureClass, control.retrySuppression,
-		control.retrySuppression != nil, control.capacityRetryUntil)
-	if err != nil {
-		return err
+	params := sqlcdb.SettleProviderIntentParams{
+		ResultStatus: control.status, HasResultStatus: control.hasStatus, HasRetrySuppression: control.retrySuppression != nil,
+		CapacityRetryUntil: control.capacityRetryUntil, Result: resultWire, IntentID: intentID, Overwrite: overwrite,
 	}
-	count, err := tag.RowsAffected()
+	if control.failureClass != nil {
+		class := string(*control.failureClass)
+		params.FailureClass = &class
+	}
+	if control.retrySuppression != nil {
+		suppression := string(*control.retrySuppression)
+		params.RetrySuppression = &suppression
+	}
+	count, err := sqlcdb.New(tx).SettleProviderIntent(ctx, params)
 	if err != nil {
 		return err
 	}
@@ -203,34 +199,22 @@ func providerResultControl(wire string) (providerResultFields, error) {
 	return control, nil
 }
 
-const providerAttemptRows = `sampler_provider_attempt a
-	JOIN sampler_intent i ON i.id=a.intent_id
-	JOIN sampler_model_step step ON step.step_id=a.step_id
-	LEFT JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)`
-
-const providerAttemptColumns = `a.intent_id::text,a.step_id::text,COALESCE(a.predecessor_id::text,''),
-	COALESCE(step.command_id,''),step.kind,a.attempt_no,step.budget,i.generation,
-	a.lease_until<=clock_timestamp(),COALESCE(a.failure_class,''),COALESCE(a.retry_suppression,''),
-	(COALESCE(a.failure_class,'')='transient' AND a.retry_not_before IS NOT NULL AND a.attempt_no<step.budget),
-	COALESCE(` + providerRetryDue + `,FALSE),
-	GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before-clock_timestamp())),0),0),
-	` + intentInput + `,i.result_json`
-
-func scanProviderAttempt(row rowScanner) (*ProviderAttempt, IntentPayload, error) {
-	var attempt ProviderAttempt
-	var kind, failureClass, retrySuppressed string
-	var retryInSeconds float64
-	var requestWire, resultWire []byte
-	if err := row.Scan(&attempt.IntentID, &attempt.StepID, &attempt.PreviousID, &attempt.CommandID, &kind, &attempt.Number, &attempt.Budget,
-		&attempt.Generation, &attempt.Expired, &failureClass, &retrySuppressed,
-		&attempt.Retryable, &attempt.Ready, &retryInSeconds, &requestWire, &resultWire); err != nil {
+// providerAttemptResult decodes a provider attempt reader's row; every reader selects the columns of
+// CurrentProviderAttempt in sqlcdb/provider.sql.
+func providerAttemptResult(row sqlcdb.CurrentProviderAttemptRow, err error) (*ProviderAttempt, IntentPayload, error) {
+	if err != nil {
 		return nil, IntentPayload{}, err
 	}
-	attempt.Kind, attempt.FailureClass = PendingIntentKind(kind), ProviderAttemptFailureClass(failureClass)
-	attempt.RetrySuppressed = ProviderRetrySuppression(retrySuppressed)
-	attempt.RetryIn = time.Duration(retryInSeconds * float64(time.Second))
+	attempt := ProviderAttempt{
+		IntentID: row.IntentID, StepID: row.StepID, PreviousID: row.PredecessorID, CommandID: row.CommandID,
+		Kind: PendingIntentKind(row.Kind), FailureClass: ProviderAttemptFailureClass(row.FailureClass), Number: int(row.AttemptNo),
+		Budget: int(row.Budget), Generation: int(row.Generation), Expired: row.Expired,
+		RetryIn: time.Duration(row.RetryInSeconds * float64(time.Second)), Retryable: row.Retryable, Ready: row.Ready,
+		RetrySuppressed: ProviderRetrySuppression(row.RetrySuppression),
+	}
+	resultWire := row.ResultJson
 	var request IntentPayload
-	if err := json.Unmarshal(requestWire, &request); err != nil {
+	if err := json.Unmarshal(row.Request, &request); err != nil {
 		return nil, IntentPayload{}, err
 	}
 	if len(resultWire) != 0 && (attempt.FailureClass != "" || attempt.RetrySuppressed != "") {
@@ -347,25 +331,17 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return &ProviderAdvanceReadError{Cause: err}
 	}
-	var (
-		conversationID            string
-		activeCommand, activeTurn sql.NullString
-		sessionBlocked            bool
-	)
-	err := tx.QueryRowContext(ctx, `SELECT conversation_id::text,active_command,active_turn,blocked
-			FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(
-		&conversationID, &activeCommand, &activeTurn, &sessionBlocked,
-	)
+	locked, err := sqlcdb.New(tx).LockProviderSessionState(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &ProviderAdvanceReadError{Cause: protocol.ErrMissing}
 	}
 	if err != nil {
 		return &ProviderAdvanceReadError{Cause: err}
 	}
-	if conversationID != owner.ConversationID {
+	if locked.ConversationID != owner.ConversationID {
 		return protocol.ErrPrecondition
 	}
-	return state.readLocked(ctx, tx, owner, sessionID, conversation, activeCommand, activeTurn, sessionBlocked)
+	return state.readLocked(ctx, tx, owner, sessionID, conversation, locked.ActiveCommand, locked.ActiveTurn, locked.Blocked)
 }
 
 // readLocked also serves tool settlement, which already holds both row locks
@@ -388,19 +364,17 @@ func (state *ProviderAdvanceState) readLocked(ctx context.Context, tx *sql.Tx, o
 	if err != nil {
 		return &ProviderAdvanceReadError{Cause: err}
 	}
-	return tx.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live'), EXISTS(
-			SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<>$2), EXISTS(
-			SELECT 1 FROM sampler_notification WHERE conversation_id=$1), EXISTS(
-			SELECT 1 FROM sampler_command WHERE session_id=$3 AND id IS DISTINCT FROM $4 AND outcome=$5)`,
-		owner.ConversationID, owner.Generation, sessionID, activeCommand, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).
-		Scan(&state.LiveCellsPresent, &state.LiveCellGenerationMismatch, &state.NotificationsQueued, &state.CommandsQueued)
+	flags, err := sqlcdb.New(tx).ProviderAdvanceFlags(ctx, sqlcdb.ProviderAdvanceFlagsParams{
+		ConversationID: owner.ConversationID, Generation: int32(owner.Generation), SessionID: sessionID,
+		ActiveCommand: optionalString(activeCommand), AcceptedOutcome: acceptedOutcome,
+	})
+	state.LiveCellsPresent, state.LiveCellGenerationMismatch = flags.LiveCellsPresent, flags.LiveCellGenerationMismatch
+	state.NotificationsQueued, state.CommandsQueued = flags.NotificationsQueued, flags.CommandsQueued
+	return err
 }
 
 func scanCurrentProviderAttempt(ctx context.Context, tx *sql.Tx, owner Owner, pending *PendingIntent) (*ProviderAttempt, error) {
-	attempt, _, err := scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-		FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2 AND i.result_json IS NULL AND step.kind=$3`,
-		pending.ID, owner.ConversationID, string(pending.Kind)))
+	attempt, _, err := providerAttemptResult(sqlcdb.New(tx).CurrentProviderAttempt(ctx, pending.ID, owner.ConversationID, string(pending.Kind)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrPrecondition
 	}
@@ -413,14 +387,11 @@ func scanProviderRecoveryFrontier(ctx context.Context, tx *sql.Tx, owner Owner, 
 	if pending != nil || stopped || sessionBlocked || !activeCommand.Valid {
 		return nil, nil
 	}
-	attempt, _, err := scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-		FROM `+providerAttemptRows+` WHERE step.conversation_id=$1 AND step.command_id=$2
-			AND a.result_status='abandoned'
-			AND (a.failure_class IS NOT NULL OR a.retry_suppression='host_loss')
-			AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
-			AND NOT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$3 AND result_json IS NULL)
-			AND EXISTS(SELECT 1 FROM sampler_command WHERE session_id=$4 AND id=$2 AND outcome=$5)
-		ORDER BY i.id LIMIT 1`, owner.ConversationID, activeCommand.String, owner.Generation, sessionID, samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	row, err := sqlcdb.New(tx).ProviderRecoveryFrontier(ctx, sqlcdb.ProviderRecoveryFrontierParams{
+		ConversationID: owner.ConversationID, CommandID: activeCommand.String, Generation: int32(owner.Generation), SessionID: sessionID,
+		AcceptedOutcome: acceptedOutcome,
+	})
+	attempt, _, err := providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -458,7 +429,9 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 // A host-loss successor can carry a new recipe under the same step.
 func (s *Store) ProviderCall(ctx context.Context, intentID string) (stepID string, attemptNo int, err error) {
 	err = s.transaction(ctx, "sampler.provider_call", func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT step_id::text,attempt_no FROM sampler_provider_attempt WHERE intent_id=$1`, intentID).Scan(&stepID, &attemptNo)
+		call, err := sqlcdb.New(tx).ProviderCall(ctx, intentID)
+		stepID, attemptNo = call.StepID, int(call.AttemptNo)
+		return err
 	})
 	return stepID, attemptNo, err
 }
@@ -516,19 +489,17 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		if err != nil {
 			return err
 		}
-		var attemptNo, budget int
-		var stepID string
-		var commandID sql.NullString
-		var requestWire []byte
-		if err := tx.QueryRowContext(ctx, `SELECT a.step_id,a.attempt_no,step.budget,step.command_id,`+intentInput+`
-			FROM `+providerAttemptRows+` WHERE i.id=$1 AND i.result_json IS NULL FOR UPDATE OF i`, intentID).Scan(&stepID, &attemptNo, &budget, &commandID, &requestWire); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return protocol.ErrPrecondition
-			}
+		q := sqlcdb.New(tx)
+		locked, err := q.LockAbandonableProviderAttempt(ctx, intentID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return protocol.ErrPrecondition
+		}
+		if err != nil {
 			return err
 		}
+		stepID, attemptNo, budget, commandID := locked.StepID, int(locked.AttemptNo), int(locked.Budget), locked.CommandID
 		var request IntentPayload
-		if err := json.Unmarshal(requestWire, &request); err != nil {
+		if err := json.Unmarshal(locked.Request, &request); err != nil {
 			return err
 		}
 		frozenRequest := request.ProviderRequest != nil && request.SourceNativeContextID != "" && len(request.SourceControl) != 0
@@ -544,18 +515,13 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			budget = attemptNo
 		}
 		if failure.Class == ProviderAttemptTransient && window > 0 && frozenRequest {
-			var deadline, now time.Time
-			err := tx.QueryRowContext(ctx, `SELECT COALESCE(
-                (SELECT capacity_retry_until FROM sampler_provider_attempt
-                    WHERE step_id=$1 AND capacity_retry_until IS NOT NULL
-                    ORDER BY attempt_no LIMIT 1),
-                statement_timestamp()+make_interval(secs=>$2)), statement_timestamp()`,
-				stepID, window.Seconds()).Scan(&deadline, &now)
+			pinned, err := q.CapacityRetryDeadline(ctx, stepID, window.Seconds())
 			if err != nil {
 				return err
 			}
+			deadline, now := pinned.Deadline, pinned.Now
 			abandoned["capacity_retry_until"] = deadline.UTC()
-			if now.Before(deadline) && attemptNo < math.MaxInt16 {
+			if now.Before(deadline) && attemptNo < math.MaxInt16 && s.providerRetry.allows(attemptNo) {
 				budget = max(budget, attemptNo+1)
 			} else {
 				budget = attemptNo
@@ -569,15 +535,13 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		if failure.Class == ProviderAttemptTransient {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_model_step SET budget=$2 WHERE step_id=$1`, stepID, budget); err != nil {
+			if err := q.SetStepBudget(ctx, int16(budget), stepID); err != nil {
 				return err
 			}
 		}
 		if failure.Class == ProviderAttemptTransient && attemptNo < budget && frozenRequest && commandID.Valid && session.ActiveCommand != nil && commandID.String == *session.ActiveCommand {
 			delay := s.providerRetry.delay(attemptNo, failure.RetryHint)
-			_, err = tx.ExecContext(ctx, `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+make_interval(secs=>$2)
-				WHERE intent_id=$1`, intentID, delay.Seconds())
-			if err != nil {
+			if err := q.ScheduleProviderRetry(ctx, delay.Seconds(), intentID); err != nil {
 				return err
 			}
 			slog.InfoContext(ctx, "transient provider failure", "session_id", session.ID, "attempt", attemptNo,
@@ -586,7 +550,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		// The sampler's own drain says nothing about the provider: grant the drained attempt's
 		// replacement so a rollout cannot spend the step's budget.
 		if failure.Class == ProviderAttemptDraining && attemptNo < math.MaxInt16 && budget <= attemptNo {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_model_step SET budget=$2 WHERE step_id=$1`, stepID, attemptNo+1); err != nil {
+			if err := q.SetStepBudget(ctx, int16(attemptNo+1), stepID); err != nil {
 				return err
 			}
 		}
@@ -664,12 +628,8 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 			return err
 		}
 		var predecessor *ProviderAttempt
-		predecessor, request, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2 AND a.result_status='abandoned'
-				AND `+providerRetryDue+`
-				AND step.command_id=$3
-				AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
-			FOR UPDATE OF i`, previousIntentID, owner.ConversationID, *session.ActiveCommand))
+		row, err := sqlcdb.New(tx).LockDueProviderRetry(ctx, previousIntentID, owner.ConversationID, *session.ActiveCommand)
+		predecessor, request, err = providerAttemptResult(sqlcdb.CurrentProviderAttemptRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}

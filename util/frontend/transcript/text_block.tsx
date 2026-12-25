@@ -2,7 +2,8 @@ import { Text } from "@mantine/core";
 import { type JSX } from "react";
 
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../clamped_block";
-import { CodeBlock, type Language } from "../code_block";
+import { CodeBlock } from "../code_block";
+import type { Language } from "../code_block_languages";
 
 /** True when text starts with a JSON object or array. */
 export function looksLikeJson(text: string): boolean {

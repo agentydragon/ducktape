@@ -1,0 +1,71 @@
+package github
+
+import (
+	"context"
+
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/client"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+)
+
+// access is the App's access to a repository through the installation that covers it.
+func (p *Provider) access(ctx context.Context, repository string) (githubstate.AccessKey, error) {
+	installation, err := p.client.Installation(ctx, repository)
+	if err != nil {
+		return githubstate.AccessKey{}, err
+	}
+	read, err := p.client.Repository(ctx, repository, installation)
+	if err != nil {
+		return githubstate.AccessKey{}, err
+	}
+	return githubstate.AccessKey{AppID: p.appID, InstallationID: installation, RepositoryID: read.ID}, nil
+}
+
+// Authorize checks that the App can read the source, and returns the access it reads the source under: the
+// installation that covers the source's repository. It fails with the client's typed errors.
+func (p *Provider) Authorize(ctx context.Context, source githubmodel.Source) (githubstate.AccessKey, error) {
+	access, err := p.access(ctx, source.Repository)
+	if err != nil {
+		return githubstate.AccessKey{}, err
+	}
+	if _, err := p.readSubject(ctx, source.Repository, source.Subject, access); err != nil {
+		return githubstate.AccessKey{}, err
+	}
+	return access, nil
+}
+
+// refreshAccess returns the fence of a valid access, asking GitHub first if the access needs validating and no
+// other refresh holds it.
+func (p *Provider) refreshAccess(ctx context.Context, key githubstate.AccessKey) (githubstate.AccessFence, error) {
+	lease, err := p.state.Acquire(ctx, key)
+	if err != nil {
+		return githubstate.AccessFence{}, err
+	}
+	if lease != nil {
+		name, err := p.readAccess(p.budgetOperation(ctx, *lease), key)
+		if err != nil {
+			return githubstate.AccessFence{}, p.refreshFailed(ctx, *lease, err)
+		}
+		if err := p.state.CompleteAccess(ctx, *lease, &name); err != nil {
+			return githubstate.AccessFence{}, err
+		}
+	}
+	return p.state.Fence(ctx, key)
+}
+
+// readAccess returns the repository's current name if GitHub still shows the repository under the installation.
+func (p *Provider) readAccess(ctx context.Context, key githubstate.AccessKey) (string, error) {
+	repository, err := p.client.RepositoryByID(ctx, key.RepositoryID, key.InstallationID)
+	if err != nil {
+		return "", err
+	}
+	installation, err := p.client.Installation(ctx, repository.Name)
+	if err != nil {
+		return "", err
+	}
+	if repository.ID != key.RepositoryID || installation != key.InstallationID {
+		return "", &client.SourceChangedError{Reason: "GitHub repository/installation identity changed"}
+	}
+	return repository.Name, nil
+}

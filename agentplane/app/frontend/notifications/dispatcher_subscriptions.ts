@@ -1,16 +1,13 @@
-import { fromJson } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 
-import {
-  WatchSubscriptionsResponseSchema,
-  type MailboxSubscription,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import type { Subscription } from "../../../notification_service/api/notifications/notifications_pb";
-import { HttpError } from "../transport/client";
-import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
-import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";
+import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { Subscription } from "../../../subscriptions/api/notifications_pb";
+import { followConnect } from "../transport/connect";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import type { StreamConnection } from "../transport/stream_reader";
 
-const NO_SUBSCRIPTION_CODES: ReadonlySet<number> = new Set([5, 9]);
+const NO_SUBSCRIPTION_CODES = new Set([Code.NotFound, Code.FailedPrecondition]);
 
 export type DispatcherSubscriptionState = "pending decision" | "accepted" | "rejected" | "cancelled" | "expired";
 
@@ -54,28 +51,25 @@ export function followDispatcherSubscriptions(
   sessionId: string,
   onUpsert: (subscription: MailboxSubscription) => void,
   onNone: () => void,
-  onConnection: WatchHandlers["onConnection"],
+  onConnection: (connection: StreamConnection) => void,
   onStatus?: (rows: Subscription[]) => void
 ): () => void {
-  let last = BigInt(0);
-  return followWatch(
-    () =>
-      `${dispatcherSessionPath(sessionId)}/subscriptions:watch?after_version=${last}${onStatus ? "&include_provider_status=true" : ""}`,
+  let last = 0n;
+  return followConnect(
+    (options) =>
+      sessionDispatcherClient.watchSubscriptions(
+        { sessionId, afterVersion: last, includeProviderStatus: onStatus !== undefined },
+        options
+      ),
     {
-      onOpen: () => undefined,
       onConnection,
       onError: (reason) => {
-        if (
-          (reason instanceof WatchStreamError || reason instanceof HttpError) &&
-          reason.code !== undefined &&
-          NO_SUBSCRIPTION_CODES.has(reason.code)
-        ) {
-          last = BigInt(0);
+        if (reason instanceof ConnectError && NO_SUBSCRIPTION_CODES.has(reason.code)) {
+          last = 0n;
           onNone();
         }
       },
-      onFrame: (json) => {
-        const { frame } = fromJson(WatchSubscriptionsResponseSchema, json);
+      onFrame: ({ frame }) => {
         switch (frame.case) {
           case "upsert":
             onUpsert(frame.value);

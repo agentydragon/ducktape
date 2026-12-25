@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.k3s import operator_releases
 from agentplane.system_tests.k3s.release_manifests import release_manifest
 from agentplane.system_tests.vm.env_flags import strict_env_flag
 
@@ -25,7 +26,6 @@ KUBEVIRT_NAMESPACE = "kubevirt"
 KYVERNO_NAMESPACE = "kyverno"
 # Kyverno policies expose a boolean under conditionStatus instead of a Ready condition.
 KYVERNO_POLICY_READY = "--for=jsonpath={.status.conditionStatus.ready}=true"
-_KYVERNO_ADMISSION = "kyverno-admission-controller"
 READY_SECONDS = 600
 _KVM_MODE_ENV = "AGENTPLANE_K3S_REQUIRE_KVM"
 _KVM_GET_API_VERSION = 0xAE00
@@ -60,32 +60,8 @@ def _assert_kvm_usable() -> None:
         descriptors.callback(os.close, vcpu_fd)
 
 
-def _kubevirt_operator() -> list[dict[str, Any]]:
-    objects = release_manifest("KUBEVIRT_OPERATOR_RLOCATION")
-    for doc in objects:
-        if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "virt-operator":
-            doc["spec"]["replicas"] = 1
-    return objects
-
-
 def _kubevirt() -> dict[str, Any]:
-    return {
-        "apiVersion": "kubevirt.io/v1",
-        "kind": "KubeVirt",
-        "metadata": {"name": "kubevirt", "namespace": KUBEVIRT_NAMESPACE},
-        "spec": {
-            "imagePullPolicy": "IfNotPresent",
-            "infra": {"replicas": 1},
-            "configuration": {
-                # EnableVirtioFsStorageVolumes is the gate production's runner VMs need
-                # (cluster/cdk8s/kubevirt/app.py). HostDisk is test-only: vm/guest_root.py.
-                "developerConfiguration": {
-                    "useEmulation": not strict_env_flag(_KVM_MODE_ENV),
-                    "featureGates": ["EnableVirtioFsStorageVolumes", "HostDisk"],
-                }
-            },
-        },
-    }
+    return operator_releases.kubevirt(use_emulation=not strict_env_flag(_KVM_MODE_ENV), host_disk=True)
 
 
 def baseline_objects() -> list[dict[str, Any]]:
@@ -102,7 +78,7 @@ def baseline_identity(kubectl: Kubectl) -> dict[str, str]:
         ("apps/v1/daemonsets/kubevirt/virt-handler", "daemonset/virt-handler", KUBEVIRT_NAMESPACE),
         (
             "apps/v1/deployments/kyverno/kyverno-admission-controller",
-            f"deployment/{_KYVERNO_ADMISSION}",
+            f"deployment/{operator_releases.KYVERNO_ADMISSION}",
             KYVERNO_NAMESPACE,
         ),
         ("kubevirt.io/v1/kubevirts/kubevirt/kubevirt", "kubevirts.kubevirt.io/kubevirt", KUBEVIRT_NAMESPACE),
@@ -117,28 +93,12 @@ def baseline_identity(kubectl: Kubectl) -> dict[str, str]:
     return identities
 
 
-def _kyverno() -> list[dict[str, Any]]:
-    """The admission controller with the CRDs and RBAC it reads; the background, cleanup and reports
-    controllers serve no VM Sandbox."""
-    objects = [
-        doc
-        for doc in release_manifest("KYVERNO_INSTALL_RLOCATION")
-        if doc["kind"] != "Deployment" or doc["metadata"]["name"] == _KYVERNO_ADMISSION
-    ]
-    for doc in objects:
-        if doc["kind"] == "Deployment":
-            pod = doc["spec"]["template"]["spec"]
-            for container in pod.get("initContainers", []) + pod["containers"]:
-                # As production pulls them (cluster/cdk8s/kyverno/app.py): reg.kyverno.io is a proxy.
-                container["image"] = container["image"].replace("reg.kyverno.io/", "ghcr.io/", 1)
-    return objects
-
-
 def releases() -> list[dict[str, Any]]:
     """KubeVirt's operator and Kyverno's admission controller, as `install` applies them."""
     if strict_env_flag(_KVM_MODE_ENV):
         _assert_kvm_usable()
-    return _kubevirt_operator() + _kyverno()
+    operator = operator_releases.kubevirt_operator(release_manifest("KUBEVIRT_OPERATOR_RLOCATION"))
+    return operator + operator_releases.kyverno(release_manifest("KYVERNO_INSTALL_RLOCATION"), cleanup=False)
 
 
 @tracer.start_as_current_span("system_test.virtualization.install")
@@ -182,7 +142,7 @@ def wait_until_ready(kubectl: Kubectl, *, require_cluster_policies: bool = True)
         f"--timeout={READY_SECONDS}s",
     )  # fmt: skip
     kubectl(
-        "-n", KYVERNO_NAMESPACE, "wait", "--for=condition=Available", f"deployment/{_KYVERNO_ADMISSION}",
+        "-n", KYVERNO_NAMESPACE, "wait", "--for=condition=Available", f"deployment/{operator_releases.KYVERNO_ADMISSION}",
         f"--timeout={READY_SECONDS}s",
     )  # fmt: skip
     if require_cluster_policies:

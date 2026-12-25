@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      export function combine(left, right) { return { first: left, second: right }; }
+      export const assembled = combine(top, bottom);
+    bindings: [combine, assembled]
+imports: [{ module: anchors }]

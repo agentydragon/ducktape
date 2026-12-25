@@ -27,7 +27,9 @@ from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LO
 from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
+    BASALT_NANO_ABLITERATED,
     BASALT_QWEN4,
+    BASALT_ROUTES,
     QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
@@ -50,12 +52,26 @@ def deployment_env(scratch_app_factory: Callable[[], App]) -> dict[str, dict[str
     return {entry["name"]: entry for entry in container["env"]}
 
 
+def test_agentplane_opt_in_key_covers_the_served_catalog(scratch_app_factory: Callable[[], App]) -> None:
+    resources = crossplane_keys_chart(scratch_app_factory()).to_json()
+    key = find_resource(resources, "Key", "key-agentplane-agents-all-models", namespace="litellm")
+    cheap = find_resource(resources, "Key", "key-cheap-experiments", namespace="litellm")
+    models = set(key["spec"]["forProvider"]["models"])
+    assert models == {entry["model_name"] for entry in main_proxy_config()["model_list"]}
+    assert models - set(cheap["spec"]["forProvider"]["models"])
+
+
 @pytest.mark.parametrize("host", ["wyrm2", "rugged", "iguana", "atlas"])
 def test_atlas_inference_key_is_limited_to_host_models(scratch_app_factory: Callable[[], App], host: str) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     key = find_resource(resources, "Key", f"key-atlas-inference-{host}", namespace="litellm")
     provider = key["spec"]["forProvider"]
-    expected = {TABBYAPI_QWEN_STOCK.id, TABBYAPI_QWEN_318.id, TABBYAPI_QWEN_ABLITERATED.id, BASALT_QWEN4.id}
+    expected = {
+        TABBYAPI_QWEN_STOCK.id,
+        TABBYAPI_QWEN_318.id,
+        TABBYAPI_QWEN_ABLITERATED.id,
+        *(route.id for route in BASALT_ROUTES),
+    }
     if host == "wyrm2":
         expected.add(QWEN4_35B_A3B.id)
     assert set(provider["models"]) == expected
@@ -83,13 +99,14 @@ def test_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
     assert info["max_input_tokens"] + info["max_output_tokens"] == 1_048_576
 
 
-def test_basalt_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -> None:
+@pytest.mark.parametrize("route", BASALT_ROUTES)
+def test_basalt_serving_contract(scratch_app_factory: Callable[[], App], route: Route) -> None:
     resources = crossplane_keys_chart(scratch_app_factory()).to_json()
     agentplane = find_resource(resources, "Key", "key-agentplane-staging", namespace="litellm")
-    assert BASALT_QWEN4.id in agentplane["spec"]["forProvider"]["models"]
-    [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == BASALT_QWEN4.id]
+    assert route.id in agentplane["spec"]["forProvider"]["models"]
+    [entry] = [item for item in main_proxy_config()["model_list"] if item["model_name"] == route.id]
     params = entry["litellm_params"]
-    assert params["model"] == "openai/qwen4-35b-a3b-nvfp4-1m"
+    assert params["model"] == f"openai/{route.model.id}"
     assert params["api_base"] == BASALT_API_BASE
     assert params["api_key"] == "basalt"
     assert params["allowed_openai_params"] == ["reasoning_effort"]
@@ -99,13 +116,9 @@ def test_basalt_qwen4_serving_contract(scratch_app_factory: Callable[[], App]) -
     info = entry["model_info"]
     assert info["mode"] == "chat"
     assert info["supports_function_calling"]
-    qwen4_info = model_entry(QWEN4_35B_A3B)["model_info"]
-    assert (info["max_input_tokens"], info["max_output_tokens"]) == (
-        qwen4_info["max_input_tokens"],
-        qwen4_info["max_output_tokens"],
+    assert info["max_input_tokens"] + info["max_output_tokens"] == (
+        1_048_576 if route is BASALT_QWEN4 else 32_768 if route is BASALT_NANO_ABLITERATED else 131_072
     )
-    assert BASALT_QWEN4.reasoning_efforts == ("high",)
-    assert BASALT_QWEN4.default_reasoning_effort == "high"
 
 
 def test_tana_routes_project_to_the_in_process_provider() -> None:

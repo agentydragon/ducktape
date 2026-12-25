@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: right } }
+  - selector: { binding: { name: replace } }
+imports: [{ module: origin }]

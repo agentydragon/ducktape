@@ -1,0 +1,7 @@
+members:
+  - selector: { binding: { name: calls } }
+  - selector: { binding: { name: rhs } }
+  - selector: { binding: { name: write } }
+  - selector: { binding: { name: capture } }
+  - selector: { binding: { name: caught } }
+imports: [{ chunk: main }]

@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

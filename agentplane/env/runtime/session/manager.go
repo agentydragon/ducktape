@@ -364,6 +364,9 @@ func (m *Manager) loadSession(ctx context.Context, id string, recoverRetained bo
 		}
 	}()
 	deps := m.dependencies
+	if record.PlacementExport {
+		journal.SetPlacementGeneration(record.PlacementGeneration)
+	}
 	s := newSession(deps, id, record, journal)
 	s.loading = true
 	if err := s.load(ctx); err != nil {

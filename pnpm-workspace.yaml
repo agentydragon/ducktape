@@ -2,4 +2,3 @@ packages:
   - "study_casino/frontend"
   - "airlock/frontend"
   - "props/frontend"
-  - "devinfra/js/debundle/excalidraw"

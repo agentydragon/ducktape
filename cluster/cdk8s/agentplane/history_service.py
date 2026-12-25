@@ -19,6 +19,7 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -47,6 +48,7 @@ _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-history-service"
 EGRESS_POLICY = "runner-ingress"
 _HISTORY_READ_METHODS = (
     "/agentplane.history_service.HistoryService/ReadSessionEvents",
+    "/agentplane.history_service.HistoryService/ListSessionTurns",
     "/agentplane.history_service.HistoryService/FollowSession",
     "/agentplane.history_service.HistoryService/ReadSessionObservations",
     "/agentplane.history_service.HistoryService/GetSessionSummary",
@@ -157,12 +159,19 @@ class HistoryService(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             policy_namespace=env.namespace,
             policy_service=policy_service,
+            journal_placement=config_pb2.Settings.JournalPlacement(
+                target=runner_gateway.sessions_service(env.namespace).authority,
+                tls=serving_tls.client_tls(SESSION_DISPATCHER_URI, client_uri=HISTORY_SERVICE_URI),
+            )
+            if env.native_session_handoff
+            else None,
             ingress=ingress_settings,
             fold_concurrency=4,
             fold_page_size=1000,
             fold_interval=Duration(seconds=2),
             native_frame_read_batch_size=200,
             watch_lease=Duration(seconds=300),
+            background_migrations=database.background_migrations(),
         )
         config = SettingsFile(
             self,
@@ -197,6 +206,11 @@ class HistoryService(Construct):
                     else []
                 ),
             ],
-            egress=[cilium.dns_egress(), database.egress(env), policy_controller.tls_service(env.namespace).egress()],
+            egress=[
+                cilium.dns_egress(),
+                database.egress(env),
+                policy_controller.tls_service(env.namespace).egress(),
+                *([runner_gateway.sessions_service(env.namespace).egress()] if env.native_session_handoff else []),
+            ],
         )
         egress.add_runner_egress_network_policy(self, policy=EGRESS_POLICY, endpoint=endpoint)

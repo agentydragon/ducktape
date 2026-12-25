@@ -40,7 +40,7 @@ def visual_group_bundles():
             name = group + "_bundle",
             entry_point = entry,
             output_dir = group,
-            deps = [":visual_harness", "//agentplane/app/frontend/actions/rendering:" + target],
+            deps = [entry, ":visual_harness", "//agentplane/app/frontend/actions/rendering:" + target],
         )
     for directory in [group for group, _, _, _, _ in _GROUPS] + ["card", "operation"]:
         copy_file(
@@ -59,6 +59,6 @@ def visual_group_tests():
             bundle = package + group + "_bundle",
             index = package + group + "_index",
             shard_count = shards,
-            test_deps = [package + "action_presentation_cases"],
+            test_deps = [package + "action_presentation_cases"] + ([package + "home_assistant"] if group == "home_assistant" else []),
             title = "Agentplane: %s action presentations" % group,
         )

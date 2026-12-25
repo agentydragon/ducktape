@@ -20,6 +20,7 @@ const (
 	ActionSubmitInput       = "submit_input"
 	ActionDispatcherSession = "get_session"
 	ActionListSessions      = "list_sessions"
+	ActionGitHubWatch       = "get_github_watch"
 	ActionGetDispatch       = "get_dispatch"
 	ActionCancelInput       = "cancel_input"
 	ActionInterruptTurn     = "interrupt_turn"
@@ -73,7 +74,7 @@ type CreateSessionArgs struct {
 type AttachSessionArgs struct {
 	SessionID  uuid.UUID `json:"session_id"`
 	Generation int64     `json:"expected_generation" jsonschema:"minimum=1"`
-	Name       string    `json:"environment_name" jsonschema:"minLength=1,maxLength=253"`
+	Name       string    `json:"environment_name,omitempty" jsonschema:"minLength=1,maxLength=253"`
 	UID        uuid.UUID `json:"environment_uid"`
 }
 
@@ -89,6 +90,11 @@ type SubmitInputArgs struct {
 
 type DispatcherSessionArgs struct {
 	SessionID string `json:"session_id" jsonschema:"minLength=1"`
+}
+
+type GitHubWatchArgs struct {
+	SessionID      string    `json:"session_id" jsonschema:"minLength=1,maxLength=200"`
+	SubscriptionID uuid.UUID `json:"subscription_id"`
 }
 
 type GetDispatchArgs struct {
@@ -126,6 +132,7 @@ type Inputs struct {
 	SubmitInput       catalog.Input[SubmitInputArgs]
 	DispatcherSession catalog.Input[DispatcherSessionArgs]
 	ListSessions      catalog.Input[ListSessionsArgs]
+	GitHubWatch       catalog.Input[GitHubWatchArgs]
 	GetDispatch       catalog.Input[GetDispatchArgs]
 	CancelInput       catalog.Input[CancelInputArgs]
 	InterruptTurn     catalog.Input[InterruptTurnArgs]
@@ -143,12 +150,12 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		return Inputs{}, err
 	}
 	if inputs.AttachSession, err = catalog.NewServiceInput[AttachSessionArgs](patternBudget, ActionAttachSession,
-		"Resume a detached native Session on an exact Environment with its original Identity and retained storage. Queued work resumes. Retry only the same generation and destination after an uncertain result.",
+		"Resume a detached native Session on an exact Environment with its original Identity and retained storage. Supply the destination UID. If you omit environment_name, the Action reads the Environment to resolve its name. Queued work resumes. Retry only the same generation and destination after an uncertain result.",
 		"Attach native Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
-		"Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the retained turn with `history__read_turns` or `history__wait_for_turn`; this Action never replays the submission.",
+		"Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission.",
 		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
@@ -156,6 +163,11 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.DispatcherSession, err = catalog.NewServiceInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
 		"Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
 		"Get Dispatcher Session", readOnly); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.GitHubWatch, err = catalog.NewServiceInput[GitHubWatchArgs](patternBudget, ActionGitHubWatch,
+		"Read the last observed branch head or PR state, mergeability, checks and reviews from an active GitHub subscription owned by your Identity. Use the Session ID and subscription ID from notifications. Check each freshness timestamp; missing or stale data is advisory. Does not refresh GitHub.",
+		"Read GitHub watch", readOnly); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.GetDispatch, err = catalog.NewServiceInput[GetDispatchArgs](patternBudget, ActionGetDispatch,
@@ -198,6 +210,7 @@ func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
 		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
 		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
+		inputs.GitHubWatch.Name():       inputs.GitHubWatch.Definition(),
 		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
 		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
 		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),

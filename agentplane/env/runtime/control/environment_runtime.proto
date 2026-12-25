@@ -6,7 +6,6 @@ package agentplane.env.runtime.control;
 
 import "agentplane/proto/session.proto";
 import "agentplane/proto/environment_runtime_state.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Served beside HarnessHost over the Runtime control transport. Process startup, native readiness
@@ -28,28 +27,72 @@ service EnvironmentRuntime {
   rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse);
   // Atomically close admission only if the Runtime is still in the observed idle period.
   // This preserves RAM and Sessions for a Firecracker checkpoint; it does not quiesce.
-  rpc PrepareSuspend(PrepareSuspendRequest) returns (google.protobuf.Empty);
+  rpc PrepareSuspend(PrepareSuspendRequest) returns (PrepareSuspendResponse);
   // Release the admission gate after a completed checkpoint and actual guest resume, or
   // invalidate an attempt rejected before checkpoint. A newer generation supersedes old RPCs.
-  rpc ResumeAdmission(ResumeAdmissionRequest) returns (google.protobuf.Empty);
+  rpc ResumeAdmission(ResumeAdmissionRequest) returns (ResumeAdmissionResponse);
 }
 
 // Served only by the Runtime Gateway. The controller names the exact draining
 // assignment; the gateway forwards only the inner request to EnvironmentRuntime.
 service GatewayLifecycle {
-  rpc Quiesce(GatewayQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+  // Only after the controller has bound this boot over its own authenticated connection.
+  rpc Observe(ObserveBoundRuntimeRequest) returns (stream WatchStateResponse);
+  rpc PrepareSuspend(LifecycleFence) returns (GatewayLifecyclePrepareSuspendResponse);
+  rpc ResumeAdmission(LifecycleFence) returns (GatewayLifecycleResumeAdmissionResponse);
+  rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
 }
 
-message GatewayQuiesceRequest {
+message ObserveBoundRuntimeRequest {
+  string environment_uid = 1;
+  string incarnation_uid = 2;
+  string boot_id = 3;
+  string expected_peer_uri = 4;
+  string host = 5;
+}
+
+message GatewayLifecycleQuiesceRequest {
   string environment_uid = 1;
   uint64 assignment_generation = 2;
   string incarnation_uid = 3;
   string accepted_boot_id = 4;
   agentplane.proto.QuiesceRequest request = 5;
+  LifecycleFence fence = 6;
+}
+
+message GatewayLifecyclePrepareSuspendResponse {}
+
+message GatewayLifecycleResumeAdmissionResponse {}
+
+// Environments checks this proof against the current record and Kubernetes
+// election Lease on behalf of the gateway. Neither input is a credential.
+service LifecycleAuthority {
+  rpc Check(LifecycleFence) returns (LifecycleAuthorityCheckResponse);
+}
+
+message LifecycleAuthorityCheckResponse {}
+
+message LifecycleFence {
+  string holder = 1;
+  string environment_name = 2;
+  string environment_uid = 3;
+  string resource_version = 4;
+  uint64 assignment_generation = 5;
+  enum Operation {
+    UNSPECIFIED = 0;
+    QUIESCE = 1;
+    PREPARE = 2;
+    RESUME = 3;
+  }
+  Operation operation = 6;
+  string incarnation_uid = 7;
+  string accepted_boot_id = 8;
+  int64 suspension_generation = 9;
+  google.protobuf.Timestamp if_idle_since = 10;
 }
 
 message WatchStateRequest {
-  string sandbox_uid = 1;
+  string environment_uid = 1;
   string incarnation_uid = 2;  // current Pod or virt-launcher Pod UID
   reserved 3;
   reserved "connection_epoch";
@@ -60,7 +103,7 @@ message WatchStateRequest {
 }
 
 message WatchStateResponse {
-  string sandbox_uid = 1;
+  string environment_uid = 1;
   string incarnation_uid = 2;
   string environment_runtime_boot_id = 3;
   reserved 4;
@@ -89,6 +132,10 @@ message PrepareSuspendRequest {
   google.protobuf.Timestamp if_idle_since = 2;
 }
 
+message PrepareSuspendResponse {}
+
 message ResumeAdmissionRequest {
   int64 generation = 1;
 }
+
+message ResumeAdmissionResponse {}

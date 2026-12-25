@@ -1,6 +1,0 @@
-members:
-  - selector: { export: getDefaults }
-  - selector: { export: defaults }
-source_matches:
-  - match: "function changeDefaults(options) { defaults = options; }"
-    bindings: [changeDefaults]

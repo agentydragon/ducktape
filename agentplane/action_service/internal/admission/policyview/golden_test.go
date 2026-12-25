@@ -13,8 +13,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 // golden.json holds fixed policy inputs and their workload/operator API projections.
@@ -22,14 +22,14 @@ import (
 //go:embed golden.json
 var goldenJSON []byte
 
-// vector is a policy index, as the API server's objects, and what each reader is shown of the subject's policy.
+// vector is a policy index, as PolicyService serves its records, and what each reader is shown of the subject's policy.
 type vector struct {
-	PolicySets     []policyapi.PolicySet       `json:"policy_sets"`
-	PolicyBindings []policyapi.PolicyBinding   `json:"policy_bindings"`
-	Subject        policyapi.ServiceAccountRef `json:"subject"`
-	Synced         bool                        `json:"synced"`
-	Workload       json.RawMessage             `json:"workload"`
-	Operator       json.RawMessage             `json:"operator"`
+	PolicySets     []json.RawMessage     `json:"policy_sets"`
+	PolicyBindings []json.RawMessage     `json:"policy_bindings"`
+	Subject        reader.ServiceAccount `json:"subject"`
+	Synced         bool                  `json:"synced"`
+	Workload       json.RawMessage       `json:"workload"`
+	Operator       json.RawMessage       `json:"operator"`
 }
 
 func TestReadersReceiveTheirPolicyViews(t *testing.T) {
@@ -42,11 +42,19 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 	for name, v := range golden.Views {
 		t.Run(name, func(t *testing.T) {
 			index := informer.NewIndex(time.Second)
-			for _, set := range v.PolicySets {
-				index.Rules.PutPolicySet(&set)
+			for _, written := range v.PolicySets {
+				set := &policypb.PolicySet{}
+				if err := protojson.Unmarshal(written, set); err != nil {
+					t.Fatal(err)
+				}
+				index.Rules.PutPolicySet(set)
 			}
-			for _, binding := range v.PolicyBindings {
-				index.Rules.PutBinding(&binding)
+			for _, written := range v.PolicyBindings {
+				binding := &policypb.PolicyBinding{}
+				if err := protojson.Unmarshal(written, binding); err != nil {
+					t.Fatal(err)
+				}
+				index.Rules.PutBinding(binding)
 			}
 			if v.Synced {
 				index.Health.MarkSynced()
@@ -56,7 +64,7 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 				if err := protojson.Unmarshal(written, want); err != nil {
 					t.Fatal(err)
 				}
-				got := View(index, reader.ServiceAccount(v.Subject), viewer)
+				got := View(index, v.Subject, viewer)
 				// A refusal's reason is its parser's own text: only that the set is refused is compared.
 				for _, view := range []*action_servicepb.CallerActionPolicy{got, want} {
 					for _, binding := range view.GetBindings() {

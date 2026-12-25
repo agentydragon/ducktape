@@ -1,16 +1,12 @@
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { actions } from "../transport/actions_client";
 import { Alert, Box, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useMemo } from "react";
 
-import {
-  GetActionPolicyResponseSchema,
-  type CallerActionPolicy,
-  type EffectivePolicy,
-} from "../../../action_service/api/contracts/action_service_pb";
+import { type CallerActionPolicy, type EffectivePolicy } from "../../../action_service/api/contracts/action_service_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { useOptionalStreamStatus } from "../transport/stream_status";
-import { followWatch } from "../transport/watch_stream";
+import { followConnect } from "../transport/connect";
 
 /** The Action Service's own auto-approval policy, in evaluation order. */
 export function ActionPolicySection({
@@ -109,7 +105,7 @@ function PolicyRow({ effective, position }: { effective: EffectivePolicy; positi
   );
 }
 
-/** Watch the subject directly through Action Service's generated HTTP facade. */
+/** Watch the subject directly through Action Service's Connect handler. */
 export function ActionPolicyWatch({
   subject,
   fence = "",
@@ -121,12 +117,10 @@ export function ActionPolicyWatch({
   const key = name && uid ? JSON.stringify([fence, name, uid]) : null;
   const follow = useMemo(() => {
     if (!key) return null;
-    const params = new URLSearchParams({ identityUid: uid });
     return (handlers: ValueWatchHandlers<CallerActionPolicy>) =>
-      followWatch(`/upstream/actions/v1/action-policy:watch?${params}`, {
+      followConnect((options) => actions.watchActionPolicy({ identityUid: uid }, options), {
         onOpen: handlers.onOpen,
-        onFrame: (result) => {
-          const policy = fromJson(GetActionPolicyResponseSchema, result as JsonValue).actionPolicy;
+        onFrame: ({ actionPolicy: policy }) => {
           if (
             !policy ||
             policy.subject ||

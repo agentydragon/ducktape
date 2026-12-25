@@ -1,0 +1,40 @@
+[
+  { "source": "entry.mjs", "target": "a.mjs", "units": [0], "importOrder": [], "imports": { "entry.mjs": ["a.mjs"] } },
+  {
+    "source": "entry.mjs",
+    "target": "count.mjs",
+    "units": [2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["a.mjs", "count.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "stale.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["a.mjs", "stale.mjs"] }
+  },
+  { "op": "rename", "module": "count.mjs", "binding": "count", "to": "total" },
+  {
+    "source": "entry.mjs",
+    "target": "b.mjs",
+    "units": [1],
+    "importOrder": ["a.mjs"],
+    "imports": { "entry.mjs": ["b.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "counter.mjs",
+    "units": [2, 3],
+    "importOrder": ["count.mjs"],
+    "imports": { "entry.mjs": ["b.mjs", "counter.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "counter.mjs",
+    "units": [2, 3],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["b.mjs", "counter.mjs"] }
+  },
+  { "op": "rename", "module": "b.mjs", "binding": "b", "to": "doubled" }
+]

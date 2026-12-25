@@ -3,10 +3,9 @@
 import { act, type JSX, type ReactNode } from "react";
 import { Link, MemoryRouter, useLocation } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { create } from "@bufbuild/protobuf";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
-  ActionIdentitySchema,
   ExecutionProfileSchema,
   ActionState,
   type ActionRequest,
@@ -14,7 +13,12 @@ import {
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
-import { answerApi, mount, request, send, unmountLast } from "./testing/harness";
+import { ActionRenderingChunk, ActionRenderingContext } from "./rendering/dispatch";
+import { actionRequest, installActionRpc, mount, request, sendActionRequests, unmountLast } from "./testing/harness";
+
+import { Code, ConnectError } from "@connectrpc/connect";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../testing/connect_fetch";
 
 function CurrentPath(): JSX.Element {
   const location = useLocation();
@@ -55,7 +59,7 @@ it("resizes the open Actions area with the keyboard and remembers its height", a
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  await send([request(ActionState.DECISION_PENDING, 1)]);
+  await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
 
   const separator = container.querySelector<HTMLElement>('[role="separator"][aria-label="Resize Actions area"]');
   if (!separator) throw new Error("missing Actions area resize separator");
@@ -80,23 +84,23 @@ it("keeps the Actions section available and suppresses auto-open until the pendi
   const toggle = container.querySelector<HTMLButtonElement>(".agentplane-actions-sidebar-toggle");
   if (!toggle) throw new Error("missing always-visible Actions section");
 
-  await send([]);
+  await sendActionRequests([]);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  await send([first]);
+  await sendActionRequests([first]);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toContain("1");
 
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  await send([first, second]);
+  await sendActionRequests([first, second]);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(container.textContent).toContain("2");
   expect(container.textContent).not.toContain(second.title);
   await act(async () => toggle.click());
   expect(container.textContent).toContain(second.title);
 
-  await send([]);
-  await send([second]);
+  await sendActionRequests([]);
+  await sendActionRequests([second]);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/threads/test-thread");
 });
@@ -108,19 +112,15 @@ it("expands a compact action preview and only offers a decision on the compact c
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const pod = {
-    ...request(ActionState.DECISION_PENDING, 1),
-    action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_list_in_namespace" }),
+  const pod = actionRequest(ActionState.DECISION_PENDING, 1, "kubernetes_admin", "pods_list_in_namespace", {
     arguments: { namespace: "test-namespace", labelSelector: "app=example" },
     title: "List pods in namespace test-namespace",
-  };
-  const ssh = {
-    ...request(ActionState.DECISION_PENDING, 2),
-    action: create(ActionIdentitySchema, { group: "ssh", name: "exec" }),
+  });
+  const ssh = actionRequest(ActionState.DECISION_PENDING, 2, "ssh", "exec", {
     arguments: { host: "test-host.example", user: "test-user", command: "systemctl restart backup" },
-  };
+  });
 
-  await send([pod, ssh]);
+  await sendActionRequests([pod, ssh]);
   const podLabel = [...container.querySelectorAll(".agentplane-actions-sidebar-name")].find((label) =>
     label.textContent?.includes("List pods in namespace test-namespace")
   );
@@ -155,6 +155,35 @@ it("expands a compact action preview and only offers a decision on the compact c
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${pod.id}`);
 });
 
+it("offers a reload above compact cards whose decision buttons did not load", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  const missing = new ActionRenderingChunk(() => Promise.reject(new Error("chunk removed by a rollout")));
+  const container = await mount(
+    <ActionsTestApp>
+      <ActionRenderingContext.Provider value={missing}>
+        <ActionsSidebarSection />
+      </ActionRenderingContext.Provider>
+    </ActionsTestApp>
+  );
+  const pod = actionRequest(ActionState.DECISION_PENDING, 1, "kubernetes_admin", "pods_list_in_namespace", {
+    arguments: { namespace: "test-namespace" },
+    title: "List pods in namespace test-namespace",
+  });
+
+  await sendActionRequests([pod]);
+
+  const reloadButton = await vi.waitFor(() => {
+    const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === "Reload");
+    if (!button) throw new Error("missing Reload button");
+    return button;
+  });
+  expect(container.querySelector(`button[aria-label="Approve ${pod.title}"]`)).toBeNull();
+  expect(container.querySelector(`a[aria-label="View details for ${pod.title}"]`)).not.toBeNull();
+  await act(async () => reloadButton.click());
+  expect(reload).toHaveBeenCalledOnce();
+});
+
 it.each([
   ["sessions", "get_session", { session_id: "test-session" }, "test-session"],
   ["environments", "get", { target: { name: "box", uid: "uid-1" } }, "UID uid-1"],
@@ -165,16 +194,14 @@ it.each([
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 22),
-    action: create(ActionIdentitySchema, { group, name }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 22, group, name, {
     arguments: args,
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
       mode: ExecutionProfileMode.ACTION_SERVICE,
     }),
-  };
-  await send([read]);
+  });
+  await sendActionRequests([read]);
   expect(container.textContent).toContain(scope);
   expect(container.textContent).toContain("action_service · Agentplane Action Service workload");
   for (const label of ["Approve", "Deny"])
@@ -188,18 +215,16 @@ it("requires full details before deciding on a profiled Action", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const profiled = {
-    ...request(ActionState.DECISION_PENDING, 22),
-    action: create(ActionIdentitySchema, { group: "sessions", name: "change_model" }),
+  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, "sessions", "change_model", {
     arguments: { session_id: "test-session", model: "test-model" },
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",
       description: "Use the Action Service workload authority.",
       mode: ExecutionProfileMode.ACTION_SERVICE,
     }),
-  };
+  });
 
-  await send([profiled]);
+  await sendActionRequests([profiled]);
 
   expect(container.textContent).toContain("Execution profile · action_service. Review full details before deciding.");
   expect(container.querySelector(`button[aria-label="Approve ${profiled.title}"]`)).toBeNull();
@@ -222,55 +247,47 @@ it("shows approval widgets for Kubernetes resource, pod-list, and log reads", as
   );
   const reads: { request: ActionRequest; visible: string[]; folded?: string[]; expands: boolean }[] = [
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 3),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 3, "kubernetes_admin", "resources_get", {
         arguments: { apiVersion: "apps/v1", kind: "Deployment", name: "api" },
         title: "inspect deployment",
-      },
+      }),
       visible: ["Read with API version apps/v1"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 4),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_list_in_namespace" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 4, "kubernetes_admin", "pods_list_in_namespace", {
         arguments: {
           namespace: "test-namespace",
           labelSelector: "app=example",
           fieldSelector: "status.phase=Running",
         },
         title: "list namespace pods",
-      },
+      }),
       visible: ["List pods in namespace", "test-namespace"],
       folded: ["app=example", "status.phase=Running"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 5),
-        action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "pods_log" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 5, "kubernetes_admin", "pods_log", {
         arguments: { name: "api-0", container: "sidecar", previous: true, tail: -1 },
         title: "inspect pod logs",
-      },
+      }),
       visible: ["container sidecar", "previous run"],
       folded: ["last 100 lines (default)"],
       expands: true,
     },
     {
-      request: {
-        ...request(ActionState.DECISION_PENDING, 7),
-        action: create(ActionIdentitySchema, { group: "mail-alias", name: "threads_list" }),
+      request: actionRequest(ActionState.DECISION_PENDING, 7, "mail-alias", "threads_list", {
         presentationContract: "gmail.threads_list",
         arguments: { q: "from:deployments@example.com", maxResults: 5 },
         title: "search deployment mail",
-      },
+      }),
       visible: ["from:deployments@example.com"],
       folded: ["Up to 5 threads"],
       expands: true,
     },
   ];
-  await send(reads.map(({ request: row }) => row));
+  await sendActionRequests(reads.map(({ request: row }) => row));
   await vi.waitFor(() => expect(container.textContent).toContain("previous run"));
   for (const { request: read, visible, folded = [], expands } of reads) {
     const disclosure = container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${read.title}"]`);
@@ -291,19 +308,15 @@ it("leaves the disclosure off a card whose opened version would add nothing", as
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 8),
-    action: create(ActionIdentitySchema, { group: "sandbox", name: "get" }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 8, "sandbox", "get", {
     arguments: { name: "test-sandbox" },
     title: "inspect the test sandbox",
-  };
-  const unparsed = {
-    ...request(ActionState.DECISION_PENDING, 9),
-    action: read.action,
+  });
+  const unparsed = actionRequest(ActionState.DECISION_PENDING, 9, "sandbox", "get", {
     arguments: { name: "test-sandbox", test_extra: "shown on opening" },
     title: "inspect the test sandbox with an unknown argument",
-  };
-  await send([read, unparsed]);
+  });
+  await sendActionRequests([read, unparsed]);
 
   expect(container.querySelector(`button[aria-label="Expand ${read.title}"]`)).toBeNull();
   expect(container.textContent).toContain("Inspect sandbox test-sandbox");
@@ -329,13 +342,11 @@ it("offers Approve and Deny on a collapsed card of an opted-in Action, including
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const read = {
-    ...request(ActionState.DECISION_PENDING, 6),
-    action: create(ActionIdentitySchema, { group: "kubernetes_admin", name: "resources_get" }),
+  const read = actionRequest(ActionState.DECISION_PENDING, 6, "kubernetes_admin", "resources_get", {
     arguments: { apiVersion: "v1", kind: "Pod", name: "api-0" },
     title: "inspect pod",
-  };
-  await send([read]);
+  });
+  await sendActionRequests([read]);
   expect(container.querySelector(`button[aria-expanded="true"][aria-label^="Collapse"]`)).toBeNull();
   expect(container.querySelector(`button[aria-label="Approve ${read.title}"]`)).not.toBeNull();
   expect(container.querySelector(`button[aria-label="Deny ${read.title}"]`)).not.toBeNull();
@@ -347,21 +358,19 @@ it("shows compact decisions for a simple Calendar creation", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const calendar = create(ActionIdentitySchema, { group: "google_calendar", name: "create_event" });
   const simple = { summary: "Office closure", start: { date: "2026-11-26" }, end: { date: "2026-11-27" } };
-  const makeRequest = (i: number, args: ActionRequest["arguments"]) => ({
-    ...request(ActionState.DECISION_PENDING, i),
-    action: calendar,
-    presentationContract: "google_calendar.create_event",
-    arguments: args,
-  });
+  const makeRequest = (i: number, args: ActionRequest["arguments"]) =>
+    actionRequest(ActionState.DECISION_PENDING, i, "google_calendar", "create_event", {
+      presentationContract: "google_calendar.create_event",
+      arguments: args,
+    });
   const requests = [
     makeRequest(1, simple),
     makeRequest(2, { ...simple, calendar_id: "shared@example.test" }),
     makeRequest(3, { ...simple, description: "Agenda to review" }),
     makeRequest(4, { ...simple, send_updates: "all" }),
   ];
-  await send(requests);
+  await sendActionRequests(requests);
 
   const cards = container.querySelectorAll(".agentplane-actions-sidebar-request");
   expect(cards[0]?.textContent).toContain("Office closure");
@@ -398,13 +407,13 @@ it("offers draft creation decisions while keeping the full message one expansion
     { ...args, thread_id: "thread-123" },
     { ...args, unknown: true },
   ];
-  await send(
-    drafts.map((draft, index) => ({
-      ...request(ActionState.DECISION_PENDING, index + 1),
-      action: create(ActionIdentitySchema, { group: "mail-alias", name: "drafts_create" }),
-      presentationContract: "gmail.drafts_create",
-      arguments: draft,
-    }))
+  await sendActionRequests(
+    drafts.map((draft, index) =>
+      actionRequest(ActionState.DECISION_PENDING, index + 1, "mail-alias", "drafts_create", {
+        presentationContract: "gmail.drafts_create",
+        arguments: draft,
+      })
+    )
   );
   const cards = container.querySelectorAll(".agentplane-actions-sidebar-request");
   expect(cards).toHaveLength(3);
@@ -441,20 +450,54 @@ const tanaTag = { nodeId: "tag-1", name: "Task" };
 const shoppingAddArgs = { items: [{ shopping_list: 3, product: 21, amount: 2, note: "Plain" }] };
 const tagArgs = { nodeId: "task-1", action: "add", tagIds: ["tag-1"] };
 
-const collapsedDecisionCases: {
-  group: string;
+type PreviewMethod =
+  | typeof OperatorActionService.method.getGrocyReferenceSummaries
+  | typeof OperatorActionService.method.getGmailThreadSummaries
+  | typeof OperatorActionService.method.getTanaNodeSummaries;
+type PreviewReply = MessageInitShape<PreviewMethod["output"]>;
+interface Preview {
+  group: "gmail" | "grocy_sf" | "tana";
   name: string;
-  endpoint: string;
   args: NonNullable<ActionRequest["arguments"]>;
+  method: PreviewMethod;
+  response: PreviewReply;
+  partial: PreviewReply;
+}
+
+function installPreviews(example: Preview, ...variants: Preview["args"][]) {
+  const { args, group, name } = example;
+  const contract = group === "grocy_sf" ? "grocy" : group;
+  const fixtures = [args, args, args, ...variants].map((value, index) =>
+    actionRequest(ActionState.DECISION_PENDING, index + 1, group, name, {
+      presentationContract: `${contract}.${name}`,
+      arguments: value,
+    })
+  );
+  const sent: string[] = [];
+  let completeLookup!: (data: PreviewReply) => void;
+  const pending = new Promise<PreviewReply>((resolve) => {
+    completeLookup = resolve;
+  });
+  installActionRpc([
+    rpcRoute(example.method, ({ requestId }) => {
+      sent.push(requestId);
+      const index = fixtures.findIndex(({ id }) => id === requestId);
+      if (index === 1) throw new ConnectError("Lookup failed", Code.Unavailable);
+      if (index === 0) return pending;
+      return index === 2 ? example.partial : example.response;
+    }),
+  ]);
+  return { fixtures, sent, completeLookup };
+}
+
+const collapsedDecisionCases: (Preview & {
   unsupported?: NonNullable<ActionRequest["arguments"]>;
-  response: unknown;
-  partial: unknown;
   visible: readonly string[];
-}[] = [
+})[] = [
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    endpoint: "grocy-reference-summaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { item_id: 52, done: true, amount: 3, clear_fields: ["note"] },
     unsupported: { item_id: 52, note: "New", clear_fields: ["note"] },
     response: { references: [shoppingTarget] },
@@ -466,7 +509,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_item_edit",
-    endpoint: "grocy-reference-summaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { item_id: 52, note: "" },
     unsupported: { item_id: 52, note: "line one\nline two" },
     response: { references: [shoppingTarget] },
@@ -476,7 +519,7 @@ const collapsedDecisionCases: {
   {
     group: "grocy_sf",
     name: "shopping_list_items_add",
-    endpoint: "grocy-reference-summaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: shoppingAddArgs,
     unsupported: { items: [...shoppingAddArgs.items, { shopping_list: 3, note: "Check supplies" }] },
     response: {
@@ -491,7 +534,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "check_node",
-    endpoint: "tana-node-summaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-2", name: "Different node" }] },
@@ -500,7 +543,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "uncheck_node",
-    endpoint: "tana-node-summaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { nodeId: "task-1" },
     response: { nodes: [tanaTarget] },
     partial: { nodes: [{ nodeId: "task-1", name: " " }] },
@@ -509,7 +552,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    endpoint: "tana-node-summaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: tagArgs,
     unsupported: { ...tagArgs, tagIds: ["tag-1", "tag-2"] },
     response: { nodes: [tanaTarget, tanaTag, { nodeId: "tag-2", name: "Milestone" }] },
@@ -519,7 +562,7 @@ const collapsedDecisionCases: {
   {
     group: "tana",
     name: "tag",
-    endpoint: "tana-node-summaries",
+    method: OperatorActionService.method.getTanaNodeSummaries,
     args: { ...tagArgs, action: "remove" },
     response: { nodes: [tanaTarget, tanaTag] },
     partial: { nodes: [tanaTag] },
@@ -533,33 +576,9 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const action = create(ActionIdentitySchema, { group: example.group, name: example.name });
   const unknown = { ...example.args, unknown: true };
-  const fixtures = [example.args, example.args, example.args, example.unsupported ?? unknown, unknown].map(
-    (argumentsValue, index) => ({
-      ...request(ActionState.DECISION_PENDING, index + 1),
-      action,
-      presentationContract:
-        example.group === "gmail"
-          ? `gmail.${example.name}`
-          : example.group === "grocy_sf"
-            ? `grocy.${example.name}`
-            : example.group === "tana"
-              ? `tana.${example.name}`
-              : "",
-      arguments: argumentsValue,
-    })
-  );
-  let completeLookup!: (data: unknown) => void;
-  const pending = new Promise<unknown>((resolve) => {
-    completeLookup = resolve;
-  });
-  answerApi(({ path }) => {
-    if (!path.endsWith(example.endpoint)) return undefined;
-    const index = fixtures.findIndex(({ id }) => path.includes(id));
-    return [pending, Response.json({}, { status: 503 }), example.partial, example.response][index];
-  });
-  await send(fixtures);
+  const { fixtures, completeLookup } = installPreviews(example, example.unsupported ?? unknown, unknown);
+  await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
   expect(cards).toHaveLength(fixtures.length);
@@ -591,22 +610,16 @@ it.each(collapsedDecisionCases)("offers compact $group $name decisions for a cle
   expect(cards.at(-1)?.textContent).toContain("unknown");
 });
 
-const expandedDecisionCases: {
-  group: string;
-  name: string;
-  endpoint: string;
-  args: NonNullable<ActionRequest["arguments"]>;
+const expandedDecisionCases: (Preview & {
   bulk: NonNullable<ActionRequest["arguments"]>;
   hidden: NonNullable<ActionRequest["arguments"]>;
-  response: unknown;
-  partial: unknown;
   completeText: string[];
   partialText: string;
-}[] = [
+})[] = [
   {
     group: "gmail",
     name: "threads_modify_labels",
-    endpoint: "gmail-thread-summaries",
+    method: OperatorActionService.method.getGmailThreadSummaries,
     args: { thread_ids: ["thread-123"], add: ["Reviewed"], remove: ["Needs review"] },
     bulk: { thread_ids: ["thread-123", "thread-456"], add: ["Reviewed"] },
     hidden: { thread_ids: ["thread-123"], add: ["Needs review, Reviewed"] },
@@ -623,7 +636,7 @@ const expandedDecisionCases: {
   {
     group: "grocy_sf",
     name: "products_edit",
-    endpoint: "grocy-reference-summaries",
+    method: OperatorActionService.method.getGrocyReferenceSummaries,
     args: { items: [{ product: 2, name: "Rolled oats", location: 5 }] },
     bulk: {
       items: [
@@ -634,7 +647,7 @@ const expandedDecisionCases: {
     hidden: { items: [{ product: 2, stock_qu: 6 }] },
     response: {
       references: [
-        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: "4", stockUnitId: "7" } },
+        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: 4n, stockUnitId: 7n } },
         { key: "product_edits/3", name: "Brown rice", productEditCurrent: {} },
         { key: "locations/4", name: "Cupboard" },
         { key: "locations/5", name: "Pantry" },
@@ -644,7 +657,7 @@ const expandedDecisionCases: {
     },
     partial: {
       references: [
-        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: "4" } },
+        { key: "product_edits/2", name: "Oats", productEditCurrent: { locationId: 4n } },
         { key: "locations/4", name: "Cupboard" },
       ],
     },
@@ -659,31 +672,9 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const { args, bulk, hidden, response, partial } = example;
-  const action = create(ActionIdentitySchema, { group: example.group, name: example.name });
-  const fixtures = [args, args, args, bulk, hidden, { ...args, unknown: true }].map((argumentsValue, index) => ({
-    ...request(ActionState.DECISION_PENDING, index + 1),
-    action,
-    presentationContract:
-      example.group === "gmail"
-        ? `gmail.${example.name}`
-        : example.group === "grocy_sf"
-          ? `grocy.${example.name}`
-          : example.group === "tana"
-            ? `tana.${example.name}`
-            : "",
-    arguments: argumentsValue,
-  }));
-  let completeLookup!: (value: unknown) => void;
-  const pendingLookup = new Promise<unknown>((resolve) => {
-    completeLookup = resolve;
-  });
-  const sent = answerApi(({ path }) => {
-    if (!path.endsWith(example.endpoint)) return undefined;
-    const fixtureIndex = fixtures.findIndex(({ id }) => path.includes(id));
-    return [pendingLookup, Response.json({}, { status: 503 }), partial, response, response][fixtureIndex];
-  });
-  await send(fixtures);
+  const { args, bulk, hidden, response } = example;
+  const { fixtures, sent, completeLookup } = installPreviews(example, bulk, hidden, { ...args, unknown: true });
+  await sendActionRequests(fixtures);
 
   const cards = [...container.querySelectorAll(".agentplane-actions-sidebar-request")];
   expect(cards).toHaveLength(fixtures.length);
@@ -715,10 +706,7 @@ it.each(expandedDecisionCases)("keeps $group decisions behind the fully resolved
     expect(decision(card)).toBeNull();
   }
   await vi.waitFor(() => {
-    const previewed = sent
-      .filter(({ path }) => path.endsWith(example.endpoint))
-      .map(({ path }) => path.split("/").at(-2));
-    expect(new Set(previewed)).toEqual(new Set(fixtures.slice(0, 5).map(({ id }) => id)));
+    expect(new Set(sent)).toEqual(new Set(fixtures.slice(0, 5).map(({ id }) => id)));
   });
   await open(incomplete);
   await vi.waitFor(() => expect(incomplete.textContent).toContain(example.partialText));
@@ -743,13 +731,13 @@ it("shows the first two pending requests in the closed-sidebar strip and the res
   const expansion = (): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>('button[aria-controls="agentplane-actions-attention-content"]');
 
-  await send([]);
+  await sendActionRequests([]);
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
-  await send([first, second]);
+  await sendActionRequests([first, second]);
   expect(shown()).toEqual([first.id, second.id]);
   expect(expansion()).toBeNull();
 
-  await send([first, second, third]);
+  await sendActionRequests([first, second, third]);
   expect(shown()).toEqual([first.id, second.id]);
   const more = expansion();
   if (!more) throw new Error("missing expansion for the hidden pending request");
@@ -759,11 +747,11 @@ it("shows the first two pending requests in the closed-sidebar strip and the res
   expect(shown()).toEqual([first.id, second.id, third.id]);
 
   // Once the queue fits again, a later overflow starts collapsed.
-  await send([first]);
+  await sendActionRequests([first]);
   expect(expansion()).toBeNull();
-  await send([first, second, third]);
+  await sendActionRequests([first, second, third]);
   expect(shown()).toEqual([first.id, second.id]);
-  await send([]);
+  await sendActionRequests([]);
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
 });
 
@@ -775,7 +763,7 @@ it("keeps the strip's expansion across a visit to a details page that decides on
   );
   const pending = [1, 2, 3, 4].map((index) => request(ActionState.DECISION_PENDING, index));
   const decided = pending[2]!;
-  await send(pending);
+  await sendActionRequests(pending);
   const expansion = (): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>('button[aria-controls="agentplane-actions-attention-content"]');
   await act(async () => expansion()?.click());
@@ -785,7 +773,7 @@ it("keeps the strip's expansion across a visit to a details page that decides on
   if (!details) throw new Error("missing details link for the request to decide");
   await act(async () => details.click());
   expect(container.querySelector(".agentplane-actions-attention")).toBeNull();
-  await send(pending.filter((request) => request.id !== decided.id));
+  await sendActionRequests(pending.filter((request) => request.id !== decided.id));
   const back = container.querySelector<HTMLAnchorElement>('a[href="/threads/test-thread"]');
   if (!back) throw new Error("missing return link");
   await act(async () => back.click());

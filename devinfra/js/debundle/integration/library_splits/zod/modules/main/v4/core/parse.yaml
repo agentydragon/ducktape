@@ -1,0 +1,64 @@
+imports:
+  - module: v4/core/errors
+  - module: v4/core/util
+  - module: v4/core/core
+source_matches:
+  - match: |
+      register(core, {
+        ANYTHING, _decode: () => _decode, _decodeAsync: () => _decodeAsync,
+        ANYTHING, _encode: () => _encode, _encodeAsync: () => _encodeAsync,
+        ANYTHING, _parse: () => _parse, _parseAsync: () => _parseAsync, ANYTHING
+      });
+    bindings: [_decode, _decodeAsync, _encode, _encodeAsync, _parse, _parseAsync]
+  - match: |
+      register(core, {
+        ANYTHING, _safeDecode: () => _safeDecode, _safeDecodeAsync: () => _safeDecodeAsync,
+        ANYTHING, _safeEncode: () => _safeEncode, _safeEncodeAsync: () => _safeEncodeAsync,
+        ANYTHING, _safeParse: () => _safeParse, _safeParseAsync: () => _safeParseAsync, ANYTHING
+      });
+    bindings: [_safeDecode, _safeDecodeAsync, _safeEncode, _safeEncodeAsync, _safeParse, _safeParseAsync]
+  # The classic and root tables also expose the public names. Only core exposes _parse.
+  - match: |
+      register(core, {
+        ANYTHING, _parse: EXPR,
+        ANYTHING, decode: () => decode, decodeAsync: () => decodeAsync,
+        ANYTHING, encode: () => encode, encodeAsync: () => encodeAsync,
+        ANYTHING, parse: () => parse, parseAsync: () => parseAsync, ANYTHING
+      });
+    bindings: [decode, decodeAsync, encode, encodeAsync, parse, parseAsync]
+  - match: |
+      register(core, {
+        ANYTHING, _parse: EXPR,
+        ANYTHING, safeDecode: () => safeDecode, safeDecodeAsync: () => safeDecodeAsync,
+        ANYTHING, safeEncode: () => safeEncode, safeEncodeAsync: () => safeEncodeAsync,
+        ANYTHING, safeParse: () => safeParse, safeParseAsync: () => safeParseAsync, ANYTHING
+      });
+    bindings: [safeDecode, safeDecodeAsync, safeEncode, safeEncodeAsync, safeParse, safeParseAsync]
+  - match: |
+      register(core, {
+        ANYTHING, _parse: EXPR,
+        ANYTHING, validate: () => validate, validateAsync: () => validateAsync, ANYTHING
+      });
+    bindings: [validate, validateAsync]
+  - match: |
+      function finalizeParams(callee, params) {
+        return {callee: params?.callee ?? callee, Err: params?.Err};
+      }
+    bindings: [finalizeParams]
+  - match: |
+      function failure(Err, issues, ctx) {
+        let cached;
+        return {success: !1, get error() { STMT_LIST; }, set error(value) { STMT_LIST; }};
+      }
+    bindings: [failure]
+  - match: |
+      var DECLARATORS, safeParseAsync = _safeParseAsync(Err),
+          COMPILE_INVALID = Symbol.for("zod.compile.invalid"),
+          COMPILE_FALLBACK = Symbol.for("zod.compile.fallback"), validate = EXPR;
+    bindings: [COMPILE_INVALID, COMPILE_FALLBACK]
+  - match: |
+      function validateFallback(schema, value, ctx) {
+        let options = EXPR, run = schema._zod.bag.fallbackRun, result;
+        STMT_LIST;
+      }
+    bindings: [validateFallback]

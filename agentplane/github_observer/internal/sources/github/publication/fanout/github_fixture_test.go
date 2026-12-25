@@ -1,0 +1,400 @@
+package fanout
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
+	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/google/uuid"
+)
+
+// These helpers stand in for the parts of the GitHub source that call GitHub and subscribe: they write the shared
+// rows a subscription binds to, and take the steps of a reconcile that touch only the subscription.
+
+const (
+	testFreshness      = 10 * time.Minute
+	testRepositoryName = "test-owner/test-repo"
+)
+
+var (
+	testMergeability = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8}
+	// The delays testMergeability gives one UNKNOWN result.
+	testMergeabilityDelays = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
+	commitA                = strings.Repeat("a", 40)
+	commitB                = strings.Repeat("b", 40)
+	commitC                = strings.Repeat("c", 40)
+)
+
+// githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
+// that its watches deliver to through a fake Dispatcher, and the shared GitHub state.
+type githubFixture struct {
+	*subscriptionstore.Store
+	db                            *sql.DB
+	databaseURL                   string
+	runner                        *transaction.Runner
+	owner                         subscriptionstore.Owner
+	sessionID                     string
+	app, installation, repository int64
+	state                         *githubstate.State
+	coordinator                   *Coordinator
+	mailbox                       *mailboxtesting.Fake
+	claimedBy                     uuid.UUID
+}
+
+func newGitHubFixture(t *testing.T) githubFixture {
+	t.Helper()
+	return newGitHubFixtureAt(t, fanoutIntegrationDatabase.Clone(t))
+}
+
+// A second App can share the same database while keeping its own Identity and Session.
+func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
+	t.Helper()
+	db := postgres.Open(t, databaseURL)
+	runner := transaction.New(db)
+	store := subscriptionstore.New(db, runner)
+	base := 1<<41 + rand.Int64N(1<<40)
+	mailbox := &mailboxtesting.Fake{}
+	return githubFixture{
+		Store: store, db: db, databaseURL: databaseURL, runner: runner,
+		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
+		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
+		state:       githubstate.New(db, runner, testFreshness, testMergeability, publication.Adapter{}),
+		coordinator: New(db, runner, store, mailbox, publication.Adapter{}),
+	}
+}
+
+func utc(at time.Time) *time.Time {
+	value := at.UTC()
+	return &value
+}
+
+func (g githubFixture) get(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
+	t.Helper()
+	subscription, err := g.ProviderSubscription(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subscription == nil {
+		t.Fatalf("watch %s has no stored status", id)
+	}
+	return *subscription
+}
+
+// expire ends the watch's lease, as a Dispatcher that stops refreshing it does.
+func (g githubFixture) expire(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, id)
+}
+
+// access is the installation's grant on the fixture's repository.
+func (g githubFixture) access() githubstate.AccessKey {
+	return githubstate.AccessKey{AppID: g.app, InstallationID: g.installation, RepositoryID: g.repository}
+}
+
+func (g githubFixture) source(subject githubmodel.Subject, events ...githubmodel.EventFilter) githubmodel.Source {
+	return githubmodel.Source{Repository: testRepositoryName, Subject: subject, Events: events}
+}
+
+// A deliveryOption changes the delivery a test makes. Options apply in order, so one that refers to the
+// delivery's repository comes after the option that sets it.
+type deliveryOption func(*githubstate.Ingest)
+
+func withAction(value string) deliveryOption {
+	return func(i *githubstate.Ingest) { i.Action = &value }
+}
+
+func inInstallation(id int64) deliveryOption {
+	return func(i *githubstate.Ingest) { i.InstallationID = id }
+}
+
+func inRepository(id int64, name string) deliveryOption {
+	return func(i *githubstate.Ingest) { i.Repository = &githubmodel.Repository{ID: id, Name: name} }
+}
+
+// labelled sets a payload that tells the delivery apart in an mailbox.
+func labelled(label string) deliveryOption {
+	return func(i *githubstate.Ingest) {
+		value := json.RawMessage(fmt.Sprintf(`{"label": %q}`, label))
+		i.Payload = value
+		i.Fact = value
+	}
+}
+
+func aboutSubject(kind, key string) deliveryOption {
+	return func(i *githubstate.Ingest) {
+		i.Subjects = append(i.Subjects, githubstate.SubjectKey{RepositoryID: i.Repository.ID, Kind: kind, Key: key})
+	}
+}
+
+func onPullRequest(number int64) deliveryOption {
+	return aboutSubject("pull_request", fmt.Sprint(number))
+}
+func onIssue(number int64) deliveryOption { return aboutSubject("issue", fmt.Sprint(number)) }
+func onBranch(name string) deliveryOption { return aboutSubject("branch", name) }
+
+// atCommit makes the delivery about a commit, seen in the delivery's repository.
+func atCommit(sha string) deliveryOption {
+	return func(i *githubstate.Ingest) {
+		i.HeadSHA = &sha
+	}
+}
+
+// delivery is a delivery of the event to the fixture's repository.
+func (g githubFixture) delivery(event string, options ...deliveryOption) githubstate.Ingest {
+	id := uuid.New()
+	digest := sha256.Sum256(id[:])
+	ingest := githubstate.Ingest{
+		AppID: g.app, DeliveryID: id, InstallationID: g.installation,
+		Projection: githubstate.Projection{Repository: &githubmodel.Repository{ID: g.repository, Name: testRepositoryName}},
+		Event:      event, Digest: digest[:], Payload: json.RawMessage(fmt.Sprintf(`{"delivery": %q}`, id)),
+	}
+	for _, option := range options {
+		option(&ingest)
+	}
+	return ingest
+}
+
+func (g githubFixture) ingest(t *testing.T, ingest githubstate.Ingest) bool {
+	t.Helper()
+	created, err := g.coordinator.Receive(t.Context(), ingest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created {
+		if applied, err := g.coordinator.ApplyNextReceipt(t.Context()); err != nil || !applied {
+			t.Fatalf("apply receipt = %t, %v", applied, err)
+		}
+	}
+	return created
+}
+
+// deliver ingests a new delivery of the event to the fixture's repository.
+func (g githubFixture) deliver(t *testing.T, event string, options ...deliveryOption) githubstate.Ingest {
+	t.Helper()
+	ingest := g.delivery(event, options...)
+	if !g.ingest(t, ingest) {
+		t.Fatalf("delivery %s of %s was stored before", ingest.DeliveryID, event)
+	}
+	return ingest
+}
+
+type githubSubscription struct {
+	ID        uuid.UUID
+	SessionID string
+	Source    githubmodel.Source
+	Subject   githubstate.SubjectKey
+}
+
+// follow binds a new Dispatcher watch of the source for the fixture's Session, under the fixture's grant.
+func (g githubFixture) follow(t *testing.T, source githubmodel.Source) githubSubscription {
+	t.Helper()
+	return g.followIn(t, "", source)
+}
+
+// followIn binds a new watch for another Session of the fixture's owner, keyed by label. An empty label is the
+// fixture's own Session.
+func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.Source) githubSubscription {
+	t.Helper()
+	subject, err := githubstate.NewSubjectKey(g.repository, source.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	if err := g.followSource(t, id, sourceadapter.WrapGitHubSource(source), sourceadapter.GitHubAuthorization{Access: g.access()}); err != nil {
+		t.Fatal(err)
+	}
+	sessionID := g.sessionForLabel(label)
+	g.mailbox.Route(id, sessionID)
+	return githubSubscription{ID: id, SessionID: sessionID, Source: source, Subject: subject}
+}
+
+// sessionForLabel gives each label its own distinct Session identity.
+func (g githubFixture) sessionForLabel(label string) string {
+	if label == "" {
+		return g.sessionID
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(g.sessionID+"/"+label)).String()
+}
+
+// followSource binds Dispatcher watch id to the source under the authorization, with a week's lease.
+func (g githubFixture) followSource(t *testing.T, id uuid.UUID, source sourceadapter.Source, authorization sourceadapter.Authorization) error {
+	t.Helper()
+	return g.Follow(t.Context(), id, g.owner, source, authorization, time.Now().Add(7*24*time.Hour))
+}
+
+// claimSubscription makes the subscription due and claimed by a worker, as a claim of it does.
+func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID) subscriptionstore.Claim {
+	t.Helper()
+	// Oldest of all, so that this is the subscription the claim takes.
+	postgres.Exec(t, g.db, `UPDATE subscription SET claim_until = now() - interval '1 second', next_attempt = now() - interval '100 years' WHERE id = $1`, subscriptionID)
+	claim, err := g.Store.ClaimSource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim == nil || claim.SubscriptionID != subscriptionID {
+		t.Fatalf("claimed subscription = %v, want %s", claim, subscriptionID)
+	}
+	var holder uuid.NullUUID
+	if err := g.db.QueryRowContext(t.Context(), `SELECT claim FROM subscription WHERE id = $1`, subscriptionID).Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	g.claimedBy = holder.UUID
+	return *claim
+}
+
+// addRevision records a commit discovered by a subject refresh.
+func (g githubFixture) addRevision(t *testing.T, subject githubstate.SubjectKey, sha string) {
+	t.Helper()
+	err := g.runner.Run(t.Context(), func(tx transaction.Tx) error {
+		_, err := githubstate.AddRevisionTx(t.Context(), tx, subject, sha)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// forkName is the name of the repository a pull request's head is in.
+const forkName = "test-fork-owner/test-repo"
+
+// fork is a repository other than the fixture's, which an installation can be granted access to.
+func (g githubFixture) fork(offset int64) githubmodel.Repository {
+	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
+}
+
+// A githubStep is what a worker has read to record one page for a subscription.
+type githubStep struct {
+	Recording
+}
+
+// prepare is the first half of a reconcile, without GitHub: it refreshes the grant and the subject, reads the
+// subject state and repository fence, and matches a page of deliveries.
+func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep {
+	t.Helper()
+	ctx := t.Context()
+	var generation int64
+	if err := g.db.QueryRowContext(ctx, `SELECT generation FROM subscription WHERE id = $1`, sub.ID).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	base := statetest.Validate(t, g.state, g.access())
+	statetest.RefreshSubject(t, g.state, sub.Subject, base)
+	subject, err := g.state.Subject(ctx, sub.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters := sub.Source.Filters()
+	matched, err := g.coordinator.Deliveries(ctx, Match{
+		SubscriptionID: sub.ID, Subject: sub.Subject,
+		Filters: filters, Observations: sub.Source.CommitObservationSelection(), Fence: base,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return githubStep{Recording{
+		SubscriptionID: sub.ID, Generation: generation, Filters: filters, Matched: matched,
+		More: len(matched) == DeliveryPageSize, Fence: base, Subject: sub.Subject,
+		SubjectGeneration: subject.Generation, RetryAt: subject.RetryAt,
+	}}
+}
+
+// record is the second half of a reconcile.
+func (g githubFixture) record(t *testing.T, claim subscriptionstore.Claim, step githubStep) error {
+	t.Helper()
+	return g.coordinator.Record(t.Context(), claim, step.Recording)
+}
+
+// reconcile matches and records a page for the subscription.
+func (g githubFixture) reconcile(t *testing.T, claim subscriptionstore.Claim, sub githubSubscription) error {
+	t.Helper()
+	return g.record(t, claim, g.prepare(t, sub))
+}
+
+// delivered is the labels of what was appended to the Session's mailbox.
+func (g githubFixture) delivered(t *testing.T) []string {
+	t.Helper()
+	return g.mailboxLabels(t)
+}
+
+// entries are what was appended to the Session's mailbox, as the Session would read them.
+func (g githubFixture) entries(t *testing.T, sessionID string) []githubtesting.Entry {
+	t.Helper()
+	return githubtesting.MailboxEntries(g.mailbox, sessionID)
+}
+
+// mailboxLabels are the labels of the payloads of the mailbox's entries, in order, each checked to be a GitHub event
+// of the fixture's Session.
+func (g githubFixture) mailboxLabels(t *testing.T) []string {
+	t.Helper()
+	var got []string
+	for _, entry := range g.mailboxEntries(t) {
+		var payload struct {
+			Label string `json:"label"`
+		}
+		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, payload.Label)
+	}
+	return got
+}
+
+// mailboxEntries are the entries the Dispatcher would hold, each checked to be a GitHub event.
+func (g githubFixture) mailboxEntries(t *testing.T) []mailboxtesting.Entry {
+	t.Helper()
+	entries := g.mailbox.Entries()
+	for _, entry := range entries {
+		if entry.Provider != "github" || entry.SourceEventKey == "" {
+			t.Fatalf("appended %+v, want a GitHub event", entry)
+		}
+	}
+	return entries
+}
+
+// webhookEvent is the GitHub event name in the source event key of a webhook entry, and empty for any other kind of
+// event.
+func webhookEvent(t *testing.T, entry mailboxtesting.Entry) string {
+	t.Helper()
+	parts := strings.Split(entry.SourceEventKey, ":")
+	if parts[0] != "webhook" {
+		return ""
+	}
+	if len(parts) < 5 {
+		t.Fatalf("source event key %q is not a webhook key", entry.SourceEventKey)
+	}
+	return parts[3]
+}
+
+type subscriptionState struct {
+	generation  int64
+	nextAttempt sql.NullTime
+	lastSuccess sql.NullTime
+	errorKind   sql.NullString
+}
+
+func (g githubFixture) subscriptionState(t *testing.T, id uuid.UUID) subscriptionState {
+	t.Helper()
+	var state subscriptionState
+	if err := g.db.QueryRowContext(t.Context(), `SELECT generation, next_attempt, last_success_at, error_kind FROM subscription WHERE id = $1`, id).
+		Scan(&state.generation, &state.nextAttempt, &state.lastSuccess, &state.errorKind); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}

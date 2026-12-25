@@ -3,11 +3,10 @@ syntax = "proto3";
 package agentplane.app;
 
 import "agentplane/app/public_config.proto";
-import "agentplane/proto/journal_stats.proto";
+import "agentplane/journal/stats/journal_stats.proto";
 import "agentplane/proto/session.proto";
-import "agentplane/sandboxes/runtimeconfig/catalog.proto";
-import "agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
-import "google/api/annotations.proto";
+import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
+import "agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
@@ -16,105 +15,73 @@ import "google/protobuf/timestamp.proto";
 // call backend gRPC APIs directly rather than depending on this app facade.
 service AppService {
   // Browser-visible model and Sandbox preset configuration.
-  rpc ListModels(google.protobuf.Empty) returns (ListModelsResponse) {
-    option (google.api.http) = {get: "/v1/models"};
-  }
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
 
-  rpc ListSandboxPresets(google.protobuf.Empty) returns (ListSandboxPresetsResponse) {
-    option (google.api.http) = {get: "/v1/presets"};
-  }
+  rpc ListSandboxPresets(ListSandboxPresetsRequest) returns (ListSandboxPresetsResponse);
 
   // Read the health checks for services the app depends on.
-  rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse) {
-    option (google.api.http) = {get: "/v1/system/status"};
-  }
+  rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
+  rpc WatchSystemStatus(GetSystemStatusRequest) returns (stream GetSystemStatusResponse);
 
   // Last successful measurements, refreshed independently of browser requests.
-  rpc GetJournalStats(google.protobuf.Empty) returns (GetJournalStatsResponse) {
-    option (google.api.http) = {get: "/v1/system/journal-stats"};
-  }
+  rpc WatchJournalStats(GetJournalStatsRequest) returns (stream GetJournalStatsResponse);
 
   // Browser-safe deployment settings for optional search links.
-  rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse) {
-    option (google.api.http) = {get: "/v1/frontend-config"};
-  }
+  rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse);
 
   // The create form's app defaults and the policy set names visible to the app.
-  rpc GetSandboxForm(GetSandboxFormRequest) returns (GetSandboxFormResponse) {
-    option (google.api.http) = {get: "/v1/sandbox-form"};
-  }
+  rpc GetSandboxForm(GetSandboxFormRequest) returns (GetSandboxFormResponse);
 
   // App-owned Thread metadata; Session fields belong to History.
   // Get metadata for an app-owned Thread.
-  rpc GetThreadMetadata(ThreadMetadataTarget) returns (ThreadMetadata) {
-    option (google.api.http) = {
-      get: "/v1/threads/{thread_id}"
-    };
-  }
+  rpc GetThreadMetadata(GetThreadMetadataRequest) returns (ThreadMetadata);
 
   // Set a Thread's operator-managed name; an absent or blank name clears it.
-  rpc RenameThread(RenameThreadRequest) returns (ThreadMetadata) {
-    option (google.api.http) = {patch: "/v1/threads/{thread_id}" body: "*"};
-  }
+  rpc RenameThread(RenameThreadRequest) returns (ThreadMetadata);
 
   // Per-operator attention for an exact Dispatcher receipt or History execution failure.
-  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements" body: "*"};
-  }
+  rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (AcknowledgeCommandNoticeResponse);
   // Returns only acknowledgements of the supplied command/revision pairs (1 to 100).
-  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/notice-acknowledgements:batchGet" body: "*"};
-  }
+  rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (BatchGetCommandNoticeAcknowledgementsResponse);
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
-  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (CommandNoticeAcknowledgements) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}/notice-acknowledgements"};
-  }
+  rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
-  rpc ListDraftThreads(google.protobuf.Empty) returns (DraftThreads) {
-    option (google.api.http) = {get: "/v1/draft-threads"};
-  }
-  rpc ListThreadDrafts(ThreadMetadataTarget) returns (ThreadDrafts) {
-    option (google.api.http) = {get: "/v1/threads/{thread_id}/drafts"};
-  }
-  rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse) {
-    option (google.api.http) = {post: "/v1/threads/{thread_id}/drafts" body: "*"};
-  }
+  // Initial and subsequent invalidations scoped to the authenticated operator.
+  rpc WatchDraftChanges(WatchDraftChangesRequest) returns (stream WatchDraftChangesResponse);
+  rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse);
+  rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse);
+  rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse);
 
-  // List App-owned titles by metadata creation time, newest first.
-  // Session membership and Environment placement come from Dispatcher, not this list.
-  rpc ListThreadMetadata(ListThreadMetadataRequest) returns (ListThreadMetadataResponse) {
-    option (google.api.http) = {
-      get: "/v1/threads"
-    };
-  }
-
-  // A Thread metadata change invalidates the caller's list; the caller reads it again.
-  rpc WatchThreadMetadata(WatchThreadMetadataRequest) returns (stream WatchThreadMetadataResponse) {
-    option (google.api.http) = {
-      get: "/v1/threads:watch"
-    };
-  }
+  // Watch App-owned titles: one upsert per Thread, newest first, then caught_up; after that an
+  // upsert for each created or renamed Thread, each batch followed by caught_up. Threads are never
+  // deleted, so there is no removal. Session membership and Environment placement come from
+  // Dispatcher, not this watch.
+  rpc WatchThreadMetadata(WatchThreadMetadataRequest) returns (stream WatchThreadMetadataResponse);
 
   // User-facing composition for the integration app's human frontend, not an API for
   // in-cluster services. Backend callers use SessionDispatcher directly with a complete
   // SessionSpec. The app resolves Sandbox presets, applies spec and setup-script overrides,
   // expands the Session ID in cwd, and creates app-owned Thread metadata before calling
   // Dispatcher, which owns durable admission, delivery, and opening status.
-  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
-    option (google.api.http) = {
-      post: "/environment-uids/{sandbox_uid}/sessions"
-      body: "*"
-      response_body: "session"
-    };
-  }
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+}
 
+message ListModelsRequest {
+  reserved 1;
+  reserved "include_route_groups";
+}
+
+message RouteGrouping {
+  repeated agentplane.sandboxes.runtimeconfig.RouteGroup groups = 1;
 }
 
 message ListModelsResponse {
   repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
+  // Absent for catalogs without route groups.
+  optional RouteGrouping grouping = 3;
 }
 
 // The settings hold these as map<string, google.protobuf.ListValue>, which would reach the browser untyped.
@@ -123,12 +90,16 @@ message HarnessModelOffers {
   repeated string models = 2;
 }
 
+message ListSandboxPresetsRequest {}
+
 message ListSandboxPresetsResponse {
   // In the launch form's order.
   repeated agentplane.app.config.SandboxPreset presets = 1;
   // The ThreadPresets the presets name, by name.
   map<string, agentplane.app.config.ThreadPreset> thread_presets = 2;
 }
+
+message GetJournalStatsRequest {}
 
 message GetJournalStatsResponse {
   // Absent until a measurement succeeds.
@@ -176,7 +147,7 @@ message GetSandboxFormResponse {
   agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
 }
 
-message ThreadMetadataTarget {
+message GetThreadMetadataRequest {
   string thread_id = 1;
 }
 
@@ -198,6 +169,8 @@ message AcknowledgeCommandNoticeRequest {
   CommandNoticeRevision notice = 2;
 }
 
+message AcknowledgeCommandNoticeResponse {}
+
 message BatchGetCommandNoticeAcknowledgementsRequest {
   string thread_id = 1;
   repeated CommandNoticeRevision notices = 2;
@@ -212,7 +185,13 @@ message ListCommandNoticeAcknowledgementsRequest {
   bool execution_failures = 4;
 }
 
-message CommandNoticeAcknowledgements {
+message BatchGetCommandNoticeAcknowledgementsResponse {
+  repeated CommandNoticeAcknowledgement acknowledgements = 1;
+  // Never set: a batch get returns every match at once.
+  reserved 2;
+}
+
+message ListCommandNoticeAcknowledgementsResponse {
   repeated CommandNoticeAcknowledgement acknowledgements = 1;
   optional string next_page_token = 2;
 }
@@ -230,30 +209,22 @@ message ThreadMetadata {
   reserved "archived";
 }
 
-message ListThreadMetadataRequest {
-  reserved 1;
-  reserved "include_archived";
-  // Defaults to 50; maximum 200.
-  uint32 limit = 2;
-  // Opaque cursor returned by the prior page.
-  string page_token = 3;
-  reserved 4;
-  reserved "sandbox_uid";
-}
-
-message ListThreadMetadataResponse {
-  repeated ThreadMetadata threads = 1;
-  string next_page_token = 2;
-  reserved 3;
-  reserved "archived_count";
-}
-
 message WatchThreadMetadataRequest {}
 
 message WatchThreadMetadataResponse {
-  // Sent when the stream opens and whenever app-owned Thread metadata may have changed.
-  google.protobuf.Empty changed = 1;
-  // Whether the PostgreSQL notification listener is connected to the Thread change channel.
+  reserved 1;
+  reserved "changed";
+  oneof frame {
+    // A Thread's current metadata.
+    ThreadMetadata upsert = 3;
+    // The upserts so far are the whole current set. Repeats after each batch of changes, and
+    // whenever updates_connected changes.
+    google.protobuf.Empty caught_up = 4;
+    // Planned end, such as a replica drain: reconnect, and the next stream opens with every Thread.
+    google.protobuf.Empty reconnect_required = 5;
+  }
+  // Whether the PostgreSQL notification listener is connected to the Thread change channel. Set on
+  // every frame. While it is false, changes may arrive late: the listener's return rereads every Thread.
   bool updates_connected = 2;
 }
 
@@ -262,7 +233,7 @@ message CreateSessionRequest {
   reserved "name", "identity_name";
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
-  string sandbox_uid = 3;
+  string environment_uid = 3;
   // Partial SessionSpec ProtoJSON, validated strictly against that generated message. A Struct
   // retains supplied keys, including zero, empty and null values that clear preset defaults.
   // A plain SessionSpec would lose scalar presence and optional scalars would lose explicit null.
@@ -285,19 +256,38 @@ message ThreadDraft {
   google.protobuf.Timestamp updated_at = 3;
 }
 
-message DraftThreads {
+message WatchDraftChangesRequest {
+  DraftAttachment attachment = 1; // Omit for the Session draft presence index.
+}
+message WatchDraftChangesResponse {}
+message ListDraftThreadsRequest {}
+
+message ListDraftThreadsResponse {
   repeated string thread_ids = 1;
   string account_key = 2;
 }
 
-message ThreadDrafts {
+message DraftAttachment {
+  oneof target {
+    string session_id = 1;
+    string authored_thread_id = 2;
+  }
+}
+
+message ListThreadDraftsRequest {
+  reserved 1;
+  DraftAttachment attachment = 2;
+}
+
+message ListThreadDraftsResponse {
   repeated ThreadDraft drafts = 1;
   // Stable browser storage namespace, scoped to the authenticated operator.
   string account_key = 2;
 }
 
 message WriteThreadDraftRequest {
-  string thread_id = 1;
+  reserved 1;
+  DraftAttachment attachment = 7;
   // Compare with the current authenticated operator before applying queued offline work.
   string account_key = 2;
   string base_revision_id = 3;

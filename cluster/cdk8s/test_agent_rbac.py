@@ -188,12 +188,12 @@ def test_static_managed_agent_permission_parity(rendering: Rendering, kind: str,
 
 def test_finance_spend_policy_role_is_named_get_only(rendering: Rendering) -> None:
     role = BoundRole("Role", "plaid-spend-finance-config-reader", "plaid-mcp")
-    assert rendering.rbac.set_roles("spend-policy-config") == {role}
+    assert role in rendering.rbac.account_roles(_ACCOUNTS_NAMESPACE, "finance-agent")
     assert rendering.rbac.bound({role}) == {Permission("plaid-mcp", "", "secrets", "get", "plaid-spend-policy")}
 
 
 def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namespace_readers: set[BoundRole]) -> None:
-    # Expand the ServiceAccountGrant through its actual KubernetesRoleSets. An additional
+    # Inspect the native bindings. An additional
     # binding or an accidental promotion to a ClusterRoleBinding must be visible here.
     shared = {
         *namespace_readers,
@@ -370,9 +370,7 @@ def test_egress_proxy_impersonates_only_and_every_account(rendering: Rendering) 
 
 
 def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:
-    """No rendered binding names an account or its namespace, so beyond what every ServiceAccount
-    holds, an account's RoleBindings are what the Policy Controller expands its grants' role sets
-    to (`test_identity_catalog` checks it may bind each)."""
+    """Direct and group permissions must equal the previous account grants."""
     accounts = [
         doc["metadata"]["name"]
         for doc in rendering.resources
@@ -387,7 +385,7 @@ def test_accounts_hold_only_their_grants(rendering: Rendering) -> None:
                 ("Group", f"system:serviceaccounts:{_ACCOUNTS_NAMESPACE}", ""),
             }
         )
-        assert direct == set(), name
+        assert direct == rendering.rbac.bound(rendering.rbac.account_roles(_ACCOUNTS_NAMESPACE, name)), name
 
 
 def test_rule_coverage_is_not_role_name_equality() -> None:

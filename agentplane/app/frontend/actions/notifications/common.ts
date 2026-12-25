@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import type * as z from "zod";
 
 import { actionArguments } from "../presentation";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";

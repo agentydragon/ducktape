@@ -9,6 +9,11 @@
       resuming [sparse volume consolidation](https://github.com/agentydragon/ducktape/issues/25207).
       Keep operational findings in the linked infrastructure issues.
 
+- [ ] Decide how long GitHub watches on merged or closed PRs stay live. On 2026-12-19, 80 of
+      staging's 85 live watches were on merged or closed PRs; the subscriber sets their expiry, so
+      they keep consuming PR API budget for days. Consider ending or shortening a watch once its PR
+      is merged or closed, and deleting expired `subscription` rows (760 then), which nothing removes.
+
 - [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
       Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
       Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
@@ -17,42 +22,59 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Contract the Notification Service's legacy `subscription` columns (`session_id`, `idempotency_key`,
-      `version`, `cancelled`) and `SubscriptionCreation.session_id`. Nothing reads them; they are written for
-      the previous release. Next: stop writing them and drop NOT NULL once every replica runs the release that
-      stopped reading them, then drop them a release later. Stages and gates: the `CLEANUP` at
-      `notification_service/internal/subscriptionstore/internal/watchrow/watchrow.go` (`Insert`).
+- [ ] Decide the request/response convention for resource-returning standard methods: the AIPs
+      (Get/Create/Update return the resource, Delete returns `google.protobuf.Empty`) or buf's per-RPC
+      `<Rpc>Response`. It decides whether buf lint's `RPC_RESPONSE_STANDARD_NAME` and
+      `RPC_REQUEST_RESPONSE_UNIQUE` can be enabled. A wrapper changes the wire, so adopting buf's form
+      needs new methods per RPC. Affected RPCs:
+
+      - `AppService.{GetThreadMetadata,RenameThread}` → `ThreadMetadata`
+      - `EnvironmentService.{GetEnvironment,GetEnvironmentByName}` → `EnvironmentDescriptor`;
+        `{CreateVolume,GetVolume}` → `Volume`; `{DeleteEnvironment,DeleteVolume}` → `Empty`
+      - `SessionDispatcher.{Create,Get,Renew,Cancel}Subscription` → `MailboxSubscription`;
+        `ReportProviderStatus` takes Notification's `Subscription`
+      - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
+        `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
+      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
+        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
+        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
+        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
+      - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
+      - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
+        `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
+        both embedded in the `ProtectPrefix` messages)
+      - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
+        `SessionDescription`
 
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-- [ ] Stop persisting ProtoJSON. It is keyed by field names: any proto field rename or removal breaks
-      strict `protojson.Unmarshal` of stored rows and needs a data migration (e.g. History 00033 strips
-      `ExactEnvironment.name` from `thread_history_summary.attached`). Binary is tag-based, so renames
-      are free. Persist `bytea` or project into typed columns. Sites:
-      History `thread_history_summary.attached` (`history_service/internal/projection/lifecycle.go:88`),
-      `thread_entity.state` (`projection/recording.go:67,311`); Action Service execution-error resume
-      fields (`action_service/internal/store/execution_error.go:115,120`); Environments create intent
-      (`environments/internal/service/management/access.go:543`); Dispatcher mailbox payload embedding
-      notification `Source` (`session_dispatcher/internal/store/subscription.go:305`); sampler code-mode
-      action receipt in a protocol event (`sampler/internal/residentruntime/session/codemode_actions.go:253`).
+- [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
+      [background migrations](postgres/background/README.md) for growing tables and keep old
+      readers working until the backfill and rollout are complete.
+  - Actions: decide retention for legacy typed results in `action_execution.result` before
+    retiring those rows and their reader. New typed results use `result_proto`. Keep caller and MCP JSON opaque.
+  - Environments: [move create receipts and Sandbox fields to typed storage](plans/task_dag.md#typed-environment-storage).
+  - Runtime: [switch launch arguments and retire the separate HarnessStore pin](plans/task_dag.md#runtime-launch-compatibility).
+  - Sampler: decide how to encode Action receipts in BoundaryRecord evidence while retaining
+    correlation and fragment ordering. See `recordActionReceipt` in
+    `sampler/internal/residentruntime/session/codemode_actions.go` and `sampler/internal/sessionstore/evidence.go`.
 
 - [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
       carry a name only for an explicit search by name. Agentplane has one namespace, so drop
       namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
-      stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
+      stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
-    and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
-    `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+  - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
+    `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
     `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
-    columns (`session_dispatcher/migrations/dispatcher/00042_baseline.sql`). Rename them in new
+    columns ([baseline](controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide where History gets Environment names, so `ExactEnvironment.name`
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
@@ -61,7 +83,7 @@
   - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
     `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
     files are keyed by field name.
-  - Rename the `sandboxes/api` package last, once nothing uses the old names.
+  - Rename the `environments/sandboxapi` package last, once nothing uses the old names.
 
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
@@ -113,8 +135,8 @@
       in the shared prompt.
 - [ ] Let an agent read its own retained Session log, including exact conversation items and Action/tool
       calls and results from past turns, for both native harness and central sampler Sessions. Check
-      whether existing [`history/read_turns`](action_service/session_delegation/README.md) and
-      [raw History reads](history_service/README.md#read-and-follow-one-session) provide the needed
+      whether the [History Actions](action_service/session_delegation/README.md), which pass
+      [History's reads](history_service/README.md#read-and-follow-one-session) through, provide the needed
       fidelity and caller access; expose a suitable agent-facing facility where they do not. Support
       paging and make missing, unavailable or incomplete evidence explicit rather than presenting a
       projection or summary as an exact record.
@@ -148,10 +170,10 @@
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
 
-- [ ] Expand [Sandbox resource readings](environments/SPEC.md#sandbox-resource-readings) to
+- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
       Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
-- [ ] Verify that [staging's enabled Mimir queries](environments/SPEC.md#sandbox-resource-readings)
+- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#sandbox-resource-readings)
       return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
 - [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
@@ -170,7 +192,7 @@
 - [ ] Revisit a [short-lived HTTP recorder](plans/task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
       if debugging needs the original bytes or SSE framing. Deferred.
 
-- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.112.1,
+- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.114.2,
       `proxy/litellm_pre_call_utils.py` `get_chain_id_from_headers`). The ingress sets `x-litellm-session-id` only for
       delegated sampler calls and removes every caller's copy; `attribution.strip_headers` removes the headers a
       deployment lists. Still open: (1) any header not listed. LiteLLM accepts any `x-<vendor>-session-id` whose value

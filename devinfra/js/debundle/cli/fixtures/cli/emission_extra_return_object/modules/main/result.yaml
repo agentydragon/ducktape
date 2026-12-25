@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: makeRecord } }
+  - selector: { binding: { name: readLabel } }
+imports: [{ chunk: provider }, { module: residual }]

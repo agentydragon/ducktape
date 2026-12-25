@@ -1,0 +1,4 @@
+source_matches:
+  - match: "function fetchValue() { return 7; }"
+    bindings: [fetchValue]
+imports: []

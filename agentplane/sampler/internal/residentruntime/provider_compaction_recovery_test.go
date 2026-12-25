@@ -5,12 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -81,22 +78,10 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	executorpb.RegisterExecutorServer(executor, &drainExecutorServer{startGate: nestedGate})
 	executorTarget := grpcserver.Serve(t, executor)
 
-	requests := make(chan []byte, 4)
 	compactionGate := make(chan struct{})
 	handle := make(chan string, 1)
-	var requestNumber atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		number := requestNumber.Add(1)
-		select {
-		case requests <- body:
-		case <-r.Context().Done():
-			return
-		}
+	provider := newMockProviderServer(t, 4, func(w http.ResponseWriter, r *http.Request, request recordedProviderRequest) {
+		number := request.Number
 		var responseErr error
 		switch number {
 		case 1:
@@ -123,10 +108,9 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		if responseErr != nil {
 			t.Errorf("write provider response: %v", responseErr)
 		}
-	}))
-	t.Cleanup(server.Close)
+	})
 
-	settings := providerSamplingSettings(server.URL, 1)
+	settings := providerSamplingSettings(provider.URL, 1)
 	model := settings.Models["fixture-model"]
 	model.AutoCompactTokens = proto.Int32(50)
 	settings.Models["fixture-model"] = model
@@ -134,12 +118,12 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
 	}
 	manager, peers := newFakeCodeModeManager(t)
-	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil))
+	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil, true))
 	cancel, done := startRuntimeForTest(t, runtime)
 	t.Cleanup(func() { cancel(); waitRuntimeDone(t, done) })
 	runtime.Wake(session.ID)
 
-	_ = receiveProviderRequest(t, requests)
+	_ = receiveProviderRequest(t, provider)
 	eventually.Within(t, 3*time.Second, func() (bool, string) {
 		return len(peers()) == 1, "expected the Code Mode host to open"
 	})
@@ -154,7 +138,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	})
 	yieldCell(t, peer, execute.ID)
 
-	compact := receiveProviderRequest(t, requests)
+	compact := receiveProviderRequest(t, provider)
 	if !bytes.Contains(compact, []byte(`"type":"compaction_trigger"`)) {
 		t.Fatalf("usage above threshold did not trigger compaction: %s", compact)
 	}
@@ -176,7 +160,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	close(compactionGate)
 
 	cellID := codeSessionID + ":cell-1"
-	continuation := receiveProviderRequest(t, requests)
+	continuation := receiveProviderRequest(t, provider)
 	if !bytes.Contains(continuation, []byte("opaque-compact-summary")) ||
 		bytes.Count(continuation, []byte("Active execution handles: ")) != 1 ||
 		!bytes.Contains(continuation, []byte(cellID)) ||
@@ -187,7 +171,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	wait := runtimetesting.ReceiveCodeOperationRequest(t, peer, codeSessionID, "session/wait")
 	completeCell(t, peer, codeSessionID, wait.ID)
 
-	result := receiveProviderRequest(t, requests)
+	result := receiveProviderRequest(t, provider)
 	input := func(wire []byte) []json.RawMessage {
 		var request struct{ Input []json.RawMessage }
 		if err := json.Unmarshal(wire, &request); err != nil {
@@ -270,32 +254,23 @@ func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing
 	session := storetest.OpenSession(t, store)
 	const commandID = "manual-compact-retry"
 	seedProviderCompactionCommand(t, store, session, commandID)
-	requests := make(chan []byte, 2)
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requests <- body
-		if count.Add(1) == 1 {
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
 			http.Error(w, "retry this read-only compaction", http.StatusServiceUnavailable)
 			return
 		}
 		if err := writeProviderCompactionSuccess(w); err != nil {
 			t.Errorf("write provider response: %v", err)
 		}
-	}))
-	t.Cleanup(server.Close)
-	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
+	})
+	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
 	runtime.Wake(session.ID)
 
-	firstBody := receiveProviderRequest(t, requests)
+	firstBody := receiveProviderRequest(t, provider)
 	firstIntentID := waitProviderAttemptStatus(t, store, sessionstore.IntentCompaction, commandID, 1, string(sessionstore.IntentResultAbandoned))
 	setProviderRetryDueNow(t, store, firstIntentID)
 	runtime.Wake(session.ID)
-	secondBody := receiveProviderRequest(t, requests)
+	secondBody := receiveProviderRequest(t, provider)
 	if !bytes.Equal(firstBody, secondBody) {
 		t.Fatalf("retry changed frozen compaction request body\nfirst:  %s\nsecond: %s", firstBody, secondBody)
 	}
@@ -340,27 +315,18 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	session := storetest.OpenSession(t, store)
 	const compactCommandID = "manual-compact-permanent-failure"
 	seedProviderCompactionCommand(t, store, session, compactCommandID)
-	requests := make(chan []byte, 2)
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read provider request: %v", err)
-			return
-		}
-		requests <- body
-		if count.Add(1) == 1 {
+	provider := newMockProviderServer(t, 2, func(w http.ResponseWriter, _ *http.Request, request recordedProviderRequest) {
+		if request.Number == 1 {
 			http.Error(w, "invalid compaction route", http.StatusBadRequest)
 			return
 		}
 		if err := writeSamplingSuccess(w, "assistant-response", "usable after compaction failure"); err != nil {
 			t.Errorf("write provider response: %v", err)
 		}
-	}))
-	t.Cleanup(server.Close)
-	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(server.URL, 1))
+	})
+	runtime, stop := startProviderSamplingRuntime(t, store, providerSamplingSettings(provider.URL, 1))
 	runtime.Wake(session.ID)
-	_ = receiveProviderRequest(t, requests)
+	_ = receiveProviderRequest(t, provider)
 	waitProviderAttemptStatus(t, store, sessionstore.IntentCompaction, compactCommandID, 1, string(sessionstore.IntentResultAbandoned))
 	failed := waitProviderCommandOutcome(t, store, session.ID, compactCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 	if failed.FailureReason == "" {
@@ -381,7 +347,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	const inputCommandID = "input-after-permanent-compact-failure"
 	storetest.AdmitInput(t, store, session.ID, inputCommandID, "usable after compaction failure")
 	runtime.Wake(session.ID)
-	inputBody := receiveProviderRequest(t, requests)
+	inputBody := receiveProviderRequest(t, provider)
 	if !strings.Contains(string(inputBody), "usable after compaction failure") {
 		t.Fatalf("next provider request omitted the newly admitted input: %s", inputBody)
 	}
@@ -390,7 +356,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	if err != nil || sessionState.Blocked {
 		t.Fatalf("Session was not usable after next input: state=%+v err=%v", sessionState, err)
 	}
-	if got := count.Load(); got != 2 {
+	if got := provider.RequestCount(); got != 2 {
 		t.Fatalf("provider requests=%d, want failed compaction plus one next-input sample", got)
 	}
 	stop()

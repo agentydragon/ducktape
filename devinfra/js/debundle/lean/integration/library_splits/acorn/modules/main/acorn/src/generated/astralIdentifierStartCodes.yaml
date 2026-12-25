@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var codes = [ARRAY_ELEMENTS], astralIdentifierStartCodes = [ARRAY_ELEMENTS], DECLARATORS,
-          relational = /^in(stanceof)?$/, DECLARATORS;
-    bindings: [astralIdentifierStartCodes]

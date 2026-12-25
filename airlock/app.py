@@ -15,7 +15,6 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse
 
@@ -36,6 +35,7 @@ from airlock.oauth.refresh import token_refresh_loop
 from airlock.oauth.routes import create_oauth_router
 from airlock.settings import Settings
 from util.oidc_login import build_oauth
+from util.vite_bundle_files import ViteBundleFiles
 
 # SessionMiddleware imports itsdangerous lazily; keep it a direct runtime dependency.
 # gazelle:include_dep @pypi//itsdangerous
@@ -72,7 +72,7 @@ def create_app(settings: Settings, *, include_static: bool = True) -> FastAPI:
 
         if include_static:
             html = (_FRONTEND_DIST_DIR / "index.html").read_text()
-            app.mount("/static/frontend", StaticFiles(directory=str(_FRONTEND_DIST_DIR)))
+            app.mount("/static/frontend", ViteBundleFiles(directory=_FRONTEND_DIST_DIR))
 
             @app.get("/")
             async def index() -> HTMLResponse:

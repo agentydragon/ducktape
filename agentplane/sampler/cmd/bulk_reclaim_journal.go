@@ -10,8 +10,8 @@ import (
 	"os"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -24,13 +24,13 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 	config := flags.String("config", os.Getenv(samplerConfigEnv), "Sampler JSON settings path")
 	apply := flags.Bool("apply", false, "protect and reclaim only the reviewed ranges")
 	dryRun := flags.Bool("dry-run", false, "compare Sampler with History without writing")
-	var scope journalmaintenance.Scope
+	var scope maintenance.Scope
 	scope.Flags(flags)
-	var guard journalmaintenance.Guard
+	var guard maintenance.Guard
 	guard.Flags(flags)
 	o := sessionstore.JournalBulkOptions{BeforeBatch: guard.BeforeBatch}
 	o.MaxEntries = sessionstore.MaxJournalProtectionEntries
-	flags.Uint64Var(&o.RecentTail, "recent-tail", journalmaintenance.MinRecentTail, "minimum number of newest entries to retain per Session")
+	flags.Uint64Var(&o.RecentTail, "recent-tail", maintenance.MinRecentTail, "minimum number of newest entries to retain per Session")
 	flags.DurationVar(&o.LockBudget.Wait, "lock-wait", sessionstore.DefaultJournalLockWait, "PostgreSQL lock acquisition timeout")
 	flags.DurationVar(&o.LockBudget.Hold, "lock-hold", sessionstore.DefaultJournalLockHold, "maximum time to hold the Session lock")
 	if err := flags.Parse(args); err != nil {
@@ -91,7 +91,7 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 	return reclaimJournals(ctx, store, ingresspb.NewSamplerJournalRetentionClient(conn), scope.Ranges, o)
 }
 
-func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *sql.DB, scope journalmaintenance.Scope, o sessionstore.JournalBulkOptions) error {
+func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *sql.DB, scope maintenance.Scope, o sessionstore.JournalBulkOptions) error {
 	total := uint64(len(scope.Sessions))
 	if scope.All {
 		var err error
@@ -100,7 +100,7 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 			return err
 		}
 	}
-	scan := progress.StartJournal(ctx, false, total)
+	scan := progress.Start(ctx, "central-sampler", false, total)
 	defer scan.Close(ctx)
 	o.OnProgress = func(_ uint64, sourceBytes, _ int64) { scan.Advance(0, sourceBytes, 0) }
 	ids := scope.Sessions
@@ -141,12 +141,12 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 	}
 }
 
-func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingresspb.SamplerJournalRetentionClient, ranges []journalmaintenance.Range, o sessionstore.JournalBulkOptions) error {
+func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingresspb.SamplerJournalRetentionClient, ranges []maintenance.Range, o sessionstore.JournalBulkOptions) error {
 	total := uint64(len(ranges))
 	for _, r := range ranges {
 		total += r.Through - r.After
 	}
-	scan := progress.StartJournal(ctx, true, total)
+	scan := progress.Start(ctx, "central-sampler", true, total)
 	defer scan.Close(ctx)
 	o.OnProgress = func(entries uint64, sourceBytes, removed int64) { scan.Advance(entries, sourceBytes, removed) }
 	for _, r := range ranges {

@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "responsesummary",
+    srcs = [
+        "stored.go",
+        "summary.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/journal/responsesummary",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = ["//agentplane/proto:event_go_proto"],
+)
+
+go_test(
+    name = "responsesummary_test",
+    srcs = [
+        "stored_test.go",
+        "summary_test.go",
+    ],
+    embed = [":responsesummary"],
+    deps = ["//agentplane/proto:event_go_proto"],
+)

@@ -1,13 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -18,17 +21,14 @@ import (
 	webpushpb "github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	connectionpb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -40,6 +40,7 @@ type generatedEnvironmentService struct {
 	authorization       []string
 	created             *environmentpb.CreateEnvironmentRequest
 	deleted             string
+	deletedVolume       string
 	recordTarget        string
 	identityChange      *environmentpb.SetEnvironmentIdentityRequest
 	diagnosticsTarget   string
@@ -57,18 +58,27 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.deleted = request.GetEnvironmentUid()
 	return &emptypb.Empty{}, nil
 }
 
-func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
+func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	if err != nil || peer != peertls.AppURI {
+		return nil, status.Error(codes.Unauthenticated, "App SVID is required")
+	}
+	s.deletedVolume = request.GetUid()
+	return &emptypb.Empty{}, nil
+}
+
+func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.recordTarget = request.GetEnvironmentUid()
-	return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
+	return &environmentpb.GetEnvironmentIdentityRecordResponse{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
 }
 
 func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context, request *environmentpb.GetRuntimeDiagnosticsRequest) (*environmentpb.GetRuntimeDiagnosticsResponse, error) {
@@ -90,11 +100,11 @@ func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context,
 	return s.diagnosticsResponse, nil
 }
 
-func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context, request *environmentpb.SetEnvironmentIdentityRequest) (*environmentpb.SetEnvironmentIdentityResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.identityChange = request
-	return &emptypb.Empty{}, nil
+	return &environmentpb.SetEnvironmentIdentityResponse{}, nil
 }
 
 func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
@@ -103,22 +113,11 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
-	for _, operation := range []struct{ method, url, body, path string }{
-		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
-		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
-		{http.MethodGet, "/upstream/environments/v1/environment-uids/sandbox-uid:identity-record", "", "v1/environment-uids/sandbox-uid:identity-record"},
-		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentityUid":"actor-uid"}`, "v1/environment-uids/sandbox-uid:identity"},
-	} {
-		request := httptest.NewRequest(operation.method, operation.url, strings.NewReader(operation.body))
-		request.Header.Set("Content-Type", "application/json")
-		response := httptest.NewRecorder()
-		if err := upstream.ForwardHTTP(response, request, request.Context(), operation.path, ""); err != nil {
-			t.Fatal(err)
-		}
-		if response.Code != http.StatusOK {
-			t.Fatalf("%s %s = %d: %s", operation.method, operation.url, response.Code, response.Body.String())
-		}
-	}
+	const prefix = "/upstream/environments"
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: "sandbox-uid"})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName, &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: "sandbox-uid"})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName, &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: "sandbox-uid", ActingIdentityUid: proto.String("actor-uid")})
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
 		service.deleted != "sandbox-uid" ||
 		service.recordTarget != "sandbox-uid" ||
@@ -144,26 +143,14 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
-	request := httptest.NewRequest(
-		http.MethodGet,
-		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
-		nil,
-	)
-	request.Header.Set("Authorization", "Bearer browser-token")
-	request.Header.Set("Cookie", "session=browser-cookie")
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
-		t.Fatal(err)
-	}
-	if response.Code != http.StatusOK {
-		t.Fatalf("diagnostics facade = %d: %s", response.Code, response.Body.String())
-	}
-	got := &environmentpb.GetRuntimeDiagnosticsResponse{}
-	if err := protojson.Unmarshal(response.Body.Bytes(), got); err != nil {
-		t.Fatalf("decode diagnostics facade response %q: %v", response.Body.String(), err)
-	}
-	if !proto.Equal(got, service.diagnosticsResponse) {
-		t.Fatalf("diagnostics facade response = %v, want full envelope %v", got, service.diagnosticsResponse)
+	server := connectTestServer(t, upstream, "")
+	client := connect.NewClient[environmentpb.GetRuntimeDiagnosticsRequest, environmentpb.GetRuntimeDiagnosticsResponse](server.Client(), server.URL+environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName)
+	request := connect.NewRequest(&environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: environmentUID})
+	request.Header().Set("Authorization", "Bearer browser-token")
+	request.Header().Set("Cookie", "session=browser-cookie")
+	response, err := client.CallUnary(t.Context(), request)
+	if err != nil || !proto.Equal(response.Msg, service.diagnosticsResponse) {
+		t.Fatalf("diagnostics: %v, %v", response, err)
 	}
 	if service.diagnosticsTarget != environmentUID {
 		t.Fatalf("diagnostics target = %v", service.diagnosticsTarget)
@@ -173,23 +160,8 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	}
 
 	service.diagnosticsError = status.Error(codes.NotFound, "environment not found")
-	request = httptest.NewRequest(
-		http.MethodGet,
-		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
-		nil,
-	)
-	response = httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
-		t.Fatal(err)
-	}
-	var gatewayError struct {
-		Code int `json:"code"`
-	}
-	if err := json.Unmarshal(response.Body.Bytes(), &gatewayError); err != nil {
-		t.Fatalf("decode diagnostics gateway error %q: %v", response.Body.String(), err)
-	}
-	if response.Code != http.StatusNotFound || gatewayError.Code != int(codes.NotFound) {
-		t.Fatalf("diagnostics error = %d: %s", response.Code, response.Body.String())
+	if _, err := client.CallUnary(t.Context(), request); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("diagnostics error: %v", err)
 	}
 	if service.diagnosticsPeer != peertls.AppURI || len(service.diagnosticsAuth) != 0 || len(service.diagnosticsCookie) != 0 {
 		t.Fatalf("diagnostics error peer=%q authorization=%v cookies=%v", service.diagnosticsPeer, service.diagnosticsAuth, service.diagnosticsCookie)
@@ -204,12 +176,27 @@ type generatedActionService struct {
 	cookie         []string
 	privateHeader  []string
 	started        chan struct{}
+	canceled       chan struct{}
 }
 
 type generatedConnectionService struct {
 	connectionpb.UnimplementedConnectionServiceServer
 	authorization  []string
 	clientIdentity []string
+}
+
+type generatedPushCall struct {
+	method        string
+	peer          string
+	authorization []string
+	userAgent     []string
+	cookie        []string
+	privateHeader []string
+}
+
+type generatedPushService struct {
+	webpushpb.UnimplementedWebPushServiceServer
+	calls []generatedPushCall
 }
 
 func (s *generatedConnectionService) ListConnections(ctx context.Context, _ *connectionpb.ListConnectionsRequest) (*connectionpb.ListConnectionsResponse, error) {
@@ -225,6 +212,33 @@ func (s *generatedConnectionService) ListConnections(ctx context.Context, _ *con
 		return nil, status.Error(codes.Unauthenticated, "operator bearer is required")
 	}
 	return &connectionpb.ListConnectionsResponse{}, nil
+}
+
+func (s *generatedPushService) capture(ctx context.Context, method string) error {
+	peer, err := peertls.PeerIdentity(ctx)
+	if err != nil || peer != peertls.AppURI {
+		return status.Error(codes.Unauthenticated, "App SVID is required")
+	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	s.calls = append(s.calls, generatedPushCall{
+		method: method, peer: peer, authorization: md.Get("authorization"), userAgent: md.Get("grpcgateway-user-agent"),
+		cookie: md.Get("cookie"), privateHeader: md.Get("x-private-header"),
+	})
+	return nil
+}
+
+func (s *generatedPushService) CreatePushSubscription(ctx context.Context, _ *webpushpb.CreatePushSubscriptionRequest) (*webpushpb.CreatePushSubscriptionResponse, error) {
+	if err := s.capture(ctx, "CreatePushSubscription"); err != nil {
+		return nil, err
+	}
+	return &webpushpb.CreatePushSubscriptionResponse{}, nil
+}
+
+func (s *generatedPushService) ListPushSubscriptions(ctx context.Context, _ *webpushpb.ListPushSubscriptionsRequest) (*webpushpb.ListPushSubscriptionsResponse, error) {
+	if err := s.capture(ctx, "ListPushSubscriptions"); err != nil {
+		return nil, err
+	}
+	return &webpushpb.ListPushSubscriptionsResponse{}, nil
 }
 
 type generatedDispatcherService struct {
@@ -292,6 +306,7 @@ func (s *generatedActionService) ListActionGroups(
 	if s.started != nil {
 		close(s.started)
 		<-ctx.Done()
+		close(s.canceled)
 		return nil, status.Error(codes.Canceled, "request ended")
 	}
 	return &actionpb.ListActionGroupsResponse{ActionGroups: []*actionpb.ActionGroup{{Key: "test", Title: "Test group"}}}, nil
@@ -308,41 +323,88 @@ func newGeneratedActionFacade(t *testing.T, service *generatedActionService) str
 	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
 }
 
+func newGeneratedPushFacade(t *testing.T, service *generatedPushService) streamhttp.Upstream {
+	t.Helper()
+	address, tls := appMTLSPeer(t, peertls.ActionsURI, func(server *grpc.Server) {
+		webpushpb.RegisterWebPushServiceServer(server, service)
+	})
+	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
+}
+
+func TestGeneratedPushFacadeForwardsUserAgentOnlyForRegistration(t *testing.T) {
+	service := &generatedPushService{}
+	upstream := newGeneratedPushFacade(t, service)
+	server := connectTestServer(t, upstream, "short-lived-action-token")
+	register := connect.NewClient[webpushpb.CreatePushSubscriptionRequest, webpushpb.CreatePushSubscriptionResponse](
+		server.Client(), server.URL+webpushpb.WebPushService_CreatePushSubscription_FullMethodName,
+	)
+	list := connect.NewClient[webpushpb.ListPushSubscriptionsRequest, webpushpb.ListPushSubscriptionsResponse](
+		server.Client(), server.URL+webpushpb.WebPushService_ListPushSubscriptions_FullMethodName,
+	)
+
+	userAgent := strings.Repeat("test-agent/", 30)
+	registration := connect.NewRequest(&webpushpb.CreatePushSubscriptionRequest{Endpoint: "https://push.test/browser"})
+	registration.Header().Set("User-Agent", userAgent)
+	registration.Header().Set("Cookie", "session=must-not-cross")
+	registration.Header().Set("X-Private-Header", "must-not-cross")
+	if _, err := register.CallUnary(t.Context(), registration); err != nil {
+		t.Fatalf("register with User-Agent: %v", err)
+	}
+
+	listing := connect.NewRequest(&webpushpb.ListPushSubscriptionsRequest{})
+	listing.Header().Set("User-Agent", userAgent)
+	listing.Header().Set("Cookie", "session=must-not-cross")
+	listing.Header().Set("X-Private-Header", "must-not-cross")
+	if _, err := list.CallUnary(t.Context(), listing); err != nil {
+		t.Fatalf("list with User-Agent: %v", err)
+	}
+
+	invalidUserAgent := connect.NewRequest(&webpushpb.CreatePushSubscriptionRequest{Endpoint: "https://push.test/browser"})
+	invalidUserAgent.Header().Set("User-Agent", "test-agent/é")
+	if _, err := register.CallUnary(t.Context(), invalidUserAgent); err != nil {
+		t.Fatalf("register with non-ASCII User-Agent: %v", err)
+	}
+
+	if len(service.calls) != 3 {
+		t.Fatalf("backend calls = %+v, want registration, listing and registration", service.calls)
+	}
+	wantMethods := []string{"CreatePushSubscription", "ListPushSubscriptions", "CreatePushSubscription"}
+	for i, call := range service.calls {
+		if call.method != wantMethods[i] {
+			t.Errorf("call %d method = %q, want %q", i, call.method, wantMethods[i])
+		}
+		if call.peer != peertls.AppURI || len(call.authorization) != 1 || call.authorization[0] != "Bearer short-lived-action-token" ||
+			len(call.cookie) != 0 || len(call.privateHeader) != 0 {
+			t.Errorf("call %d metadata: %+v; want App SVID, exchanged bearer, and no browser credentials", i, call)
+		}
+	}
+	if got, want := service.calls[0].userAgent, []string{userAgent[:300]}; len(got) != 1 || got[0] != want[0] {
+		t.Errorf("registration User-Agent metadata = %q, want truncated %q", got, want[0])
+	}
+	if len(service.calls[1].userAgent) != 0 {
+		t.Errorf("listing User-Agent metadata = %q, want none", service.calls[1].userAgent)
+	}
+	if len(service.calls[2].userAgent) != 0 {
+		t.Errorf("invalid registration User-Agent metadata = %q, want none", service.calls[2].userAgent)
+	}
+}
+
 func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
 	service := &generatedActionService{}
 	upstream := newGeneratedActionFacade(t, service)
-	unauthenticatedRequest := httptest.NewRequest(http.MethodGet, "/upstream/actions/v1/action-groups", nil)
-	unauthenticatedRequest.SetPathValue("path", "v1/action-groups")
-	unauthenticatedResponse := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(unauthenticatedResponse, unauthenticatedRequest, unauthenticatedRequest.Context(), "v1/action-groups", ""); err != nil {
-		t.Fatalf("ForwardHTTP() without operator bearer = %v", err)
+	list := func(bearer string) *connect.Client[actionpb.ListActionGroupsRequest, actionpb.ListActionGroupsResponse] {
+		server := connectTestServer(t, upstream, bearer)
+		return connect.NewClient[actionpb.ListActionGroupsRequest, actionpb.ListActionGroupsResponse](server.Client(), server.URL+actionpb.ActionService_ListActionGroups_FullMethodName)
 	}
-	if unauthenticatedResponse.Code == http.StatusOK {
-		t.Fatal("Action facade accepted an App SVID without the operator bearer")
+	request := connect.NewRequest(&actionpb.ListActionGroupsRequest{})
+	request.Header().Set("Cookie", "session=must-not-cross")
+	request.Header().Set("X-Private-Header", "must-not-cross")
+	if _, err := list("").CallUnary(t.Context(), request); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("without operator bearer: %v", err)
 	}
-
-	request := httptest.NewRequest(http.MethodGet, "/upstream/actions/v1/action-groups", nil)
-	request.SetPathValue("path", "v1/action-groups")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Cookie", "session=must-not-cross")
-	request.Header.Set("X-Private-Header", "must-not-cross")
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/action-groups", "short-lived-action-token"); err != nil {
-		t.Fatalf("ForwardHTTP() = %v", err)
-	}
-	if response.Code != http.StatusOK {
-		t.Fatalf("generated facade status = %d: %s", response.Code, response.Body.String())
-	}
-	var document map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
-		t.Fatal(err)
-	}
-	groups, ok := document["actionGroups"].([]any)
-	if !ok || len(groups) != 1 || groups[0].(map[string]any)["key"] != "test" {
-		t.Fatalf("generated facade response = %#v", document)
-	}
-	if strings.Contains(response.Body.String(), "must-not-cross") {
-		t.Fatalf("request-only headers escaped in response: %s", response.Body.String())
+	response, err := list("short-lived-action-token").CallUnary(t.Context(), request)
+	if err != nil || len(response.Msg.ActionGroups) != 1 || response.Msg.ActionGroups[0].GetKey() != "test" {
+		t.Fatalf("groups: %v, %v", response, err)
 	}
 	if len(service.authorization) != 2 || service.authorization[0] != "" || service.authorization[1] != "Bearer short-lived-action-token" ||
 		len(service.clientIdentity) != 2 || service.clientIdentity[0] != peertls.AppURI || service.clientIdentity[1] != peertls.AppURI ||
@@ -352,29 +414,19 @@ func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
 }
 
 func TestGeneratedActionFacadeCancelsRPCWithOperatorRequest(t *testing.T) {
-	service := &generatedActionService{started: make(chan struct{})}
+	service := &generatedActionService{started: make(chan struct{}), canceled: make(chan struct{})}
 	upstream := newGeneratedActionFacade(t, service)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	request := httptest.NewRequest(http.MethodGet, "/upstream/actions/v1/action-groups", nil).WithContext(ctx)
-	request.SetPathValue("path", "v1/action-groups")
-	response := httptest.NewRecorder()
-	done := make(chan struct{})
+	server := connectTestServer(t, upstream, "short-lived-action-token")
+	client := connect.NewClient[actionpb.ListActionGroupsRequest, actionpb.ListActionGroupsResponse](server.Client(), server.URL+actionpb.ActionService_ListActionGroups_FullMethodName)
+
 	go func() {
-		_ = upstream.ForwardHTTP(response, request, ctx, "v1/action-groups", "short-lived-action-token")
-		close(done)
+		_, _ = client.CallUnary(ctx, connect.NewRequest(&actionpb.ListActionGroupsRequest{}))
 	}()
-	select {
-	case <-service.started:
-	case <-time.After(time.Second):
-		t.Fatal("generated ActionService RPC did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.started, "ActionService RPC start")
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("generated ActionService RPC did not end after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.canceled, "ActionService cancellation")
 }
 
 func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
@@ -383,14 +435,130 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 		connectionpb.RegisterConnectionServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{ConnectionServiceTls: tls}).ConnectionHTTP
-	request := httptest.NewRequest(http.MethodGet, "/upstream/connections/v1/operator/connections", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/operator/connections", "connection-token"); err != nil {
+	client := connectTestServer(t, upstream, "connection-token")
+	list := connect.NewClient[connectionpb.ListConnectionsRequest, connectionpb.ListConnectionsResponse](client.Client(), client.URL+connectionpb.ConnectionService_ListConnections_FullMethodName)
+	req := connect.NewRequest(&connectionpb.ListConnectionsRequest{})
+	req.Header().Set("Authorization", "Bearer browser-token")
+	req.Header().Set("Cookie", "session=browser-cookie")
+	if _, err := list.CallUnary(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusOK || len(service.authorization) != 1 || service.authorization[0] != "Bearer connection-token" ||
-		len(service.clientIdentity) != 1 || service.clientIdentity[0] != peertls.AppURI {
-		t.Fatalf("Connection facade status=%d authorization=%v peer=%v body=%s", response.Code, service.authorization, service.clientIdentity, response.Body.String())
+}
+
+func TestDispatcherConnectStream(t *testing.T) {
+	backend := grpc.NewServer()
+	dispatcherpb.RegisterSessionDispatcherServer(backend, &generatedMetadataDispatcherService{})
+	upstream := appFacadesForTest(t, grpcserver.Serve(t, backend), &appconfig.Settings{}).DispatcherHTTP
+	server := connectTestServer(t, upstream, "")
+	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if !stream.Receive() || stream.Msg().GetDispatch().GetCommandId() != "streamed-command" {
+		t.Fatalf("missing dispatch: %v", stream.Err())
+	}
+	if stream.Receive() || stream.Err() != nil {
+		t.Fatalf("unexpected stream end: %v", stream.Err())
+	}
+	if stream.ResponseHeader().Get("Cache-Control") != "no-store" || stream.ResponseHeader().Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("stream headers: %v", stream.ResponseHeader())
+	}
+	if stream.ResponseHeader().Get("X-Backend-Header") != "" || stream.ResponseTrailer().Get("X-Backend-Trailer") != "" {
+		t.Fatal("forwarded private metadata")
+	}
+}
+
+func (s *generatedMetadataDispatcherService) ListSessionDispatches(ctx context.Context, req *dispatcherpb.ListSessionDispatchesRequest) (*dispatcherpb.ListSessionDispatchesResponse, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	if err != nil || peer != peertls.AppURI || len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
+		return nil, status.Error(codes.Unauthenticated, "expected only the App SVID")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, status.Error(codes.Internal, "missing unary deadline")
+	}
+	if req.GetSessionId() != "session-a" || req.GetPageToken() != "cursor" || req.GetLimit() != 5 {
+		return nil, status.Error(codes.InvalidArgument, "unexpected page request")
+	}
+	return &dispatcherpb.ListSessionDispatchesResponse{NextPageToken: "next"}, nil
+}
+
+func TestDispatcherConnectUsesAppCredentialsAndDeadline(t *testing.T) {
+	address, tls := appMTLSPeer(t, peertls.SessionDispatcherURI, func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, &generatedMetadataDispatcherService{})
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTls: tls}).DispatcherHTTP
+	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
+	response := forwardConnect(t, upstream, "/upstream/dispatcher", procedure, &dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
+	var page dispatcherpb.ListSessionDispatchesResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
+		t.Fatalf("page: %v, %v", &page, err)
+	}
+}
+
+func forwardConnect(t *testing.T, upstream streamhttp.Upstream, prefix, procedure string, message proto.Message) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := proto.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, prefix+procedure, bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	request.Header.Set("Authorization", "Bearer browser-credential")
+	request.Header.Set("Cookie", "session=browser-cookie")
+	response := httptest.NewRecorder()
+	if err := upstream[procedure].Forward(response, request, request.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/proto" || response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Connect response: %d %v %s", response.Code, response.Header(), response.Body)
+	}
+	return response
+}
+
+func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *environmentpb.ListVolumesRequest) (*environmentpb.ListVolumesResponse, error) {
+	peer, err := peertls.PeerIdentity(ctx)
+	md, _ := metadata.FromIncomingContext(ctx)
+	if err != nil || peer != peertls.AppURI || len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
+		return nil, status.Error(codes.Unauthenticated, "expected only the App SVID")
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, status.Error(codes.Internal, "missing unary deadline")
+	}
+	if req.GetAfterUid() != "cursor" {
+		return nil, status.Error(codes.InvalidArgument, "unexpected volume cursor")
+	}
+	return &environmentpb.ListVolumesResponse{NextAfterUid: "next"}, nil
+}
+
+func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.Volume, error) {
+	return &environmentpb.Volume{Request: req, ClaimUid: "pinned"}, nil
+}
+
+func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
+	service := &generatedEnvironmentService{}
+	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
+	const prefix = "/upstream/environments"
+	response := forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_ListVolumes_FullMethodName, &environmentpb.ListVolumesRequest{AfterUid: "cursor"})
+	var page environmentpb.ListVolumesResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextAfterUid() != "next" {
+		t.Fatalf("page: %v, %v", &page, err)
+	}
+	req := &environmentpb.CreateVolumeRequest{Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", StorageClass: "ssd", Layout: "DirectoryTree"}
+	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateVolume_FullMethodName, req)
+	var volume environmentpb.Volume
+	if err := proto.Unmarshal(response.Body.Bytes(), &volume); err != nil || !proto.Equal(volume.GetRequest(), req) || volume.GetClaimUid() != "pinned" {
+		t.Fatalf("volume: %v, %v", &volume, err)
+	}
+	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, &environmentpb.DeleteVolumeRequest{Uid: req.GetUid()})
+	if service.deletedVolume != req.GetUid() || response.Body.Len() != 0 {
+		t.Fatalf("deleted %q, body = %q", service.deletedVolume, response.Body)
 	}
 }
 
@@ -406,112 +574,31 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{SessionDispatcherRequestTimeout: durationpb.New(unaryTimeout)}).DispatcherHTTP
 
-	unaryRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
-	unaryResponse := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(unaryResponse, unaryRequest, unaryRequest.Context(), "v1/dispatches/command-a", ""); err != nil {
-		t.Fatal(err)
+	proxy := connectTestServer(t, upstream, "")
+	get := connect.NewClient[dispatcherpb.GetDispatchRequest, dispatcherpb.GetDispatchResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName)
+	if _, err := get.CallUnary(t.Context(), connect.NewRequest(&dispatcherpb.GetDispatchRequest{CommandId: "command-a"})); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+		t.Fatalf("unary deadline: %v", err)
 	}
-	if unaryResponse.Code != http.StatusGatewayTimeout {
-		t.Fatalf("unary facade status = %d, want %d: %s", unaryResponse.Code, http.StatusGatewayTimeout, unaryResponse.Body.String())
-	}
-	select {
-	case <-service.unaryCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("configured unary timeout did not cancel the generated RPC")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.unaryCanceled, "unary timeout cancellation")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	watchRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches:watch", nil).WithContext(ctx)
-	watchResponse := httptest.NewRecorder()
+	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
 	watchDone := make(chan struct{})
 	go func() {
-		_ = upstream.ForwardHTTP(watchResponse, watchRequest, ctx, "v1/dispatches:watch", "")
+		if stream, err := watch.CallServerStream(ctx, connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{})); err == nil {
+			defer stream.Close()
+			stream.Receive()
+		}
 		close(watchDone)
 	}()
-	select {
-	case <-service.watchStarted:
-	case <-time.After(time.Second):
-		t.Fatal("server-streaming generated RPC did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, service.watchStarted, "generated stream start")
 	select {
 	case <-service.watchCanceled:
 		t.Fatal("unary timeout incorrectly bounded the generated stream")
 	case <-time.After(3 * unaryTimeout):
 	}
 	cancel()
-	select {
-	case <-service.watchCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("HTTP request cancellation did not cancel the generated stream")
-	}
-	select {
-	case <-watchDone:
-	case <-time.After(time.Second):
-		t.Fatal("generated stream handler did not finish after request cancellation")
-	}
-}
-
-func TestGeneratedDispatcherFacadeFiltersResponseHeadersAndPreservesStreaming(t *testing.T) {
-	handler := newGeneratedDispatcherHandler(t, &generatedMetadataDispatcherService{}, 10*time.Second)
-	rawResponse := httptest.NewRecorder()
-	handler.ServeHTTP(rawResponse, httptest.NewRequest(http.MethodGet, "/v1/dispatches:watch", nil))
-	if rawResponse.Header().Get("Grpc-Metadata-X-Backend-Header") != "header-secret" {
-		t.Fatalf("generated handler did not expose backend metadata for the boundary test: %v", rawResponse.Header())
-	}
-
-	upstream := upstreamproxy.NewHandlerUpstream(handler)
-	response := httptest.NewRecorder()
-	trackedResponse := &flushCountingResponseWriter{ResponseRecorder: response}
-	request := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches:watch", nil)
-	if err := upstream.ForwardHTTP(trackedResponse, request, request.Context(), "v1/dispatches:watch", ""); err != nil {
-		t.Fatal(err)
-	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "streamed-command") {
-		t.Fatalf("generated stream response = %d %q", response.Code, response.Body.String())
-	}
-	if got := response.Header().Get("Content-Type"); got != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", got)
-	}
-	if got := response.Header().Get("Cache-Control"); got != "no-store" {
-		t.Fatalf("Cache-Control = %q, want no-store", got)
-	}
-	if got := response.Header().Get("X-Accel-Buffering"); got != "no" {
-		t.Fatalf("X-Accel-Buffering = %q, want no", got)
-	}
-	if trackedResponse.flushes == 0 {
-		t.Fatal("generated stream did not flush through the response wrapper")
-	}
-	result := response.Result()
-	for _, headers := range []http.Header{result.Header, result.Trailer} {
-		for name, values := range headers {
-			lowerName := strings.ToLower(name)
-			if strings.HasPrefix(lowerName, "grpc-metadata-") || strings.HasPrefix(lowerName, "grpc-trailer-") ||
-				strings.Contains(strings.Join(values, " "), "header-secret") || strings.Contains(strings.Join(values, " "), "trailer-secret") {
-				t.Fatalf("gRPC response metadata leaked as %s: %v", name, values)
-			}
-		}
-	}
-}
-
-type flushCountingResponseWriter struct {
-	*httptest.ResponseRecorder
-	flushes int
-}
-
-func (w *flushCountingResponseWriter) Flush() {
-	w.flushes++
-	w.ResponseRecorder.Flush()
-}
-
-func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDispatcherServer, unaryTimeout time.Duration) http.Handler {
-	t.Helper()
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	address := grpcserver.Serve(t, server)
-	handler, err := facade.NewHandler(t.Context(), address, unaryTimeout, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return handler
+	channeltest.ClosedWithin(t, time.Second, service.watchCanceled, "generated stream cancellation")
+	channeltest.ClosedWithin(t, time.Second, watchDone, "stream handler completion after cancellation")
 }

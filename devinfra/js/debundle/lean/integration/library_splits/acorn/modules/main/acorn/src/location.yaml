@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var locationProto = Parser.prototype;
-      locationProto.raise = EXPR;
-    bindings: [locationProto]
-  - { match: "locationProto.raise = EXPR;", claim_statement: true }
-  - { match: "locationProto.raiseRecoverable = locationProto.raise;", claim_statement: true }
-  - { match: "locationProto.curPosition = EXPR;", claim_statement: true }

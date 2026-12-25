@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function assocIndexOf(array, key) {
-        for (var length = array.length; length--;)
-          if (EXPR(array[length][0], key)) return length;
-        return -1;
-      }
-    bindings: [assocIndexOf]

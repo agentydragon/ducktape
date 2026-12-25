@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireToComparators = __commonJS((exports, module) => {
-        STMT_LIST;
-        var Range = requireRange(), toComparators = (range, options) => new Range(ARGS).set.map(ARGS);
-        STMT_LIST;
-      });
-    bindings: [requireToComparators]

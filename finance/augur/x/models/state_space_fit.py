@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from finance.augur.config_paths import config_relative_path
 from finance.augur.dates import months_between
 from finance.augur.fit.evidence_data import ExogenousEvidence, _one_month_returns_from_aligned_levels
 from finance.augur.model.asset_key import PrivateEquityAssetKey
@@ -21,13 +20,8 @@ from finance.augur.model.conditioning import (
     ObservationUnits,
 )
 from finance.augur.model.path_models.scenarios import DatedHistoricalSeries, HistoricalSeries
-from finance.augur.model.series import SP500_KEY, IssuerId
-from finance.augur.x.models.private_equity_fit import (
-    PriceObservation,
-    fit_private_equity_model,
-    load_price_observations_jsonl,
-    load_training_config,
-)
+from finance.augur.model.series import SP500_KEY
+from finance.augur.x.models.private_equity_fit import PriceObservation, fit_private_equity_model, load_training_inputs
 from finance.augur.x.models.state_space import (
     StateSpaceAdditionalFactor,
     StateSpaceModel,
@@ -120,23 +114,15 @@ def _conditioning_from_evidence(
 def _fit_private_equity_factor(
     config_path: Path, historical: DatedHistoricalSeries | HistoricalSeries
 ) -> StateSpaceAdditionalFactor:
-    config = load_training_config(config_path)
-    observations_path = config_relative_path(config.observations_path, config_path.parent)
-    observations = load_price_observations_jsonl(observations_path)
-    artifact = fit_private_equity_model(observations, config)
-    issuer_observations = sorted(
-        [observation for observation in observations if observation.issuer_id == config.issuer_id],
-        key=lambda observation: observation.observed_at,
-    )
-    price_observations = [
-        observation for observation in issuer_observations if isinstance(observation, PriceObservation)
-    ]
-    mark = max((obs for obs in price_observations if obs.kind == "ppu_mark"), key=lambda obs: obs.observed_at)
-    rho_to_sp500 = _estimate_sp500_coupling(price_observations, historical)
+    config, observations = load_training_inputs(config_path)
+    fit = fit_private_equity_model(observations, config)
+    artifact = fit.artifact
+    mark = fit.current_mark
+    rho_to_sp500 = _estimate_sp500_coupling(fit.prices, historical)
     sp500_sigma = _monthly_sigma(historical, SP500_KEY.wire_id)
     covariance_with_sp500 = rho_to_sp500 * artifact.monthly_log_return_sigma * sp500_sigma
     return StateSpaceAdditionalFactor(
-        factor_name=PrivateEquityAssetKey(issuer_id=IssuerId(config.issuer_id)).wire_id,
+        factor_name=PrivateEquityAssetKey(issuer_id=artifact.issuer_id).wire_id,
         observation=ExogenousObservedPoint(
             value=artifact.current_mark_usd,
             units=ObservationUnits.USD_PER_UNIT,
@@ -149,7 +135,7 @@ def _fit_private_equity_factor(
         monthly_log_return_mu=artifact.monthly_log_return_mu,
         monthly_log_return_sigma=artifact.monthly_log_return_sigma,
         covariance_with_factors={SP500_KEY.wire_id: covariance_with_sp500},
-        private_equity_issuer_id=config.issuer_id,
+        private_equity_issuer_id=artifact.issuer_id,
         private_equity_event_prior=StateSpacePrivateEquityEventPrior(
             tender_interval_months_median=artifact.tender_interval_months_median,
             tender_interval_log_sigma=artifact.tender_interval_log_sigma,
@@ -160,10 +146,10 @@ def _fit_private_equity_factor(
 
 
 def _estimate_sp500_coupling(
-    observations: list[PriceObservation], historical: DatedHistoricalSeries | HistoricalSeries
+    ordered_prices: list[PriceObservation], historical: DatedHistoricalSeries | HistoricalSeries
 ) -> float:
     rows: list[tuple[float, float]] = []
-    for start, end in pairwise(sorted(observations, key=lambda obs: obs.observed_at)):
+    for start, end in pairwise(ordered_prices):
         duration = months_between(start.observed_at, end.observed_at)
         if duration <= 0:
             continue

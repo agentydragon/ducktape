@@ -10,33 +10,33 @@ and native-identity alternatives below remain proposals.
 ## Current delivery and inventory facts
 
 - **Dispatcher** serves Sessions at `sessions:8080`. It owns logical Session reservation, the
-  PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
+  PostgreSQL command queue, guarded wake, and [per-Session delivery leases](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease).
   A durable queue receipt proves Dispatcher acceptance. Hosted commands reach HarnessHost through
-  Environments; central commands reach the sampler. See the [Dispatcher README](../session_dispatcher/README.md).
-- **Environments** serves the Runtime proxy at `environments:8082`. An exact Sessions service SVID
-  authorizes hosted Session mutations. Every proxy replica observes Runtime independently and
+  Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../controlplane/session_dispatcher/README.md).
+- **Runtime Gateway** serves HarnessHost and Executor at `runtime-gateway:8082`. An exact Sessions service SVID
+  authorizes hosted Session mutations. Each replica watches Runtime assignments and
   forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
-  admission and journals commands. The [proxy specification](../environments/runtimeproxy/SPEC.md)
-  owns connection, identity and deletion behavior.
+  admission and journals commands. See the [Gateway contract](../runtime_gateway/SPEC.md).
+  Environments still handles lifecycle and diagnostics at `sessions:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
-  History's acknowledgement of each sealed cursor. Dispatcher delivery and routing have no direct
-  History dependency. Notification uses the committed journal to reconcile notice admission and
+  History's acknowledgement of each sealed cursor. Ordinary command delivery does not require a History read.
+  [Reattachment](../controlplane/session_dispatcher/dispatcher/attach.go) transfers sealed History before restore. Notification uses the committed journal to reconcile notice admission and
   message confirmation. See [History](../history_service/README.md) and
-  [Notifications](../notification_service/README.md).
+  [Notifications](../github_observer/README.md).
 
 Dispatcher Session records own membership and placement, including after Environment deletion.
 App metadata owns titles; Dispatcher owns archive state. History summaries supply retained display state and
 can lag the live owner. Dispatcher publishes activity from the Runtime and sampler watches, with
 unknown states when observations go stale. The UI checks that activity before archive; the Environment
-diagnostics describe the current Runtime. See [Session activity](../session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
+diagnostics describe the current Runtime. See [Session activity](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
 and the [App contract](../app/README.md).
 
 ## Destination checks and authority
 
-[Dispatcher admission](../session_dispatcher/dispatcher/SPEC.md#method-scope) checks direct and
+[Dispatcher admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#method-scope) checks direct and
 delegated callers against the authoritative Session. Runtime mutation uses the Sessions actor and
-the stored placement fence under the [proxy contract](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
-[Wake policy](../environments/lifecycle/SPEC.md#authority) separately governs automatic wake and
+the stored placement fence under the [proxy contract](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+[Wake policy](../controlplane/environments/lifecycle/SPEC.md#authority) separately governs automatic wake and
 explicit resume. Notification subscription checks the recorded Session Identity and authorization
 for the subscribed source. Incoming inbox messages and Session commands have their own permissions.
 
@@ -44,7 +44,7 @@ On 2026-10-15 the operator approved a public `(Sandbox UID, Session ID)` address
 service delegation to the App and Notification paths, with separate wake authorization. The
 Session UUID decision superseded the public destination tuple. The retained exact placement still
 fences wake and execution. The current grants and delegated identity checks are in the
-[Dispatcher specification](../session_dispatcher/dispatcher/SPEC.md#caller-proof).
+[Dispatcher specification](../controlplane/session_dispatcher/dispatcher/SPEC.md#caller-proof).
 
 The early design compared three allocations of authorization checks:
 
@@ -62,7 +62,7 @@ revocation of queued work, authority after placement changes, and inbox permissi
 original Environment disappears. Any new placement locator or generation must preserve the
 exact execution fence across suspension and same-name replacement. A placement fence does not
 grant permission. Resume or retry of an uncertain command uses its original ID and payload under
-the [receipt contract](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
+the [receipt contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
 
 ## Delivery service and persistence alternatives
 
@@ -85,21 +85,19 @@ The [service database inventory](system_overview.md#database-inventory) and
 
 ## API transports and agent workflows
 
-**Approved (operator, 2026-10-15); adopted one service and interface at a time.** Use gRPC for
-internal service APIs, a gRPC-Gateway-generated HTTP/JSON facade over the protobuf contracts, and an
-ergonomic CLI for agent workflows; no hand-authored HTTP API beside a gRPC service. Watches and waits
-are the facade's newline-delimited JSON server streams, including terminal stream-error envelopes,
-not SSE. Full-duplex connections stay native gRPC. Resume cursors, reconnection and retention remain
-application contracts, not guarantees supplied by the facade. The facade contract is in
-[gRPC services](grpc_services.md#httpjson-facades). Keep authentication and authorization, stable
-errors, streaming and reconnect, wait deadlines and cancellation behavior consistent across the
-facade and CLI; a transport conversion must not weaken a service's existing permission checks.
+The browser uses binary Connect for unary calls and server streams. The app calls backend
+services over native gRPC. The CLI calls those services directly with generated clients.
+No service serves a direct HTTP/JSON API.
+See [service boundaries](service_boundaries.md#http-and-grpc-boundaries) for the current contract.
 
-Rejected for the facade:
+Resume cursors, reconnection and retention remain application responsibilities. Preserve
+authorization, error status, wait deadlines and cancellation across transports.
 
-- **Connect:** RPC-shaped URLs and binary-enveloped streams that `curl` and `jq` cannot read, and a
-  second agent-facing path beside gRPC-Gateway. The parked PRs (#7079, #7083) saw an open stream
-  yield no frames ([transport experiments](thread_view_sync.md#transport-experiments)).
+The original October 2026 design chose gRPC-Gateway for browser calls. The following
+alternatives were considered at that time.
+
+- **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames;
+  the cause was not established. The app now uses Connect-Go and Connect-Web for browser RPCs.
 - **gRPC-Web through Envoy:** a translation hop in production and in browser acceptance (same
   experiments).
 - **Envoy `grpc_json_transcoder`:** a service's HTTP API would live in cluster edge config; the facade
@@ -110,7 +108,7 @@ Rejected for the facade:
 Agent tooling should support both concise commands and composable JSON for listing Action groups and
 Actions, inspecting an Action schema, reading the authenticated caller's own Action status/results,
 waiting for completion, and subscribing to or cancelling GitHub PR notifications. The
-[`agentplane` CLI](agent_cli.md) uses each service's generated client and HTTP facade as appropriate.
+[`agentplane` CLI](agent_cli.md) uses generated gRPC clients.
 
 ## Harness process, store and Session identity
 
@@ -325,7 +323,7 @@ effects. Same command ID/payload returns the original admission; conflicting reu
 
 Keep the guarded turn interrupt control and distinct Sandbox suspend/resume controls. Sending to a
 dormant Session uses runner-managed readiness; existing Sandbox wake authorization still applies.
-The app calls the [Environment resume API](../environments/internal/service/SPEC.md#resume-and-ownership).
+The app calls the [Environment resume API](../controlplane/environments/internal/service/SPEC.md#resume-and-ownership).
 The Runtime owns recovery of retained native state.
 
 ### Provisional introspection model and Sandbox page
@@ -403,8 +401,7 @@ runner's journal push and acknowledgement protocol, drives the Session Dispatche
 for the runner's journal receipt to arrive at that endpoint. Correlate the delivered command by
 Session ID and command ID; verify ingress cursor acknowledgements and that Quiesce reaches
 `QUIESCED` only after the exact sealed cursor is acknowledged. This exercises queued delivery,
-runner journaling and the ingress flush contract without a History fold, archive read or Electric
-projection. It is a no-History test tier, not a CNPG-free tier: the Dispatcher still uses its
+runner journaling and the ingress flush contract without a History fold or archive read. It is a no-History test tier, not a CNPG-free tier: the Dispatcher still uses its
 PostgreSQL queue.
 
 ## CNPG-free K3s integration tier
@@ -413,7 +410,7 @@ The proposed CNPG-free K3s tier is a deliberately narrow integration environment
 usable, loosely coupled components. It is not a full Agentplane deployment or a replacement for
 CNPG. Once a reviewed execution contract removes the tested paths' actual execution-database
 dependencies, the tier should exercise only flows that can run without those dependencies. It may
-omit Notifications, History, Electric, the CNPG operator and PostgreSQL; it does not need parity from
+omit Notifications, History, the CNPG operator and PostgreSQL; it does not need parity from
 services it omits. Keep other stateful services and their data owners explicit rather than implying
 that removing one Dispatcher database removes every database dependency.
 This is separate from the no-History delivery test above: a flow that still uses the PostgreSQL-backed

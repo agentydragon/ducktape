@@ -1,0 +1,11 @@
+imports:
+  - module: schema/core/int
+  - module: schema/common/map
+  - module: schema/common/seq
+  - module: schema/common/string
+  - module: schema/common/null
+  - module: schema/core/bool
+  - module: schema/core/float
+source_matches:
+  - match: 'var schemas = new Map([ARRAY_ELEMENTS, ["core", coreSchema], ARRAY_ELEMENTS]);'
+    bindings: [coreSchema]

@@ -1,0 +1,113 @@
+package dispatcher
+
+import (
+	"context"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// centralHostTarget dials the deployment-owned Central Sampler; the Dispatcher selects it for new sessions.
+func centralHostTarget(c *dispatcherconfig.CentralSampler, timeout time.Duration) harnessHostTarget {
+	return harnessHostTarget{
+		address: c.GetTarget(), tls: peertls.ClientTLSFromConfig(c.GetTls()), timeout: timeout,
+	}
+}
+
+type sessionReader interface {
+	GetSession(context.Context, string) (*store.Session, error)
+}
+
+// SessionDeliveryRouter keeps Environment-hosted execution local and routes centrally persisted
+// Sessions directly to their sampler. The execution Sandbox is a binding,
+// not the authority for the central conversation's lifetime.
+type SessionDeliveryRouter struct {
+	Host   *HarnessHostClient
+	Store  sessionReader
+	Target *dispatcherconfig.CentralSampler
+}
+
+func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) error {
+	if session.PlacementGeneration != sandbox.PlacementGeneration {
+		return status.Error(codes.FailedPrecondition, "session placement generation changed")
+	}
+	if session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
+		return status.Error(codes.FailedPrecondition, "session executor identity changed")
+	}
+	return nil
+}
+
+func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string, target *dispatcherconfig.CentralSampler) error {
+	if sessionPlacement != placement.CentralSampler {
+		return nil
+	}
+	if target == nil {
+		return status.Error(codes.FailedPrecondition, "central sampler is not configured")
+	}
+	if setup != nil && len(*setup) > 65536 {
+		return status.Error(codes.InvalidArgument, "setup_script exceeds 65536 UTF-8 bytes")
+	}
+	return nil
+}
+
+func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox SandboxSnapshot) (harnessHostTarget, error) {
+	if session.Placement == placement.EnvironmentHosted {
+		target, err := r.Host.proxyTarget(sandbox)
+		target.guard = &harnesshostpb.DeliveryGuard{
+			Continuation: session.Continuation, PlacementGeneration: session.PlacementGeneration, EnvironmentUid: session.SandboxUID,
+		}
+		return target, err
+	}
+	if r.Target == nil {
+		return harnessHostTarget{}, status.Error(codes.FailedPrecondition, "central sampler service is not enabled")
+	}
+	if r.Target.GetTarget() == "" {
+		return harnessHostTarget{}, status.Error(codes.Internal, "invalid configured central sampler target")
+	}
+	return centralHostTarget(r.Target, r.Host.Timeout), nil
+}
+
+func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox SandboxSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {
+	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
+		return status.Error(codes.FailedPrecondition, "central Session requires a complete execution Identity")
+	}
+	session, err := r.Store.GetSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := validateSessionExecutor(session, sandbox); err != nil {
+		return err
+	}
+	if err := ValidateRuntime(session.Placement, setup, r.Target); err != nil {
+		return err
+	}
+	target, err := r.hostTarget(session, sandbox)
+	if err != nil {
+		return err
+	}
+	return target.createSession(ctx, id, spec, setup, execution)
+}
+
+func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnapshot, id string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+	session, err := r.Store.GetSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSessionExecutor(session, sandbox); err != nil {
+		return nil, err
+	}
+	target, err := r.hostTarget(session, sandbox)
+	if err != nil {
+		return nil, err
+	}
+	return target.deliver(ctx, id, command)
+}

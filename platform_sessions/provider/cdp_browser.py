@@ -17,7 +17,7 @@ from typing import Any
 from playwright.sync_api import Browser, BrowserContext, Playwright
 
 
-def validate_options(options: Mapping[str, Any], *, persistent_desktop: bool = False) -> None:
+def validate_options(options: Mapping[str, Any]) -> None:
     unsupported = options.keys() - {
         "args",
         "executable_path",
@@ -27,10 +27,8 @@ def validate_options(options: Mapping[str, Any], *, persistent_desktop: bool = F
     }
     if unsupported:
         raise ValueError(f"unsupported CDP launch options: {sorted(unsupported)}")
-    if not persistent_desktop and options.get("service_workers") != "block":
+    if options.get("service_workers") != "block":
         raise ValueError("CDP launch requires service_workers='block'")
-    if persistent_desktop and options.get("service_workers", "allow") != "allow":
-        raise ValueError("persistent desktop requires service_workers='allow'")
     if set(options.get("args", ())) - {"--restore-last-session", "--no-proxy-server"}:
         raise ValueError("CDP launch supports only restore-last-session and no-proxy-server arguments")
     if "record_har_content" in options and "record_har_path" not in options:
@@ -44,7 +42,6 @@ class CdpBrowser:
     are installed. This guards page traffic, not arbitrary Chromium process egress.
     Restoration can continue after startup; the fallback guards remain installed.
     Guarded mode refuses profiles with service-worker storage before Chromium can run a worker.
-    Persistent desktop mode permits normal page and service-worker traffic.
     """
 
     def __init__(
@@ -55,10 +52,8 @@ class CdpBrowser:
         display: str,
         options: Mapping[str, Any],
         timeout_seconds: float,
-        persistent_desktop: bool = False,
     ) -> None:
-        validate_options(options, persistent_desktop=persistent_desktop)
-        self._persistent_desktop = persistent_desktop
+        validate_options(options)
         self._playwright = playwright
         self._profile_dir = profile_dir
         self._display = display
@@ -70,7 +65,7 @@ class CdpBrowser:
         self._stderr_thread: threading.Thread | None = None
 
     def __enter__(self) -> BrowserContext:
-        if not self._persistent_desktop and any(self._profile_dir.glob("*/Service Worker")):
+        if any(self._profile_dir.glob("*/Service Worker")):
             raise ValueError("CDP launch refuses profiles with service-worker storage; use a fresh profile and sign in")
         with socket.socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
@@ -130,8 +125,7 @@ class CdpBrowser:
             )
             context = self._browser.contexts[0]
             self._context = context
-            if not self._persistent_desktop:
-                self.guard_context(context)
+            self.guard_context(context)
             if "record_har_path" in self._options:
                 context.tracing.start_har(
                     self._options["record_har_path"], content=self._options.get("record_har_content"), mode="full"

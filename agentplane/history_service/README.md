@@ -31,21 +31,25 @@ lifecycle. Its runner ingress and fold are the runtime writers.
 The `migration_timeout` setting defaults to 600s and includes advisory-lock waiting;
 the startup probe must also cover connection retry and serving startup. Migration-only mode reads
 this setting from the same required settings file.
+Once serving, every replica runs the database's [background migrations](../postgres/background/README.md)
+(`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
+reports them and the Goose schema version to the App.
 
 ## While the History Service is down or rolling
 
 Runners keep their harnesses running and every journal entry on their state volume, and push the
 backlog once the ingress answers again; nothing is lost while the History Service is away, only
 late. Sender-facing commands remain in the Session Dispatcher and reach runners through the Environments
-Runtime proxy; no Sessions or Environments binary calls this service.
+Runtime proxy. During [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
+the successor Runtime can resume export from the retained store once Dispatcher commits the new
+placement. Legacy records still need a synchronous transfer through History.
 
 During shutdown the fold stops and hands back its leases while existing ingress calls drain. Entries
 already acknowledged remain committed in raw history, and a restarted fold projects any remaining
 history from its checkpoint.
 
 The app's Thread reads and command retries, Action Service session orchestration, and Notification
-Service deliveries wait for History. Sandbox teardown deletes nothing until the ingress has
-acknowledged every seal. The egress proxy, Policy Controller and LLM ingress do not call it.
+Service deliveries wait for History. A movable Session can outlive its Sandbox. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
 
 ## Runner ingress
 
@@ -90,6 +94,14 @@ History stores `provider_wire` / `received` boundaries only as SHA-256 reference
 and returns only the digest reference from every read path. The `BoundaryRecord` keeps the fragment
 cursor, media type and other parsed event metadata. History does not retain a second body copy or
 apply a body retention window.
+
+Other boundary records are stored as the Sampler sent them. The `response_summary_{rows,blocks}`
+background migrations rewrite whole provider response objects stored before the Sampler kept
+[summaries](../docs/adr_provider_recording.md), with the rewrite the Sampler applies to its own
+journal, so both journals keep the same payloads. They walk Sessions in id order. A batch ends
+before a Session whose lock is held rather than skipping it, since a skip costs another pass over
+every Session. It waits up to `lock_timeout` only when that Session comes first. Don't repack
+during the block pass: a block merged across the cursor keeps its whole objects.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
@@ -145,7 +157,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-The browser continues following fold tables through Electric. Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream, which the thread view
+folds ([thread view synchronization](../docs/thread_view_sync.md)). Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
@@ -153,13 +166,58 @@ service-reader grant; browser-session authorization remains at the App boundary.
 Each request chooses exactly one start:
 
 - `after_cursor`: exclusive, with zero naming the beginning;
-- `back { kind, count }`: includes the count-th most recent retained entry of that kind, or starts
-  at the beginning if there are fewer;
 - `tail`: only entries committed after the opening snapshot.
+
+To start at a turn, list turns (below) and follow with `after_cursor` one below its `first_cursor`.
 
 An empty `kinds` filter sends every observation. `EventKind` numbers match the fields of the runner's
 `Event.observation` oneof. Ingest stores that number in `session_event.kind` (zero for no known
-observation); `(session_id, kind, cursor)` indexes filtered reads and back starts.
+observation); `(session_id, kind, cursor)` indexes filtered reads and turn listings.
+
+`view.skip_superseded_deltas` (on `FollowSession` and `ReadSessionEvents`) drops each `TextDelta`,
+`ToolArgumentsDelta` and `ToolOutputDelta` whose item field has a later completion (`ItemCompleted`,
+or `ToolArguments` for argument deltas) at or before the snapshot's committed tail, or a
+`ReadSessionEvents` window's end. History finds completions by reading them forward from a page's
+first delta until each delta's field is resolved, or back with the page for `before_cursor`. Dropped
+deltas count as covered: `through_cursor` passes them and they don't count toward a limit. A
+running item's deltas still stream until its completion commits.
+
+`view.bodies` budgets bodies: `ItemCompleted` text and tool output, `ToolArguments`, input text in
+`CommandAdmitted` and `HarnessUserMessageConfirmed`, and an item field's streamed deltas. The first
+budget matching a body's field and its item's kind applies. An item's kind comes from its
+`ItemStarted`, in the page or read back from the tail. A body over `max_bytes` keeps its first
+`prefix_bytes`, cut back to a character boundary, and the response lists a `BodyCut` with the full and
+kept sizes (`cuts` on the page or on the stream's `entries` frame). An item field's deltas stop at
+`prefix_bytes`, counted from the item's start: the delta that passes it comes cut, with a `BodyCut`
+of that delta's sizes, and later deltas of the field are left out and count as covered. A read that
+starts after the item's start, or after a gap between selected turns, counts the deltas it skipped
+by reading them, until they pass `prefix_bytes`; a follow stream keeps its counts across pages.
+`view.follow_items` names up to 32 items whose bodies and deltas come whole whatever their budget.
+On `FollowSession`, a followed item's `held_through_cursor` names its last entry the reader holds
+whole: before its first `entries` frame, the stream sends the item's later entries through its start,
+whole, in `context` frames of at most 128 entries or 1 MiB. Their `through_cursor` stays at the start.
+With `view.window_context`, the same frames first send what a view needs from at or before the start,
+under the kinds and budgets: the latest `ModelChanged`, `ReasoningEffortChanged` and harness lifecycle
+entry; the latest `TurnStarted` and the latest one naming a model, each with what ended it (its
+`TurnCompleted`, or `HarnessExited` or `HarnessLost`); the confirmed inputs of a turn still open; the
+`ItemStarted` and later entries of items started since the latest `TurnStarted` and neither completed
+nor reconciled; and the admissions of commands still open, among the last 256 admitted. Context frames also send, once per stream and ahead of the first frame needing them, the
+entries at or before the start that the stream's entries depend on: a named item's `ItemStarted` and
+the reconciliations naming it, and a named command's `CommandAdmitted` and the entries settling it.
+Items' dependencies need `ITEM_STARTED` among the kinds, and commands' need `COMMAND_ADMITTED`; each
+lookup ends at that entry. `window_held`, with `window_context` and an `after_cursor` start, says
+the reader already holds the window through that cursor: the context frames then send only followed
+items' later entries and the dependencies, and leave out the window state and continued items.
+Without both it is `INVALID_ARGUMENT`. On `ReadSessionEvents`, `window_context` fills the
+response's `context` with the window state where the page's first window starts and the
+dependencies through the page's last entry that the page does not hold. An item continued into
+the window comes as its `ItemStarted`; an item read fetches its earlier entries.
+
+`ReadEventBodies` reads on from a cut: up to 100 reads, each naming an entry's cursor and body field,
+from an `offset` the reader holds or only the `last_bytes`, from one snapshot. A read may also name a
+running item's streamed delta; its body is that item field's deltas from it on, through the field's
+completion or the tail. Bodies come in request order until `max_bytes` (at most 4 MiB): the body the
+budget ends in comes cut back to a character boundary, and later reads are left out.
 
 `entries` and `caught_up` frames report `through_cursor`, the highest cursor covered by sent entries
 or the filter. Correction frames retain the last such cursor. Resume with `after_cursor` equal to the
@@ -201,6 +259,27 @@ carries the Session ID and wakes only that Session's followers; reconnecting the
 wakes all of them to cover lost notifications. Cleanup writers must record removed ranges and notify
 that channel with the Session ID in the same transaction.
 
+`ListSessionTurns` lists a Session's turns newest first, at most 100 per call; `before_turn_id`
+continues with the turns that started before that one, and `NOT_FOUND` if the Session has no such
+turn. A turn runs from its `TurnStarted` through the first later `TurnCompleted` with its ID. Without
+one, it runs until the next turn starts, or through the listing's `through_cursor` if it is the
+newest. Each turn reports its first and completion cursors, its status and its retained entries by
+kind, counted from the row and block cursor indexes in the listing's snapshot.
+
+`ReadSessionEvents` reads one page of at most 1,000 entries from the window its request selects:
+after `after_cursor` (no selection reads from the beginning), the newest entries below
+`before_cursor`, up to 20 turns by ID, up to 32 items by ID, or up to 32 commands by ID. A selected turn covers its listed range, widened back to the
+earliest `HarnessUserMessageConfirmed` naming it after the previous `TurnStarted`, since a Sampler
+confirms inputs before it starts their turn. Touching turn ranges merge; cursors between selected
+turns are outside the page, so `removed` and `settlements` omit them. A selected item covers its
+`ItemStarted` through its first `ItemCompleted`, or the tail while it has none, plus the later
+`ConversationReconciled` entries that name it; other items' entries in that span are left out. No
+index holds item IDs, so History finds each item's start by reading `ItemStarted` entries back from
+the tail. `ItemIds.after_cursor` continues an item page cut at its limit. A selected command covers
+its `CommandAdmitted` and the later entries settling it, through the tail, found by reading
+admissions back from the tail; a command not yet admitted has none, since its reader knows it from
+sending it. `CommandIds.after_cursor` continues likewise. `kinds` filters inside the window.
+
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
 summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
@@ -212,13 +291,13 @@ reads require a newly authorized call.
 Backend reads are granted by `reader_service_callers`; there is no `reader_accounts` setting, and the
 strict settings model refuses the key. Errors carry a gRPC status and fixed detail:
 
-| Status              | Cause                                                                             |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope.           |
-| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                        |
-| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, zero back count, or unspecified/unknown kind. |
-| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                   |
-| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                            |
+| Status              | Cause                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_FOUND`         | The Session is missing or outside the caller's retained Identity scope, or has no such turn or item, or no entry at a body read's cursor.                                                                                                                                                                                                             |
+| `OUT_OF_RANGE`      | `after_cursor` exceeds the committed tail.                                                                                                                                                                                                                                                                                                            |
+| `INVALID_ARGUMENT`  | Invalid Session UUID, absent start, unspecified/unknown kind, a page cursor past the committed tail, a turn limit outside 1 to 100, or a page selecting no turn or item, more than 20 turns or 32 items, an empty item ID, a malformed body budget or followed item, or a body read naming no body of its field or starting off a character boundary. |
+| `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                                       |
+| `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                                                |
 
 ## Session writer and execution Sandbox
 
@@ -226,11 +305,22 @@ The first accepted push binds the Session to its writer and records the executio
 `session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
 and the Sandbox is the controller owner of its WorkloadCredential. For a central Session the writer
 is the authorized sampler's service SVID, and the Sandbox comes from the sampler announcement.
-Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
+Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
+For new placement-aware Runtime streams, History calls Dispatcher's
+`JournalAuthorization.CheckJournalExporter` over service mTLS before binding and at each
+write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
+generation must match committed placement. The journal lock serializes a newer binding
+with writes from older streams. A legacy stream cannot reclaim a converted binding.
+A failed lookup delays uploads. A successor can relay earlier entries: the origin's placement
+generation identifies who produced them, while the binding identifies who uploaded them.
+
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
-`FindSessions` by environment name or UID even after the environment is deleted. Older ServiceAccount
+`FindSessions` by environment name or UID even after the environment is deleted. Set `limit` to 1–200
+and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
+Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
+matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 
@@ -505,8 +595,8 @@ Session is behind, and committed history changes wake a caught-up fold. `fold_in
 replica holds a Session lease. Each cycle logs
 how many Sessions it claimed and how many Sessions and events it left behind. A page that carries an item's completion
 carries its settlement, so the fold skips the settled cursors and drops evidence it recorded for
-them before they settled. This fold is the only one: the app reads every Thread from it, and
-Electric replicates its tables to browsers.
+them before they settled. Session summaries and `ReadThreadEntities` come from this fold; the browser
+folds the thread view itself from Events.
 
 A permanent projection failure, including saved lifecycle JSON that cannot be decoded strictly,
 leaves the checkpoint and retained history unchanged. Under its lease, the fold records the generic
@@ -527,36 +617,25 @@ Session summaries (`GetSessionSummary`, and `BatchGetSessionSummaries` for up to
 at once, leaving out any it has no history for) read that fold and report the committed cursor beside
 the folded one.
 
-`WatchSessionSummaries` in selected mode follows up to 200 named Sessions in the caller's read scope. It
-subscribes before reading and sends a full snapshot first, then changed summaries and removals.
-Notifications are wakeups, not data: after listener recovery the service rereads the selected rows.
-A reconnect starts with a new snapshot and fresh authorization.
+`WatchSessionSummaries` follows up to 200 named Sessions in the caller's read scope. It subscribes
+before reading, opens with one `upsert` per Session that History has, then `caught_up`, and then sends
+each changed summary as an `upsert` and each Session that leaves the result as `removed`. Each fold
+commit and each recorded Session NOTIFYs the history database, and every replica forwards that as a
+wakeup to reread the selected rows. The watch fails `UNAVAILABLE` while the listener is disconnected.
+An idle stream ends with `reconnect_required` after `watch_lease` or a replica drain; a lease or drain
+during a write ends it without another frame. A reconnect opens again, with fresh authorization.
 
 The request's `field_mask` names the `SessionSummary` fields the reader wants (proto field paths such as
 `last_event_at` or `attached.spec.model`). The service compares and sends rows reduced to those fields
 plus `session_id`, so a change to any other field, such as the cursors that advance with every committed
-event, sends nothing. By default, an update carries every requested field. With `field_updates` enabled,
-changes to existing rows instead carry a summary and a list of changed top-level fields. Replace each
-named field, clearing it if absent in the summary; nested selections are grouped under their top-level
-field. New rows still arrive as full summaries. Older servers can send full summaries even with the
-option set. An empty set, unknown paths, and paths through a repeated field are `INVALID_ARGUMENT`.
-
-`WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
-database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens
-with one `changed` to cover whatever the caller missed, and an idle stream ends with
-`reconnect_required` after `watch_lease` or a replica drain. A lease/drain during a write ends the
-stream without another frame. A request with `recorded_after` also gets `session_recorded` for each
-Session History records at a later position, the backlog first and then each as its first push binds
-it, so the app can create a Thread view for Sessions it did not start. The binding draws the Session's
-`recorded_position` under a transaction advisory lock held to commit, so positions become visible in
-ascending order and a caller that reconnects after the last position it handled misses none.
+event, sends nothing. An upsert carries every requested field. An empty set, unknown paths, and paths
+through a repeated field are `INVALID_ARGUMENT`.
 
 `ReadThreadEntities` serves a window of a Session's fold rows, by entity index or by key, as typed
 `ThreadEntity` values. Common identity and cursor metadata sits on the entity; its oneof identifies
 view state, item, confirmed input, lifecycle Event, or command. Payload references keep their
-64-bit positions as `uint64`. Electric remains the row and payload synchronization source for the
-browser. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
-The entity table has indexed identity, ordering and pending columns; `state` is ProtoJSON of
+64-bit positions as `uint64`. A caller holding rows of a replaced epoch gets `FAILED_PRECONDITION`.
+The entity table has indexed identity, ordering and pending columns; `state` is binary protobuf of
 that entity's oneof variant, including its payload references.
 `ReadEntityEvidence` pages the observation cursors an entity was folded from, and
 `ReadNativeFrames` the native harness frames linked to one of them, read from the raw log.
@@ -568,7 +647,7 @@ Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentpl
 by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE`; [`config.proto`](config.proto) is its schema. Unknown keys are logged and ignored. Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
 `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
-`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).
+`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#postgresql-baselines).
 Successful migration startup alone does not establish runtime rollback support.
 
 The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the

@@ -1,10 +1,6 @@
 package main
 
 import (
-	"crypto/ecdh"
-	"crypto/rand"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -42,7 +39,17 @@ const requiredPolicyService = `policy_service:
     client_uri: ` + peertls.ActionsURI + `
 `
 
-const requiredFile = requiredRPC + requiredPolicyService + `policy_namespace: test-agentplane
+const requiredMigrations = `background_migrations:
+  lease: 60s
+  lock_timeout: 1s
+  batch_delay: 0s
+  pass_delay: 0s
+  poll: 1s
+  max_retained_wal_bytes: 1073741824
+  status_interval: 1s
+`
+
+const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 
@@ -184,7 +191,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 }
 
 func TestThePolicySettingsAreRead(t *testing.T) {
-	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+`policy_namespace: test-policies
+	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+`policy_namespace: test-policies
 caller_service_account_namespaces: [test-callers, test-more-callers]
 `)
 	if err != nil {
@@ -218,15 +225,7 @@ func TestWebPushIsOffUnlessConfiguredAndReadsItsKeyFromTheEnvironment(t *testing
 	if c, err := loadTestConfig(t, requiredFile); err != nil || c.settings.GetWebPush() != nil {
 		t.Errorf("Web Push without settings: %v, %v", c.settings.GetWebPush(), err)
 	}
-	private, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	_, key, _ := settingstest.WebPush(t)
 	c, err := loadTestConfig(t, requiredFile+testWebPush, webPushPrivateKeyEnv+"="+key)
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +289,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
 		"listener without its address": strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":             strings.Replace(requiredFile, requiredRPC, "", 1),
+		"no migration settings":        strings.Replace(requiredFile, requiredMigrations, "", 1),
 		"no policy namespace":          strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
 		"operator issuer without its audience": requiredFile + `operator_oidc:
   issuer: https://never-print-this.test.example/
@@ -338,7 +338,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *testing.T) {
+func TestTheOrchestrationPeerIsSetExactlyWhenAnOrchestrationGroupCallsIt(t *testing.T) {
 	const orchestration = `action_groups:
   test-orchestration:
     title: Test orchestration
@@ -350,12 +350,7 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 15s
 `
-	const history = `history_service:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 10s
-`
-	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
+	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,19 +358,12 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Errorf("session_dispatcher = %v", peer)
 	}
-	if peer := c.settings.GetHistoryService(); peer.GetTarget() != "test-history:8080" || requestTimeout(peer) != 10*time.Second ||
-		peer.GetTls().GetServerUri() != peertls.HistoryIngressURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
-		t.Errorf("history_service = %v", peer)
-	}
 	for name, file := range map[string]string{
-		"executor without the Dispatcher":               orchestration + history,
-		"executor without History":                      orchestration + dispatcher,
-		"executor outside the policy namespace":         strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher + history,
-		"an orchestration group without the Dispatcher": orchestration + history,
-		"an orchestration group without History":        orchestration + dispatcher,
-		"the peers without an orchestration group":      dispatcher + history,
-		"a peer without a timeout":                      orchestration + dispatcher + strings.Replace(history, "  request_timeout: 10s\n", "", 1),
-		"a group launching in another namespace":        strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher + history,
+		"executor without the Dispatcher":         orchestration,
+		"executor outside the policy namespace":   strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher,
+		"the peer without an orchestration group": dispatcher,
+		"a peer without a timeout":                orchestration + strings.Replace(dispatcher, "  request_timeout: 15s\n", "", 1),
+		"a group launching in another namespace":  strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
@@ -454,10 +442,6 @@ action_groups:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 15s
-history_service:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 15s
 `
 	const callerPeers = `session_delegation_dispatcher:
   target: test-dispatcher:8080
@@ -510,7 +494,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 		"missing target":    strings.Replace(environment, "  target: sandbox-controller.agentplane.svc:8082\n", "", 1),
 		"missing timeout":   strings.Replace(environment, "  request_timeout: 12s\n", "", 1),
 		"missing SVID":      strings.Replace(environment, "  tls:\n    ca_file: /trust/ca.pem\n    server_uri: spiffe://agentplane/sandbox-controller\n    cert_file: /svid/actions.crt\n    key_file: /svid/actions.key\n    client_uri: spiffe://agentplane/actions\n", "", 1),
-		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.SessionDispatcherURI, 1),
+		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.GitHubObserverURI, 1),
 		"wrong caller SVID": strings.Replace(environment, peertls.ActionsURI, peertls.AppURI, 1),
 		"partial SVID":      strings.Replace(environment, "    key_file: /svid/actions.key\n", "", 1),
 	} {
@@ -576,11 +560,11 @@ action_groups:
 		{"environments", "list", environment, "environment_service"},
 		{"sessions", "create", environment + dispatcher, "environment_service"},
 		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
-		{"history", "read_turns", history, "session_service_history"},
 		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
 		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history", "get_session_summary", history, "session_service_history"},
 		{"history", "read_session_events", history, "session_service_history"},
+		{"history", "list_session_turns", history, "session_service_history"},
 	} {
 		t.Run(test.group+"/"+test.action, func(t *testing.T) {
 			settings := settingsFor(test.group, test.action)
@@ -597,12 +581,12 @@ action_groups:
 			}
 		})
 	}
-	readTurns := settingsFor("history", "read_turns")
-	if _, err := loadTestConfig(t, readTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
+	listTurns := settingsFor("history", "list_session_turns")
+	if _, err := loadTestConfig(t, listTurns+history+dispatcher); err == nil || !strings.HasPrefix(err.Error(), "session_service_dispatcher is set") {
 		t.Fatalf("load with unused Dispatcher peer = %v", err)
 	}
 	wrongHistory := peer("session_service_history", peertls.AppURI)
-	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
+	if _, err := loadTestConfig(t, listTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
 		t.Fatalf("load with untrusted History peer = %v", err)
 	}
 }
@@ -685,9 +669,8 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 			}
 		})
 	}
-	// Orchestration peers share the same validation and service role.
+	// The orchestration peer shares the same validation and service role.
 	source = strings.ReplaceAll(source, "session_delegation_dispatcher:", "session_dispatcher:")
-	source += "history_service:" + peer
 	source = strings.Replace(source, "executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane", 1)
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)

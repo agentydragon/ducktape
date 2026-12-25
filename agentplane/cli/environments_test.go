@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"

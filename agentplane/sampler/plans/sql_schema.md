@@ -26,8 +26,8 @@ signed blocks, opaque reasoning and source identity.
 ## Retire compatibility storage
 
 The [staging inventory](../../debug/2026_12_18_sampler_storage.md) measures the result and
-journal copies. Follow the [result comparison](../../plans/storage_representations.md#minimize-completed-results)
-before changing promised evidence. Preserve the distinction between generic effects, settlement
+journal copies. Results and events now keep response summaries; the
+[rewrite of existing rows](../../plans/storage_representations.md#minimize-completed-results) remains. Preserve the distinction between generic effects, settlement
 presence and provider state. A superseded attempt can have a different budget from its step.
 
 For [background compaction](background_compaction.md), identify the precise prefix summarized

@@ -442,6 +442,68 @@ describe("HistoryViewport DOM boundary", () => {
     expect(rig.writes).toEqual([800, 420]);
   });
 
+  // Chromium can scroll for a passive wheel before the page handles the wheel event, so the
+  // handler runs either before or after the scroll it caused.
+  it.each([
+    { order: "wheel handled after the browser scrolled", scrolledFirst: true },
+    { order: "wheel handled before the browser scrolled", scrolledFirst: false },
+  ])("follows a reader who wheels down to the bottom, $order", ({ scrolledFirst }) => {
+    const rig = new ViewportRig(
+      Array.from({ length: 10 }, (_, index) => ({ key: `wheel-bottom:${index}`, height: 100 })),
+      400,
+      200
+    );
+    rig.mount();
+    rig.flush();
+    rig.controller.pointerDown();
+    rig.userScrollTo(400);
+    rig.controller.scrolled();
+    rig.controller.pointerUp();
+    rig.viewport.dispatchEvent(new Event("scrollend"));
+    rig.flush();
+    expect(rig.viewport.dataset.scrollMode).toBe("reading");
+
+    if (scrolledFirst) rig.userScrollTo(790);
+    rig.controller.input("wheel", "down", true);
+    rig.userScrollTo(790);
+    rig.controller.scrolled();
+    rig.flush();
+    rig.viewport.dispatchEvent(new Event("scrollend"));
+    rig.flush();
+
+    expect(rig.viewport.dataset.scrollMode).toBe("following");
+    expect(rig.viewport.scrollTop).toBe(800);
+    expect(rig.writes).toEqual([800, 800]);
+  });
+
+  it("continues an upward wheel from where an unhandled scroll left the reader", () => {
+    const rig = new ViewportRig(
+      Array.from({ length: 10 }, (_, index) => ({ key: `wheel-up:${index}`, height: 100 })),
+      400,
+      200
+    );
+    rig.mount();
+    rig.flush();
+    rig.controller.pointerDown();
+    rig.userScrollTo(400);
+    rig.controller.scrolled();
+    rig.controller.pointerUp();
+    rig.viewport.dispatchEvent(new Event("scrollend"));
+    rig.flush();
+
+    rig.userScrollTo(790);
+    rig.controller.input("wheel", "up", true);
+    rig.userScrollTo(700);
+    rig.controller.scrolled();
+    rig.flush();
+    rig.viewport.dispatchEvent(new Event("scrollend"));
+    rig.flush();
+
+    expect(rig.viewport.dataset.scrollMode).toBe("reading");
+    expect(rig.viewport.scrollTop).toBe(700);
+    expect(rig.writes).toEqual([800]);
+  });
+
   it("keeps a nested reader anchor steady when older records prepend within the same row", () => {
     const rig = new ViewportRig(
       [

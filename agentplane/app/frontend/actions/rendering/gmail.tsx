@@ -1,6 +1,6 @@
 import { Code, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { TextBlock } from "../../ui/text_block";
 import { gmailTitles } from "../schemas/gmail_titles";

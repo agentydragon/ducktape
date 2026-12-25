@@ -1,4 +1,0 @@
-[
-  { "source": "entry.mjs", "target": "parity.mjs", "units": [2], "importOrder": ["odd.mjs"] },
-  { "source": "odd.mjs", "target": "odd-impl.mjs", "units": [2], "importOrder": ["log.mjs", "entry.mjs"] }
-]

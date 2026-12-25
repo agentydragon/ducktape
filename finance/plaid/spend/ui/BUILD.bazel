@@ -1,10 +1,10 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
 load(":vitest.bzl", "spend_vitest_test")
@@ -264,19 +264,13 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "sustainability_visual_harness_bundle",
     testonly = True,
-    config = {"jsx": "automatic"},
+    srcs = [":sustainability_visual_harness"],
+    out = "harness/dist/sustainability_components.js",
     entry_point = "harness/sustainability_components.js",
-    format = "iife",
-    minify = True,
-    output = "harness/dist/sustainability_components.js",
-    output_css = "harness/dist/sustainability_components.css",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":sustainability_visual_harness"],
+    out_css = "harness/dist/sustainability_components.css",
 )
 
 ts_library(
@@ -346,12 +340,14 @@ ts_library(
     ],
 )
 
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    entry_point = "main.js",
-    jsx = "automatic",
+    srcs = [
+        "index.html",
+        ":main",
+    ],
+    base = "/static/",
     visibility = ["//finance/plaid/spend:__pkg__"],
-    deps = [":main"],
 )
 
 py_test(

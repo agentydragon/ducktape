@@ -28,6 +28,7 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
         screenshot_dir=tmp_path,
         extension="test@example.invalid",
         destination="test.Extension",
+        shell_interface="test.Shell",
         fake_destination="test.Fake",
     )
 
@@ -70,7 +71,11 @@ def test_daemon_attempts_log_capture_after_cleanup_errors(
 def _write_test_files(root: Path) -> None:
     (root / "metadata.json").write_text('{"uuid":"test@example.invalid"}')
     (root / "dbus").mkdir()
-    for filename, name in (("shell-test", "test.Extension"), ("fake-control", "test.Fake")):
+    for filename, name in (
+        ("shell-test", "test.Extension"),
+        ("shell-test-common", "test.Shell"),
+        ("fake-control", "test.Fake"),
+    ):
         (root / f"dbus/{filename}.xml").write_text(f'<node><interface name="{name}"/></node>')
 
 

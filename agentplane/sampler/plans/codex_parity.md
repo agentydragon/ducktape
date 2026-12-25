@@ -31,9 +31,9 @@ The gaps below are candidates when the chosen workflow needs them, not a competi
 - **Skills:** Codex `SKILL.md` discovery and injection. Needs design first: where
   skills live and how their files reach the execution environment.
 - **Memories:** Codex-style memory extraction and consolidation across Sessions.
-- **Goals:** persisted Session goals with automatic continuation.
+- **Goals:** persisted Session goals with automatic continuation. DAG: `SESSION_GOAL_LOOP`.
 - **Session fork:** branch a Session's conversation into a new Session. Needs its own design across
-  the sampler, History and the executor binding.
+  the sampler, History and the executor binding. DAG: `SESSION_FORK`.
 - **Hosted web search:** maybe, depending on what the provider's hosted search offers over fetching
   from the Sandbox.
 

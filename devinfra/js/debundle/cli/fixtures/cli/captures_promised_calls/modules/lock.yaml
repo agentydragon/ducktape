@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: settings } }
+  - selector: { binding: { name: locked } }
+imports: []

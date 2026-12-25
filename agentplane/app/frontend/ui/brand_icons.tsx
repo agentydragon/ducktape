@@ -1,5 +1,6 @@
 import { useComputedColorScheme } from "@mantine/core";
 import type { CSSProperties, JSX } from "react";
+import "./icon_size.css";
 
 import {
   GMAIL_ICON_DATA_URI,
@@ -10,36 +11,37 @@ import {
   LANGFUSE_ICON_DATA_URI,
 } from "./brand_icon_data";
 
-// Gmail's and Google Calendar's own multicolor app icons. They identify links and previews for the
-// app, where a generic mail or calendar glyph would be ambiguous. Their
-// data URIs are generated at build time (BUILD.bazel's `brand_icon_data`), so the bundle makes no
-// runtime fetch to google.com. Decorative: the link text carries the accessible name.
-const inline: CSSProperties = { width: "1.15em", height: "1.15em", marginRight: "0.3em", verticalAlign: "text-bottom" };
+// Brand marks, sized like every other icon by `icon_size.css` (`agentplane-brand-icon`). Their data URIs are generated
+// at build time (BUILD.bazel's `brand_icon_data`), so the bundle makes no runtime fetch to the brand's site.
+// Decorative: the link text carries the accessible name.
+
+// Gmail's and Google Calendar's own multicolor app icons identify links and previews for the app, where a generic
+// mail or calendar glyph would be ambiguous.
+const INLINE: CSSProperties = { marginRight: "0.3em" };
 
 export function GmailIcon(): JSX.Element {
-  return <img src={GMAIL_ICON_DATA_URI} alt="" style={inline} />;
+  return <img className="agentplane-brand-icon" src={GMAIL_ICON_DATA_URI} alt="" style={INLINE} />;
 }
 
 export function GoogleCalendarIcon(): JSX.Element {
-  return <img src={GOOGLE_CALENDAR_ICON_DATA_URI} alt="" style={inline} />;
+  return <img className="agentplane-brand-icon" src={GOOGLE_CALENDAR_ICON_DATA_URI} alt="" style={INLINE} />;
 }
 
 /**
- * Headlamp's lamp mark, `size` wide (a CSS length or pixels). Like Headlamp's own UI, it swaps variants with the theme.
- * `style` overrides the default, e.g. to set `vertical-align` when the icon sits inside running text.
+ * Headlamp's lamp mark. Like Headlamp's own UI, it swaps variants with the theme. `style` adds spacing when the icon
+ * sits inside running text.
  */
-export function HeadlampIcon({ size, style }: { size: number | string; style?: CSSProperties }): JSX.Element {
+export function HeadlampIcon({ style }: { style?: CSSProperties }): JSX.Element {
   const dark = useComputedColorScheme("light") === "dark";
   const src = dark ? HEADLAMP_ICON_ON_DARK_DATA_URI : HEADLAMP_ICON_ON_LIGHT_DATA_URI;
-  return <img src={src} alt="" style={{ width: size, height: "auto", ...style }} />;
+  return <img className="agentplane-brand-icon" src={src} alt="" style={style} />;
 }
 
-/** Grafana's mark, sized in pixels for menu items. */
-export function GrafanaIcon({ size }: { size: number }): JSX.Element {
-  return <img src={GRAFANA_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
+export function GrafanaIcon(): JSX.Element {
+  return <img className="agentplane-brand-icon" src={GRAFANA_ICON_DATA_URI} alt="" />;
 }
 
-/** Langfuse's mark, cropped to its bounds (~1.6x wider than tall), `size` pixels wide like the Grafana icon so labels line up. */
-export function LangfuseIcon({ size }: { size: number }): JSX.Element {
-  return <img src={LANGFUSE_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
+/** Langfuse's mark, cropped to its bounds (~1.6x wider than tall), so it fills the icon square's width. */
+export function LangfuseIcon(): JSX.Element {
+  return <img className="agentplane-brand-icon" src={LANGFUSE_ICON_DATA_URI} alt="" />;
 }

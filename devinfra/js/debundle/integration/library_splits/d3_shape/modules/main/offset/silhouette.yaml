@@ -1,0 +1,3 @@
+imports: [{ module: offset/none }]
+members:
+  - selector: { export: stackOffsetSilhouette }

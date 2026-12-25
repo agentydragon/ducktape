@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runSpec } from "../../cli_fixture.mjs";
+
+for (const entry of ["entry.mjs", "reverse.mjs"]) {
+  test(`splitting two aliases of a single object preserves identity in ${entry}`, async () => {
+    const { verdict, importOutput } = runSpec("alias_pair", { entry });
+    assert.deepEqual(verdict.modules.sort(), [entry, "main/values.mjs"].sort());
+    const { kept, moved } = await importOutput();
+    assert.equal(kept.tag, 7);
+    assert.equal(moved, kept);
+  });
+}
+
+test("lifting a read of the other alias would snapshot an uninitialized var", () => {
+  const { verdict } = runSpec("alias_pair", { entry: "dependent.mjs", config: "from_entry.yaml", expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});

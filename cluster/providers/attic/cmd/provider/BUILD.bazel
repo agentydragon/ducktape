@@ -1,0 +1,30 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "provider_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/attic/cmd/provider",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//cluster/providers/attic/apis/v1alpha1",
+        "//cluster/providers/attic/internal/controller",
+        "@attic_controller_runtime//:controller-runtime",
+        "@attic_controller_runtime//pkg/client",
+        "@attic_controller_runtime//pkg/healthz",
+        "@attic_controller_runtime//pkg/metrics/server",
+        "@attic_crossplane_runtime//pkg/controller",
+        "@attic_crossplane_runtime//pkg/logging",
+        "@attic_crossplane_runtime//pkg/ratelimiter",
+        "@attic_go_logr//:logr",
+        "@attic_k8s_api//core/v1:core",
+        "@attic_k8s_apimachinery//pkg/runtime",
+        "@attic_k8s_client_go//kubernetes/scheme",
+    ],
+)
+
+go_binary(
+    name = "provider",
+    embed = [":provider_lib"],
+    pure = "on",
+    visibility = ["//cluster/providers/attic:__subpackages__"],
+)

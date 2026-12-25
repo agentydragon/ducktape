@@ -1,4 +1,0 @@
-private_helpers: true
-source_matches:
-  - match: "function run(value) { return { result: EXPR }; }"
-    bindings: [run]

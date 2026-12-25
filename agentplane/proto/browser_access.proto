@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package agentplane.proto;
+
+import "google/protobuf/descriptor.proto";
+
+// Access through the integration App's Connect boundary. The zero value keeps methods private
+// unless their owning service explicitly opts them in.
+enum BrowserAccess {
+  BROWSER_ACCESS_PRIVATE = 0;
+  // Available to an authenticated caller, whether the caller uses a bearer or operator session.
+  BROWSER_ACCESS_CALLER = 1;
+  // Available to an authenticated operator session only.
+  BROWSER_ACCESS_OPERATOR = 2;
+}
+
+extend google.protobuf.MethodOptions {
+  // Declares whether the App may expose this RPC to an authenticated browser-facing caller.
+  BrowserAccess browser_access = 51001;
+}

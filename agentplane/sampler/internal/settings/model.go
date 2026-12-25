@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -64,7 +63,7 @@ func API(model *samplerconfig.Model) protocol.APIStyle {
 	return protocol.APIStyle(model.GetApi())
 }
 
-// ExecEncoding is the model route's exec tool encoding: exec_tool_encoding, else the deprecated exec_encoding.
+// ExecEncoding is the model route's exec tool encoding, or "" when exec_tool_encoding is unset.
 func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	switch model.GetExecToolEncoding() {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM:
@@ -72,39 +71,27 @@ func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
 	case samplerconfig.ExecEncoding_EXEC_ENCODING_JSON:
 		return protocol.ExecEncodingJSON
 	default:
-		return protocol.ExecEncoding(model.GetExecEncoding())
+		return ""
 	}
 }
 
-// Dialect is the Responses dialect of a responses route, or "" for another API: api_dialect, else the deprecated
-// dialect.
+// Dialect is the Responses dialect of a responses route, or "" for another API.
 func Dialect(model *samplerconfig.Model) responses.Dialect {
-	return responsesDialect(model.GetResponses())
-}
-
-func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
-	switch settings.GetApiDialect() {
+	switch model.GetResponses().GetApiDialect() {
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE:
 		return responses.DialectLite
 	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD:
 		return responses.DialectStandard
 	default:
-		return responses.Dialect(settings.GetDialect())
+		return ""
 	}
 }
 
-// ContextCompatibleRoutes is route's group in context_compatibility_route_groups, else in the deprecated
-// context_compatibility_groups; nil when route is ungrouped.
+// ContextCompatibleRoutes is route's group in context_compatibility_route_groups; nil when route is ungrouped.
 func (s Settings) ContextCompatibleRoutes(route string) []string {
 	for _, group := range s.GetContextCompatibilityRouteGroups() {
 		if slices.Contains(group.GetRoutes(), route) {
 			return group.GetRoutes()
-		}
-	}
-	for _, routes := range s.GetContextCompatibilityGroups() {
-		names := routeNames(routes.GetValues())
-		if slices.Contains(names, route) {
-			return names
 		}
 	}
 	return nil
@@ -119,21 +106,9 @@ func SameEffect(left, right proto.Message) bool {
 func withoutDefaults(message proto.Message) proto.Message {
 	message = proto.Clone(message)
 	if message != nil {
-		toLegacyForm(message)
 		clearDefaults(message.ProtoReflect())
 	}
 	return message
-}
-
-// toLegacyForm rewrites the enum settings in message into their deprecated form, so either form compares equal.
-// CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
-func toLegacyForm(message proto.Message) {
-	switch settings := message.(type) {
-	case *samplerconfig.ChatCompaction:
-		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
-			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil
-		}
-	}
 }
 
 func clearDefaults(message protoreflect.Message) {
@@ -171,7 +146,9 @@ func UsesServiceSVID(connection *samplerconfig.Connection) bool {
 // verifies the selected service; external providers use the standard HTTPS verifier. Requests are
 // traced and carry W3C trace context to the provider or LLM ingress. The TLS
 // config reloads rotated certificates, so the client may be kept for the process lifetime.
-func httpClient(connection *samplerconfig.Connection) (*http.Client, error) {
+// httpClient is a client for connection. A socket client speaks only HTTP/1.1, since a WebSocket handshake cannot
+// upgrade an HTTP/2 stream.
+func httpClient(connection *samplerconfig.Connection, socket bool) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if tls := peertls.ClientTLSFromConfig(connection.GetTls()); tls != nil {
 		config, err := tls.TLSConfig()
@@ -180,38 +157,57 @@ func httpClient(connection *samplerconfig.Connection) (*http.Client, error) {
 		}
 		transport.TLSClientConfig = config
 	}
+	if socket {
+		transport.Protocols = new(http.Protocols)
+		transport.Protocols.SetHTTP1(true)
+	}
 	return &http.Client{Transport: observability.HTTPTransport(transport)}, nil
 }
 
 // ProviderClients holds one HTTP client per configured connection, shared by every Session so
-// provider requests reuse keep-alive (and TLS) connections. A client is built on first use; a
-// failed build (for example, an SVID not yet mounted) is retried on the next request.
+// provider requests reuse keep-alive (and TLS) connections, and one for its WebSocket handshakes. A
+// client is built on first use; a failed build (for example, an SVID not yet mounted) is retried on
+// the next request.
 type ProviderClients struct {
 	connections map[string]*samplerconfig.Connection
 	mu          sync.Mutex
-	clients     map[string]*http.Client
+	clients     map[providerClientKey]*http.Client
+}
+
+type providerClientKey struct {
+	connection string
+	socket     bool
 }
 
 func NewProviderClients(connections map[string]*samplerconfig.Connection) *ProviderClients {
-	return &ProviderClients{connections: connections, clients: map[string]*http.Client{}}
+	return &ProviderClients{connections: connections, clients: map[providerClientKey]*http.Client{}}
 }
 
 // Client returns the shared client for the named connection.
 func (p *ProviderClients) Client(name string) (*http.Client, error) {
+	return p.client(providerClientKey{connection: name})
+}
+
+// SocketClient returns the shared client for WebSocket handshakes on the named connection.
+func (p *ProviderClients) SocketClient(name string) (*http.Client, error) {
+	return p.client(providerClientKey{connection: name, socket: true})
+}
+
+func (p *ProviderClients) client(key providerClientKey) (*http.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if client, ok := p.clients[name]; ok {
+	if client, ok := p.clients[key]; ok {
 		return client, nil
 	}
-	connection, ok := p.connections[name]
+	connection, ok := p.connections[key.connection]
 	if !ok {
-		return nil, fmt.Errorf("unknown connection %s", name)
+		return nil, fmt.Errorf("unknown connection %s", key.connection)
 	}
-	client, err := httpClient(connection)
+	client, err := httpClient(connection, key.socket)
 	if err != nil {
 		return nil, err
 	}
-	p.clients[name] = client
+	p.clients[key] = client
 	return client, nil
 }
 

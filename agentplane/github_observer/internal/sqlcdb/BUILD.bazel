@@ -1,0 +1,17 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    column_types = {
+        "github_branch_observation.webhook_seen": "*bool",
+        "github_delivery.action": "*string",
+        "github_delivery.head_sha": "*string",
+        "github_delivery.pr_normalized_action": "*string",
+        "github_delivery.comment_covered_through": "*time.Time",
+        "github_delivery.repository_id": "*int64",
+        "github_pull_request.merge_commit_sha": "*string",
+        "github_commit_current.provider_id": "*int64",
+    },
+    schema = "//agentplane/github_observer/migrations:sql",
+)

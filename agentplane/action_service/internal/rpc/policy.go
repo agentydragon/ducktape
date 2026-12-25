@@ -10,12 +10,23 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
+	policy, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown())
+	if err != nil {
+		return nil, err
+	}
+	return &action_servicepb.GetActionPolicyResponse{ActionPolicy: policy}, nil
+}
+
+// actionPolicy resolves GetActionPolicy's and WatchActionPolicy's shared selector. unknown is the request's unknown
+// fields.
+func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceAccount, identityUID *string, unknown []byte) (*action_servicepb.CallerActionPolicy, error) {
 	var subject reader.Subject
 	viewer := policyview.Workload
 	switch principal := grpcgate.Admitted(ctx).Principal.(type) {
@@ -24,48 +35,47 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 	case store.OperatorPrincipal:
 		viewer = policyview.Operator
 	}
-	account := request.GetSubject()
 	// A retired selector must never fall back to the caller's own policy.
-	if len(request.ProtoReflect().GetUnknown()) != 0 {
+	if len(unknown) != 0 {
 		return nil, invalidRequest("unknown policy selector")
 	}
 	switch {
-	case account != nil && request.IdentityUid != nil:
+	case account != nil && identityUID != nil:
 		return nil, invalidRequest("set only one policy selector")
 	case account != nil:
 		if len(validation.IsDNS1123Label(account.GetNamespace())) != 0 || len(validation.IsDNS1123Subdomain(account.GetName())) != 0 {
 			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
 		}
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
-	case request.IdentityUid != nil:
-		if !canonicaluuid.Valid(request.GetIdentityUid()) {
+	case identityUID != nil:
+		if !canonicaluuid.Valid(*identityUID) {
 			return nil, invalidRequest("identity_uid must be a canonical UUID")
 		}
-		subject = s.policy.Rules.IdentityByUID(request.GetIdentityUid())
+		subject = s.policy.Rules.IdentityByUID(*identityUID)
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}
-	return &action_servicepb.GetActionPolicyResponse{ActionPolicy: policyview.View(s.policy, subject, viewer)}, nil
+	return policyview.View(s.policy, subject, viewer), nil
 }
 
 // WatchActionPolicy follows the same view and authorization as GetActionPolicy. Subscribing before each read
 // prevents a change between the read and the wait from being lost.
-func (s *Service) WatchActionPolicy(request *action_servicepb.GetActionPolicyRequest, stream grpc.ServerStreamingServer[action_servicepb.GetActionPolicyResponse]) error {
+func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyRequest, stream grpc.ServerStreamingServer[action_servicepb.WatchActionPolicyResponse]) error {
 	ctx := stream.Context()
 	writeCtx, stopWrites := watchWriteContext(ctx, s.gate)
 	defer stopWrites()
 	recheck := time.NewTicker(recheckInterval)
 	defer recheck.Stop()
-	var previous *action_servicepb.GetActionPolicyResponse
+	var previous *action_servicepb.CallerActionPolicy
 	for {
 		rulesChanged := s.policy.Rules.Changed()
 		healthChanged := s.policy.Health.Changed()
-		current, err := s.GetActionPolicy(ctx, request)
+		current, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown())
 		if err != nil {
 			return err
 		}
 		if !proto.Equal(previous, current) {
-			if err := send(ctx, writeCtx, s.gate, stream, current); err != nil {
+			if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionPolicyResponse{ActionPolicy: current}); err != nil {
 				return err
 			}
 			previous = current

@@ -1,0 +1,8 @@
+imports: []
+members:
+  - name: first
+    selector: { binding: { name: first, kind: function_declaration } }
+  - name: denied
+    selector: { binding: { name: denied, kind: function_declaration } }
+  - name: last
+    selector: { binding: { name: last, kind: function_declaration } }

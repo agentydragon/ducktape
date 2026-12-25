@@ -1,0 +1,27 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "controlplane",
+    srcs = ["process.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane",
+    visibility = [
+        "//agentplane/controlplane/cmd:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
+    ],
+    deps = [
+        "//agentplane/controlplane/environments/controlplane",
+        "//agentplane/controlplane/session_dispatcher/component",
+        "//agentplane/controlplane/session_dispatcher/migrations",
+        "//agentplane/net/listener",
+        "//agentplane/postgres",
+        "//agentplane/postgres/migrate",
+        "//agentplane/servicecmd",
+        "@org_golang_x_sync//errgroup",
+    ],
+)
+
+go_test(
+    name = "process_test",
+    srcs = ["process_test.go"],
+    embed = [":controlplane"],
+)

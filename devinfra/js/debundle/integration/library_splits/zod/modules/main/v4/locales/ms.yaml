@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/mk
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var msErrorMap = AST_CONTAINS_STRING("nombor kad kredit");
+      function localeMs() { return { localeError: msErrorMap() }; }
+    bindings: [msErrorMap, localeMs]

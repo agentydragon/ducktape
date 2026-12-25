@@ -348,17 +348,9 @@ log:
 
 func TestTransformConnectThenSubstitutesExactGETHeaderAndJSONBody(t *testing.T) {
 	lab := newTestBridge(t)
-	connect, err := lab.client.TransformRequest(context.Background(), &transformv1.TransformRequestRequest{
-		Context: &transformv1.TransformContext{Sni: "api.example.test"},
-		Request: &transformv1.HttpRequest{
-			Method: http.MethodConnect,
-			Url:    "//" + testTarget,
-			Host:   testTarget,
-			Headers: map[string]*transformv1.HeaderValues{
-				proxyAuthorizationHeader: {Values: []string{"Bearer " + testToken}},
-			},
-		},
-	})
+	request := connectRequest()
+	request.Context = &transformv1.TransformContext{Sni: "api.example.test"}
+	connect, err := lab.client.TransformRequest(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,16 +454,7 @@ func TestTransformRequestRejectsRevokedInheritedToken(t *testing.T) {
 func TestTransformRequestReadinessRejectsBeforeTokenReview(t *testing.T) {
 	lab := newTestBridge(t)
 	lab.ready.Store(false)
-	response, err := lab.client.TransformRequest(context.Background(), &transformv1.TransformRequestRequest{
-		Request: &transformv1.HttpRequest{
-			Method: http.MethodConnect,
-			Url:    "//" + testTarget,
-			Host:   testTarget,
-			Headers: map[string]*transformv1.HeaderValues{
-				proxyAuthorizationHeader: {Values: []string{"Bearer " + testToken}},
-			},
-		},
-	})
+	response, err := lab.client.TransformRequest(context.Background(), connectRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,16 +469,7 @@ func TestTransformRequestReadinessRejectsBeforeTokenReview(t *testing.T) {
 func TestTransformRequestRequiresAvailablePolicyIndex(t *testing.T) {
 	lab := newTestBridge(t)
 	lab.index.Health.MarkDraining()
-	response, err := lab.client.TransformRequest(context.Background(), &transformv1.TransformRequestRequest{
-		Request: &transformv1.HttpRequest{
-			Method: http.MethodConnect,
-			Url:    "//" + testTarget,
-			Host:   testTarget,
-			Headers: map[string]*transformv1.HeaderValues{
-				proxyAuthorizationHeader: {Values: []string{"Bearer " + testToken}},
-			},
-		},
-	})
+	response, err := lab.client.TransformRequest(context.Background(), connectRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,9 +481,8 @@ func TestTransformRequestRequiresAvailablePolicyIndex(t *testing.T) {
 	}
 }
 
-func establishTunnel(t *testing.T, lab testBridge) string {
-	t.Helper()
-	response, err := lab.client.TransformRequest(context.Background(), &transformv1.TransformRequestRequest{
+func connectRequest() *transformv1.TransformRequestRequest {
+	return &transformv1.TransformRequestRequest{
 		Request: &transformv1.HttpRequest{
 			Method: http.MethodConnect,
 			Url:    "//" + testTarget,
@@ -518,7 +491,12 @@ func establishTunnel(t *testing.T, lab testBridge) string {
 				proxyAuthorizationHeader: {Values: []string{"Bearer " + testToken}},
 			},
 		},
-	})
+	}
+}
+
+func establishTunnel(t *testing.T, lab testBridge) string {
+	t.Helper()
+	response, err := lab.client.TransformRequest(context.Background(), connectRequest())
 	if err != nil {
 		t.Fatal(err)
 	}

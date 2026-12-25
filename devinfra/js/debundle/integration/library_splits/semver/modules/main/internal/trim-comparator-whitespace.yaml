@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: internal/constants
+source_matches:
+  - match: |
+      var requireTrimComparatorWhitespace = __commonJS((exports, module) => {
+        STMT_LIST;
+        var DECLARATORS, { ANYTHING, WHITESPACE_CHARACTERS: spaces, ANYTHING } = requireConstants(), DECLARATORS;
+        STMT_LIST;
+      });
+    bindings: [requireTrimComparatorWhitespace]

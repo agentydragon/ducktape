@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+source_matches:
+  - match: |
+      var requireMinor = __commonJS((exports, module) => {
+        STMT_LIST;
+        var SemVer = requireSemVer(), minor = (version, options) => new SemVer(version, ARGS).minor;
+        STMT_LIST;
+      });
+    bindings: [requireMinor]

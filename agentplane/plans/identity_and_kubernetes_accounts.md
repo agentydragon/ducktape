@@ -4,7 +4,7 @@ The decided model (one `Identity`, three credential forms, lifetime, isolation a
 three-operation launch) is in the [Identities ADR](../docs/adr_identities.md). Status and
 dependencies are DAG section [14](task_dag.md#14-identity-and-kubernetes-accounts-cutover).
 
-The landed contracts are in the [Policy Controller SPEC](../policy_controller/SPEC.md) (grants,
+The landed contracts are in the [Policy Controller SPEC](../policy/SPEC.md) (grants,
 expiry, `PolicyService` Identity watches and deletes), the [egress SPEC](../egress/SPEC.md) § Decision
 (impersonation), [workload authentication](../docs/workload_authentication.md) and
 [agent RBAC](../../cluster/docs/agent_rbac.md#kubernetes-accounts) (the accounts staging renders).
@@ -24,7 +24,8 @@ open question 6 below is the creator half.
 
 **Acting as an Identity** is decided in the [ADR](../docs/adr_identities.md#isolation). Cross-Identity
 sends still require `session_inbox_access`, whose current targets are Sandboxes and their tags; the
-rule's target/group model and grant lifetime remain unresolved in
+[permissions proposal](permissions.md) targets the Session's execution Identity instead.
+Review grouping and launcher lifetime under
 [`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 Broader History reads remain held by `THREAD_READ_POLICY_DESIGN`.
 
@@ -40,9 +41,9 @@ Broader History reads remain held by `THREAD_READ_POLICY_DESIGN`.
 Review [changing the Environment and its Sessions together](identity_ownership.md#changing-identity-together),
 including whether pausing the Environment is necessary or sufficient.
 
-Deployed: [Environments SPEC § Identity](../environments/SPEC.md#identity) (admission, credentials),
-[EnvironmentService SPEC](../environments/internal/service/SPEC.md#caller-and-object-authorization)
-(rebind) and [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding) (retained Sessions).
+Deployed: [Environments SPEC § Identity](../controlplane/environments/SPEC.md#identity) (admission, credentials),
+[EnvironmentService SPEC](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
+(rebind) and [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding) (retained Sessions).
 
 ## Central Sessions with no environment
 
@@ -54,7 +55,7 @@ covers how a central Session names an existing Identity independently of placeme
 is a separate decision. Today Dispatcher admits an Identity caller at `CreateSession` for
 `environment_hosted` placement with a current `bind_session` grant. Central placement stays
 restricted to configured service callers and derives its Identity from the required executor
-([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
+([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
 
 The central sampler already delegates its History and service calls, including the code-mode Action
 `tools` namespace, for the central Session as that Identity, authenticating with its own service

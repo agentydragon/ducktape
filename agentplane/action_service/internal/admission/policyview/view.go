@@ -22,8 +22,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 )
 
 // Reader is who reads a view.
@@ -60,7 +60,7 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 		for _, set := range bound.Sets {
 			for _, numbered := range set.Rules {
 				view.AutoApproveIf = append(view.AutoApproveIf, &action_servicepb.EffectivePolicy{
-					Binding: bound.Binding.Name, PolicySet: set.Name, Source: action_servicepb.PolicySource_POLICY_SOURCE_RULES,
+					Binding: bound.Binding.GetIdentity().GetName(), PolicySet: set.Name, Source: action_servicepb.PolicySource_POLICY_SOURCE_RULES,
 					Index: int32(numbered.Number), Policy: policy(numbered.Rule),
 				})
 				var profileID string
@@ -90,9 +90,9 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 }
 
 func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *action_servicepb.CallerBinding {
-	view := &action_servicepb.CallerBinding{Name: bound.Binding.Name}
-	if expiresAt := bound.Binding.Spec.ExpiresAt; expiresAt != nil {
-		view.ExpiresAt = timestamppb.New(expiresAt.Time)
+	view := &action_servicepb.CallerBinding{Name: bound.Binding.GetIdentity().GetName()}
+	if expiresAt := bound.Binding.GetSpec().GetExpiresAt(); expiresAt != nil {
+		view.ExpiresAt = timestamppb.New(expiresAt.AsTime())
 	}
 	if viewer == Workload {
 		for _, set := range bound.Sets {
@@ -100,27 +100,29 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 		}
 		return view
 	}
-	valid := map[policyapi.SetReference]reader.PolicySet[policies.Policy]{}
+	// By UID: a binding pins its sets by UID alone.
+	valid := map[string]reader.PolicySet[policies.Policy]{}
 	for _, set := range bound.Sets {
-		valid[policyapi.SetReference{Name: set.Name, UID: set.UID}] = set
+		valid[set.UID] = set
 	}
-	refused := map[policyapi.SetReference]reader.Refusal{}
+	refused := map[string]reader.Refusal{}
 	for _, refusal := range bound.Refused {
-		refused[policyapi.SetReference{Name: refusal.Set, UID: refusal.UID}] = refusal
+		refused[refusal.UID] = refusal
 	}
 	// Valid and refused sets in the binding's order.
-	for _, ref := range bound.Binding.Spec.PolicySetRefs {
-		if set, ok := valid[ref]; ok {
-			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: ref.Name, Generation: set.Generation})
-		} else if refusal, ok := refused[ref]; ok {
+	for _, ref := range bound.Binding.GetSpec().GetPolicySetRefs() {
+		if set, ok := valid[ref.GetUid()]; ok {
+			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{Name: set.Name, Generation: set.Generation})
+		} else if refusal, ok := refused[ref.GetUid()]; ok {
 			view.PolicySets = append(view.PolicySets, &action_servicepb.ActionPolicySet{
-				Name: ref.Name, Generation: refusal.Generation, Refused: &refusal.Reason,
+				Name: refusal.Set, Generation: refusal.Generation, Refused: &refusal.Reason,
 			})
 		}
 	}
 	view.MissingPolicySets = bound.Missing
-	view.Labels = bound.Binding.Labels
-	view.Generation = &bound.Binding.Generation
+	view.Labels = bound.Binding.GetLabels()
+	generation := bound.Binding.GetGeneration()
+	view.Generation = &generation
 	view.Ready = resolutionStatus(bound)
 	return view
 }
@@ -128,14 +130,14 @@ func binding(bound reader.BindingResolution[policies.Policy], viewer Reader) *ac
 // resolutionStatus preserves the Action policy API's summary while deriving it from the same current resolution that
 // supplies the rules used by admission. No PolicyBinding status is read or written.
 func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_servicepb.ReadyCondition {
-	generation := bound.Binding.Generation
+	generation := bound.Binding.GetGeneration()
 	result := &action_servicepb.ReadyCondition{
 		Status: action_servicepb.ConditionStatus_CONDITION_STATUS_TRUE,
 		Reason: "Applied", Message: fmt.Sprintf("Action rules: %d", bound.Rules()), ObservedGeneration: &generation,
 	}
-	if len(bound.Binding.Spec.PolicySetRefs) == 0 {
+	if len(bound.Binding.GetSpec().GetPolicySetRefs()) == 0 {
 		result.Status = action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
-		result.Reason = policyapi.PolicySetUnavailable
+		result.Reason = resolution.PolicySetUnavailable
 		result.Message = "missing PolicySet references"
 		return result
 	}
@@ -143,7 +145,7 @@ func resolutionStatus(bound reader.BindingResolution[policies.Policy]) *action_s
 		return result
 	}
 	result.Status = action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE
-	result.Reason = policyapi.PolicySetUnavailable
+	result.Reason = resolution.PolicySetUnavailable
 	var unavailable []string
 	if len(bound.Missing) > 0 {
 		unavailable = append(unavailable, "missing PolicySets: "+strings.Join(bound.Missing, ", "))

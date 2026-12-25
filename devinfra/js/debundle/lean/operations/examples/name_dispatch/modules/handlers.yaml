@@ -1,3 +1,0 @@
-members:
-  - name: handleInvoice
-    selector: { binding: { name: invoice, kind: function_declaration } }

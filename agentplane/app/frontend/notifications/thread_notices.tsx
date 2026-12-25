@@ -10,7 +10,7 @@ import { followMailboxStatus } from "./mailbox_watch";
 import {
   DeliveryState,
   type MailboxStatus,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 export interface ThreadNotices {
   bySession: Map<string, MailboxStatus>;

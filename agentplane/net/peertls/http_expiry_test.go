@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
@@ -66,12 +67,7 @@ func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T)
 	if _, ok := first.(*tls.Conn); !ok {
 		t.Fatalf("ClientTLSConnection returned %T; want the concrete TLS connection for HTTP transport", first)
 	}
-	var firstSerial string
-	select {
-	case firstSerial = <-serials:
-	case <-time.After(3 * time.Second):
-		t.Fatal("first SVID was not accepted")
-	}
+	firstSerial := channeltest.ReceiveWithin(t, 3*time.Second, serials, "first SVID acceptance")
 	renewed := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
 	for target, source := range map[string]string{short.CertFile: renewed.CertFile, short.KeyFile: renewed.KeyFile} {
 		content, err := os.ReadFile(source)

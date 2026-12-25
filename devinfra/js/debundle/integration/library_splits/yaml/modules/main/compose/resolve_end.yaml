@@ -1,0 +1,8 @@
+imports: [{ module: compose/resolve_block_seq }]
+source_matches:
+  - match: |
+      function resolveEnd(end, offset, reqSpace, onError) {
+        STMT_LIST;
+        return { comment: comment, offset: offset };
+      }
+    bindings: [resolveEnd]

@@ -2,9 +2,9 @@
 
 A subject is a Kubernetes ServiceAccount: the one a workload's Pod runs as, which is what the
 egress proxy authenticates it by and what the Kubernetes API server authorizes. The Action Service
-admits Identities only: a ServiceAccount subject admits no caller there. The CRD schema is generated
-from the Go `ServiceAccountRef` type under `agentplane/policy/api/v1alpha1`; this model is the Python
-representation of that wire value.
+admits Identities only: a ServiceAccount subject admits no caller there. This model is the Python
+representation of a ServiceAccount `Subject` in the Crossplane provider's `PolicyBinding`
+(`cluster/providers/agentplane/apis/v1alpha1/policy_rule_types.go`).
 
 ServiceAccount subjects remain useful for platform workloads and external callers. Sandbox workload
 permissions are attached to its named `Identity` instead of a Sandbox-owned ServiceAccount.

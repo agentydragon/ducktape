@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var hrErrorMap = AST_CONTAINS_STRING("broj kreditne kartice");
-      function localeHr() { return { localeError: hrErrorMap() }; }
-    bindings: [hrErrorMap, localeHr]

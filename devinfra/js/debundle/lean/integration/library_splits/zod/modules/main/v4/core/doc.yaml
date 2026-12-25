@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      register(core, {ANYTHING, Doc: () => Doc, ANYTHING});
-    bindings: [Doc]

@@ -1,0 +1,9 @@
+[
+  {
+    "source": "tdz.mjs",
+    "target": "worker.mjs",
+    "units": [2],
+    "importOrder": ["tdz.mjs"],
+    "imports": { "tdz.mjs": ["worker.mjs"] }
+  }
+]

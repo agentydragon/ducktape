@@ -24,36 +24,29 @@ of truth for exact case membership.
 
 ## Suite entrypoints
 
-Each k3s system-test target starts one fixture stack. Scenarios share it only when their resource
-changes are compatible. `test_dispatcher` owns a separate native stack because it scales the
-`sessions` Deployment and deletes one of its Pods. The fixture client presents the App service
-SVID for the Dispatcher RPCs.
+Each Bazel shard starts its own k3s fixture stack. Scenarios share a stack only when their
+resource changes are compatible. `test_dispatcher` runs its cases serially because they change
+the same Deployment. `test_dispatcher_crash` tests command delivery on a separate stack.
+The fixture client presents the App service SVID for the Dispatcher RPCs.
 
 | Target                                                                 | Coverage                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
 | `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
-| `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement                      |
+| `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement and Session deletion |
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
-| `//agentplane/system_tests/suites:test_workload_reader_roll`           | Live Session continuity through workload reader rolls |
-| `//agentplane/system_tests/suites:test_session_deletion`               | Session deletion and native CLI History reads         |
-| `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher queue, wake and replicas                   |
-| `//agentplane/system_tests/suites/mcp:test_actions`                    | MCP Actions and operator decisions                    |
-| `//agentplane/system_tests/suites/mcp:test_services`                   | History Service endpoint recovery                     |
+| `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
+| `//agentplane/system_tests/suites:test_dispatcher_crash`               | Peer recovery before and after Runtime admission      |
 | `//agentplane/system_tests/suites/mcp:test_services_central`           | Native central-sampler service paths                  |
-| `//agentplane/system_tests/suites/mcp:test_sampler_roll`               | Sampler replacement with live executor work           |
-| `//agentplane/system_tests/suites/mcp:test_gateway_crash`              | Abrupt Runtime proxy loss during a live executor read |
-| `//agentplane/system_tests/suites/mcp:test_gateway_budget`             | Service withdrawal through executor retry exhaustion  |
 | `//agentplane/system_tests/suites:test_vm`                             | Required Claude and Codex VM scenarios on hosted KVM  |
 | `//agentplane/system_tests/suites:test_vm_tcg`                         | Same VM cases on managed QEMU, manual comparison      |
-| `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Session instructions            |
+| `//agentplane/system_tests/suites:test_real_model`                     | Real-model egress and Kubernetes account access       |
 | `//agentplane/system_tests/suites:test_vm_manual`                      | Manual VM storage, ownership and suspend/resume cases |
 | `//agentplane/system_tests/suites:test_vm_oom`                         | Manual Codex tool-OOM survival probe                  |
 | `//agentplane/system_tests/suites:test_vm_profile`                     | Manual tool-OOM probe with guest profiling            |
 | [`//agentplane/system_tests/x/vm_kvm:test_vm_kvm`](x/vm_kvm/README.md) | Cold KVM comparison, manual                           |
 
 The Pod platform suite deploys Environments, Dispatcher, Actions, Egress and PolicyService for
-trust, CLI reads and command box issuance. The workload reader roll starts the full native Pod
-stack, including History and Notifications, for its live Session and receiver checks.
+trust, CLI reads and command box issuance.
 
 See [CI executor routing](../../devinfra/ci/README.md#where-bazel-ci-runs-tests) for pool selection and the paired evidence.
 The [VM fixture options](deployment/vm_fixture_architecture.md) record what each path retains,
@@ -80,9 +73,7 @@ Concurrent testcase durations can sum to more than the suite's wall time.
 
 The common [`conftest.py`](conftest.py) owns shared tracing, harness selection and scripted-model
 fixtures. App-backed tests explicitly load [`app_fixtures.py`](app_fixtures.py) for App clients,
-model discovery and warmup, per-scenario resources and App Sandbox ownership;
-[`suites/mcp/conftest.py`](suites/mcp/conftest.py) registers the MCP OAuth
-[`operator_fixtures.py`](suites/mcp/operator_fixtures.py). The neutral [`sandbox.py`](driver/sandbox.py)
+model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`sandbox.py`](driver/sandbox.py)
 contains shared template constants and the descriptor callable type. App lifecycle behavior lives in
 [`app_sandbox.py`](driver/app_sandbox.py), with its focused tests in
 [`test_app_sandbox.py`](driver/test_app_sandbox.py) (`//agentplane/system_tests/driver:test_app_sandbox`).
@@ -96,8 +87,7 @@ cases, including auxiliary impostor guests, need at most two Sandboxes per worke
 cleanup aborts the batch before further allocations.
 
 For current test names and arguments, inspect the suite modules, such as
-[`test_pod.py`](suites/test_pod.py), [`test_dispatcher.py`](suites/test_dispatcher.py), and
-[`test_actions.py`](suites/mcp/test_actions.py). Scenario modules are libraries called by suite
+[`test_pod.py`](suites/test_pod.py) and [`test_dispatcher.py`](suites/test_dispatcher.py). Scenario modules are libraries called by suite
 entrypoints; helper unit tests live beside their implementation. Use the [deployment
 README](deployment/README.md) for stack behavior and the [VM Sandboxes guide](deployment/README.md#vm-sandboxes)
 for VM image layout and lifecycle.
@@ -107,39 +97,49 @@ for VM image layout and lifecycle.
 Use the [test tiers](../docs/test_tiers.md) for new cases. In the scripted Pod suites,
 keep a cluster case only for the part of the contract that crosses these boundaries:
 
-- [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, update
-  policy on a live Pod, call the Dispatcher with a workload SVID, and exchange messages
-  between two distinct Sandbox identities. The preset case checks suspension removes
-  the Pod. Credential renewal, instruction compaction, shared context and idle resume
-  exercise replacement; the binding case checks the live workload's lifecycle authority.
+- [Pod cases](suites/pod_cases.py): route both harnesses through the Pod proxy, then grant
+  policy on the same live Pod. The preset case checks suspension removes the Pod. One
+  replacement renews the runner credential, resumes each harness with only its own context,
+  and keeps Codex's standing instructions through compaction; idle resume is a second
+  replacement. The Dispatcher roll case runs alone first: a live Session keeps its
+  Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
+  covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
+  Messages between Sandbox identities are host tests:
+  [TestIdentityWorkloadMessagesASessionOnlyWithItsGrant](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
+  sends by inbox tag with workload SVIDs, and
+  [TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
+  queues its notice as one Session input.
 - [Platform](suites/test_pod_platform.py): present wrong-issuer leaves at deployed listeners,
-  exercise CLI and command-box SVIDs, delete a cert-manager Secret, prune a workload
-  and revoke one Sandbox's access to a shared Kubernetes account. [Storage](suites/test_pod_storage.py)
-  checks mounts across Pod replacement and volume retention across deletion.
-- [Workload reader](suites/test_workload_reader_roll.py) rolls a deployed reader during a
-  Session. [Deletion](scenarios/session_deletion.py) uses admission policy to hold a quiesced Pod.
+  exercise CLI and command-box SVIDs, and delete a cert-manager Secret. The command box reads
+  through an impersonated Kubernetes account at the real API server. Sharing an account and
+  losing it is [TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule](../egress/internal/proxy/gate_test.go);
+  a standing registration and its prune are
+  [test_a_standing_registration_authenticates_its_subject_without_a_pod](../egress/test_proxy.py).
+  [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
+- [Deletion](scenarios/session_deletion.py), a case of the storage suite, uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner before or after admission,
   watch deletion from two replicas, rebind a stopped Sandbox and check opt-in wake with a
   new incarnation. Ordinary admission belongs to
-  [TestOnlyRunnerAdmissionRecordsAdmission](../session_dispatcher/internal/store/store_integration_test.go).
-- [Actions](scenarios/mcp.py): use the launcher grant from a Pod and the linked OAuth
-  service through the workload CLI. Keep a subscribe/read/ack round trip there;
-  [TestSubscriptionLifecycle](../session_dispatcher/dispatcher/subscriptions_integration_test.go)
+  [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
+- [Orchestration](scenarios/orchestration.py): launch a Sandbox from a Pod and drive a Session in it
+  through the workload CLI. Keep a subscribe/read/ack round trip there;
+  [TestSubscriptionLifecycle](../controlplane/session_dispatcher/dispatcher/subscriptions_integration_test.go)
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
-- [Central sampler](scenarios/central_sampler.py): replace the executor Pod or the sampler Pod
-  while the other stays fixed. [Gateway and History](scenarios/gateway_recovery.py) withdraw
-  ready Service endpoints, kill the serving process or lose the native executor during the
-  outage. Keep the prolonged outage to verify model-visible settlement through the restored
-  Service. Test retries and forbidden dispatch directly in
+- [Central sampler](scenarios/central_sampler.py): replace the executor Pod while the sampler stays
+  fixed. A sampler killed mid-turn runs on the host in
+  [`test_sampler_crash`](../sampler/test_sampler_crash.py). Runtime proxy outages (roll, crash, resume budget exhausted,
+  exec-server lost meanwhile) run on the host in
+  [`test_runtime_proxy_outage`](../sampler/test_runtime_proxy_outage.py). Test retries and
+  forbidden dispatch directly in
   [TestReconnectBudgetExhaustionIsNotDispatchedAndKeepsRetainedSession](../sampler/internal/executor/transport/transport_test.go).
 
 ## Behavior-specific anchors
 
 - Workload Echo execution, Action argument matching and binding expiry are exercised by
   `//agentplane/action_service/cmd:no_kube_startup_test` using a registered workload SVID,
-  PostgreSQL, and a loopback MCP tool. The deployed MCP suite covers native harness CLI calls
-  through Dex-linked MCP and launcher grants. The App process suite tests operator decisions.
+  PostgreSQL, and a loopback MCP tool. The `test_pod` launcher case covers native harness CLI calls
+  through launcher grants. The App process suite tests operator decisions.
 
 - [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. These cases use the App
@@ -154,11 +154,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   without an App process or Kubernetes. The sampler gateway process suite drives native and central
   child Sessions through the real `agentplane` CLI and workload sidecar.
 - [`dcr.md`](dcr.md) covers external-client dynamic registration: the SDK component test
-  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` the App's Connection consent and denial test, and deployed setup through Dex.
-- MCP operator login reads one named test Secret from the fixture API and keeps credentials in
-  memory. The caller suppresses HTTP logging and refuses pytest `--showlocals` for the full exchange;
-  do not add credential-bearing traces or artifacts ([`test_actions.py`](suites/mcp/test_actions.py),
-  [`operator_login.py`](driver/operator_login.py)).
+  `//agentplane/mcp_edge/internal/authserver:sdk_dcr_test` and the App's Connection consent and denial test.
 - `Agent.run` returns only after a completed turn. Non-completed statuses and a failed command or
   harness launch stop the case before assertions about tool effects; it does not replay admitted input.
 - Pod protocol cases create fresh Sessions, HTTP streams and model-request queues while reusing
@@ -169,31 +165,14 @@ keep a cluster case only for the part of the contract that crosses these boundar
 - Test markers must agree with the selected stack backend; deployment setup rejects scripted-model
   cases on the real-model stack and vice versa ([`pytest_plugin.py`](deployment/pytest_plugin.py)).
 
-### Runtime proxy outages
-
-The `test_gateway_crash` and `test_gateway_budget` targets exercise the Environments Runtime
-proxy on `environments:8082`. The shared outage helper removes the Environments Pod, proves its
-Service has no ready endpoint, and restores
-it after checking retained History progress and the selected failure/recovery boundary.
-
-The abrupt-crash case sends `SIGSTOP` to the exact `sandbox-controller` process, confirms it is
-stopped, scales that disposable test Deployment to zero, waits for the Pod's deletion timestamp
-and pending `SIGTERM`, then sends `SIGKILL` to the same container ID. The pending signal proves
-kubelet began termination. An open process status file guards against PID reuse; cleanup kills
-the stopped process even if an intermediate step fails. The `runtime-proxy-crash-{before,process,terminating}.json`
-outputs retain this evidence. There is no connection Lease or epoch.
-
-Budget exhaustion still requires an observed failed resume before the model-facing read settles,
-explicit uncertain-outcome reporting without mutation replay, continuing History and a subsequent
-successful input. Graceful-roll and native-server-loss cases use the same receiver outage helper.
-
 ## Model and egress evidence
 
 Model-driven scenarios use either a scripted model served by the scenario or the real-provider
 `test_real_model` stack. A scripted result demonstrates the harness-to-scenario path, not external
 provider acceptance. The real standing-instructions case uses a marker absent from its prompt and a
 control Session with the same prompt but no instructions; the instructed reply must contain the
-marker and the control reply must not ([`session_instructions.py`](scenarios/session_instructions.py)). Real-model tests receive
+marker and the control reply must not. Run it without k3s in the [native harness fixture](../env/e2e/test_live_instructions.py)
+with `bbr test //agentplane/env/e2e:test_live_instructions --test_tag_filters=live_openai_api`. Real-model tests receive
 `OPENAI_API_KEY` as a BuildBuddy test secret and carry the `live_openai_api` tag; do not print or
 save credentials ([`test_real_model`](suites/BUILD.bazel)).
 
@@ -208,23 +187,14 @@ absence. The egress case checks the random ConfigMap value as well as proxy deci
 
 The [Pod resume scenario](scenarios/central_sampler.py) verifies that suspension removes the Pod,
 resume creates a new Pod with the same workspace, and History records the actual Pod UIDs.
-Gateway roll and outage cases exercise Kubernetes Service endpoints. Run setup, tool execution
-and retained History checks in [the host gateway suite](../sampler/test_gateway_integration.py)
-and cross-Session interruption in [the sampler service suite](../sampler/test_service.py).
+Run setup, tool execution and retained History checks in
+[the host gateway suite](../sampler/test_gateway_integration.py) and cross-Session interruption in
+[the sampler service suite](../sampler/test_service.py).
 The [service guide](../sampler/README.md) covers the image and runtime contract.
-
-`test_sampler_roll` owns a separate stack. It abruptly replaces the sampler Pod during a confirmed
-turn with a live JavaScript cell and running executor process, then checks abandonment ordering,
-retained history, one turn settlement, and a subsequent input projected by authenticated History.
-The Gateway Pod and executor incarnation stay fixed. This checks successful lost-host reconciliation;
-it does not inject the successor startup failure before the driver loads its durable active command.
 
 The [Sampler Gateway integration test](../sampler/test_gateway_integration.py) stops History during
 an active turn admitted by Dispatcher. It checks journal progress, backfill at the original cursor,
 active projection, one settlement per command, and successful input after History returns.
-The App-backed `test_services` stack scales History to zero and checks its Kubernetes endpoints
-and authenticated reads disappear and recover. The App, Sessions and sampler Pods and executor
-incarnation stay fixed.
 
 The Pod suite also creates a native Session using a workload's own SVID: creation is refused
 without an explicit environment `bind_session` grant, admitted with the exact Sandbox and
@@ -251,7 +221,7 @@ singleton identifies the delivering process. The test checks the retained attemp
 one Runtime journal admission for the replayed command ID, and a subsequent admitted command.
 Both cases restore Sessions to one replica.
 
-The [Dispatcher guide](../session_dispatcher/dispatcher/README.md) owns the command delivery contract.
+The [Dispatcher guide](../controlplane/session_dispatcher/dispatcher/README.md) owns the command delivery contract.
 
 ## Phase tracing
 

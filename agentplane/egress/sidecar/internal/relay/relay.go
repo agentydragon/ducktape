@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,21 +31,32 @@ const (
 	maxHeadBytes                 = 64 * 1024
 )
 
-type sidecar struct {
+type routing struct {
+	*connections
+	handler        http.Handler
+	platform       *platformRouteDispatcher
+	proxyTransport *http.Transport
+
 	workloadContext context.Context
 	workloadRoutes  map[string]*workloadRoute
 	config          *sidecarconfig.Settings
 	proxyHop        *proxyHop
-	ready           atomic.Bool
+}
+
+type sidecar struct {
+	*routing
+	mu           sync.Mutex
+	settingsPath string
+	ready        atomic.Bool
 
 	readinessServer   *http.Server
 	readinessListener net.Listener
 	proxyServer       *http.Server
 	proxyListener     net.Listener
 	postgresListener  net.Listener
-	proxyTransport    *http.Transport
-	routes            *platformRoutes
+}
 
+type connections struct {
 	activeMu sync.Mutex
 	active   map[net.Conn]struct{}
 }
@@ -53,7 +65,7 @@ func (s *sidecar) run(ctx context.Context) error {
 	if err := s.prepareWorkloadRoutes(); err != nil {
 		return err
 	}
-	defer s.closeWorkloadRoutes()
+	defer func() { s.closeWorkloadRoutes() }()
 	readinessListener, err := netlistener.Open(s.config.GetReadinessListenAddress())
 	if err != nil {
 		return fmt.Errorf("start readiness listener: %w", err)
@@ -90,13 +102,15 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 	s.workloadContext = ctx
 	s.proxyListener = proxyListener
 	s.postgresListener = postgresListener
-	s.proxyServer = s.newProxyServer(s.proxyHandler())
-	s.routes = routes
+	s.handler = s.proxyHandler()
+	s.proxyServer = s.newProxyServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		s.current().handler.ServeHTTP(w, req)
+	}))
 	s.bindReadiness(readinessListener)
 	var serving sync.WaitGroup
 	defer func() {
 		s.stopProxy()
-		closePlatformRoutes(s.routes)
+		closePlatformRoutes(routes)
 		s.stopReadiness()
 		serving.Wait()
 	}()
@@ -127,25 +141,36 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 		slog.Info("PostgreSQL relay listening", "address", postgresListener.Addr())
 	}
 	serve("HTTP proxy listener", func() error {
-		return s.proxyServer.Serve(&trackingListener{Listener: proxyListener, sidecar: s})
+		return s.proxyServer.Serve(&trackingListener{Listener: proxyListener, sidecar: s.current().connections})
 	})
 	s.ready.Store(true)
 	slog.Info("relaying HTTP proxy traffic", "listen", proxyListener.Addr(), "upstream", s.config.GetProxy().GetAddress())
 
-	select {
-	case <-ctx.Done():
-		return nil
-	case err := <-serveErrors:
-		if ctx.Err() != nil {
+	var ticks <-chan time.Time
+	if s.settingsPath != "" {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		ticks = ticker.C
+	}
+	var applied os.FileInfo
+	for {
+		select {
+		case <-ticks:
+			applied = s.pollConfig(applied)
+		case <-ctx.Done():
 			return nil
+		case err := <-serveErrors:
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
 		}
-		return err
 	}
 }
 
 // newProxyServer serves the workload's proxy listener. A hijacked CONNECT has no deadline because
 // the server clears the header deadline before the handler runs. IdleTimeout applies between requests.
-func (s *sidecar) newProxyServer(handler http.Handler) *http.Server {
+func (s *routing) newProxyServer(handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		MaxHeaderBytes:    maxHeadBytes,
@@ -221,7 +246,7 @@ func (s *sidecar) stopProxy() {
 
 type trackingListener struct {
 	net.Listener
-	sidecar *sidecar
+	sidecar *connections
 }
 
 func (l *trackingListener) Accept() (net.Conn, error) {
@@ -236,7 +261,7 @@ func (l *trackingListener) Accept() (net.Conn, error) {
 
 type trackedClientConn struct {
 	net.Conn
-	sidecar *sidecar
+	sidecar *connections
 }
 
 func (c *trackedClientConn) Close() error {
@@ -251,7 +276,7 @@ func (c *trackedClientConn) CloseWrite() error {
 	return c.Conn.Close()
 }
 
-func (s *sidecar) proxyHandler() http.Handler {
+func (s *routing) proxyHandler() http.Handler {
 	proxyURL := &url.URL{Scheme: "https", Host: s.proxyHop.address}
 	dialHop := func(ctx context.Context, network, address string) (net.Conn, error) {
 		if network != "tcp" || address != s.proxyHop.address {
@@ -309,7 +334,7 @@ func (s *sidecar) proxyHandler() http.Handler {
 	})
 }
 
-func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Request) {
+func (s *routing) handleConnect(writer http.ResponseWriter, request *http.Request) {
 	authority := request.URL.Host
 	if authority == "" {
 		authority = request.Host
@@ -364,7 +389,7 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 }
 
 // openTrackedTunnel keeps the transport visible to shutdown during CONNECT and relay.
-func (s *sidecar) openTrackedTunnel(ctx context.Context, authority string, headers http.Header) (upstream, tunnel net.Conn, release func(), err error) {
+func (s *routing) openTrackedTunnel(ctx context.Context, authority string, headers http.Header) (upstream, tunnel net.Conn, release func(), err error) {
 	upstream, err = s.proxyHop.transport.dial(ctx, s.proxyHop.address)
 	if err != nil {
 		return nil, nil, nil, err
@@ -397,7 +422,7 @@ func refuse(writer http.ResponseWriter, status int, reason string) {
 	diagnostics.WriteRefusal(writer, status, diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: reason})
 }
 
-func (s *sidecar) track(conn net.Conn, add bool) {
+func (s *connections) track(conn net.Conn, add bool) {
 	s.activeMu.Lock()
 	defer s.activeMu.Unlock()
 	if s.active == nil {

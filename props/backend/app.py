@@ -26,7 +26,6 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from props.backend.api import build_app
@@ -42,6 +41,7 @@ from props.orchestration.agent_registry import AgentRegistry
 from props.orchestration.executor_factory import create_executor
 from props.orchestration.grader_supervisor import GraderSupervisor
 from util.logging import LogLevel, configure_logging
+from util.vite_bundle_files import ViteBundleFiles
 
 # SessionMiddleware signs cookies with itsdangerous, imported inside starlette;
 # gazelle cannot see the dependency.
@@ -225,7 +225,7 @@ def create_app(*, deps: BackendDeps, static_dir: Path | None = None) -> FastAPI:
         )
 
     if static_dir and static_dir.exists():
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+        app.mount("/", ViteBundleFiles(directory=static_dir, html=True), name="static")
 
     return app
 

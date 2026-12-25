@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package agentplane.github_observer.storage;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer/storagepb";
+
+// SubscriptionCreation is the immutable typed configuration a subscription was created with.
+// Its discriminator lives in a relational column.
+message SubscriptionCreation {
+  reserved 1, 2;
+  reserved "destination_ref", "session_id";
+  int64 lifetime_days = 3;
+
+  oneof source {
+    ActionsSource actions = 4;
+    GitHubSource github = 5;
+  }
+}
+
+message ActionsSource {
+  bytes request_id = 1;
+  int64 after_sequence = 2;
+}
+
+message GitHubSource {
+  string repository = 1;
+  oneof subject {
+    PullRequest pull_request = 2;
+    Issue issue = 3;
+    Branch branch = 4;
+    Commit commit = 5;
+  }
+  repeated EventFilter events = 6;
+}
+
+message PullRequest {
+  int64 number = 1;
+  // Continue periodic repair after merge. Webhooks remain active either way.
+  bool poll_after_merge = 2;
+}
+
+message Issue {
+  int64 number = 1;
+}
+
+message Branch {
+  string name = 1;
+}
+
+message Commit {
+  string sha = 1;
+}
+
+message EventFilter {
+  string event = 1;
+  repeated string actions = 2;
+}

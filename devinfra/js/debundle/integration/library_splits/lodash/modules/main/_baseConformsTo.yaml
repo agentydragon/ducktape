@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function baseConformsTo(object, source, props) {
+        STMT_LIST;
+        if (object == null) return !length;
+        for (object = Object(object); length--;) {
+          STMT_LIST;
+          if (EXPR || !predicate(value)) return !1;
+        }
+        return EXPR;
+      }
+    bindings: [baseConformsTo]

@@ -94,6 +94,9 @@ jobs:
     name: Push ${{ matrix.image_name }} to ${{ matrix.registry }}
     strategy:
       fail-fast: false
+      # Stay below Attic's 10-connection PostgreSQL pool (cluster/cdk8s/nix_cache/attic.py) and the
+      # SeaweedFS HDD volume servers' 256 MB in-flight upload limit (concurrentUploadLimitMB).
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.plan.outputs.matrix || '{"include":[]}') }}
     uses: ./.github/workflows/publish-oci-image.yml
     with:

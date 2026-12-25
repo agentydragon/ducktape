@@ -2,7 +2,6 @@ import { type ThreadView } from "../sessions/client";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
 import { HOUR } from "./clock";
-import { SANDBOXES } from "./sandbox_inventory";
 import {
   ARCHIVED_THREAD,
   DELETED_SANDBOX_THREAD,
@@ -131,7 +130,11 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
   }),
 ];
 
-for (const thread of THREADS_WITH_SANDBOXES) {
-  const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
-  if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
+export const threadById = (threadId: string): ThreadView | undefined =>
+  THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId);
+
+export function requiredThread(threadId: string): ThreadView {
+  const thread = threadById(threadId);
+  if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
+  return thread;
 }

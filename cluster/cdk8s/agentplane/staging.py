@@ -5,13 +5,6 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-
-from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
-    KubernetesRoleSet,
-    KubernetesRoleSetSpec,
-    KubernetesRoleSetSpecForProvider,
-)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
@@ -55,10 +48,11 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
-from agentplane.policy_controller import config_pb2 as policy_controller_config
+from agentplane.policy import config_pb2 as policy_controller_config
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -79,18 +73,17 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler,
     command_sandbox,
+    control_plane_workload,
     egress,
-    electric,
     environment_firecracker,
     environment_vm,
+    github_observer,
     history_service,
     kubernetes_account_ref,
     llm_ingress,
     mcp_edge,
-    notifications,
     policy_controller,
     policy_controller_rbac,
-    runner_gateway_workload,
     staging_config,
     workload_certificate_admission,
     workload_tls,
@@ -133,8 +126,8 @@ from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTempl
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
-from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant
 from cluster.cdk8s.agentplane.model_selections import (
+    CHATGPT_SUB_ROUTES,
     QWEN4_CHAT_ROUTES,
     STAGING_APP_MODELS,
     TABBY_FLASH_NEXT_CHAT_ROUTES,
@@ -173,7 +166,6 @@ from model_catalog.catalog import (
     ANTIGRAVITY_GEMINI_FLASH,
     ANTIGRAVITY_GEMINI_FLASH_LITE,
     GPT6_3_ASTRA_RESPONSES,
-    GPT6_RESPONSES_ROUTES,
     QWEN4_AUTO_COMPACT_TOKENS,
     TABBYAPI_QWEN_STOCK,
     Provider,
@@ -199,7 +191,8 @@ _CALLER_ACTIONS = {
         "list_sessions",
         "submit_input",
     ],
-    "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+    "threads": ["read_thread", "read_message", "post_message", "edit_message"],
+    "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
 }
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 
@@ -237,11 +230,16 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 
 # ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode. They cannot
 # continue a previous response over HTTP: CLIProxyAPI forces `store: false` and drops
-# `previous_response_id`. Direct OpenAI API routes use Responses Lite for remote compaction,
+# `previous_response_id`. Use a WebSocket for continuation, as Codex does.
+# Direct OpenAI API routes use Responses Lite for remote compaction,
 # while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
 # response and send only the items added since it. Other third-party routes use standard
 # Responses with JSON exec.
-_LITE_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE)
+_CHATGPT_SUB_RESPONSES = sampler_config.Responses(
+    api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
+    continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
+    transport=sampler_config.RESPONSES_TRANSPORT_WEBSOCKET,
+)
 _OPENAI_API_RESPONSES = sampler_config.Responses(
     api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
     store=True,
@@ -747,6 +745,14 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
+def _chat_auto_compact_tokens(route: Route) -> int:
+    if route in QWEN4_CHAT_ROUTES:
+        return QWEN4_AUTO_COMPACT_TOKENS
+    if isinstance(limits := route.model.limits, TokenLimits):
+        return limits.max_input_tokens * 9 // 10
+    return 192 * 1024  # Flash-Next
+
+
 def _chat_compaction_max_tokens(route: Route) -> int:
     # Reasoning shares this budget with the summary, so a route's full output ceiling applies.
     # TabbyAPI Flash-Next routes declare no limits; keep their original 8,192-token cap.
@@ -787,7 +793,6 @@ def environment() -> Environment:
         connection_service_url=AnyHttpUrl(f"https://{_CONNECTION_SERVICE.authority}"),
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
-        electric_url=AnyHttpUrl(electric.service(STAGING_NAMESPACE).url),
     )
     return Environment(
         namespace=STAGING_NAMESPACE,
@@ -810,12 +815,11 @@ def environment() -> Environment:
             {
                 "actions",
                 "app",
-                "environments",
                 "frontend",
                 "history-service",
                 "llm-ingress",
                 "mcp-edge",
-                "notifications",
+                "github-observer",
                 "policy-controller",
                 "sessions",
             }
@@ -828,8 +832,6 @@ def environment() -> Environment:
             provider_read_buffer_bytes=512 * 1024,
             provider_response_header_timeout=duration_pb2.Duration(seconds=120),
             provider_idle_timeout=duration_pb2.Duration(seconds=600),
-            provider_retry_initial_backoff=duration_pb2.Duration(seconds=1),
-            provider_retry_max_backoff=duration_pb2.Duration(seconds=30),
             provider_retry_window=duration_pb2.Duration(seconds=600),
             provider_attempt_budget=10,
             history_export_page_entries=512,
@@ -874,7 +876,7 @@ def environment() -> Environment:
                         responses=(
                             _OPENAI_API_RESPONSES
                             if route.upstream.provider == Provider.OPENAI
-                            else _LITE_RESPONSES
+                            else _CHATGPT_SUB_RESPONSES
                             if route.upstream.provider == Provider.CHATGPT
                             else _STANDARD_RESPONSES
                         ),
@@ -893,7 +895,7 @@ def environment() -> Environment:
                     provider_model=route.id,
                     response_header_timeout=(
                         duration_pb2.Duration(seconds=900)
-                        if route in QWEN4_CHAT_ROUTES
+                        if route in QWEN4_CHAT_ROUTES or route.upstream.provider == Provider.BASALT
                         else duration_pb2.Duration(seconds=360)
                         if route.upstream.provider == Provider.TABBYAPI
                         else None
@@ -901,10 +903,10 @@ def environment() -> Environment:
                     api="chat_completions",
                     exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
                     reasoning_efforts=sorted({"", *route.reasoning_efforts}),
-                    auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
+                    auto_compact_tokens=_chat_auto_compact_tokens(route),
                     chat_compaction=sampler_config.ChatCompaction(
                         max_tokens=_chat_compaction_max_tokens(route),
-                        keep_recent_tokens=16_000,
+                        keep_recent_tokens=min(16_000, _chat_auto_compact_tokens(route) // 4),
                         summary_prompt_template=(
                             "Write a handoff for the assistant continuing this conversation. "
                             "Summarize the conversation preceding this request, including any earlier handoff.\n\n"
@@ -935,7 +937,7 @@ def environment() -> Environment:
                 # Direct OpenAI routes were individually probed across Lite compaction, but not
                 # against each other. Keep their account-backed histories out of this subscription group.
                 # Sol recalled a marker from Terra's opaque Responses Lite compaction item on the subscription endpoint.
-                "chatgpt-sub-gpt6": [route.id for route in GPT6_RESPONSES_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
+                "chatgpt-sub-gpt6": [route.id for route in CHATGPT_SUB_ROUTES if route != GPT6_3_ASTRA_RESPONSES],
                 # The three Flash Next variants share the Qwen chat template and the sampler's text-summary format.
                 **(
                     {
@@ -969,6 +971,9 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
+            # which had grown to ~69 GiB across the Sampler and History journals.
+            journal_code_mode_frames=False,
             rpc_timeout=duration_pb2.Duration(seconds=30),
             effect_journal_timeout=duration_pb2.Duration(seconds=30),
             lease=duration_pb2.Duration(seconds=60),
@@ -978,8 +983,8 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
+        threads=True,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
-        kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
@@ -1065,10 +1070,6 @@ def environment() -> Environment:
                 EgressRule.to_fqdns("api.githubcopilot.com", "github.com"),
                 # Claude and Codex publish their public CIMD documents at these origins.
                 EgressRule.to_fqdns("claude.ai", "chatgpt.com"),
-                # `github_public_repository` policies confirm a repository is public with an
-                # unauthenticated Go GitHub REST lookup (agentplane/action_service/internal/admission/policies/visibility.go); no credential
-                # rides this path.
-                EgressRule.to_fqdns("api.github.com"),
                 kubectl_passthrough_mcp.SERVICE.egress(),
                 # Linking probes the Kubernetes MCP server's public URL for its OAuth metadata.
                 cilium.egress_via_gateway("kubectl-passthrough-mcp.allegedly.works"),
@@ -1095,6 +1096,11 @@ def environment() -> Environment:
                 direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
                 action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+            ),
+            threads=ServiceActionGroupProps(
+                direct_tools=frozenset(_CALLER_ACTIONS["threads"]),
+                action_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], frozenset({_CALLER_IDENTITY_PROFILE})),
+                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], _CALLER_IDENTITY_PROFILE),
             ),
             history=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["history"]),
@@ -1135,13 +1141,6 @@ _ASSIGNABLE_ROLE_SETS = {
     **agent_access_profiles.policy_set_grants(),
     TOOL_CONFIG_GRANT: (tool_config_grant(STAGING_NAMESPACE),),
 }
-
-# Both the controller's own bind permissions and its delegation in other namespaces
-# cover the preset role sets and the standing Claude account's additional static roles.
-ASSIGNABLE_GRANTS: tuple[KubernetesGrant, ...] = (
-    *(grant for grants in _ASSIGNABLE_ROLE_SETS.values() for grant in grants),
-    *agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
-)
 
 
 def _allow_http_body_job_mimir_queries(chart: Chart, env: Environment) -> None:
@@ -1195,7 +1194,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             wal_archive=False,
             profile=cluster.OVH_PIRAEUS_SSD,
             size="256Gi",
-            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),
+            # The memory request covers shared_buffers on top of the 1.5 GiB the Pods needed
+            # before. At the 128 MiB default, 14-35% of the sampler's block reads missed the
+            # buffer pool (Dec 2026); its busiest table heaps, content and context, are ~1.1 GB.
+            resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536 + 1024),
+            shared_buffers_mib=1024,
             primary_update_method=ClusterSpecPrimaryUpdateMethod.SWITCHOVER,
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
@@ -1249,13 +1252,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         key=_BUILDBUDDY_KEY.file_name,
         store=external_creds.STORE_NAME,
     )
-    notification_service = notifications.webhook_service(STAGING_NAMESPACE)
+    observer_webhook = github_observer.webhook_service(STAGING_NAMESPACE)
     https_route(
         chart,
         "notifications-github-webhook-route",
         metadata=ApiObjectMetadata(name="notifications-github-webhook", namespace=STAGING_NAMESPACE),
         hostnames=[_NOTIFICATIONS_HOSTNAME],
-        backend=notification_service,
+        backend=observer_webhook,
         paths=["/v1/webhooks/github"],
     )
     # Add to the workload-only policy.
@@ -1263,8 +1266,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "notifications-github-webhook-policy",
         metadata=ApiObjectMetadata(name="notifications-github-webhook", namespace=STAGING_NAMESPACE),
-        endpoint_selector=notification_service.pods.selector,
-        ingress=[IngressRule.from_gateway(notification_service.pod_port)],
+        endpoint_selector=observer_webhook.pods.selector,
+        ingress=[IngressRule.from_gateway(observer_webhook.pod_port)],
     )
     command_sandbox.CommandSandbox(
         chart,
@@ -1274,18 +1277,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         image_pull_secret_names=SANDBOX_PULL_SECRETS,
     ).add_platform_resources()
     # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
-    role_sets: dict[str, KubernetesRoleSet] = {}
-    for name, grants in sorted(_ASSIGNABLE_ROLE_SETS.items()):
-        role_sets[name] = KubernetesRoleSet(
-            chart,
-            f"kubernetes-role-set-{name}",
-            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=KubernetesRoleSetSpec(
-                for_provider=KubernetesRoleSetSpecForProvider(
-                    rules=agent_access_profiles.role_set_rules_for_grants(grants)
-                )
-            ),
-        )
+    for name in sorted(_ASSIGNABLE_ROLE_SETS):
         if name in ASSIGNABLE_EGRESS_RULES:
             PolicySet(
                 chart,
@@ -1293,18 +1285,25 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
                 spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
             )
-    role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
+    profiles = {
+        **_ASSIGNABLE_ROLE_SETS,
+        agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET: agent_access_profiles.CLAUDE_AI_STATIC_GRANTS,
+    }
+    account_sets = {
+        "shared-diagnostics": (agent_access_profiles.SHARED_DIAGNOSTICS_POLICY,),
+        **agent_access_profiles.PRESET_ROLE_SETS,
+        CLAUDE_AI.identity: (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET),
+    }
+    agent_access_profiles.bind_accounts(
         chart,
-        "kubernetes-role-set-claude-ai-static",
-        metadata=ApiObjectMetadata(name=agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET, namespace=env.namespace),
-        spec=KubernetesRoleSetSpec(
-            for_provider=KubernetesRoleSetSpecForProvider(
-                rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
-            )
-        ),
+        kubernetes_accounts_namespace(env.namespace),
+        {
+            account: [grant for profile in selected for grant in profiles[profile]]
+            for account, selected in account_sets.items()
+        },
     )
-    _add_launch_accounts(chart, env, role_sets=role_sets)
-    _add_standing_identity_access(chart, env, role_sets=role_sets)
+    _add_launch_accounts(chart, env)
+    _add_standing_identity_access(chart, env)
     for group in staging_config.INBOX_GROUPS:
         PolicySet(
             chart,
@@ -1323,7 +1322,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "policy-controller",
         env,
-        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
@@ -1334,6 +1332,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             EGRESS_PROXY_URI: workload_namespaces,
             GATEWAY_SESSIONS_URI: {env.namespace},
             HISTORY_SERVICE_URI: {env.namespace},
+            THREADS_URI: {env.namespace},
             LLM_INGRESS_URI: {env.namespace},
             SANDBOX_CONTROLLER_URI: {env.namespace},
         },
@@ -1342,13 +1341,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     )
     controller.add_platform_resources()
     policy_controller_rbac.PolicyControllerRbac(
-        chart,
-        "policy-controller-rbac",
-        env,
-        account=controller.account,
-        assignable_grants=ASSIGNABLE_GRANTS,
-        accounts_namespace=kubernetes_accounts_namespace(env.namespace),
-        workload_namespaces=workload_namespaces,
+        chart, "policy-controller-rbac", env, account=controller.account, workload_namespaces=workload_namespaces
     )
     reader = ServiceAccount(
         chart,
@@ -1469,7 +1462,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     return chart
 
 
-def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:
+def _add_launch_accounts(chart: Chart, env: Environment) -> None:
     """The accounts a launched Sandbox's Identity acts as at the API server: the shared diagnostics
     account every launch holds, and one per preset that grants Kubernetes roles (operator,
     2026-11-09), so each agent has one kubectl identity."""
@@ -1479,22 +1472,18 @@ def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[s
         account=shared_diagnostics(env.namespace),
         policy_namespace=env.namespace,
         description="Read-only namespace diagnostics every agent may use.",
-        role_sets=[role_sets[agent_access_profiles.SHARED_DIAGNOSTICS_POLICY]],
     )
-    for preset, selected_sets in agent_access_profiles.PRESET_ROLE_SETS.items():
+    for preset in agent_access_profiles.PRESET_ROLE_SETS:
         KubernetesAccount(
             chart,
             f"kubernetes-account-{preset}",
             account=kubernetes_account_ref.account(env.namespace, preset),
             policy_namespace=env.namespace,
             description=f"The '{preset}' preset's Kubernetes identity.",
-            role_sets=[role_sets[role_set] for role_set in selected_sets],
         )
 
 
-def _add_standing_identity_access(
-    chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]
-) -> None:
+def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
     """The standing Action callers' Identities and their exact Kubernetes accounts and grants."""
     for caller, description in (
         (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
@@ -1513,14 +1502,11 @@ def _add_standing_identity_access(
         account=kubernetes_account_ref.account(env.namespace, CLAUDE_AI.identity),
         policy_namespace=env.namespace,
         description=f"The {CLAUDE_AI.identity} agent's own Kubernetes identity.",
-        role_sets=[
-            role_sets[role_set] for role_set in (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-        ],
     )
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return runner_gateway_workload.serving_chart(app, env=env)
+    return control_plane_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:

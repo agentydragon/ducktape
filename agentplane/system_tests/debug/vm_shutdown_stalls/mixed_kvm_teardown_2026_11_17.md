@@ -163,7 +163,7 @@ entry remains the missing discriminator, not another unsupported EOI workaround.
 After the 300-second readiness failure, Sandbox cleanup waited another 300
 seconds. The final snapshot still had the launcher Running and the deleting
 Sandbox in `Quiescing`. This follows the controller's
-[conservative sealing contract](../../../environments/README.md): failure to
+[conservative sealing contract](../../../controlplane/environments/README.md): failure to
 contact Runtime does not prove there is no session state to preserve.
 
 Fixture teardown then rejected the surviving Sandbox in `_baseline_clean` and

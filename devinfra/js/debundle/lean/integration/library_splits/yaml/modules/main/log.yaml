@@ -1,7 +1,0 @@
-# Only warn survives tree shaking in the browser entry.
-source_matches:
-  - match: |
-      function warn(logLevel, warning) {
-        (logLevel === "debug" || logLevel === "warn") && console.warn(warning);
-      }
-    bindings: [warn]

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"slices"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"k8s.io/apimachinery/pkg/types"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 )
 
 const (
@@ -19,10 +19,10 @@ const (
 )
 
 // Rule is a `session_inbox_access` rule that allows `send_message` to its targets.
-type Rule struct{ Targets policyapi.SandboxTargets }
+type Rule struct{ Targets *resourcepb.SandboxTargets }
 
 // ParseRule reads a rule, refusing one this service cannot enforce as written.
-func ParseRule(rule policyapi.Rule) (Rule, error) {
+func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 	if len(rule.Operations) == 0 {
 		return Rule{}, errors.New("operations is required")
 	}
@@ -34,13 +34,18 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	if rule.Targets == nil || (len(rule.Targets.Sandboxes) == 0 && len(rule.Targets.InboxTags) == 0 && !rule.Targets.AllSandboxes) {
 		return Rule{}, errors.New("targets must name a Sandbox or an inbox tag, or set allSandboxes")
 	}
-	return Rule{Targets: *rule.Targets}, nil
+	for _, target := range rule.Targets.Sandboxes {
+		if !resolution.SandboxTargetPinned(target) {
+			return Rule{}, errors.New("Sandbox target requires a UID")
+		}
+	}
+	return Rule{Targets: rule.Targets}, nil
 }
 
 // Recipient is what a rule's targets match: the exact Sandbox and the inbox tags it holds now.
 type Recipient struct {
 	Name      string
-	UID       types.UID
+	UID       string
 	InboxTags []string
 }
 
@@ -51,7 +56,7 @@ func (r Rule) covers(recipient Recipient) bool {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if target.Name == recipient.Name && (target.UID == "" || target.UID == recipient.UID) {
+		if resolution.SandboxTargetMatches(target, recipient.Name, recipient.UID) {
 			return true
 		}
 	}

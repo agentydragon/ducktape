@@ -20,13 +20,11 @@ _WORKLOADS = (
     ("app", "app", 128, 160),
     ("central-sampler", "central-sampler", None, None),
     ("egress", "proxy", None, None),
-    ("electric", "electric", 448, None),
-    ("environments", "environments", 64, 112),
     ("frontend", "frontend", None, None),
     ("history-service", "history-service", 128, 256),
     ("llm-ingress", "ingress", 128, 160),
     ("mcp-edge", "mcp-edge", 128, 160),
-    ("notifications", "notifications", 128, 160),
+    ("github-observer", "github-observer", 128, 160),
     ("policy-controller", "policy-controller", 64, 112),
     ("sessions", "sessions", 256, 320),
 )
@@ -41,8 +39,6 @@ def chart(app: App) -> Chart:
             namespace=STAGING_NAMESPACE,
             container_name=container,
             update_mode="Recreate",
-            # Staging accepts a sync interruption while its sole Electric Pod is replaced.
-            min_replicas=1 if deployment == "electric" else None,
             min_memory_mib=memory_floor,
             max_memory_mib=memory_ceiling,
         )

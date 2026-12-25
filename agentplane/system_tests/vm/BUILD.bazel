@@ -2,7 +2,7 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # Compiled by :tcg_vmi_shutdown_tests for the manual and fast targets.
 # gazelle:exclude test_tcg_vmi_shutdown.py
-# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
 # gazelle:resolve py cert_manager_crds //cluster/cdk8s/providers/cert_manager:certificate
 # gazelle:resolve py cert_manager_clusterissuer_crds //cluster/cdk8s/providers/cert_manager:clusterissuer
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
@@ -245,11 +245,11 @@ py_test(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
+        "//agentplane/testing:retry",
         "@pypi//aiohttp",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//tenacity",
     ],
 )
 
@@ -268,6 +268,7 @@ py_library(
     deps = [
         ":env_flags",
         "//agentplane/system_tests/driver:tracing",
+        "//agentplane/system_tests/k3s:operator_releases",
         "//agentplane/system_tests/k3s:release_manifests",
         "@pypi//pyyaml",
     ],
@@ -357,7 +358,7 @@ py_library(
     srcs = ["boot_rcu.py"],
     deps = [
         ":host_qemu",
-        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "@pypi//protobuf",
     ],
 )
@@ -377,7 +378,7 @@ py_test(
         ":boot_rcu",
         ":guest_busybox",
         "//:conftest",
-        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
         "@pypi//protobuf",

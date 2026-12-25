@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function baseIsNaN(value) { return value !== value; }
-    bindings: [baseIsNaN]

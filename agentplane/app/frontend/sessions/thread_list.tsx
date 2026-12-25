@@ -4,13 +4,16 @@
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
-import { type JSX, useState } from "react";
-import { Link, useMatch, useNavigate } from "react-router";
+import { useMutation } from "@tanstack/react-query";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
+import { type JSX, useId, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
-import { displayableError } from "../transport/client";
+import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
+import { useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
@@ -26,6 +29,7 @@ import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
 import {
   archiveBlockReason,
+  threadArchiveChange,
   sessionMaterializationLabel,
   sessionActivityFresh,
   threadDisplayStatus,
@@ -44,8 +48,11 @@ function GroupStateIcon({
   if (historical) {
     return (
       <Tooltip label="Retained history; no live Session" withArrow>
-        <span className="agentplane-thread-list-state-icon" data-status="historical">
-          <IconHistory size={15} />
+        <span
+          className="agentplane-thread-list-state-icon agentplane-mark agentplane-mark-small"
+          data-status="historical"
+        >
+          <IconHistory />
         </span>
       </Tooltip>
     );
@@ -75,7 +82,7 @@ function ThreadRow({
   detailed,
   notices,
   onOpen,
-  onToggleArchived,
+  setArchived,
 }: {
   thread: ThreadView;
   sandbox: EnvironmentDescriptor | null;
@@ -84,9 +91,12 @@ function ThreadRow({
   detailed: boolean;
   notices: ThreadNotices;
   onOpen: (thread: ThreadView) => void;
-  onToggleArchived: (thread: ThreadView) => void;
+  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const threadId = thread.metadata.threadId;
+  const change = threadArchiveChange(threadId);
+  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(thread, archived) });
+  const archiving = useMutationProgress(change.mutationKey);
   const label = thread.metadata.name ?? threadId;
   const archived = thread.metadata.archived;
   const summary = thread.summary;
@@ -143,23 +153,25 @@ function ThreadRow({
             <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
           </span>
         )}
+        <ChangeFailure error={archiving.error} span size="xs" className="agentplane-thread-list-row-failure" />
       </span>
       <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
         <ActionIcon
           className="agentplane-thread-list-row-action"
           size="xs"
           variant="subtle"
-          disabled={!archived && archiveBlock !== null}
+          loading={archiving.pending}
+          disabled={!archiving.pending && !archived && archiveBlock !== null}
           aria-label={
             archived ? `Unarchive ${label}` : archiveBlock ? `${archiveBlock} · ${label}` : `Archive ${label}`
           }
           title={!archived ? (archiveBlock ?? undefined) : undefined}
           onClick={(event) => {
             event.stopPropagation();
-            onToggleArchived(thread);
+            archive.mutate(!archived);
           }}
         >
-          {archived ? <IconArchiveOff size={11} /> : <IconArchive size={11} />}
+          {archived ? <IconArchiveOff /> : <IconArchive />}
         </ActionIcon>
       </Tooltip>
     </div>
@@ -176,7 +188,7 @@ function ThreadGroupSection({
   notices,
   onNavigate,
   onOpen,
-  onToggleArchived,
+  setArchived,
 }: {
   inventoryFresh: boolean;
   group: ThreadGroup;
@@ -187,7 +199,7 @@ function ThreadGroupSection({
   notices: ThreadNotices;
   onNavigate: () => void;
   onOpen: (thread: ThreadView) => void;
-  onToggleArchived: (thread: ThreadView) => void;
+  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const deleted = inventoryFresh && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
@@ -230,7 +242,7 @@ function ThreadGroupSection({
             onClick={onNavigate}
           >
             <span className="agentplane-thread-identity-content">
-              <IconFingerprint size={16} />
+              <IconFingerprint />
               {group.sandbox.identityName !== group.sandboxName && <span>{group.sandbox.identityName}</span>}
             </span>
           </Link>
@@ -246,14 +258,14 @@ function ThreadGroupSection({
           detailed={detailed}
           notices={notices}
           onOpen={onOpen}
-          onToggleArchived={onToggleArchived}
+          setArchived={setArchived}
         />
       ))}
     </div>
   );
 }
 
-/** The shell's one thread listing, with its search box, paging and archived switch; every
+/** The shell's one thread listing, with search, paging and an archive filter; every
  * `ThreadList` shows and edits the same listing. */
 export function ThreadList({
   detailed,
@@ -265,17 +277,23 @@ export function ThreadList({
   onNavigate: () => void;
 }): JSX.Element {
   const navigate = useNavigate();
+  const location = useLocation();
+  const opening = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => opening.current?.abort(), [location]);
   const threadRoute = useMatch("/threads/:threadId");
+  const authoredRoute = useMatch("/t/:id");
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredThreadsLive();
   const sandboxesLive = useRequiredSandboxesLive();
   const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useThreadListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
-  const [error, setError] = useState<string | null>(null);
+  const filtersId = useId();
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   const threads = data?.threads ?? [];
-  const current = threadRoute?.params.threadId ?? null;
+  const current =
+    threadRoute?.params.threadId ?? (authoredRoute ? new URLSearchParams(location.search).get("session") : null);
   const groups = groupThreads(
     threads,
     Object.fromEntries((sandboxesLive.snapshot ?? []).map((sandbox) => [sandbox.name, sandbox])),
@@ -283,87 +301,124 @@ export function ThreadList({
     current
   );
   const archived = data?.archived_count ?? 0;
+  const hasArchiveFilter = archived > 0 || listing.includeArchived;
   const notices = useThreadNotices(
     threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
   );
 
-  async function toggleArchived(thread: ThreadView): Promise<void> {
-    setError(null);
-    try {
-      const updated = await archiveThread(thread.metadata.threadId, !thread.metadata.archived, thread.historical);
-      if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
-    } catch (reason: unknown) {
-      setError(displayableError(reason));
-    }
+  // No refresh after an archive: the live stream carries the Thread's new state back, and a historical Thread's
+  // comes in the answer.
+  async function setArchived(thread: ThreadView, archived: boolean): Promise<void> {
+    const updated = await archiveThread(thread.metadata.threadId, archived, thread.historical);
+    if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
-  function openThread(thread: ThreadView): void {
+  async function openThread(thread: ThreadView): Promise<void> {
     onNavigate();
-    void navigate(`/threads/${encodeURIComponent(thread.metadata.threadId)}`);
+    opening.current?.abort();
+    opening.current = new AbortController();
+    const { signal } = opening.current;
+    const session = thread.metadata.threadId;
+    let id = sessionStorage.getItem(pendingThread(session));
+    if (!id && !thread.historical) {
+      try {
+        const item = currentAttachment(
+          await attachments(session, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
+        );
+        if (item) id = attachedID(item) ?? null;
+      } catch {
+        // The transcript remains available when Dispatcher can't list subscriptions.
+      }
+    }
+    if (!signal.aborted) void navigate(id ? threadPath(id, session) : `/threads/${encodeURIComponent(session)}`);
   }
+
+  const archiveFilter = (
+    <div className="agentplane-thread-list-archived-toggle">
+      <Text size="xs">Show archived ({archived})</Text>
+      <Switch
+        size="xs"
+        checked={listing.includeArchived}
+        onChange={(event) =>
+          setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
+        }
+        aria-label="Show archived threads"
+      />
+    </div>
+  );
 
   return (
     <div className="agentplane-thread-list">
-      <TextInput
-        size="xs"
-        placeholder="Search threads"
-        aria-label="Search threads"
-        leftSection={<IconSearch size={12} />}
-        value={searchInput}
-        onChange={(event) => setSearchInput(event.currentTarget.value)}
-      />
-      {error && (
-        <Text c="red" size="xs" px={4}>
-          {error}
-        </Text>
-      )}
-      {data === null && !error && (
-        <Text c="dimmed" size="xs" px={4}>
-          Loading threads…
-        </Text>
-      )}
-      {data !== null && groups.length === 0 && (
-        <Text c="dimmed" size="xs" px={4}>
-          {listing.search === null ? "No threads yet." : "No matching threads."}
-        </Text>
-      )}
-      {groups.map((group) => (
-        <ThreadGroupSection
-          inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
-          key={group.identity}
-          group={group}
-          fresh={fresh}
-          current={current}
-          currentSandbox={group.sandbox !== null && sandboxRoute?.params.name === group.sandboxName}
-          detailed={detailed}
-          notices={notices}
-          onNavigate={onNavigate}
-          onOpen={openThread}
-          onToggleArchived={(thread) => void toggleArchived(thread)}
-        />
-      ))}
-      {data?.more && (
-        <Button
-          variant="subtle"
-          size="compact-xs"
-          onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
-        >
-          Show more threads
-        </Button>
-      )}
-      {(archived > 0 || listing.includeArchived) && (
-        <div className="agentplane-thread-list-archived-toggle">
-          <Text size="xs">Show archived ({archived})</Text>
-          <Switch
+      <div className="agentplane-thread-list-filters">
+        <div className="agentplane-thread-list-search-row">
+          <TextInput
+            className="agentplane-thread-list-search"
             size="xs"
-            checked={listing.includeArchived}
-            onChange={(event) =>
-              setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
-            }
-            aria-label="Show archived threads"
+            placeholder="Search threads"
+            aria-label="Search threads"
+            leftSection={<IconSearch />}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.currentTarget.value)}
           />
+          {!detailed && hasArchiveFilter && (
+            <ActionIcon
+              size="input-xs"
+              variant="subtle"
+              color="gray"
+              aria-label="Thread filters"
+              aria-expanded={filtersExpanded}
+              aria-controls={filtersId}
+              onClick={() => setFiltersExpanded((expanded) => !expanded)}
+            >
+              <IconChevronDown style={{ rotate: filtersExpanded ? "180deg" : undefined }} />
+            </ActionIcon>
+          )}
         </div>
-      )}
+        {hasArchiveFilter &&
+          (detailed ? (
+            archiveFilter
+          ) : (
+            <section id={filtersId} aria-label="Thread filters" hidden={!filtersExpanded}>
+              {filtersExpanded && archiveFilter}
+            </section>
+          ))}
+      </div>
+      <div className="agentplane-thread-list-results">
+        {data === null && (
+          <Text c="dimmed" size="xs" px={4}>
+            Loading threads…
+          </Text>
+        )}
+        {data !== null && groups.length === 0 && (
+          <Text c="dimmed" size="xs" px={4}>
+            {listing.search === null ? "No threads yet." : "No matching threads."}
+          </Text>
+        )}
+        {groups.map((group) => (
+          <ThreadGroupSection
+            inventoryFresh={sandboxInventoryFresh(sandboxesLive)}
+            key={group.identity}
+            group={group}
+            fresh={fresh}
+            current={current}
+            currentSandbox={group.sandbox !== null && sandboxRoute?.params.name === group.sandboxName}
+            detailed={detailed}
+            notices={notices}
+            onNavigate={onNavigate}
+            onOpen={(thread) => void openThread(thread)}
+            setArchived={setArchived}
+          />
+        ))}
+        {data?.more && (
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
+          >
+            Show more threads
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

@@ -38,6 +38,26 @@ class ExecutorCompanion:
             response = connection.getresponse()
             assert response.status == 200, f"companion health returned {response.status}: {response.read()!r}"
 
+    def kill_native_backend(self) -> None:
+        """SIGKILL the native execution backend the companion started, leaving the companion to replace it."""
+        result = self.container.get_wrapped_container().exec_run(["/bin/sh", "-c", _KILL_NATIVE_BACKEND])
+        if result.exit_code:
+            raise RuntimeError(f"could not kill native execution service: {result.output!r}")
+
+
+_KILL_NATIVE_BACKEND = """
+for process in /proc/[0-9]*; do
+  args=$(tr '\\000' ' ' < "$process/cmdline" 2>/dev/null) || continue
+  case "$args" in
+    "/execution-service serve --listen "*)
+      kill -KILL "${process##*/}"
+      exit 0
+      ;;
+  esac
+done
+exit 1
+"""
+
 
 @dataclass(frozen=True)
 class ExecutorCompanionStatus:
@@ -92,9 +112,12 @@ def executor_companion(
     else:
         listen, health_port = _reserve_ports()
         health_listen = f"127.0.0.1:{health_port}"
+    # The task cap counts the threads of both Go services and of a running Go command, and each exited command
+    # the native backend keeps unreaped for its process retention (30 s by default). A test can run dozens of
+    # commands inside that window.
     container = (
         LoggedContainer(debian_image, test_name="runner-executor-companion")
-        .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=64, user=f"{os.getuid()}:{os.getgid()}")
+        .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=512, user=f"{os.getuid()}:{os.getgid()}")
         .with_volume_mapping(str(tmp_path), str(tmp_path), mode="rw")
         .with_volume_mapping(str(execution_binary), "/execution-service", mode="ro")
         .with_volume_mapping(str(codex_binary.parent.parent), "/opt/codex", mode="ro")

@@ -50,7 +50,7 @@ def test_remote_workloads_share_connections_but_not_legacy_storage(
     shared_image = find_resource(direct_workloads, "ImageRepository", remote.SHARED_PROVIDERS_IMAGE)["spec"]["image"]
     assert {
         find_resource(direct_workloads, "Deployment", instance)["spec"]["template"]["spec"]["containers"][0]["image"]
-        for instance in ("openai", "anthropic", "thrive")
+        for instance in ("openai", "openai-alt", "anthropic", "thrive")
     } == {f"{shared_image}:unset"}
     assert (
         sum(

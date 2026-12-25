@@ -32,9 +32,10 @@ The service is parked; see <README.md> for the implemented contract and
 - Decide `wayback-archive-db` backup/failover policy before moving from a single
   CNPG instance to the OVH-HA profile; verify metadata survives pod restarts
   and database failover.
-- Rename remaining stateful `archive` names in a migration-safe follow-up: GHCR
-  image / Flux image policy, CNPG database and generated secret, SeaweedFS bucket
-  and S3 identity. Consider renaming internal Rust `Archive*` names separately.
+- Rename remaining stateful `archive` names in a migration-safe follow-up
+  covering the CNPG database and generated secret, SeaweedFS bucket and S3
+  identity. Consider renaming internal Rust `Archive*` names separately.
+  [Image publication](README.md#publish-the-image-for-revival) is manual.
 - Add orphan-blob garbage collection.
 - Decide refresh/TTL policy for Availability/CDX metadata and stable negatives.
 - Add HEAD or Range support only if a direct client needs it.

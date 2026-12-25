@@ -7,7 +7,7 @@ go_library(
     srcs = ["console.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes",
     deps = [
-        "//agentplane/environments/reference",
+        "//agentplane/controlplane/environments/reference",
         "//agentplane/proto:identity_go_proto",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -22,6 +22,7 @@ go_test(
     embed = [":sandboxes"],
     deps = [
         "//agentplane/proto:identity_go_proto",
+        "//agentplane/testing/channeltest",
         "@io_k8s_client_go//rest",
         "@io_kubevirt_client_go//kubevirt/typed/core/v1:core",
     ],

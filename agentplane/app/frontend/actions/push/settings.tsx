@@ -1,41 +1,35 @@
-import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
-import {
-  CreatePushSubscriptionRequestSchema,
-  GetPushConfigResponseSchema,
-  ListPushSubscriptionsResponseSchema,
-  WatchPushSubscriptionsResponseSchema,
-  type PushSubscription,
-  type PushSubscriptionChunk,
-} from "../../../../action_service/api/web_push/web_push_service_pb";
+import { WebPushService, type PushSubscription } from "../../../../action_service/api/web_push/web_push_service_pb";
 import { Button, Code, Group, Paper, Stack, Switch, Text } from "@mantine/core";
 import { type JSX, useCallback, useEffect, useState } from "react";
-import { displayableError, fetchJson, HttpError } from "../../transport/client";
+import { ConnectError } from "@connectrpc/connect";
+import { useMutation } from "@tanstack/react-query";
+import { displayableError } from "../../transport/client";
 import {
   useWatchCollection,
   type CollectionConfig,
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../../transport/watch_collection";
-import { followWatch } from "../../transport/watch_stream";
+import { binaryClient, followConnect } from "../../transport/connect";
+import { itemMutation, useMutationProgress } from "../../transport/query";
+import { ChangeFailure } from "../../ui/change_failure";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
-const PUSH_PATH = "/upstream/actions/v1/operator/push";
+const pushService = binaryClient(WebPushService, "/upstream/actions");
 
 function keyBytes(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-/** `fetchJson`, with a refused answer naming the request it answers: the page shows several. */
-async function pushJson(path: string, init?: RequestInit): Promise<JsonValue> {
+/** Name the request in the error because this page loads config and subscriptions together. */
+async function pushCall<T>(operation: string, call: () => Promise<T>): Promise<T> {
   try {
-    return await fetchJson(path, init);
+    return await call();
   } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    throw new Error(`${init?.method ?? "GET"} ${new URL(path, window.location.href).pathname}: ${error.message}`, {
-      cause: error,
-    });
+    if (error instanceof ConnectError) throw new Error(`${operation}: ${error.message}`, { cause: error });
+    throw error;
   }
 }
 
@@ -45,25 +39,43 @@ const DEVICES: CollectionConfig<PushSubscription, string> = {
   removal: { key: (endpoint) => endpoint },
 };
 
-function followDevices(
-  handlers: CollectionWatchHandlers<CollectionFrame<PushSubscription, PushSubscriptionChunk, string>>
-): () => void {
-  return followWatch(`${PUSH_PATH}/subscriptions:watch`, {
+function followDevices(handlers: CollectionWatchHandlers<CollectionFrame<PushSubscription, string>>): () => void {
+  return followConnect((options) => pushService.watchPushSubscriptions({}, options), {
     ...handlers,
-    onFrame: (result) => {
-      const { frame } = fromJson(WatchPushSubscriptionsResponseSchema, result);
+    onFrame: ({ frame }) => {
       handlers.onFrame(frame.case === "removedEndpoint" ? { case: "removed", value: frame.value } : frame);
     },
   });
 }
 
-const deviceChunk = (chunk: PushSubscriptionChunk): PushSubscription[] => chunk.pushSubscriptions;
+/** A change's failure, beside the control that started it. */
+/** Forget for one registered browser, holding and reporting only that browser's change. */
+function ForgetButton({
+  endpoint,
+  forget,
+}: {
+  endpoint: string;
+  forget: (endpoint: string) => Promise<void>;
+}): JSX.Element {
+  const change = itemMutation("push-subscription", endpoint, "forget");
+  const { mutate } = useMutation({ ...change, mutationFn: () => forget(endpoint) });
+  const { pending, error } = useMutationProgress(change.mutationKey);
+  return (
+    <Stack gap={4} align="flex-end">
+      <Button color="red" variant="light" onClick={() => mutate()} loading={pending}>
+        Forget
+      </Button>
+      <ChangeFailure error={error} />
+    </Stack>
+  );
+}
+
+const THIS_BROWSER = "this-browser";
 
 export function PushSettings(): JSX.Element {
-  const { items: devices, connection, reset: setDevices } = useWatchCollection(DEVICES, followDevices, deviceChunk);
+  const { items: devices, connection, reset: setDevices } = useWatchCollection(DEVICES, followDevices);
   const [key, setKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [current, setCurrent] = useState<string | null>(null);
 
@@ -72,25 +84,20 @@ export function PushSettings(): JSX.Element {
     void notificationPreviewsEnabled().then(setShowPreviews);
   }, []);
 
-  async function updatePreviews(enabled: boolean): Promise<void> {
-    setBusy(true);
-    try {
-      await setNotificationPreviewsEnabled(enabled);
-      setShowPreviews(enabled);
-      setError(null);
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const previewsChange = itemMutation("notification-previews", THIS_BROWSER, "set");
+  const updatePreviews = useMutation({
+    ...previewsChange,
+    mutationFn: (enabled: boolean) => setNotificationPreviewsEnabled(enabled),
+    onSuccess: (_, enabled) => setShowPreviews(enabled),
+  });
+  const previews = useMutationProgress(previewsChange.mutationKey);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       const [config, registered] = await Promise.all([
-        pushJson(`${PUSH_PATH}/config`).then((value) => fromJson(GetPushConfigResponseSchema, value)),
-        pushJson(`${PUSH_PATH}/subscriptions`).then((value) => fromJson(ListPushSubscriptionsResponseSchema, value)),
+        pushCall("Could not load notification configuration", () => pushService.getPushConfig({})),
+        pushCall("Could not load registered browsers", () => pushService.listPushSubscriptions({})),
       ]);
       setKey(config.applicationServerKey ?? null);
       setDevices(registered.pushSubscriptions);
@@ -98,85 +105,68 @@ export function PushSettings(): JSX.Element {
         const registration = await navigator.serviceWorker.getRegistration("/sw.js");
         setCurrent((await registration?.pushManager.getSubscription())?.endpoint ?? null);
       }
-      setError(null);
+      setLoadError(null);
     } catch (failure) {
-      setError(displayableError(failure));
+      setLoadError(displayableError(failure));
     } finally {
       setLoading(false);
     }
   }, [setDevices]);
   useEffect(() => void refresh(), [refresh]);
 
-  async function enable(): Promise<void> {
-    setBusy(true);
-    try {
-      if (!key || !("serviceWorker" in navigator) || !("PushManager" in window))
-        throw new Error("Web Push is not configured or supported by this browser.");
-      if ((await Notification.requestPermission()) !== "granted")
-        throw new Error("Notification permission was not granted.");
-      await navigator.serviceWorker.register("/sw.js");
-      const registration = await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        const oldKey = subscription.options.applicationServerKey;
-        const expected = keyBytes(key);
-        if (
-          !oldKey ||
-          oldKey.byteLength !== expected.length ||
-          !new Uint8Array(oldKey).every((byte, i) => byte === expected[i])
-        ) {
-          await subscription.unsubscribe();
-          subscription = null;
-        }
+  async function register(): Promise<void> {
+    if (!key || !("serviceWorker" in navigator) || !("PushManager" in window))
+      throw new Error("Web Push is not configured or supported by this browser.");
+    if ((await Notification.requestPermission()) !== "granted")
+      throw new Error("Notification permission was not granted.");
+    await navigator.serviceWorker.register("/sw.js");
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (subscription) {
+      const oldKey = subscription.options.applicationServerKey;
+      const expected = keyBytes(key);
+      if (
+        !oldKey ||
+        oldKey.byteLength !== expected.length ||
+        !new Uint8Array(oldKey).every((byte, i) => byte === expected[i])
+      ) {
+        await subscription.unsubscribe();
+        subscription = null;
       }
-      subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      const body = subscription.toJSON();
-      if (!body.endpoint || !body.keys?.p256dh || !body.keys.auth)
-        throw new Error("Browser returned an incomplete push subscription.");
-      await pushJson(`${PUSH_PATH}/subscriptions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          toJson(
-            CreatePushSubscriptionRequestSchema,
-            create(CreatePushSubscriptionRequestSchema, {
-              endpoint: body.endpoint,
-              p256dh: body.keys.p256dh,
-              auth: body.keys.auth,
-            })
-          )
-        ),
-      });
-      await refresh();
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setBusy(false);
     }
+    subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const body = subscription.toJSON();
+    if (!body.endpoint || !body.keys?.p256dh || !body.keys.auth)
+      throw new Error("Browser returned an incomplete push subscription.");
+    await pushCall("Could not register this browser", () =>
+      pushService.createPushSubscription({
+        endpoint: body.endpoint!,
+        p256dh: body.keys!.p256dh!,
+        auth: body.keys!.auth!,
+      })
+    );
+    await refresh();
   }
 
   async function forget(endpoint: string): Promise<void> {
-    setBusy(true);
-    try {
-      await pushJson(`${PUSH_PATH}/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, { method: "DELETE" });
-      if (endpoint === current) {
-        const registration = await navigator.serviceWorker.getRegistration("/sw.js");
-        await (await registration?.pushManager.getSubscription())?.unsubscribe();
-        setCurrent(null);
-      }
-      await refresh();
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setBusy(false);
+    await pushCall("Could not forget this browser", () => pushService.deletePushSubscription({ endpoint }));
+    if (endpoint === current) {
+      const registration = await navigator.serviceWorker.getRegistration("/sw.js");
+      await (await registration?.pushManager.getSubscription())?.unsubscribe();
+      setCurrent(null);
     }
+    await refresh();
   }
+
+  const registerChange = itemMutation("push-subscription", THIS_BROWSER, "register");
+  const registerBrowser = useMutation({ ...registerChange, mutationFn: register });
+  const registering = useMutationProgress(registerChange.mutationKey);
 
   const thisBrowserRegistered = current !== null && devices?.some((device) => device.endpoint === current) === true;
 
   const unavailable = loading
     ? "Loading notification settings…"
-    : error && !key
+    : loadError && !key
       ? "Could not load notification settings. Retry to check whether registration is available."
       : !key
         ? "Browser notifications are not configured on this server (no Web Push application server key)."
@@ -193,21 +183,27 @@ export function PushSettings(): JSX.Element {
       <Text c="dimmed">
         Register this browser for Action approval notifications and manage the operator&apos;s registered browsers.
       </Text>
-      {error && <Text c="red">{error}</Text>}
+      {loadError && <Text c="red">{loadError}</Text>}
       {unavailable && <Text role="status">{unavailable}</Text>}
       {!thisBrowserRegistered && unavailable === null && (
-        <Button onClick={() => void enable()} loading={busy} style={{ alignSelf: "flex-start" }}>
-          Register this browser
-        </Button>
+        <Stack gap={4} align="flex-start">
+          <Button onClick={() => registerBrowser.mutate()} loading={registering.pending}>
+            Register this browser
+          </Button>
+          <ChangeFailure error={registering.error} />
+        </Stack>
       )}
       {thisBrowserRegistered && "caches" in window && (
-        <Switch
-          label="Show Gmail subjects and Tana node names in this browser’s notifications"
-          description="These details may be visible on the lock screen."
-          checked={showPreviews ?? false}
-          disabled={busy || showPreviews === null}
-          onChange={(event) => void updatePreviews(event.currentTarget.checked)}
-        />
+        <Stack gap={4}>
+          <Switch
+            label="Show Gmail subjects and Tana node names in this browser’s notifications"
+            description="These details may be visible on the lock screen."
+            checked={showPreviews ?? false}
+            disabled={previews.pending || showPreviews === null}
+            onChange={(event) => updatePreviews.mutate(event.currentTarget.checked)}
+          />
+          <ChangeFailure error={previews.error} />
+        </Stack>
       )}
       {connection.phase === "reconnecting" && (
         <Text role="status" c="dimmed" size="sm">
@@ -224,9 +220,7 @@ export function PushSettings(): JSX.Element {
               </Text>
               <Code style={{ maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis" }}>{device.endpoint}</Code>
             </Stack>
-            <Button color="red" variant="light" onClick={() => void forget(device.endpoint)} loading={busy}>
-              Forget
-            </Button>
+            <ForgetButton endpoint={device.endpoint} forget={forget} />
           </Group>
         </Paper>
       ))}

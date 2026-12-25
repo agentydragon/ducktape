@@ -16,8 +16,9 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
-from agentplane.policy_controller import config_pb2
+from agentplane.policy import config_pb2
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane import mounted_settings, policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
@@ -47,13 +48,14 @@ def _reader_scopes(settings: config_pb2.Settings) -> dict[str, set[str]]:
     return {caller: set(scope.namespaces) for caller, scope in settings.workload_reader_scopes.items()}
 
 
-def test_service_account_access_is_read_only(
-    settings: config_pb2.Settings, controller_permissions: set[Permission]
-) -> None:
-    accounts_namespace = settings.kubernetes.accounts_namespace
-    assert accounts_namespace != STAGING_NAMESPACE
-    assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
-    assert not _allowed(controller_permissions, "", "serviceaccounts", "create", "delete", "patch", "update")
+def test_controller_cannot_bind_roles(controller_permissions: set[Permission]) -> None:
+    for resource in ("roles", "clusterroles", "rolebindings", "clusterrolebindings"):
+        assert not _allowed(
+            controller_permissions, "rbac.authorization.k8s.io", resource, "bind", "create", "patch", "update", "delete"
+        )
+    assert not _allowed(
+        controller_permissions, "", "serviceaccounts", "get", "list", "watch", "create", "delete", "patch", "update"
+    )
 
 
 @pytest.mark.parametrize(
@@ -65,7 +67,7 @@ def test_controller_has_no_legacy_intent_access(controller_permissions: set[Perm
 
 
 def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: list[dict[str, Any]]) -> None:
-    kinds = {"PolicySet", "PolicyBinding", "KubernetesRoleSet", "ServiceAccountGrant"}
+    kinds = {"PolicySet", "PolicyBinding"}
     managed_group = "agentplane.m.allegedly.works"
     policies = [obj for obj in staging_manifests if obj["kind"] in kinds]
     assert {obj["kind"] for obj in policies} == kinds
@@ -106,6 +108,7 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
         EGRESS_PROXY_URI: {STAGING_NAMESPACE, "haku-sandbox", "haku-gitlab-ci"},
         GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
+        THREADS_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
         SANDBOX_CONTROLLER_URI: {STAGING_NAMESPACE},
     }
@@ -177,15 +180,15 @@ def test_notifications_has_no_policy_peer_or_direct_reads(staging_manifests: lis
     settings = mounted_settings.notifications(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in settings
     assert "policy_service" not in settings
-    deployment = find_resource(staging_manifests, "Deployment", "notifications")
+    deployment = find_resource(staging_manifests, "Deployment", "github-observer")
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert not any(
         obj["kind"] in {"Role", "RoleBinding"}
-        and obj["metadata"]["name"] == "notifications"
+        and obj["metadata"]["name"] == "github-observer"
         and obj["metadata"]["namespace"] == STAGING_NAMESPACE
         for obj in staging_manifests
     )
-    permissions = Rbac(staging_manifests).identity("ServiceAccount", "notifications", STAGING_NAMESPACE)
+    permissions = Rbac(staging_manifests).identity("ServiceAccount", "github-observer", STAGING_NAMESPACE)
     assert not _allowed(permissions, "", "serviceaccounts", "get")
 
 

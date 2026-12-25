@@ -12,4 +12,7 @@ go_test(
     name = "oneoff_test",
     srcs = ["oneoff_test.go"],
     embed = [":oneoff"],
+    deps = [
+        "//agentplane/testing/channeltest",
+    ],
 )

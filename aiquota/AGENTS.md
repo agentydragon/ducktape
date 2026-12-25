@@ -42,6 +42,10 @@ served by `/v1/quotas` and the desktop daemon. GNOME passes that payload through
 The scenarios feed GNOME renders (`gnome/test_render.py`) and dashboard screenshots in both
 themes (`frontend:screenshots`).
 
+GNOME layout bugs: reproduce in `//aiquota/gnome:test_render` with `GNOME_LAYOUT_DEBUG=1` and read
+the actor tree and overlay it publishes (<../gnome/README.md#layout-debugging>); assert the
+layout relation in a test rather than eyeballing a screenshot.
+
 **The board must survive embedding**: `frontend/board.css` is `aiquota-`-prefixed with the
 palette scoped to `.aiquota-scope` and derived from the host Mantine theme; the host supplies
 `MantineProvider` and Mantine styles. The component neither fetches nor reads a clock (host passes

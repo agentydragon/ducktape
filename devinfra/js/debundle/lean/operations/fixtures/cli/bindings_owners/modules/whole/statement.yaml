@@ -1,3 +1,0 @@
-source_matches:
-  - match: "if (x === undefined) { var x = 10; var y = 20; }"
-    claim_statement: true

@@ -36,18 +36,24 @@ class ContainerPolicy(BaseModel):
         *,
         cpu_floor: str | None = None,
         memory_floor: str | None = None,
+        cpu_ceiling: str | None = None,
         memory_ceiling: str | None = None,
     ) -> Self:
-        """Size both requests with optional reservation floors and a memory request ceiling."""
+        """Size both requests with optional reservation floors and request ceilings."""
         floors = {
             resource: floor for resource, floor in (("cpu", cpu_floor), ("memory", memory_floor)) if floor is not None
+        }
+        ceilings = {
+            resource: ceiling
+            for resource, ceiling in (("cpu", cpu_ceiling), ("memory", memory_ceiling))
+            if ceiling is not None
         }
         return cls(
             container_name=container_name,
             controlled_values=ControlledValues.REQUESTS_ONLY,
             controlled_resources=("cpu", "memory"),
             min_allowed=floors or None,
-            max_allowed={"memory": memory_ceiling} if memory_ceiling is not None else None,
+            max_allowed=ceilings or None,
         )
 
     @classmethod

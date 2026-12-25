@@ -7,7 +7,7 @@ from python.runfiles import Runfiles
 
 from finance.augur.api.config import Config, load_augur_config
 from finance.augur.api.portfolio import BondHoldingConfig, PortfolioAccountConfig, PortfolioConfig
-from finance.augur.fit.synthetic_evidence import synthetic_evidence_dir
+from finance.augur.fit.synthetic_evidence import missing_october_cpi, synthetic_evidence_dir
 from finance.augur.model.series import IssuerId, PrivateEquityEventKindCode, PrivateEquityRegimeCode
 from finance.augur.model.testing import (
     ConstantFrameModel,

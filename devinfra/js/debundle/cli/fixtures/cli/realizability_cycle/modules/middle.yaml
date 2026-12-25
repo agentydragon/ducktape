@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: middle } }
+imports: [{ module: state }, { module: startup }]

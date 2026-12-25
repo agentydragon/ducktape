@@ -19,7 +19,9 @@ application, callback and reflected `gitlab-oidc` Secret.
    its current generation. Each production Gitaly PVC must bind a 50 GiB SSD PV on a separate
    OVH control-plane node. Query Praefect replica generations and checksums after the first push.
 3. The Toolbox backup CronJob runs daily at 05:17 UTC and retains 30 archives in
-   `gitlab-backups`. Verify a completed Job and an archive in that bucket. The separate
+   `gitlab-backups`. Verify a completed Job and an archive in that bucket. The archive skips the
+   container registry: its blobs exist only in the SeaweedFS `gitlab-registry` bucket, and its
+   metadata database is restored with the CNPG cluster. The separate
    `gitlab-db-backups` bucket receives CNPG backups and WAL. Keep GitLab's Rails encryption
    keys recoverable independently of the archive. Recreate the ESO-backed bootstrap Job
    before its OpenTofu admin token expires (90 days).

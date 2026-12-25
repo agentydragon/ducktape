@@ -3,6 +3,7 @@ package historyexport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -199,11 +201,7 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 		if scan == 1 {
 			ticks <- time.Now()
 		}
-		select {
-		case <-outbox.scans:
-		case <-time.After(time.Second):
-			t.Fatalf("pending scan %d did not run", scan+1)
-		}
+		channeltest.ReceiveWithin(t, time.Second, outbox.scans, fmt.Sprintf("pending scan %d", scan+1))
 	}
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
@@ -215,11 +213,11 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 }
 
 type pageRecorder struct {
-	grpc.BidiStreamingClient[ingresspb.PushFrame, ingresspb.Acknowledgement]
-	frames []*ingresspb.PushFrame
+	grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement]
+	frames []*ingresspb.PushRequest
 }
 
-func (r *pageRecorder) Send(frame *ingresspb.PushFrame) error {
+func (r *pageRecorder) Send(frame *ingresspb.PushRequest) error {
 	r.frames = append(r.frames, frame)
 	return nil
 }
@@ -245,13 +243,13 @@ func TestExportPageFraming(t *testing.T) {
 			var received []*eventlogpb.EventEntry
 			for _, frame := range recorder.frames {
 				switch body := frame.GetFrame().(type) {
-				case *ingresspb.PushFrame_Batch:
+				case *ingresspb.PushRequest_Batch:
 					sizes = append(sizes, len(body.Batch.Entries))
 					received = append(received, body.Batch.Entries...)
-				case *ingresspb.PushFrame_Entry:
+				case *ingresspb.PushRequest_Entry:
 					sizes = append(sizes, 1)
 					received = append(received, body.Entry)
-				case *ingresspb.PushFrame_Heartbeat:
+				case *ingresspb.PushRequest_Heartbeat:
 					sizes = append(sizes, 0)
 				default:
 					t.Fatalf("unexpected frame %T", body)

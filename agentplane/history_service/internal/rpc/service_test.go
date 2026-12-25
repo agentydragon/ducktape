@@ -23,7 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -255,7 +255,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	}
 	ctx := callContext(t)
 
-	events, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID.String(), AfterCursor: 1, Limit: 1})
+	events, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: 1}, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,12 +295,19 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !containsSession(found, sessionID) {
-		t.Errorf("Sessions written by %q: %v, want %s among them", testWriter.Name, found, sessionID)
+	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}, Limit: 20}
+	for {
+		found, err := server.client.FindSessions(ctx, search)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if containsSession(found, sessionID) {
+			break
+		}
+		if found.NextAfterSessionId <= search.AfterSessionId {
+			t.Fatalf("Session %s missing from search for %q", sessionID, testWriter.Name)
+		}
+		search.AfterSessionId = found.NextAfterSessionId
 	}
 }
 
@@ -320,7 +327,7 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 		t,
 		time.Second,
 		callDeadline,
-		[]string{peertls.NotificationsURI},
+		[]string{peertls.GitHubObserverURI},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
 		newLiveIdentities(owner, other),
 	)
@@ -338,7 +345,7 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 
 	// A configured direct service reader has the backend-wide scope, including retained
 	// Identity-owned and legacy ServiceAccount-owned Sessions.
-	directReader := connect(t, peertls.NotificationsURI)
+	directReader := connect(t, peertls.GitHubObserverURI)
 	for _, sessionID := range []uuid.UUID{owned, foreign, legacy} {
 		page, err := directReader.ReadSessionEvents(callContext(t), request(sessionID))
 		if err != nil || len(page.GetEntries()) != 1 {

@@ -1,33 +1,46 @@
-import { appActionRendering } from "../actions/rendering/index";
-import { ActionRenderingContext } from "../actions/rendering/dispatch";
+import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Stack, Text, Title } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { IconMenu2 } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router";
 
-import { ActionRequestDetail } from "../actions/detail";
-import { ActionHistory } from "../actions/history";
 import { ActionRequests, ActionRequestsProvider } from "../actions/requests";
 import { ActionsAttentionBar } from "../actions/sidebar";
-import { ConnectionConsent } from "../connections/consent";
 import { Home } from "../sessions/home";
-import { IdentityList } from "../identities/list";
-import { IdentityPage } from "../identities/identity_page";
-import { SandboxPage } from "../sandboxes/sandbox_page";
 import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
-import { SandboxList } from "../sandboxes/list";
-import { ThreadPage } from "../sessions/page";
-import { Settings, type SettingsTab } from "../settings/dialog";
+import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
-import { SystemStatus } from "../system/system";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { threadSync } from "../sessions/electric/sync";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
-import { ThreadSyncContext } from "../sessions/thread_sync";
+import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
+import { createAppQueryClient } from "../transport/query";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
+import { NewVersionNotice } from "./new_version";
 import { appDocumentTitle } from "./tab_metadata";
+import { lazyScreen, ScreenBoundary } from "./lazy_screen";
 import "./shell.css";
+
+// Every screen but Home comes in its own chunk: Home needs little that the sidebar does not.
+const ActionHistory = lazyScreen(async () => (await import("../actions/history")).ActionHistory);
+const ActionRequestDetail = lazyScreen(async () => (await import("../actions/detail")).ActionRequestDetail);
+const AuthoredRoute = lazyScreen(async () => (await import("../sessions/authored")).AuthoredRoute);
+const ConnectionConsent = lazyScreen(async () => (await import("../connections/consent")).ConnectionConsent);
+const IdentityList = lazyScreen(async () => (await import("../identities/list")).IdentityList);
+const IdentityPage = lazyScreen(async () => (await import("../identities/identity_page")).IdentityPage);
+const SandboxList = lazyScreen(async () => (await import("../sandboxes/list")).SandboxList);
+const SandboxRoute = lazyScreen(async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
+const Settings = lazyScreen(async () => (await import("../settings/dialog")).Settings);
+const SystemStatus = lazyScreen(async () => (await import("../system/system")).SystemStatus);
+const ThreadIndex = lazyScreen(async () => (await import("../sessions/authored")).ThreadIndex);
+const ThreadPage = lazyScreen(async () => (await import("../sessions/page")).ThreadPage);
+const VolumesPage = lazyScreen(async () => (await import("../sandboxes/volumes")).VolumesPage);
+
+// Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
+const APP_ACTION_RENDERING = new ActionRenderingChunk(
+  async () => (await import("../actions/rendering/index")).appActionRendering
+);
 
 // Hash routing: the API serves the bundle at "/" only, so no path has to reach the server.
 function sandboxPath(name: string): string {
@@ -65,19 +78,6 @@ function IdentityRoute(): JSX.Element {
 function ConsentRoute(): JSX.Element {
   const handle = required(useParams().handle, "handle");
   return <ConnectionConsent key={handle} handle={handle} />;
-}
-
-export function SandboxRoute(): JSX.Element {
-  const name = required(useParams().name, "name");
-  const navigate = useNavigate();
-  return (
-    <SandboxPage
-      key={name}
-      name={name}
-      onBack={() => void navigate("/sandboxes")}
-      onOpenThread={(threadId) => void navigate(`/threads/${encodeURIComponent(threadId)}`)}
-    />
-  );
 }
 
 function ActionsPage(): JSX.Element {
@@ -118,6 +118,9 @@ function AppRoutes(): JSX.Element {
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(() =>
     location.pathname === "/mcp-servers" ? "mcp-servers" : null
   );
+  // Settings stays mounted once opened, so that closing it can animate.
+  const [settingsLoaded, setSettingsLoaded] = useState(settingsTab !== null);
+  if (settingsTab !== null && !settingsLoaded) setSettingsLoaded(true);
   const routeTitle =
     settingsTab !== null
       ? appDocumentTitle(location.pathname, true)
@@ -147,10 +150,12 @@ function AppRoutes(): JSX.Element {
     () => ({ title: titleNode, actions: actionsNode }),
     [titleNode, actionsNode]
   );
-  const fullBleed = threadRoute !== null;
+  const authoredRoute = useMatch("/t/:id");
+  const fullBleed = threadRoute !== null || authoredRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/volumes" element={<VolumesPage />} />
       <Route path="/sandboxes" element={<SandboxListRoute />} />
       <Route path="/system" element={<SystemStatus />} />
       <Route path="/identities" element={<IdentityListRoute />} />
@@ -159,6 +164,8 @@ function AppRoutes(): JSX.Element {
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
       <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+      <Route path="/t" element={<ThreadIndex />} />
+      <Route path="/t/:id" element={<AuthoredRoute />} />
       <Route path="/threads/:threadId" element={<ThreadRoute settingsOpen={settingsTab !== null} />} />
       <Route path="*" element={<Home />} />
     </Routes>
@@ -180,44 +187,59 @@ function AppRoutes(): JSX.Element {
                 aria-label="Toggle navigation"
                 onClick={() => setSidebarOpen((open) => !open)}
               >
-                <IconMenu2 size={18} />
+                <IconMenu2 />
               </ActionIcon>
               <div className="agentplane-topbar-title" ref={titleRef} />
-              <div className="agentplane-topbar-actions" ref={actionsRef} />
-              <ConnectionIndicator />
+              <div className="agentplane-topbar-trailing">
+                <ConnectionIndicator />
+                <div className="agentplane-topbar-actions" ref={actionsRef} />
+              </div>
             </div>
+            <NewVersionNotice />
             {/* The sidebar carries the queue while it is open, and the Actions pages are the queue. */}
             <ActionsAttentionBar visible={!sidebarOpen && actionsRoute === null} />
             <div className={`agentplane-shell-main-content${fullBleed ? " agentplane-shell-fullbleed" : ""}`}>
-              {routes}
+              <ScreenBoundary path={location.pathname}>
+                <Suspense fallback={null}>{routes}</Suspense>
+                {settingsLoaded && (
+                  // A portal: its place here only puts its load failure in the content area.
+                  <Suspense fallback={null}>
+                    <Settings
+                      opened={settingsTab !== null}
+                      tab={settingsTab ?? "oauth-clients"}
+                      onTabChange={setSettingsTab}
+                      onClose={() => setSettingsTab(null)}
+                    />
+                  </Suspense>
+                )}
+              </ScreenBoundary>
             </div>
           </div>
-          <Settings
-            opened={settingsTab !== null}
-            tab={settingsTab ?? "oauth-clients"}
-            onTabChange={setSettingsTab}
-            onClose={() => setSettingsTab(null)}
-          />
         </div>
       </ActionRequestsProvider>
     </TopbarContext.Provider>
   );
 }
 
-export default function App(): JSX.Element {
+/** The app, keeping threads in sync with `threadSync`. */
+export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Element {
+  // The app's one QueryClient: its mutation cache holds every change in flight, whichever screen started it.
+  const [queryClient] = useState(createAppQueryClient);
   return (
-    <ActionRenderingContext.Provider value={appActionRendering}>
-      <ThreadSyncContext.Provider value={threadSync}>
-        <HashRouter>
-          <RoutedThreadsLiveProvider>
-            <SandboxesLiveProvider>
-              <DraftPresenceProvider>
-                <AppRoutes />
-              </DraftPresenceProvider>
-            </SandboxesLiveProvider>
-          </RoutedThreadsLiveProvider>
-        </HashRouter>
-      </ThreadSyncContext.Provider>
-    </ActionRenderingContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
+        <ThreadSyncContext.Provider value={threadSync}>
+          <HashRouter>
+            <RoutedThreadsLiveProvider>
+              <SandboxesLiveProvider>
+                <DraftPresenceProvider>
+                  <AppRoutes />
+                </DraftPresenceProvider>
+              </SandboxesLiveProvider>
+            </RoutedThreadsLiveProvider>
+          </HashRouter>
+        </ThreadSyncContext.Provider>
+      </ActionRenderingContext.Provider>
+    </QueryClientProvider>
   );
 }

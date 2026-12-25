@@ -1,6 +1,7 @@
 # Frontend primitives
 
 `Markdown` and `CodeBlock` render untrusted prose and read-only code.
+`CodeBlock` and `InlineCode` fetch CodeMirror on first use, showing plain text until it arrives.
 `JsonView` pretty-prints structured values with the same code widget;
 `HighlightedText` displays pre-serialized JSON or plain text.
 `Disclosure`, `DisclosureCard`, `DisclosureBody` and `ClampedBlock` coordinate
@@ -16,8 +17,8 @@ geometry and diagnostics. Applications supply their own decoding and grouping po
 ## Tabler icons
 
 Import each icon by its default export from a subpath such as
-`@tabler/icons-react/dist/esm/icons/IconCheck.mjs`. The package barrel has exhausted
-esbuild's memory on RBE at about 8.7 GB.
+`@tabler/icons-react/dist/esm/icons/IconCheck.mjs`. The package barrel makes every build
+load all the icons.
 
 Add `//util/frontend:tabler_icons` to the importing `ts_library`'s `srcs`.
 Include [that declaration](tabler_icons.d.ts) in the app's `tsconfig.json` for

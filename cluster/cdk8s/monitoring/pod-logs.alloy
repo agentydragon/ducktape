@@ -96,6 +96,76 @@ loki.process "pods" {
   forward_to = [loki.write.pod_logs.receiver]
 }
 
+// Tetragon exec events counted per node and program: `loki_process_custom_tetragon_exec_total`,
+// forwarded to Mimir by node.alloy. Answers "which programs does this node run" over weeks without
+// scanning the raw JSON in Loki. It tails the Tetragon sidecar's log on its own, rather than
+// branching the "pods" pipeline above, so its label trimming cannot touch the entries that go to Loki.
+discovery.relabel "tetragon_exec" {
+  targets = discovery.kubernetes.pod_logs.targets
+  rule {
+    source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    regex         = "tetragon/export-stdout"
+    action        = "keep"
+  }
+  // The only label the counter keeps besides `program`: the series set stays nodes x programs.
+  rule {
+    source_labels = ["__meta_kubernetes_pod_node_name"]
+    target_label  = "node_name"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    replacement   = "/var/log/pods/*$1/*.log"
+    target_label  = "__path__"
+  }
+}
+
+local.file_match "tetragon_exec" {
+  path_targets = discovery.relabel.tetragon_exec.output
+}
+
+loki.source.file "tetragon_exec" {
+  targets    = local.file_match.tetragon_exec.targets
+  forward_to = [loki.process.tetragon_exec.receiver]
+}
+
+// Nothing is forwarded: these lines already reach Loki through "pods".
+loki.process "tetragon_exec" {
+  stage.cri {}
+  stage.match {
+    selector = `{node_name=~".+"} |= "\"process_exec\""`
+    stage.json {
+      expressions = {binary = "process_exec.process.binary"}
+    }
+    // The program is the binary's basename: the Nix store path (hash and version) and any other
+    // directory are dropped, so a rebuild does not mint a new series.
+    stage.regex {
+      expression = `^(?:.*/)?(?P<program>[^/]+)$`
+      source     = "binary"
+    }
+    // runc re-executes containers through /proc/self/fd/<n>; bucket those numeric names.
+    stage.template {
+      source   = "program"
+      template = `{{ if regexMatch "^[0-9]+$" .Value }}numeric{{ else }}{{ .Value }}{{ end }}`
+    }
+    stage.labels {
+      values = {program = ""}
+    }
+    stage.metrics {
+      metric.counter {
+        name              = "tetragon_exec_total"
+        description       = "Tetragon exec events by node and program."
+        source            = "program"
+        action            = "inc"
+        // The default 5m would drop a program's series between runs and reset its counter.
+        max_idle_duration = "168h"
+      }
+    }
+  }
+  forward_to = []
+}
+
 loki.write "pod_logs" {
   endpoint {
     url = sys.env("LOKI_PUSH_URL")

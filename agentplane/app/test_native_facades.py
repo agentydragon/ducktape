@@ -1,7 +1,6 @@
-"""Real Go HTTP -> generated Dispatcher gateway, with operator-session cancellation."""
+"""Real Go HTTP -> Connect-Go Dispatcher proxy, with operator-session cancellation."""
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,18 +15,22 @@ from google.protobuf import json_format
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
+    session_dispatcher_pb2,
+    session_dispatcher_pb2_grpc,
+)
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
-WATCH = "/upstream/dispatcher/v1/dispatches:watch"
 # gazelle:include_dep @pypi//protobuf
 
 
@@ -146,19 +149,21 @@ def app_config(peer: Peer) -> dict[str, object]:
 async def test_dispatcher_preserves_filters_presents_app_svid_and_filters_headers(
     http: httpx.AsyncClient, peer: Peer
 ) -> None:
-    params = httpx.QueryParams("filter.sessionId=session-1&filter.commandIds=one&filter.commandIds=two")
-    listed = await http.get("/upstream/dispatcher/v1/dispatches", params=params)
+    params = {"filter": {"sessionId": "session-1", "commandIds": ["one", "two"]}}
+    listed = await rpc(http, "dispatcher", "ListDispatches", params)
     assert listed.status_code == 200, listed.text
-    assert listed.json() == {"dispatches": []}
+    assert listed.json() == {}
     assert peer.service.requests[0].filter.session_id == "session-1"
     assert list(peer.service.requests[0].filter.command_ids) == ["one", "two"]
-    async with http.stream("GET", WATCH, params=params.add("resumeToken", "test-request-cursor")) as response:
+    async with rpc_stream(
+        http, "dispatcher", "WatchDispatches", {**params, "resumeToken": "test-request-cursor"}
+    ) as response:
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-accel-buffering"] == "no"
         assert not any(key.startswith("grpc-metadata-") for key in response.headers)
-        lines = response.aiter_lines()
-        assert json.loads(await anext(lines)) == {"result": {"caughtUp": {}, "resumeToken": "test-dispatch-cursor"}}
+        frames = results(response)
+        assert await anext(frames) == {"caughtUp": {}, "resumeToken": "test-dispatch-cursor"}
     async with asyncio.timeout(5):
         await peer.service.cancelled.wait()
     assert peer.service.authorization == []
@@ -167,8 +172,8 @@ async def test_dispatcher_preserves_filters_presents_app_svid_and_filters_header
 
 
 async def test_session_receipt_page_preserves_scope_and_cursor(http: httpx.AsyncClient, peer: Peer) -> None:
-    response = await http.get(
-        "/upstream/dispatcher/v1/sessions/test-session/dispatches", params={"limit": 4, "pageToken": "test-page"}
+    response = await rpc(
+        http, "dispatcher", "ListSessionDispatches", {"sessionId": "test-session", "limit": 4, "pageToken": "test-page"}
     )
     assert response.status_code == 200, response.text
     assert response.json()["coverage"] == "COVERAGE_RETAINED_DISPATCH_ROWS"
@@ -176,22 +181,27 @@ async def test_session_receipt_page_preserves_scope_and_cursor(http: httpx.Async
     assert peer.service.receipt_pages == [
         session_dispatcher_pb2.ListSessionDispatchesRequest(session_id="test-session", limit=4, page_token="test-page")
     ]
-    batch = await http.get(
-        "/upstream/dispatcher/v1/sessions/test-session/dispatches:batchGet",
-        params=[("commandIds", "two"), ("commandIds", "one")],
+    batch = await rpc(
+        http, "dispatcher", "BatchGetDispatches", {"sessionId": "test-session", "commandIds": ["two", "one"]}
     )
     assert batch.status_code == 200
     assert batch.json()["results"] == [{"commandId": key, "notFound": {}} for key in ("two", "one")]
+
+
+async def expect_cancellation(frames: AsyncIterator[object]) -> None:
+    with pytest.raises(ConnectStreamError) as error:
+        await anext(frames)
+    assert error.value.code == "canceled"
 
 
 @pytest.mark.parametrize("ending", ["logout", "expiry", "disconnect", "sigterm"])
 async def test_dispatcher_stream_cancels_upstream_and_closes_cleanly(
     app: AppProcess, http: httpx.AsyncClient, engine: AsyncEngine, peer: Peer, ending: str
 ) -> None:
-    async with http.stream("GET", WATCH) as response:
+    async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
         assert response.status_code == 200
-        lines = response.aiter_lines()
-        assert "caughtUp" in await anext(lines)
+        frames = results(response)
+        assert "caughtUp" in await anext(frames)
         if ending == "logout":
             assert (await http.post("/auth/logout")).status_code == 303
         elif ending == "expiry":
@@ -204,7 +214,7 @@ async def test_dispatcher_stream_cancels_upstream_and_closes_cleanly(
             app.process.terminate()
         if ending != "disconnect":
             async with asyncio.timeout(5):
-                assert all([json.loads(line)["error"]["code"] == 1 async for line in lines])
+                await expect_cancellation(frames)
     async with asyncio.timeout(5):
         await peer.service.cancelled.wait()
     if ending == "sigterm":
@@ -221,25 +231,21 @@ async def test_dispatcher_stream_cancels_upstream_and_closes_cleanly(
             )
 
 
-@pytest.mark.parametrize(
-    ("code", "http_status"), [(grpc.StatusCode.UNAUTHENTICATED, 401), (grpc.StatusCode.OUT_OF_RANGE, 400)]
-)
-async def test_dispatcher_watch_refusal_precedes_response_headers(
-    http: httpx.AsyncClient, peer: Peer, code: grpc.StatusCode, http_status: int
-) -> None:
+@pytest.mark.parametrize("code", [grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.OUT_OF_RANGE])
+async def test_dispatcher_watch_refusal_ends_stream(http: httpx.AsyncClient, peer: Peer, code: grpc.StatusCode) -> None:
     peer.service.reject_watch = code
-    response = await http.get(WATCH)
-    assert response.status_code == http_status, response.text
-    assert response.json()["error"]["code"] == code.value[0]
+    async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
+        assert response.status_code == 200
+        with pytest.raises(ConnectStreamError) as error:
+            await anext(results(response))
+        assert error.value.code == code.name.lower()
 
 
 async def test_clean_grpc_eof_ends_browser_watch(http: httpx.AsyncClient, peer: Peer) -> None:
     peer.service.clean_eof = True
-    response = await http.get(WATCH)
-    assert response.status_code == 200
-    assert [json.loads(line) for line in response.text.splitlines()] == [
-        {"result": {"caughtUp": {}, "resumeToken": "test-dispatch-cursor"}}
-    ]
+    async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
+        assert response.status_code == 200
+        assert [frame async for frame in results(response)] == [{"caughtUp": {}, "resumeToken": "test-dispatch-cursor"}]
 
 
 async def test_another_replica_logout_ends_only_its_sessions_stream(
@@ -262,9 +268,9 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
         ) as replica,
         httpx.AsyncClient(base_url=replica.url, headers={"Origin": replica.url}) as other,
     ):
-        async with http.stream("GET", WATCH) as response:
-            lines = response.aiter_lines()
-            assert "caughtUp" in await anext(lines)
+        async with rpc_stream(http, "dispatcher", "WatchDispatches") as response:
+            frames = results(response)
+            assert "caughtUp" in await anext(frames)
             unrelated = await other.post("/auth/logout", cookies=replica.cookies)
             assert unrelated.status_code == 303
             assert not peer.service.cancelled.is_set()
@@ -273,26 +279,51 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
             ended = await other.post("/auth/logout", cookies=app.cookies)
             assert ended.status_code == 303
             async with asyncio.timeout(5):
-                assert all([json.loads(line)["error"]["code"] == 1 async for line in lines])
+                await expect_cancellation(frames)
         async with asyncio.timeout(5):
             await peer.service.cancelled.wait()
 
 
 async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncClient, peer: Peer) -> None:
     visible, hidden = str(uuid4()), str(uuid4())
-    path = "/upstream/app/v1/draft-threads"
-    account = (await http.get(path)).raise_for_status().json()["accountKey"]
+    account = (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["accountKey"]
     for thread in (visible, hidden):
         peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
-        drafts = f"/upstream/app/v1/threads/{thread}/drafts"
-        assert (await http.get(drafts)).raise_for_status().json()["accountKey"] == account
+        target = {"attachment": {"sessionId": thread}}
+        assert (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["accountKey"] == account
         body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
-        (await http.post(drafts, json=body)).raise_for_status()
-    assert set((await http.get(path)).raise_for_status().json()["threadIds"]) == {visible, hidden}
+        assert (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).status_code == 400
+        body["revisionId"] = "11111111-1111-8111-8111-111100000001"
+        (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).raise_for_status()
+    assert set((await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"]) == {visible, hidden}
     del peer.service.sessions[hidden]
-    assert (await http.get(path)).raise_for_status().json()["threadIds"] == [visible]
+    assert (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"] == [visible]
     peer.service.sessions[hidden] = peer.service.sessions[visible]
-    assert (await http.get(path)).status_code == 503
+    assert (await rpc(http, "app", "ListDraftThreads")).status_code == 503
+
+
+async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
+    thread = str(uuid4())
+    target = {"attachment": {"authoredThreadId": thread}}
+    listing = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()
+    body = {**target, "revisionId": "11111111-1111-8111-8111-111100000001", "text": "private"}
+    assert (await rpc(http, "app", "WriteThreadDraft", {**body, "accountKey": "other"})).status_code == 403
+    body["accountKey"] = listing["accountKey"]
+    (await rpc(http, "app", "WriteThreadDraft", body)).raise_for_status()
+    peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
+    assert (await rpc(http, "app", "ListThreadDrafts")).status_code == 400
+    for invalid in ({}, {"sessionId": thread, "authoredThreadId": thread}):
+        assert (await rpc(http, "app", "WriteThreadDraft", {**body, "attachment": invalid})).status_code == 400
+    assert not (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json().get("threadIds")
+    for other in ({"sessionId": thread}, {"authoredThreadId": str(uuid4())}):
+        assert (
+            not (await rpc(http, "app", "ListThreadDrafts", {"attachment": other}))
+            .raise_for_status()
+            .json()
+            .get("drafts")
+        )
+    (draft,) = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"]
+    assert draft["text"] == "private"
 
 
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(
@@ -309,15 +340,29 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
     other_id = "10000000-0000-4000-8000-000000000043"
     peer.service.sessions[session_id] = session_dispatcher_pb2.Session(session_id=session_id)
     peer.service.sessions[other_id] = session_dispatcher_pb2.Session(session_id=other_id)
-    path = f"/upstream/app/v1/threads/{session_id}/notice-acknowledgements"
-    other_path = f"/upstream/app/v1/threads/{other_id}/notice-acknowledgements"
+
+    async def acknowledge(client: httpx.AsyncClient, notice: dict[str, str]) -> httpx.Response:
+        return await rpc(client, "app", "AcknowledgeCommandNotice", {"threadId": session_id, "notice": notice})
+
+    async def lookup(
+        client: httpx.AsyncClient, notices: list[dict[str, str]], thread: str = session_id
+    ) -> httpx.Response:
+        return await rpc(
+            client, "app", "BatchGetCommandNoticeAcknowledgements", {"threadId": thread, "notices": notices}
+        )
+
+    async def page(
+        client: httpx.AsyncClient, params: dict[str, object] | None = None, thread: str = session_id
+    ) -> httpx.Response:
+        return await rpc(client, "app", "ListCommandNoticeAcknowledgements", {"threadId": thread, **(params or {})})
+
     # Adjacent int64 values past JavaScript's maximum exact integer must stay distinct.
     older = {"commandId": "shared-command", "receiptVersion": "40000000000000001"}
     newer = {"commandId": "shared-command", "receiptVersion": "40000000000000002"}
     execution = {"commandId": "shared-command", "outcomeCursor": "40000000000000001"}
     later_execution = {"commandId": "shared-command", "outcomeCursor": "40000000000000002"}
-    assert (await http.post(path, json={"notice": older})).status_code == 200
-    assert (await http.post(path, json={"notice": execution})).status_code == 200
+    assert (await acknowledge(http, older)).status_code == 200
+    assert (await acknowledge(http, execution)).status_code == 200
     # Sign in again with the same issuer and subject, obtaining an independent browser login.
     await app.authenticate()
     assert app.cookies != http.cookies
@@ -333,70 +378,67 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
         # This login uses the other test issuer but has the same username and subject.
         httpx.AsyncClient(base_url=replica.url, cookies=replica.cookies, headers={"Origin": replica.url}) as unrelated,
     ):
-        response = await other.post(path + ":batchGet", json={"notices": [older, newer]})
+        response = await lookup(other, [older, newer])
         response.raise_for_status()
         (first_ack,) = response.json()["acknowledgements"]
         assert first_ack["notice"] == older
         assert first_ack["acknowledgedAt"]
-        execution_acks = await other.post(path + ":batchGet", json={"notices": [execution, later_execution]})
+        execution_acks = await lookup(other, [execution, later_execution])
         assert [item["notice"] for item in execution_acks.raise_for_status().json()["acknowledgements"]] == [execution]
-        (await other.post(path, json={"notice": later_execution})).raise_for_status()
-        execution_query = {"executionFailures": "true", "pageSize": "1"}
-        execution_page = (await http.get(path, params=execution_query)).raise_for_status().json()
+        (await acknowledge(other, later_execution)).raise_for_status()
+        execution_query: dict[str, object] = {"executionFailures": True, "pageSize": 1}
+        execution_page = (await page(http, execution_query)).raise_for_status().json()
         assert [item["notice"] for item in execution_page["acknowledgements"]] == [later_execution]
         execution_next = {**execution_query, "pageToken": execution_page["nextPageToken"]}
-        execution_page = (await http.get(path, params=execution_next)).raise_for_status().json()
+        execution_page = (await page(http, execution_next)).raise_for_status().json()
         assert [item["notice"] for item in execution_page["acknowledgements"]] == [execution]
-        assert (await other.get(other_path, params=execution_next)).status_code == 422
-        assert (await unrelated.get(path, params=execution_next)).status_code == 422
-        assert (await http.get(path, params={"pageToken": execution_next["pageToken"]})).status_code == 422
-        other_session = await other.post(other_path + ":batchGet", json={"notices": [older]})
-        assert other_session.json()["acknowledgements"] == []
-        assert (await other.post(path, json={"notice": newer})).status_code == 200
+        assert (await page(other, execution_next, other_id)).status_code == 400
+        assert (await page(unrelated, execution_next)).status_code == 400
+        assert (await page(http, {"pageToken": execution_next["pageToken"]})).status_code == 400
+        other_session = await lookup(other, [older], other_id)
+        assert other_session.json().get("acknowledgements", []) == []
+        assert (await acknowledge(other, newer)).status_code == 200
         # Replaying the old click cannot suppress the new revision or reorder acknowledgement history.
-        assert (await other.post(path, json={"notice": older})).status_code == 200
-        history = (await http.get(path, params={"pageSize": 1})).json()
+        assert (await acknowledge(other, older)).status_code == 200
+        history = (await page(http, {"pageSize": 1})).json()
         assert [item["notice"] for item in history["acknowledgements"]] == [newer]
-        next_page = (await http.get(path, params={"pageSize": 1, "pageToken": history["nextPageToken"]})).json()
+        next_page = (await page(http, {"pageSize": 1, "pageToken": history["nextPageToken"]})).json()
         assert next_page["acknowledgements"] == [first_ack]
-        assert not (await unrelated.get(path)).raise_for_status().json().get("acknowledgements")
+        assert not (await page(unrelated)).raise_for_status().json().get("acknowledgements")
         assert (
-            not (await unrelated.post(path + ":batchGet", json={"notices": [older, newer, execution]}))
-            .raise_for_status()
-            .json()
-            .get("acknowledgements")
+            not (await lookup(unrelated, [older, newer, execution])).raise_for_status().json().get("acknowledgements")
         )
-        assert (await unrelated.get(path, params={"pageToken": history["nextPageToken"]})).status_code == 422
-        (await unrelated.post(path, json={"notice": older})).raise_for_status()
-        assert [
-            item["notice"] for item in (await unrelated.get(path)).raise_for_status().json()["acknowledgements"]
-        ] == [older]
+        assert (await page(unrelated, {"pageToken": history["nextPageToken"]})).status_code == 400
+        (await acknowledge(unrelated, older)).raise_for_status()
+        assert [item["notice"] for item in (await page(unrelated)).raise_for_status().json()["acknowledgements"]] == [
+            older
+        ]
         assert "nextPageToken" not in next_page
-        assert (await other.get(other_path, params={"pageToken": history["nextPageToken"]})).status_code == 422
-        assert (await http.get(path, params={"pageSize": 101})).status_code == 422
+        assert (await page(other, {"pageToken": history["nextPageToken"]}, other_id)).status_code == 400
+        assert (await page(http, {"pageSize": 101})).status_code == 400
         both_revisions = {**older, **execution}
         for notices in ([], [newer] * 101, [{"commandId": "shared-command"}], [both_revisions]):
-            assert (await other.post(path + ":batchGet", json={"notices": notices})).status_code == 422
+            assert (await lookup(other, notices)).status_code == 400
 
 
 async def test_unknown_facade_paths_are_not_forwarded(http: httpx.AsyncClient, peer: Peer) -> None:
     assert (await http.get("/upstream/dispatcher/v2/dispatches")).status_code == 404
-    assert (await http.get("/upstream/dispatcher/v1/not-a-route")).status_code == 404
+    assert (await http.get("/upstream/dispatcher/v1/dispatches")).status_code == 404
+    assert (await rpc(http, "dispatcher", "UnknownMethod")).status_code == 404
     assert not peer.service.requests
 
 
 async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_facade(
     http: httpx.AsyncClient, peer: Peer
 ) -> None:
-    path = "/upstream/dispatcher/v1/sessions:watch"
-    async with http.stream("GET", path, params={"resumeToken": "test-resume-token"}) as response:
+    async with rpc_stream(http, "dispatcher", "WatchSessions", {"resumeToken": "test-resume-token"}) as response:
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-accel-buffering"] == "no"
-        lines = response.aiter_lines()
+        frames = results(response)
         async with asyncio.timeout(5):
-            initial = json.loads(await anext(lines))["result"]
-            caught_up = json.loads(await anext(lines))["result"]
+            initial = await anext(frames)
+            caught_up = await anext(frames)
         session_id = "10000000-0000-4000-8000-000000000031"
         assert initial["session"]["sessionId"] == session_id
         assert initial["resumeToken"] == "test-snapshot-token"
@@ -412,24 +454,24 @@ async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_fac
             )
         )
         async with asyncio.timeout(5):
-            updated = json.loads(await anext(lines))["result"]
+            updated = await anext(frames)
         assert updated["session"]["status"]["materialization"] == "MATERIALIZATION_FAILED"
         assert updated["resumeToken"] == "test-update-token"
         assert (await http.post("/auth/logout")).status_code == 303
         async with asyncio.timeout(5):
-            assert all([json.loads(line)["error"]["code"] == 1 async for line in lines])
+            await expect_cancellation(frames)
     async with asyncio.timeout(5):
         await peer.service.inventory_cancelled.wait()
 
 
 async def test_metadata_first_write_without_history(http: httpx.AsyncClient) -> None:
     session_id = "10000000-0000-4000-8000-000000000032"
-    path = f"/upstream/app/v1/threads/{session_id}"
-    assert (await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")).status_code == 404
-    assert (await http.get(path)).status_code == 404
-    response = await http.patch(path, json={"name": "Test unrecorded Session"})
+    thread = {"threadId": session_id}
+    assert (await rpc(http, "history", "GetSessionSummary", {"sessionId": session_id})).status_code == 404
+    assert (await rpc(http, "app", "GetThreadMetadata", thread)).status_code == 404
+    response = await rpc(http, "app", "RenameThread", {**thread, "name": "Test unrecorded Session"})
     assert response.status_code == 200, response.text
-    assert (await http.get(path)).json()["name"] == "Test unrecorded Session"
+    assert (await rpc(http, "app", "GetThreadMetadata", thread)).json()["name"] == "Test unrecorded Session"
 
 
 if __name__ == "__main__":

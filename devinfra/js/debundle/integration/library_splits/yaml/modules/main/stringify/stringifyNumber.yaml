@@ -1,0 +1,8 @@
+imports: [{ module: schema/core/bool }]
+source_matches:
+  - match: |
+      function stringifyNumber({ format: format, minFractionDigits: digits, tag: tag, value: value }) {
+        if (typeof value == "bigint") return String(value);
+        STMT_LIST;
+      }
+    bindings: [stringifyNumber]

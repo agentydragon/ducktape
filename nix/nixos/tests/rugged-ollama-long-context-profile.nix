@@ -1,6 +1,7 @@
 # Test the Rugged-only experimental Ollama long-context profile.
 #
-# Run: nix eval --impure --file nix/nixos/tests/rugged-ollama-long-context-profile.nix
+# Run: nix eval --impure --file nix/nixos/tests/rugged-ollama-long-context-profile.nix \
+#   --apply 'tests: builtins.all (t: t.expr == t.expected) (builtins.attrValues tests)'
 
 let
   flake = builtins.getFlake "path:${toString ../../..}";
@@ -143,9 +144,14 @@ in
       router_keeps_model_cache_read_only = builtins.elem "/var/lib/rugged-llm/models" routerService.serviceConfig.ReadOnlyPaths;
       router_uses_versioned_preset_and_limits_residency =
         nixosLib.hasInfix "version = 1\n\n[*]" routerPreset
-        &&
-          builtins.match ".*\"--host\" \"127\\.0\\.0\\.1\" \"--port\" \"11436\".*\"--models-preset\" \"/etc/llama-router/models.ini\".*\"--models-max\" \"1\".*\"--offline\".*" routerService.serviceConfig.ExecStart
-          != null;
+        && nixosLib.hasPrefix "${ruggedWithRouter.services.llama-cpp.package}/bin/llama-server " routerService.serviceConfig.ExecStart
+        && builtins.all (arg: nixosLib.hasInfix " ${arg} " " ${routerService.serviceConfig.ExecStart} ") [
+          "--host 127.0.0.1"
+          "--port 11436"
+          "--models-preset /etc/llama-router/models.ini"
+          "--models-max 1"
+          "--offline"
+        ];
     };
     expected = {
       router_enabled = true;
@@ -216,11 +222,15 @@ in
     expr = {
       artifact_count = builtins.length (builtins.attrNames pinnedManifest.artifacts);
       profile_count = builtins.length (builtins.attrNames pinnedManifest.profiles);
-      digests_are_sha256 = builtins.all (artifact: builtins.stringLength artifact.sha256 == 64) (
-        builtins.attrValues pinnedManifest.artifacts
-      );
-      urls_are_digest_addressed = builtins.all (
-        artifact: nixosLib.hasInfix ("sha256:" + artifact.sha256) artifact.url
+      digests_are_sha256 = builtins.all (
+        artifact: builtins.match "[0-9a-f]{64}" artifact.sha256 != null
+      ) (builtins.attrValues pinnedManifest.artifacts);
+      urls_are_pinned = builtins.all (
+        artifact:
+        nixosLib.hasSuffix ("/blobs/sha256:" + artifact.sha256) artifact.url
+        ||
+          builtins.match "https://huggingface[.]co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+[.]gguf" artifact.url
+          != null
       ) (builtins.attrValues pinnedManifest.artifacts);
       sizes_are_positive = builtins.all (artifact: artifact.size_bytes > 0) (
         builtins.attrValues pinnedManifest.artifacts
@@ -239,10 +249,10 @@ in
         == pinnedManifest.profiles.rugged-gemma4-e2b-it-qat.model_artifact;
     };
     expected = {
-      artifact_count = 9;
-      profile_count = 7;
+      artifact_count = 12;
+      profile_count = 10;
       digests_are_sha256 = true;
-      urls_are_digest_addressed = true;
+      urls_are_pinned = true;
       sizes_are_positive = true;
       every_model_preset_points_at_a_pinned_blob = true;
       every_projector_preset_points_at_a_pinned_blob = true;
@@ -279,6 +289,90 @@ in
       "cache-type-v = q4_0"
       "flash-attn = on"
     ];
+    expected = true;
+  };
+
+  test_router_qwen35_9b_coding_profile = {
+    expr =
+      let
+        section = "rugged-qwen35-9b-128k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = qwen3.5:9b-q4_K_M-128k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 139264"
+        "reasoning = on"
+        "load-mode = dio"
+        "batch-size = 256"
+        "ubatch-size = 256"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+      ]
+      && builtins.any (
+        line:
+        nixosLib.hasPrefix "chat-template-file = " line && nixosLib.hasSuffix "-rugged-qwen35-9b.jinja" line
+      ) (sectionLines section);
+    expected = true;
+  };
+
+  test_router_qwen35_9b_opencode_replays_reasoning = {
+    expr =
+      let
+        models = ruggedWithRouter.home-manager.users.agentydragon.ducktape.opencode.providers.rugged.models;
+        model = models."qwen3.5:9b-q4_K_M-128k";
+      in
+      model.capabilities.reasoning.supported && model.compatibility.reasoningField == "reasoning_content";
+    expected = true;
+  };
+
+  test_router_minicpm5_15b_coding_profile = {
+    expr =
+      let
+        section = "rugged-minicpm5-15b-160k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = minicpm5:15b-a2.5b-q4_K_M-160k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 163840"
+        "load-mode = dio"
+        "batch-size = 512"
+        "ubatch-size = 512"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+      ];
+    expected = true;
+  };
+
+  test_router_flint_11_coding_profile = {
+    expr =
+      let
+        section = "rugged-flint11-40b-160k";
+        model = pinnedManifest.artifacts.${pinnedManifest.profiles.${section}.model_artifact};
+      in
+      builtins.all (hasRouterPresetLineIn section) [
+        "alias = flint:1.1-40b-a2.5b-ud-iq3_xxs-160k"
+        "model = /var/lib/rugged-llm/models/blobs/sha256-${model.sha256}"
+        "ctx-size = 163840"
+        "load-mode = dio"
+        "warmup = false"
+        "cache-ram = 0"
+        "ctx-checkpoints = 4"
+        "cache-type-k = q4_0"
+        "cache-type-v = q4_0"
+        "flash-attn = on"
+        "fit = off"
+        "reasoning = auto"
+        "temp = 1.0"
+        "top-p = 0.95"
+        "top-k = 20"
+        "min-p = 0"
+      ];
     expected = true;
   };
 }

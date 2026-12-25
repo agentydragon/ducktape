@@ -20,8 +20,7 @@ import (
 )
 
 const (
-	// userAgentMetadata carries the User-Agent header of an HTTP facade request: gRPC-Gateway forwards the permanent
-	// HTTP headers under its `grpcgateway-` prefix.
+	// userAgentMetadata carries the browser's User-Agent as forwarded by the existing gRPC gateway contract.
 	userAgentMetadata = "grpcgateway-user-agent"
 	// userAgentLimit is how many characters of the User-Agent a subscription keeps.
 	userAgentLimit = 300
@@ -78,8 +77,7 @@ func (s *PushService) ListPushSubscriptions(ctx context.Context, _ *web_push_ser
 	return response, nil
 }
 
-// userAgent is the User-Agent of the HTTP request behind the call, cut to userAgentLimit characters; nil for a call
-// that came over gRPC.
+// userAgent is the browser's User-Agent from native gRPC metadata, cut to userAgentLimit characters; nil when absent.
 func userAgent(ctx context.Context) *string {
 	md, _ := metadata.FromIncomingContext(ctx)
 	values := md.Get(userAgentMetadata)
@@ -145,20 +143,15 @@ func (s *PushService) WatchPushSubscriptions(_ *web_push_servicepb.WatchPushSubs
 	}
 	// shown is each subscription as the client holds it, by endpoint.
 	shown := make(map[string]*web_push_servicepb.PushSubscription, len(subscriptions))
-	for chunk := range slices.Chunk(subscriptions, snapshotChunk) {
-		views := make([]*web_push_servicepb.PushSubscription, len(chunk))
-		for i, subscription := range chunk {
-			views[i] = subscriptionView(subscription)
-			shown[subscription.Endpoint] = views[i]
-		}
-		if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_Snapshot{
-			Snapshot: &web_push_servicepb.PushSubscriptionChunk{PushSubscriptions: views},
-		}}); err != nil {
+	for _, subscription := range subscriptions {
+		view := subscriptionView(subscription)
+		shown[subscription.Endpoint] = view
+		if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_Upsert{Upsert: view}}); err != nil {
 			return err
 		}
 	}
 	if err := sendFrame(&web_push_servicepb.WatchPushSubscriptionsResponse{
-		Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	}); err != nil {
 		return err
 	}

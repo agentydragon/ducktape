@@ -1,0 +1,8 @@
+imports: [{ module: doc/anchors }]
+source_matches:
+  - match: |
+      function applyReviver(reviver, obj, key, val) {
+        STMT_LIST;
+        return reviver.call(obj, key, val);
+      }
+    bindings: [applyReviver]

@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var deErrorMap = AST_CONTAINS_STRING("Kreditkartennummer");
-      function localeDe() { return { localeError: deErrorMap() }; }
-    bindings: [deErrorMap, localeDe]

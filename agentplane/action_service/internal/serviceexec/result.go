@@ -1,16 +1,15 @@
 package serviceexec
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,19 +30,15 @@ func Refuse(kind action_servicepb.ExecutionErrorKind, format string, args ...any
 	return &Refusal{Kind: kind, Message: fmt.Sprintf(format, args...)}
 }
 
-func ProtoResult(message proto.Message) (json.RawMessage, error) {
-	if message == nil {
-		return nil, errors.New("backend returned no result message")
-	}
-	return protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
+func ProtoResult(message proto.Message) (*actionresult.RPCResult, error) {
+	return ProtoEnvelope("", message)
 }
 
-func ProtoEnvelope(field string, message proto.Message) (json.RawMessage, error) {
-	encoded, err := ProtoResult(message)
-	if err != nil {
-		return nil, err
+func ProtoEnvelope(field string, message proto.Message) (*actionresult.RPCResult, error) {
+	if message == nil || !message.ProtoReflect().IsValid() {
+		return nil, errors.New("backend returned no result message")
 	}
-	return json.Marshal(map[string]json.RawMessage{field: encoded})
+	return &actionresult.RPCResult{Message: message, Field: field}, nil
 }
 
 // ReadFailure is safe to return as a failed Action because reads do not mutate backend state.

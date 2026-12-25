@@ -13,9 +13,9 @@ import pytest_bazel
 from opentelemetry import trace
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import identity_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import app_sandbox, native_artifacts, scenario
 from agentplane.system_tests.driver.cluster import Cluster
 

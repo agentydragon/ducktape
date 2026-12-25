@@ -1,0 +1,21 @@
+imports:
+  - module: schema/common/map
+  - module: nodes/identity
+  - module: nodes/toJS
+  - module: nodes/Scalar
+  - module: doc/createNode
+  - module: nodes/Collection
+  - module: stringify/stringifyCollection
+source_matches:
+  - match: |
+      var YAMLSeq = class extends Collection {
+        static get tagName() { return "tag:yaml.org,2002:seq"; }
+        ANYTHING;
+      };
+    bindings: [YAMLSeq]
+  - match: |
+      function asItemIndex(key) {
+        STMT_LIST;
+        return EXPR, EXPR && Number.isInteger(index) && index >= 0 ? index : null;
+      }
+    bindings: [asItemIndex]

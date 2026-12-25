@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      register(core, {ANYTHING, JSONSchema: () => JSONSchema, ANYTHING});
-    bindings: [JSONSchema]

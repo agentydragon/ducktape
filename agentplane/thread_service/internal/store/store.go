@@ -1,0 +1,211 @@
+// Package store implements the ordered revision log for authored Threads.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/sqlcdb"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// ChangesChannel carries a Thread ID after each commit that changes what its watchers read.
+const ChangesChannel = "agentplane_authored_thread_changes"
+
+type Store struct {
+	db      *sql.DB
+	queries *sqlcdb.Queries
+}
+
+func New(db *sql.DB) Store { return Store{db: db, queries: sqlcdb.New(db)} }
+
+// Participant represents either the operator or one exact Identity.
+type Participant struct {
+	Operator bool
+	Agent    *identitypb.Identity
+}
+
+func thread(row sqlcdb.Thread) *pb.Thread {
+	t := &pb.Thread{ThreadId: row.ThreadID, Revoked: row.Revoked, LastChange: row.LastChange, CreatedAt: timestamppb.New(row.CreatedAt)}
+	if row.AgentUID != nil {
+		t.Agent = &identitypb.Identity{Name: *row.AgentName, Uid: *row.AgentUID}
+	}
+	return t
+}
+
+func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Thread, error) {
+	row, err := s.queries.CreateThread(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.AlreadyExists, "thread ID already bound")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return thread(row), nil
+}
+
+func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := s.queries.WithTx(tx).RevokeParticipant(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid()); err != nil {
+		return err
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, r.ThreadId); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s Store) List(ctx context.Context, p Participant, after string, limit int32) (*pb.ListThreadsResponse, error) {
+	rows, err := s.queries.ListThreads(ctx, sqlcdb.ListThreadsParams{
+		IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(), AfterID: after, PageSize: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := new(pb.ListThreadsResponse)
+	for _, row := range rows {
+		out.Threads = append(out.Threads, thread(row))
+	}
+	return out, nil
+}
+
+func (p Participant) lookup(id string) sqlcdb.GetThreadParams {
+	return sqlcdb.GetThreadParams{ThreadID: id, IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid()}
+}
+
+func message(row sqlcdb.Revision, t *pb.Thread) *pb.Message {
+	m := &pb.Message{MessageId: row.MessageID, Position: row.Position, Revision: row.Revision, Change: row.ChangeNo, Body: row.Body, RecordedAt: timestamppb.New(row.RecordedAt)}
+	if row.ByAgent {
+		m.Agent = t.Agent
+	}
+	return m
+}
+
+func get(ctx context.Context, q *sqlcdb.Queries, t *pb.Thread, id string, rev int64) (*pb.Message, error) {
+	row, err := q.GetRevision(ctx, sqlcdb.GetRevisionParams{ThreadID: t.ThreadId, MessageID: id, Revision: rev, Head: t.LastChange})
+	if err != nil {
+		return nil, err
+	}
+	return message(row, t), nil
+}
+
+func (s Store) Get(ctx context.Context, p Participant, r *pb.ReadThreadMessageRequest) (*pb.Message, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	row, err := q.GetThread(ctx, p.lookup(r.ThreadId))
+	if err != nil {
+		return nil, err
+	}
+	return get(ctx, q, thread(row), r.MessageId, r.Revision)
+}
+
+// Read pins an upper bound before selecting immutable revisions. A concurrent edit
+// cannot replace a message in the snapshot or advance its catch-up cursor.
+func (s Store) Read(ctx context.Context, p Participant, r *pb.ReadThreadRequest) (*pb.ReadThreadResponse, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	row, err := q.GetThread(ctx, p.lookup(r.ThreadId))
+	if err != nil {
+		return nil, err
+	}
+	t := thread(row)
+	var rows []sqlcdb.Revision
+	if after, ok := r.Cursor.(*pb.ReadThreadRequest_AfterChange); ok {
+		if after.AfterChange > t.LastChange {
+			return nil, status.Error(codes.OutOfRange, "change cursor exceeds thread head")
+		}
+		rows, err = q.Changes(ctx, sqlcdb.ChangesParams{ThreadID: t.ThreadId, Head: t.LastChange, AfterChange: after.AfterChange, PageSize: r.Limit})
+	} else {
+		rows, err = q.LatestMessages(ctx, sqlcdb.LatestMessagesParams{ThreadID: t.ThreadId, Head: t.LastChange, BeforePosition: r.GetBeforePosition(), PageSize: r.Limit})
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &pb.ReadThreadResponse{Thread: t}
+	for _, rev := range rows {
+		out.Messages = append(out.Messages, message(rev, t))
+	}
+	return out, nil
+}
+
+type Mutation struct {
+	ThreadID, Key, Body string
+	// MessageID is empty on a post, set with Expected on an edit.
+	MessageID string
+	Expected  int64
+}
+
+func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Message, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	row, err := q.LockThread(ctx, sqlcdb.LockThreadParams(p.lookup(w.ThreadID)))
+	if err != nil {
+		return nil, err
+	}
+
+	t := thread(row)
+	// Look up the receipt before checking whether the edit is stale.
+	prior, err := q.MutationReceipt(ctx, w.ThreadID, !p.Operator, w.Key)
+	if err == nil {
+		if prior.Body != w.Body || prior.Revision-1 != w.Expected || (w.MessageID != "" && prior.MessageID != w.MessageID) {
+			return nil, status.Error(codes.AlreadyExists, "key already used for another mutation")
+		}
+		return message(prior, t), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	pos := t.LastChange + 1
+	if w.MessageID == "" {
+		w.MessageID = uuid.NewString()
+	} else {
+		latest, err := get(ctx, q, t, w.MessageID, 0)
+		if err != nil {
+			return nil, err
+		}
+		if (latest.Agent == nil) != p.Operator {
+			return nil, status.Error(codes.PermissionDenied, "only the author may edit a message")
+		}
+		if latest.Revision != w.Expected {
+			return nil, status.Errorf(codes.Aborted, "current revision is %d", latest.Revision)
+		}
+		pos = latest.Position
+	}
+	if err := q.AdvanceHead(ctx, w.ThreadID); err != nil {
+		return nil, err
+	}
+	rev, err := q.AppendRevision(ctx, sqlcdb.AppendRevisionParams{
+		ThreadID: w.ThreadID, ChangeNo: t.LastChange + 1, MessageID: w.MessageID, Position: pos,
+		Revision: w.Expected + 1, ByAgent: !p.Operator, RequestKey: w.Key, Body: w.Body,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, w.ThreadID); err != nil {
+		return nil, err
+	}
+	return message(rev, t), tx.Commit()
+}

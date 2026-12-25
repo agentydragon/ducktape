@@ -82,7 +82,7 @@ dbname=central_sampler user=agentplane_reader sslmode=verify-full sslrootcert=$S
 Choose another `dbname` from the same rule to switch services. History uses `sandbox_service` and
 Sessions uses `session_dispatcher`. The replica can lag or be unavailable during failover.
 PostgreSQL limits the reader to reviewed service tables. Results can include private conversations,
-tool output and captured HTTP bodies across Identities. Prefer aggregates for storage diagnostics.
+tool output and provider events across Identities. Prefer aggregates for storage diagnostics.
 
 ## Diagnose a refusal
 

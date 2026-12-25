@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var requireSemverIndex = __commonJS((exports, module) => {
-        STMT_LIST;
-        module.exports = { ANYTHING, satisfies: EXPR, ANYTHING, SemVer: EXPR, ANYTHING };
-      });
-    bindings: [requireSemverIndex]

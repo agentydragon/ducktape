@@ -39,6 +39,7 @@ runs:
       id: build
       uses: ./.github/actions/bb-remote
       with:
+        download_outputs: "false"
         args: build --invocation_id=${{ steps.invocation.outputs.unstamped }} ${{ inputs.bazel_targets }}
         linkage_roles: release-unstamped
         bazel_invocation_ids: ${{ steps.invocation.outputs.unstamped }}
@@ -55,23 +56,9 @@ runs:
       run: |
         set -euo pipefail
 
-        # Where the build put each asset: the SSOT names targets and released
-        # filenames; the build's own event stream says where the files landed.
-        paths=$(python3 -m devinfra.ci.release_assets release-paths \
+        paths=$(python3 -m devinfra.ci.release_assets fetch-release \
           --release "$PKG" --invocations "$INVOCATIONS")
         mapfile -t artifacts <<<"$paths"
-        for artifact in "${artifacts[@]}"; do
-          if [[ ! -f "$artifact" ]]; then
-            echo "::error::Artifact not found at $artifact"
-            ls -R bb-out/ 2>/dev/null || echo "bb-out/ does not exist"
-            exit 1
-          fi
-        done
-        echo "artifacts=${artifacts[*]}" >> "$GITHUB_OUTPUT"
-
-        # Content-addressed skip check: tag by the complete release asset set.
-        # The new tag namespace causes one publication per release group.
-        # Later runs skip the same content using its namespaced tag.
         tag=$(python3 devinfra/ci/release_content_hash.py --package "$PKG" "${artifacts[@]}")
         echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
@@ -82,13 +69,13 @@ runs:
         fi
         echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
 
-    # Build 2: stamped — injects GIT_COMMIT via expand_template. Same config, so
-    # the outputs land at the same paths the check step resolved.
-    # Only _build_info_gen + wheel targets re-run; everything else is cache-hit.
+    # Build 2 stamps the files to upload. Resolve them from this build's own stream.
     - name: Build artifact (stamped)
+      id: stamped
       if: steps.check.outputs.should_release == 'true'
       uses: ./.github/actions/bb-remote
       with:
+        download_outputs: "false"
         args: build --invocation_id=${{ steps.invocation.outputs.stamped }} ${{ inputs.bazel_targets }} --stamp
         linkage_roles: release-stamped
         bazel_invocation_ids: ${{ steps.invocation.outputs.stamped }}
@@ -101,14 +88,14 @@ runs:
       env:
         GH_TOKEN: ${{ env.GH_RELEASE_PAT }}
         PKG: ${{ inputs.pkg }}
+        INVOCATIONS: ${{ steps.stamped.outputs.bazel_invocation_ids }}
       run: |
         set -euo pipefail
 
         tag="${{ steps.check.outputs.tag }}"
-        files=()
-        for artifact in ${{ steps.check.outputs.artifacts }}; do
-          files+=("$artifact")
-        done
+        paths=$(python3 -m devinfra.ci.release_assets fetch-release \
+          --release "$PKG" --invocations "$INVOCATIONS")
+        mapfile -t files <<<"$paths"
 
         echo "$PKG: content changed, creating release $tag"
 

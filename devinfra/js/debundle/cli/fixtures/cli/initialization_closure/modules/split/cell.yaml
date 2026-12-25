@@ -1,0 +1,6 @@
+members:
+  - name: state
+    selector: { binding: { name: state, kind: variable_declarator } }
+  - name: setState
+    selector: { binding: { name: setState, kind: function_declaration } }
+imports: []

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
 
@@ -80,11 +82,7 @@ func newHandle() (string, error) {
 
 // Read returns the current row and advances its idle deadline when the activity step is due.
 func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
-	row, err := scanRecord(s.db.QueryRowContext(ctx, `
-		SELECT id, expires_at, absolute_expires_at, payload::text,
-		       operator_issuer, operator_subject, operator_username,
-		       access_token, access_token_expires_at, refresh_token
-		FROM operator_browser_session WHERE id = $1`, string(id)))
+	row, err := decodeSession(sqlcdb.New(s.db).GetSession(ctx, string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -98,13 +96,8 @@ func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
 			return nil, beginErr
 		}
 		defer tx.Rollback()
-		var deleted string
-		err = tx.QueryRowContext(ctx, `
-			WITH candidate AS (
-				SELECT id FROM operator_browser_session WHERE id = $1 AND expires_at <= $2
-				FOR UPDATE SKIP LOCKED
-			)
-			DELETE FROM operator_browser_session WHERE id IN (SELECT id FROM candidate) RETURNING id`, string(id), now).Scan(&deleted)
+
+		_, err = sqlcdb.New(tx).DeleteExpired(ctx, string(id), now)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
@@ -127,47 +120,45 @@ func (s *Store) Read(ctx context.Context, id ID) (*Record, error) {
 		step = half
 	}
 	if deadline.Sub(row.ExpiresAt) > step {
-		var result sql.Result
-		result, err = s.db.ExecContext(ctx, `
-			WITH candidate AS (
-				SELECT id FROM operator_browser_session WHERE id = $1 AND expires_at < $2
-				FOR UPDATE SKIP LOCKED
-			)
-			UPDATE operator_browser_session SET expires_at = $2
-			WHERE id IN (SELECT id FROM candidate)`, string(id), deadline)
+
+		count, err := sqlcdb.New(s.db).ExtendSession(ctx, string(id), deadline)
 		if err != nil {
 			return nil, err
 		}
-		if count, countErr := result.RowsAffected(); countErr == nil && count > 0 {
+		if count > 0 {
 			row.ExpiresAt = deadline
 		}
 	}
 	return row, nil
 }
 
-func scanRecord(scanner interface{ Scan(...any) error }) (*Record, error) {
-	var row Record
-	var id string
-	var payload string
-	var issuer, subject, username, accessToken, refreshToken sql.NullString
-	var tokenExpiry sql.NullTime
-	if err := scanner.Scan(&id, &row.ExpiresAt, &row.AbsoluteExpiresAt, &payload,
-		&issuer, &subject, &username, &accessToken, &tokenExpiry, &refreshToken); err != nil {
+func decodeSession(saved sqlcdb.GetSessionRow, err error) (*Record, error) {
+	if err != nil {
 		return nil, err
 	}
-	row.ID = ID(id)
+	row := Record{ID: ID(saved.ID), ExpiresAt: saved.ExpiresAt, AbsoluteExpiresAt: saved.AbsoluteExpiresAt}
+	payload := saved.Payload
 	if err := json.Unmarshal([]byte(payload), &row.PendingLogins); err != nil {
 		return nil, fmt.Errorf("decode browser session payload: %w", err)
 	}
 	if row.PendingLogins == nil {
 		row.PendingLogins = map[string]Attempt{}
 	}
-	if issuer.Valid {
-		row.Login = &Login{Issuer: issuer.String, Subject: subject.String, Username: username.String}
-		if accessToken.Valid {
-			row.Login.Tokens = &Tokens{AccessToken: accessToken.String, ExpiresAt: tokenExpiry.Time}
-			if refreshToken.Valid {
-				row.Login.Tokens.RefreshToken = refreshToken.String
+	if saved.OperatorIssuer != nil {
+		row.Login = &Login{Issuer: *saved.OperatorIssuer}
+		if saved.OperatorSubject != nil {
+			row.Login.Subject = *saved.OperatorSubject
+		}
+		if saved.OperatorUsername != nil {
+			row.Login.Username = *saved.OperatorUsername
+		}
+		if saved.AccessToken != nil {
+			row.Login.Tokens = &Tokens{AccessToken: *saved.AccessToken}
+			if saved.AccessTokenExpiresAt != nil {
+				row.Login.Tokens.ExpiresAt = *saved.AccessTokenExpiresAt
+			}
+			if saved.RefreshToken != nil {
+				row.Login.Tokens.RefreshToken = *saved.RefreshToken
 			}
 		}
 	}
@@ -188,9 +179,12 @@ func (s *Store) Create(ctx context.Context, payload map[string]Attempt, absolute
 	if deadline.After(absolute) {
 		deadline = absolute
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO operator_browser_session
-		(id, expires_at, absolute_expires_at, payload) VALUES ($1, $2, $3, $4::jsonb)`,
-		string(IDForHandle(handle)), deadline, absolute, string(data))
+	err = sqlcdb.New(s.db).InsertPending(ctx, sqlcdb.InsertPendingParams{
+		ID:                string(IDForHandle(handle)),
+		ExpiresAt:         deadline,
+		AbsoluteExpiresAt: absolute,
+		Payload:           data,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -205,14 +199,11 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 	}
 	defer tx.Rollback()
 	if pendingID != "" {
-		result, err := tx.ExecContext(ctx, `DELETE FROM operator_browser_session WHERE id = $1`, string(pendingID))
+		count, err := sqlcdb.New(tx).DeleteSession(ctx, string(pendingID))
 		if err != nil {
 			return "", false, err
 		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return "", false, err
-		}
+
 		if count == 0 {
 			return "", false, nil
 		}
@@ -229,23 +220,30 @@ func (s *Store) CompleteLogin(ctx context.Context, pendingID ID, payload map[str
 	if deadline.After(absolute) {
 		deadline = absolute
 	}
-	var accessToken, refreshToken any
-	var tokenExpiry any
+	var accessToken, refreshToken *string
+	var tokenExpiry *time.Time
 	if login.Tokens != nil {
-		accessToken, tokenExpiry = login.Tokens.AccessToken, login.Tokens.ExpiresAt
+		accessToken, tokenExpiry = &login.Tokens.AccessToken, &login.Tokens.ExpiresAt
 		if login.Tokens.RefreshToken != "" {
-			refreshToken = login.Tokens.RefreshToken
+			refreshToken = &login.Tokens.RefreshToken
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO operator_browser_session
-		(id, expires_at, absolute_expires_at, payload, operator_issuer, operator_subject,
-		 operator_username, access_token, access_token_expires_at, refresh_token)
-		VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10)`, string(IDForHandle(handle)), deadline, absolute,
-		string(data), login.Issuer, login.Subject, login.Username, accessToken, tokenExpiry, refreshToken)
+	err = sqlcdb.New(tx).InsertSession(ctx, sqlcdb.InsertSessionParams{
+		ID:                   string(IDForHandle(handle)),
+		ExpiresAt:            deadline,
+		AbsoluteExpiresAt:    absolute,
+		Payload:              data,
+		OperatorIssuer:       &login.Issuer,
+		OperatorSubject:      &login.Subject,
+		OperatorUsername:     &login.Username,
+		AccessToken:          accessToken,
+		AccessTokenExpiresAt: tokenExpiry,
+		RefreshToken:         refreshToken,
+	})
 	if err != nil {
 		return "", false, err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM operator_browser_session WHERE expires_at <= $1`, s.now().UTC())
+	err = sqlcdb.New(tx).PruneSessions(ctx, s.now().UTC())
 	if err != nil {
 		return "", false, err
 	}
@@ -265,11 +263,8 @@ func (s *Store) SavePending(ctx context.Context, id ID, before, after map[string
 		return false, err
 	}
 	defer tx.Rollback()
-	row, err := scanRecord(tx.QueryRowContext(ctx, `
-		SELECT id, expires_at, absolute_expires_at, payload::text,
-		       operator_issuer, operator_subject, operator_username,
-		       access_token, access_token_expires_at, refresh_token
-		FROM operator_browser_session WHERE id = $1 FOR UPDATE`, string(id)))
+	saved, err := sqlcdb.New(tx).LockSession(ctx, string(id))
+	row, err := decodeSession(sqlcdb.GetSessionRow(saved), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -299,7 +294,7 @@ func (s *Store) SavePending(ctx context.Context, id ID, before, after map[string
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE operator_browser_session SET payload = $2::jsonb WHERE id = $1`, string(id), string(data)); err != nil {
+	if err := sqlcdb.New(tx).SetPayload(ctx, string(id), data); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -335,11 +330,11 @@ func (s *Store) Terminate(ctx context.Context, id ID) error {
 }
 
 func deleteAndNotify(ctx context.Context, tx *sql.Tx, id string) error {
-	result, err := tx.ExecContext(ctx, `DELETE FROM operator_browser_session WHERE id = $1`, string(id))
+	count, err := sqlcdb.New(tx).DeleteSession(ctx, string(id))
 	if err != nil {
 		return err
 	}
-	count, err := result.RowsAffected()
+
 	if err != nil || count == 0 {
 		return err
 	}
@@ -359,8 +354,7 @@ func (s *Store) UntilTerminated(ctx context.Context, id ID, changes ChangeSource
 		defer unsubscribe()
 	}
 	for {
-		var expiry time.Time
-		err := s.db.QueryRowContext(ctx, `SELECT expires_at FROM operator_browser_session WHERE id = $1`, string(id)).Scan(&expiry)
+		expiry, err := sqlcdb.New(s.db).SessionExpiry(ctx, string(id))
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -408,11 +402,8 @@ func (s *Store) RefreshLogin(ctx context.Context, id ID, update func(*Login) (*L
 		return err
 	}
 	defer tx.Rollback()
-	row, err := scanRecord(tx.QueryRowContext(ctx, `
-		SELECT id, expires_at, absolute_expires_at, payload::text,
-		       operator_issuer, operator_subject, operator_username,
-		       access_token, access_token_expires_at, refresh_token
-		FROM operator_browser_session WHERE id = $1 FOR UPDATE`, string(id)))
+	saved, err := sqlcdb.New(tx).LockSession(ctx, string(id))
+	row, err := decodeSession(sqlcdb.GetSessionRow(saved), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -438,16 +429,23 @@ func (s *Store) RefreshLogin(ctx context.Context, id ID, update func(*Login) (*L
 		}
 		return tx.Commit()
 	}
-	var access, expiry, refresh any
+	var access, refresh *string
+	var expiry *time.Time
 	if updated.Tokens != nil {
-		access, expiry = updated.Tokens.AccessToken, updated.Tokens.ExpiresAt
+		access, expiry = &updated.Tokens.AccessToken, &updated.Tokens.ExpiresAt
 		if updated.Tokens.RefreshToken != "" {
-			refresh = updated.Tokens.RefreshToken
+			refresh = &updated.Tokens.RefreshToken
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE operator_browser_session SET operator_issuer=$2, operator_subject=$3,
-		operator_username=$4, access_token=$5, access_token_expires_at=$6, refresh_token=$7 WHERE id=$1`,
-		string(id), updated.Issuer, updated.Subject, updated.Username, access, expiry, refresh)
+	err = sqlcdb.New(tx).RotateSession(ctx, sqlcdb.RotateSessionParams{
+		ID:                   string(id),
+		OperatorIssuer:       &updated.Issuer,
+		OperatorSubject:      &updated.Subject,
+		OperatorUsername:     &updated.Username,
+		AccessToken:          access,
+		AccessTokenExpiresAt: expiry,
+		RefreshToken:         refresh,
+	})
 	if err != nil {
 		return err
 	}

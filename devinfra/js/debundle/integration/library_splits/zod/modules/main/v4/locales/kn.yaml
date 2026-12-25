@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/kh
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var knErrorMap = AST_CONTAINS_STRING("ಕ್ರೆಡಿಟ್ ಕಾರ್ಡ್ ಸಂಖ್ಯೆ");
+      function localeKn() { return { localeError: knErrorMap() }; }
+    bindings: [knErrorMap, localeKn]

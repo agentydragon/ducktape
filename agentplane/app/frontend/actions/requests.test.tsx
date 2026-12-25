@@ -2,38 +2,46 @@
 
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { create, toJson } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
+import { ConnectError, Code } from "@connectrpc/connect";
 
 import {
+  ActionService,
   ActionIdentitySchema,
+  type ActionRequest,
   ActionRequestSchema,
   ActionState,
+  WatchActionRequestsResponseSchema,
+  Verdict,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
 import { listActionRequests } from "./client";
 import { ActionRequests, stateLabel } from "./requests";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import {
-  ACTION_REQUEST_WATCH,
-  TestNdjsonWatch,
-  answerApi,
+  requestWatch,
   button,
+  installActionRpc,
   mount,
   renderLive,
-  reopen,
   request,
-  send,
+  sendActionRequests,
   sshExec,
   unmountLast,
 } from "./testing/harness";
-import { actionRequestUpsertProtoJson, actionRequestsSnapshotProtoJson } from "./testing/proto_fixtures";
 
 describe("ActionRequests", () => {
   it("shows a refused decision's structured error", async () => {
     const failure = { detail: { code: "operator_federation_exchange_failed" } };
-    answerApi(() => Response.json(failure, { status: 502 }));
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.decideActionRequest, () => {
+        throw new ConnectError(JSON.stringify(failure), Code.Unavailable);
+      }),
+    ]);
     const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
     await act(async () => button(container, "Approve").click());
     await vi.waitFor(() => expect(container.textContent).toContain(JSON.stringify(failure)));
@@ -100,24 +108,27 @@ describe("ActionRequests", () => {
     const row = request(ActionState.DECISION_PENDING, 4);
     row.caller = undefined;
     row.callerIdentity = create(IdentitySchema, { name, uid });
-    const response = toJson(ActionRequestSchema, row);
-
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+      )
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
   it("lists every request by following the service's pages to the last", async () => {
     const rows = [request(ActionState.DECISION_PENDING, 1), request(ActionState.DECISION_PENDING, 2)];
-    const pages = [
-      { actionRequests: [toJson(ActionRequestSchema, rows[0])], nextCursor: "fake-cursor" },
-      { actionRequests: [toJson(ActionRequestSchema, rows[1])] },
-    ];
+    const pages = [{ actionRequests: [rows[0]], nextCursor: "fake-cursor" }, { actionRequests: [rows[1]] }];
     const cursors: Array<string | null> = [];
-    const listed = await listActionRequests(ActionState.DECISION_PENDING, async (input) => {
-      cursors.push(new URL(String(input), "https://test.invalid").searchParams.get("cursor"));
-      return Response.json(pages[cursors.length - 1]);
-    });
+    const listed = await listActionRequests(
+      ActionState.DECISION_PENDING,
+      rpcFetch([
+        rpcRoute(ActionService.method.listActionRequests, (request) => {
+          cursors.push(request.cursor || null);
+          return pages[cursors.length - 1];
+        }),
+      ])
+    );
     expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
     expect(cursors).toEqual([null, "fake-cursor"]);
   });
@@ -125,10 +136,11 @@ describe("ActionRequests", () => {
   it("rejects an ActionRequest that has both known caller kinds", async () => {
     const row = request(ActionState.DECISION_PENDING, 5);
     row.callerIdentity = create(IdentitySchema, { name: "fake-identity", uid: "fake-identity-uid" });
-    const response = toJson(ActionRequestSchema, row);
-
     await expect(
-      listActionRequests(undefined, async () => Response.json({ actionRequests: [response] }))
+      listActionRequests(
+        undefined,
+        rpcFetch([rpcRoute(ActionService.method.listActionRequests, () => ({ actionRequests: [row] }))])
+      )
     ).rejects.toThrow("The Action Service returned an ActionRequest with multiple callers.");
   });
 
@@ -200,56 +212,109 @@ describe("ActionRequests", () => {
     ["Deny", "deny", ActionState.DENIED],
   ] as const)("sends a human %s decision and replaces the pending receipt", async (label, verdict, state) => {
     const pending = request(ActionState.DECISION_PENDING, 1);
-    const sent = answerApi(() => ({ ...pending, state, version: 2n }));
+    const decisions: unknown[] = [];
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.decideActionRequest, (input) => {
+        decisions.push(input);
+        return { actionRequest: { ...pending, state, version: 2n } };
+      }),
+    ]);
     const container = await renderLive(<ActionRequests />, [pending]);
 
     await act(async () => button(container, label).click());
 
-    expect(sent).toMatchObject([
-      {
-        method: "POST",
-        path: `/upstream/actions/v1/operator/action-requests/${pending.id}/decision`,
-        body: { verdict: `VERDICT_${verdict.toUpperCase()}`, expectedVersion: "1" },
-      },
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        requestId: pending.id,
+        verdict: verdict === "allow" ? Verdict.ALLOW : Verdict.DENY,
+        expectedVersion: 1n,
+      }),
     ]);
     expect(container.textContent).toContain("Pending (0)");
   });
 
+  it("shows each request's own decision progress and failure while others are decided", async () => {
+    const first = request(ActionState.DECISION_PENDING, 1);
+    const second = request(ActionState.DECISION_PENDING, 2);
+    const answer = new Map<string, () => void>();
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.decideActionRequest, async (input) => {
+        await new Promise<void>((resolve) => answer.set(input.requestId, resolve));
+        if (input.requestId === first.id) throw new ConnectError("test decision refused", Code.FailedPrecondition);
+        return { actionRequest: { ...second, state: ActionState.ALLOWED, version: 2n } };
+      }),
+    ]);
+    const container = await renderLive(<ActionRequests />, [first, second]);
+    const card = (row: ActionRequest): HTMLElement => {
+      const found = [...container.querySelectorAll<HTMLElement>(".mantine-Paper-root")].find((candidate) =>
+        candidate.textContent?.includes(row.id)
+      );
+      if (found === undefined) throw new Error(`missing the card for ${row.id}`);
+      return found;
+    };
+    const deciding = (row: ActionRequest): boolean => button(card(row), "Approve").dataset.loading === "true";
+
+    await act(async () => button(card(first), "Approve").click());
+    await act(async () => button(card(second), "Approve").click());
+    await vi.waitFor(() => expect([deciding(first), deciding(second)]).toEqual([true, true]));
+    expect([...answer.keys()]).toEqual([first.id, second.id]);
+
+    await act(async () => answer.get(first.id)?.());
+    await vi.waitFor(() =>
+      expect(card(first).querySelector('[role="alert"]')?.textContent).toContain("test decision refused")
+    );
+    expect([deciding(first), deciding(second)]).toEqual([false, true]);
+    expect(card(second).querySelector('[role="alert"]')).toBeNull();
+
+    await act(async () => answer.get(second.id)?.());
+    await vi.waitFor(() => expect(container.textContent).toContain("Pending (1)"));
+    expect(card(first).querySelector('[role="alert"]')?.textContent).toContain("test decision refused");
+  });
+
   it("renders server-pushed pending state without requests of its own and closes the stream", async () => {
-    const sent = answerApi(() => undefined);
     const container = await mount(<ActionRequests />);
     expect(container.textContent).toContain("Loading actions");
     expect(container.textContent).not.toContain("No requests are waiting");
     expect(container.textContent).not.toContain("Pending (0)");
-    await send([]);
+    await sendActionRequests([]);
     expect(container.textContent).toContain("No requests are waiting");
     expect(container.textContent).not.toContain("Loading actions");
-    await send([request(ActionState.DECISION_PENDING, 1)]);
+    await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
     expect(container.textContent).toContain("Pending (1)");
-    await send([request(ActionState.DENIED, 1)]);
+    // A decision reaches the open stream as an upsert of the request's new state.
+    await act(async () =>
+      requestWatch.current!.send(
+        create(WatchActionRequestsResponseSchema, {
+          frame: { case: "upsert", value: request(ActionState.DENIED, 1) },
+        })
+      )
+    );
     expect(container.textContent).toContain("Pending (0)");
-    expect(sent).toEqual([]);
-    const stream = TestNdjsonWatch.opened.get(ACTION_REQUEST_WATCH);
-    expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
+    const stream = requestWatch.current;
+    expect(stream?.signal.aborted).toBe(false);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
 
-  it("keeps the last snapshot through a reconnect's replay and fails an upsert sent before it completes", async () => {
+  it("keeps the last request list through a reconnect's replay until its caughtUp", async () => {
     const kept = request(ActionState.DECISION_PENDING, 1);
-    const early = create(ActionRequestSchema, {
+    const added = create(ActionRequestSchema, {
       ...request(ActionState.DECISION_PENDING, 2),
-      title: "test early request",
+      title: "test added request",
     });
     const container = await renderLive(<ActionRequests />, [kept]);
-    const replay = await reopen(ACTION_REQUEST_WATCH);
+    const replay = await requestWatch.reopen();
     await act(async () => {
-      replay.sendRaw(JSON.stringify({ result: actionRequestsSnapshotProtoJson([kept]) }));
-      replay.sendRaw(JSON.stringify({ result: actionRequestUpsertProtoJson(early) }));
+      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "upsert", value: added } }));
     });
-    await vi.waitFor(() => expect(replay.signal?.aborted).toBe(true));
+    expect(container.textContent).toContain(kept.title);
+    expect(container.textContent).not.toContain(added.title);
+    await act(async () => {
+      replay.send(create(WatchActionRequestsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+    });
     expect(container.textContent).toContain("Pending (1)");
-    expect(container.textContent).not.toContain(early.title);
+    expect(container.textContent).toContain(added.title);
+    expect(container.textContent).not.toContain(kept.title);
   });
 
   it("keeps a dropped stream's requests without comment until it has been down a minute", async () => {
@@ -258,7 +323,7 @@ describe("ActionRequests", () => {
       const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
       await act(async () => {
         // A dropped fetch stream is retried with a fresh request after backoff.
-        TestNdjsonWatch.current!.drop();
+        requestWatch.current!.drop();
       });
       expect([...streamRegistry.getStatuses().values()].map((status) => status.standing)).toEqual(["current"]);
       expect(container.textContent).toContain("Pending (1)");

@@ -25,13 +25,12 @@ import textwrap
 from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import runtime_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
@@ -49,6 +48,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     decision_for,
     wait_for_kubernetes_probe,
 )
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.scripted_model import Text
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -168,23 +168,14 @@ async def the_model_call_itself_goes_through_the_proxy(
         await model.reply(await model.request(), Text("ok"))
     turn = answered.result()
 
-    rules_command = "agentplane --json egress rules"
-    rules_turn = await model.run_shell(agent.run, rules_command)
+    # The notifications CLI needs the harness Session ID. Check it on the same turn
+    # as the identity, leaving only the rules JSON on stdout.
+    command = "agentplane notifications subscriptions --limit 1 >/dev/null && agentplane --json egress rules"
+    rules_turn = await model.run_shell(agent.run, command)
     identity = await sandbox_identity(cluster, view)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
+    assert rules_turn.shell_json(command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
         rules_turn.transcript
     )
-    guides_turn = await model.run_shell(
-        agent.run,
-        "agentplane guide /actions/index.md && agentplane guide /egress/credentials.md && agentplane guide /notifications/index.md",
-    )
-    assert "# Agentplane Actions" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    assert "# Use credentials through the proxy" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    assert "# Agentplane notifications" in guides_turn.tool_outputs[-1], guides_turn.transcript
-    notifications_turn = await model.run_shell(
-        agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
-    )
-    assert "NOTIFICATIONS_GRPC_OK" in notifications_turn.tool_outputs[-1], notifications_turn.transcript
 
     served = await decision_for(
         cluster,
@@ -213,14 +204,16 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    view: environment_service_pb2.EnvironmentDescriptor,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
-    """Binding at runtime is a live grant, not a restart: one sandbox, refused and then admitted."""
+    """Binding at runtime is a live grant, not a restart: one sandbox, refused and then admitted.
+
+    `view` must name no policy that admits the granted request.
+    """
     host, port, path = await _granted_request(cluster)
-    view = await sandbox(f"systest-bind-{harness}")
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
@@ -238,9 +231,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
         with tracer.start_as_current_span(
             "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False
         ):
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True
-            ):
+            async for attempt in exception_attempts(timeout=BINDING_SECONDS, interval=1):
                 with attempt:
                     after = datetime.now(UTC)
                     turn = await model.run_shell(agent.run, command)

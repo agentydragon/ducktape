@@ -1,0 +1,15 @@
+imports:
+  - module: v4/classic/in-out
+  - module: runtime
+  - module: v4/core/api
+  - module: v4/classic/schemas
+source_matches:
+  - match: |
+      register(coerce, {
+        bigint: () => coerceBigInt, boolean: () => coerceBoolean, date: () => coerceDate,
+        number: () => coerceNumber, string: () => coerceString
+      });
+    bindings: [coerce, coerceBigInt, coerceBoolean, coerceDate, coerceNumber, coerceString]
+  - match: |
+      register(coerce, EXPR);
+    claim_statement: true

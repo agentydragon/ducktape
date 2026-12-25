@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/uz
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var viErrorMap = AST_CONTAINS_STRING("số thẻ tín dụng");
+      function localeVi() { return { localeError: viErrorMap() }; }
+    bindings: [viErrorMap, localeVi]

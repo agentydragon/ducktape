@@ -1,0 +1,97 @@
+module
+
+import EsmSplit.CoreJS.Machine.Machine
+
+public section
+
+open CoreJS
+
+private inductive HostEvent where
+  | read (ref : HostRef)
+  | call (name : String) (this : Primitive) (args : List Primitive)
+  | enter
+  | write (value : Primitive)
+  | threw (value : Primitive)
+  deriving DecidableEq
+
+private def hostEventWorld : World where
+  σ := List HostEvent
+  init := []
+  step := fun name this args events =>
+    if name == IntrinsicName.mathRandom then
+      (.ret (.num 0.5), events ++ [.call name this args])
+    else
+      (.unknown s!"unexpected host function {name}", events)
+  talk := fun _ events => (.unknown "unexpected opaque code", events)
+  hostRef := fun
+    | .property "window" "innerWidth", events =>
+      let ref := HostRef.property "window" "innerWidth"
+      some (.number 0x3ff0000000000000, events ++ [.read ref])
+    | .property IntrinsicName.math "random", events =>
+      let ref := HostRef.property IntrinsicName.math "random"
+      some (.identity IntrinsicName.mathRandom, events ++ [.read ref])
+    | _, _ => none
+
+private def mathRandom : Expr :=
+  .callMethod (.host IntrinsicName.math) (.str "random") []
+
+private def interactionStmts : List Stmt :=
+  [.expr (.get (.host "window") (.str "innerWidth")), .expr mathRandom, .throw (.str "after host call")]
+
+private def expectedEvents : List HostEvent :=
+  [.read (.property "window" "innerWidth"),
+    .read (.property IntrinsicName.math "random"),
+    .call IntrinsicName.mathRandom .undef []]
+
+private def preservesInteractionOrder : Bool :=
+  match Machine.runProgram hostEventWorld [] 20 (.single interactionStmts) with
+  | .throw value s =>
+    decide (value = .str "after host call") &&
+      decide ((show List HostEvent from s.world.state) = expectedEvents)
+  | _ => false
+
+/-- Reenter through the handed function, then propagate the callback's throw.
+The host write uses the callback receiver. The intervening primitive call
+must see that write and its own state must survive the throw. -/
+private def reentrant (forge : Bool) : World where
+  σ := List HostEvent
+  init := []
+  step := hostEventWorld.step
+  hostRef := hostEventWorld.hostRef
+  talk := fun
+    | .host "invoke" (.prim .undef) [.handle k] false, events =>
+      let target := if forge then k + 1 else k
+      (.call (.handle target) (.host "sink") [.prim (.str "first"), .prim (.str "last")], events ++ [.enter])
+    | .threw (.prim reason), events => (.throw (.prim reason), events ++ [.threw reason])
+    | _, events => (.unknown "unexpected callback result", events)
+  hostSet := fun
+    | "sink", "seen", .prim value, events => some (.ret .undef, events ++ [.write value])
+    | _, _, _, _ => none
+
+private def checkReentry : IO Unit := do
+  let callback := Expr.func (.mk (.fixed "callback") .normal false ["a", "b"] [
+    .expr (.assign (.member .this (.str "seen")) (.var "a")),
+    .expr mathRandom,
+    .throw (.var "b")])
+  let run (forge : Bool) := Machine.runProgram (reentrant forge) [] 100 (.single [
+    .expr (.call (.host "invoke") [callback])])
+  match run false with
+  | .throw (.str "last") s =>
+    let expected : List HostEvent := [.enter, .write (.str "first"),
+      .read (.property IntrinsicName.math "random"), .call IntrinsicName.mathRandom .undef [],
+      .threw (.str "last")]
+    unless (show List HostEvent from s.world.state) == expected do
+      throw (IO.userError "callback lost its receiver, argument order or effects")
+  | _ => throw (IO.userError "the host failed to propagate the callback throw")
+  match run true with
+  | .unknown (.model "the world names an object it was not handed") s =>
+    unless (show List HostEvent from s.world.state) == [.enter] && s.world.handed.size == 1 do
+      throw (IO.userError "a forged callback ran or erased the host's entry effect")
+  | _ => throw (IO.userError "the host called a function it was never handed")
+
+def main : IO Unit := do
+  checkReentry
+  unless preservesInteractionOrder do
+    throw (IO.userError "the evaluator did not preserve property, host-call, and throw order")
+
+end

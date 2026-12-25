@@ -702,7 +702,8 @@ export function MetricFanChart({
                   : Math.max(0, svgWidth - tipW - x(hoveredRow));
             const tipY = margin.top + plotHeight - tipH >= 0 ? 0 : margin.top + plotHeight - tipH;
             return (
-              <>
+              // Drawn over the event markers, so it must let clicks through to them.
+              <g className="pointer-events-none" data-product-fan-hover-month={hoveredRow.monthIndex}>
                 <line
                   x1={x(hoveredRow)}
                   y1={margin.top}
@@ -712,10 +713,7 @@ export function MetricFanChart({
                   strokeWidth="1"
                   strokeDasharray="3 2"
                 />
-                <g
-                  transform={`translate(${x(hoveredRow) + tipX}, ${margin.top + tipY})`}
-                  className="pointer-events-none"
-                >
+                <g transform={`translate(${x(hoveredRow) + tipX}, ${margin.top + tipY})`}>
                   <rect
                     x={0}
                     y={0}
@@ -743,7 +741,7 @@ export function MetricFanChart({
                     </text>
                   ))}
                 </g>
-              </>
+              </g>
             );
           })()}
       </svg>

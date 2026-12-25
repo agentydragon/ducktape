@@ -9,17 +9,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 	credential := secretCredential("db-reader", "token", resources.PostgresPassword{})
 	credential.UID = "00000000-0000-4000-8000-000000000001"
-	rule := policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID},
-		Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}},
+	rule := &resourcepb.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
+		Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}},
 	}
-	index := newIndex([]*policyapi.PolicySet{policySet("db", rule)}, []*policyapi.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
+	index := newIndex([]*policypb.PolicySet{policySet("db", rule)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	allowed, denial := index.EvaluatePostgres(caller, request, false)
 	if denial != "" || allowed.Credential != "db-reader" || allowed.CredentialUID != credential.UID || allowed.Placeholder != resources.Placeholder("db-reader") ||
@@ -58,10 +59,10 @@ func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 func TestPostgresAmbiguousCredentialIsDenied(t *testing.T) {
 	first := secretCredential("first", "token", resources.PostgresPassword{})
 	second := secretCredential("second", "token", resources.PostgresPassword{})
-	pg := &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
-	a := policyapi.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(first.Name), Postgres: pg}
-	b := policyapi.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(second.Name), Postgres: pg}
-	index := newIndex([]*policyapi.PolicySet{policySet("db", a, b)}, []*policyapi.PolicyBinding{binding("grant", "db")}, []resources.Credential{first, second}, patSecret)
+	pg := &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
+	a := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(first.Name), Postgres: pg}
+	b := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(second.Name), Postgres: pg}
+	index := newIndex([]*policypb.PolicySet{policySet("db", a, b)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{first, second}, patSecret)
 	_, reason := index.EvaluatePostgres(caller, PostgresRequest{Host: pg.Host, Username: pg.Username, Database: "app"}, false)
 	if reason != decision.PlaceholderUnresolved {
 		t.Fatalf("ambiguous credential: %q", reason)
@@ -72,19 +73,19 @@ func TestPostgresAmbiguousEndpointOrAddressModeIsDenied(t *testing.T) {
 	credential := secretCredential("db-reader", "token", resources.PostgresPassword{})
 	for _, tc := range []struct {
 		name  string
-		other func(*policyapi.PostgresRule)
+		other func(*resourcepb.PostgresRule)
 	}{
-		{"port", func(rule *policyapi.PostgresRule) { rule.Port = 6432 }},
-		{"cluster internal", func(rule *policyapi.PostgresRule) { rule.ClusterInternal = true }},
+		{"port", func(rule *resourcepb.PostgresRule) { rule.Port = 6432 }},
+		{"cluster internal", func(rule *resourcepb.PostgresRule) { rule.ClusterInternal = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			first := &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
+			first := &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
 			second := *first
 			second.Databases = append([]string(nil), first.Databases...)
 			tc.other(&second)
-			a := policyapi.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: first}
-			b := policyapi.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: &second}
-			index := newIndex([]*policyapi.PolicySet{policySet("db", a, b)}, []*policyapi.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
+			a := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: first}
+			b := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: &second}
+			index := newIndex([]*policypb.PolicySet{policySet("db", a, b)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 			_, reason := index.EvaluatePostgres(caller, PostgresRequest{Host: first.Host, Username: first.Username, Database: "app"}, false)
 			if reason != decision.PlaceholderUnresolved {
 				t.Fatalf("ambiguous rule selection: %q", reason)
@@ -94,8 +95,8 @@ func TestPostgresAmbiguousEndpointOrAddressModeIsDenied(t *testing.T) {
 }
 
 func TestPostgresDoesNotUseWildcardHTTPRulesOrNonSecretCredentials(t *testing.T) {
-	wildcard := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}}
-	wildcardIndex := newIndex([]*policyapi.PolicySet{policySet("all", wildcard)}, []*policyapi.PolicyBinding{binding("grant", "all")}, nil, patSecret)
+	wildcard := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}}
+	wildcardIndex := newIndex([]*policypb.PolicySet{policySet("all", wildcard)}, []*policypb.PolicyBinding{binding("grant", "all")}, nil, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	if _, reason := wildcardIndex.EvaluatePostgres(caller, request, false); reason != decision.NoRule {
 		t.Fatalf("wildcard HTTP rule authorized PostgreSQL: %q", reason)
@@ -105,9 +106,9 @@ func TestPostgresDoesNotUseWildcardHTTPRulesOrNonSecretCredentials(t *testing.T)
 		UID: policytest.CredentialUID("account"), Name: "account", Source: resources.KubernetesServiceAccount{Namespace: "users", Name: "reader"},
 		Targets: []resources.Target{resources.PostgresPassword{}},
 	}
-	pg := &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
-	rule := policyapi.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(accountCredential.Name), Postgres: pg}
-	index := newIndex([]*policyapi.PolicySet{policySet("db", rule)}, []*policyapi.PolicyBinding{binding("grant", "db")}, []resources.Credential{accountCredential}, patSecret)
+	pg := &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
+	rule := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(accountCredential.Name), Postgres: pg}
+	index := newIndex([]*policypb.PolicySet{policySet("db", rule)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{accountCredential}, patSecret)
 	if _, reason := index.EvaluatePostgres(caller, request, false); reason != decision.CredentialUnavailable {
 		t.Fatalf("non-Secret credential was used for PostgreSQL: %q", reason)
 	}

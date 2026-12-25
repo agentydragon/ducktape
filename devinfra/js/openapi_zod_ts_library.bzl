@@ -32,8 +32,8 @@ def openapi_zod_ts_library(name, schema, tsconfig, out = None, schema_files = []
         name = emit_name,
         srcs = [":" + "_{}_generate".format(name)],
         outs = [out],
-        # Copy the generated file's contents rather than symlinking it: esbuild
-        # resolves imported modules to real paths, and the generator directory is
+        # Copy the generated file's contents rather than symlinking it: bundlers
+        # resolve imported modules to real paths, and the generator directory is
         # not an input of downstream bundle actions.
         cmd = "cp $< $@",
         visibility = visibility,

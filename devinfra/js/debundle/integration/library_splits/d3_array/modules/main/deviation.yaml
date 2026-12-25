@@ -1,0 +1,3 @@
+imports: [{ module: variance }]
+members:
+  - selector: { export: deviation }

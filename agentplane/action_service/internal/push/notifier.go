@@ -15,11 +15,11 @@ import (
 
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
+
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const (
@@ -118,7 +118,7 @@ func (n *Notifier) Run(ctx context.Context, changes <-chan struct{}) {
 
 // reconcile runs one pass over every subscription.
 func (n *Notifier) reconcile(ctx context.Context) error {
-	endpoints, err := postgres.QueryColumn[string](ctx, n.db, `SELECT endpoint FROM action_push_subscription ORDER BY endpoint`)
+	endpoints, err := sqlcdb.New(n.db).Endpoints(ctx)
 	if err != nil {
 		return err
 	}
@@ -138,8 +138,9 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 		return err
 	}
 	defer conn.Close()
-	var locked bool
-	if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1, hashtext($2))`, lockClass, endpoint).Scan(&locked); err != nil {
+	q := sqlcdb.New(conn)
+	locked, err := q.TryLockEndpoint(ctx, lockClass, endpoint)
+	if err != nil {
 		return err
 	}
 	if !locked {
@@ -148,16 +149,14 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	defer func() {
 		unlocking, cancel := context.WithTimeout(context.WithoutCancel(ctx), unlockTimeout)
 		defer cancel()
-		if _, unlockErr := conn.ExecContext(unlocking, `SELECT pg_advisory_unlock($1, hashtext($2))`, lockClass, endpoint); unlockErr != nil {
+		if unlockErr := q.UnlockEndpoint(unlocking, lockClass, endpoint); unlockErr != nil {
 			// A session that may still hold the lock never goes back to the pool: closing it gives the lock back.
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 			err = errors.Join(err, fmt.Errorf("release the push lock: %w", unlockErr))
 		}
 	}()
 
-	var subscription webpush.Subscription
-	err = conn.QueryRowContext(ctx, `SELECT endpoint, p256dh, auth FROM action_push_subscription WHERE endpoint = $1`, endpoint).
-		Scan(&subscription.Endpoint, &subscription.Keys.P256dh, &subscription.Keys.Auth)
+	row, err := q.Subscription(ctx, endpoint)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Removed since the pass listed it.
 		return nil
@@ -165,6 +164,8 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 	if err != nil {
 		return err
 	}
+	var subscription webpush.Subscription
+	subscription.Endpoint, subscription.Keys.P256dh, subscription.Keys.Auth = row.Endpoint, row.P256dh, row.Auth
 	shown, err := n.shown(ctx, conn, endpoint)
 	if err != nil {
 		return err
@@ -197,20 +198,15 @@ func (n *Notifier) deliver(ctx context.Context, endpoint string) (err error) {
 
 // shown is the requests the subscription's browser was last shown, not yet retracted.
 func (n *Notifier) shown(ctx context.Context, conn *sql.Conn, endpoint string) (map[uuid.UUID]bool, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT request_id FROM action_push_delivery WHERE endpoint = $1 AND kind = $2`, endpoint, kindShow)
+	ids, err := sqlcdb.New(conn).ShownRequests(ctx, endpoint, kindShow)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	shown := map[uuid.UUID]bool{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
+	for _, id := range ids {
 		shown[id] = true
 	}
-	return shown, rows.Err()
+	return shown, nil
 }
 
 // The ledger's kinds: what a browser was last told of a request.
@@ -315,7 +311,7 @@ func (n *Notifier) send(ctx context.Context, subscription *webpush.Subscription,
 // record writes what the browser was told into its ledger, unless the subscription was removed or registered with
 // other keys since it was read: the next pass tells the browser it now names.
 func record(ctx context.Context, conn *sql.Conn, subscription webpush.Subscription, ledger map[uuid.UUID]string) error {
-	ids, kinds := make([]uuid.UUID, 0, len(ledger)), make(pq.StringArray, 0, len(ledger))
+	ids, kinds := make([]uuid.UUID, 0, len(ledger)), make([]string, 0, len(ledger))
 	for id, kind := range ledger {
 		ids, kinds = append(ids, id), append(kinds, kind)
 	}
@@ -324,20 +320,14 @@ func record(ctx context.Context, conn *sql.Conn, subscription webpush.Subscripti
 		return err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `
-		SELECT endpoint FROM action_push_subscription WHERE endpoint = $1 AND p256dh = $2 AND auth = $3 FOR SHARE`,
-		subscription.Endpoint, subscription.Keys.P256dh, subscription.Keys.Auth).Scan(new(string))
+	_, err = sqlcdb.New(tx).LockSubscription(ctx, subscription.Endpoint, subscription.Keys.P256dh, subscription.Keys.Auth)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO action_push_delivery (request_id, endpoint, kind)
-		SELECT request_id, $1, kind FROM unnest($2::uuid[], $3::text[]) AS told (request_id, kind)
-		ON CONFLICT (request_id, endpoint) DO UPDATE SET kind = EXCLUDED.kind`,
-		subscription.Endpoint, pq.Array(ids), kinds); err != nil {
+	if err := sqlcdb.New(tx).SaveDeliveries(ctx, ids, subscription.Endpoint, kinds); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -346,10 +336,10 @@ func record(ctx context.Context, conn *sql.Conn, subscription webpush.Subscripti
 // deleteGone deletes the subscription the push service reported gone, with its ledger, unless it was registered with
 // other keys since it was read.
 func deleteGone(ctx context.Context, conn *sql.Conn, subscription webpush.Subscription) error {
-	_, err := conn.ExecContext(ctx, `
-		WITH deleted AS (
-			DELETE FROM action_push_subscription WHERE endpoint = $1 AND p256dh = $2 AND auth = $3 RETURNING endpoint)
-		SELECT pg_notify($4, '') FROM deleted`,
-		subscription.Endpoint, subscription.Keys.P256dh, subscription.Keys.Auth, UpdatesChannel)
-	return err
+	return sqlcdb.New(conn).DeleteGone(ctx, sqlcdb.DeleteGoneParams{
+		Endpoint: subscription.Endpoint,
+		P256dh:   subscription.Keys.P256dh,
+		Auth:     subscription.Keys.Auth,
+		Channel:  UpdatesChannel,
+	})
 }

@@ -13,7 +13,15 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     RenderedFixture,
     SandboxRuntime,
 )
+from cluster.cdk8s.agentplane.environment import SandboxOwnership
 from cluster.cdk8s.agentplane.service_database import Database
+
+# Crash suites wait for a killed controller's Sandbox claims to expire; the deployed 120 s claim only adds
+# idle time. A pass renews its claim when it starts, then requeues after a third of the claim: a 40 s claim
+# over 10 s passes keeps about 16 s of renewal headroom, above the 5-13 s RBE disk stalls seen in envtest.
+SHORT_SANDBOX_CLAIMS = SandboxOwnership(
+    writer_timeout=duration_pb2.Duration(seconds=10), duration=duration_pb2.Duration(seconds=40)
+)
 
 
 def render(
@@ -25,7 +33,7 @@ def render(
     include_central_sampler: bool = False,
     include_history_and_notifications: bool = True,
     guest_root_host_disk: bool = False,
-    executor_reconnect_timeout: duration_pb2.Duration | None = None,
+    short_sandbox_claims: bool = False,
 ) -> RenderedFixture:
     if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History and Notifications")
@@ -50,13 +58,7 @@ def render(
         if include_app
         else None
     )
-    sampler_props = (
-        fixture_chart.central_sampler_props(
-            routes.central_sampler, executor_reconnect_timeout=executor_reconnect_timeout
-        )
-        if include_central_sampler
-        else None
-    )
+    sampler_props = fixture_chart.central_sampler_props(routes.central_sampler) if include_central_sampler else None
     action_props = fixture_chart.actions_props(
         operator_oidc=operator_oidc if include_app else None,
         oauth_secret_items=("client-secret",) if include_app else (),
@@ -64,7 +66,7 @@ def render(
     )
     if not include_history_and_notifications:
         # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
-        action_props = replace(action_props, orchestration_v1=None)
+        action_props = replace(action_props, orchestration_v1=None, sessions=None, history=None)
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,
@@ -73,6 +75,8 @@ def render(
         actions=action_props,
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
+    if short_sandbox_claims:
+        env = replace(env, sandbox_ownership=SHORT_SANDBOX_CLAIMS)
 
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)

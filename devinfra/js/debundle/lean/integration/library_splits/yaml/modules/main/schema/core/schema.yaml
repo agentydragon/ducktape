@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'var schemas = new Map([ARRAY_ELEMENTS, ["core", coreSchema], ARRAY_ELEMENTS]);'
-    bindings: [coreSchema]

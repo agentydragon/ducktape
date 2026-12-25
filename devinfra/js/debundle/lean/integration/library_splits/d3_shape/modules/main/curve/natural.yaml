@@ -1,9 +1,0 @@
-members:
-  - selector: { export: curveNatural }
-source_matches:
-  - match: "function controlPoints(x) { var DECLARATORS, a = new Array(EXPR), b = new Array(EXPR), c = new Array(EXPR); STMT_LIST; return [a,b]; }"
-    bindings: [controlPoints]
-  - match: "Natural.prototype = { ANYTHING, lineEnd: AST_CONTAINS_BINDING(controlPoints), ANYTHING };"
-    bindings: [Natural]
-  - match: "Natural.prototype = EXPR;"
-    claim_statement: true

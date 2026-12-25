@@ -1,4 +1,17 @@
-import { Button, Divider, Group, Paper, Select, Stack, Text, Textarea, TextInput, Title, Tooltip } from "@mantine/core";
+import {
+  Checkbox,
+  Button,
+  Divider,
+  Group,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+  Tooltip,
+} from "@mantine/core";
 import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { create } from "@bufbuild/protobuf";
@@ -6,7 +19,7 @@ import { create } from "@bufbuild/protobuf";
 import { listModels, listSandboxPresets } from "../app_config/client";
 import type { ListModelsResponse } from "../../app_service_pb";
 import type { ThreadPreset } from "../../public_config_pb";
-import { effortSelectionForModel, harnessOptions, modelsForHarness } from "./model_catalog";
+import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
 import { displayableError } from "../transport/client";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
@@ -25,6 +38,7 @@ export function NewThreadForm({
   presetName,
   unavailableReason,
   creating,
+  offerAuthored,
   onCreate,
   onClose,
   onError,
@@ -37,12 +51,14 @@ export function NewThreadForm({
   presetName: string | null | undefined;
   unavailableReason: ReactNode;
   creating: boolean;
-  onCreate: (spec: SessionSpec, setupScript: string) => void;
+  offerAuthored?: boolean;
+  onCreate: (spec: SessionSpec, setupScript: string, authored: boolean) => void;
   onClose: () => void;
   onError: (message: string) => void;
 }): JSX.Element {
   const [effort, setEffort] = useState("");
   const [effortSelectionModel, setEffortSelectionModel] = useState<string | null>(null);
+  const [authored, setAuthored] = useState(true);
   const [instructions, setInstructions] = useState("");
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");
@@ -51,7 +67,10 @@ export function NewThreadForm({
   // Create-form offerings; existing threads retain their harness and model.
   const [harness, setHarness] = useState<Harness>(Harness.CLAUDE);
   const [modelCatalog, setModelCatalog] = useState<ListModelsResponse | null>(null);
-  const models = useMemo(() => (modelCatalog ? modelsForHarness(modelCatalog, harness) : []), [modelCatalog, harness]);
+  const { models, data, labels, renderOption } = useMemo(
+    () => modelPicker(modelCatalog, harness),
+    [modelCatalog, harness]
+  );
   const [model, setModel] = useState<string | null>(null);
   const reportError = useEffectEvent(onError);
 
@@ -110,12 +129,11 @@ export function NewThreadForm({
     if (offered.length && !offered.some((option) => option.value === String(harness))) {
       setHarness(Number(offered[0].value) as Harness);
     }
-    if (modelCatalog) {
-      setModel((current) =>
-        current && models.some((option) => option.model === current) ? current : (models[0]?.model ?? null)
-      );
+    // The Sandbox can arrive after the catalog and reset the model without changing the harness.
+    if (modelCatalog && !models.some((option) => option.model === model)) {
+      setModel(models[0]?.model ?? null);
     }
-  }, [modelCatalog, harness, models]);
+  }, [modelCatalog, harness, models, model]);
 
   useEffect(() => {
     const option = models.find((entry) => entry.model === model);
@@ -153,7 +171,11 @@ export function NewThreadForm({
             />
             <Select
               label="Model"
-              data={models.map((option) => ({ value: option.model, label: option.displayName }))}
+              w={renderOption ? 280 : undefined}
+              maw="100%"
+              title={model ? labels.get(model) : undefined}
+              data={data}
+              renderOption={renderOption}
               value={model}
               onChange={setModel}
             />
@@ -171,6 +193,14 @@ export function NewThreadForm({
               />
             )}
           </Group>
+          {offerAuthored && harness === Harness.CENTRAL_SAMPLER && (
+            <Checkbox
+              label="Start with an authored Thread (experimental)"
+              description="Only messages you and the agent post appear here. Inspect Session shows the agent’s work."
+              checked={authored}
+              onChange={(event) => setAuthored(event.currentTarget.checked)}
+            />
+          )}
           <Disclosure summary="Standing instructions" keepMounted>
             <DisclosureBody>
               <Textarea
@@ -257,7 +287,8 @@ export function NewThreadForm({
                       reasoningEffort: effort,
                       instructions,
                     }),
-                    setupScript
+                    setupScript,
+                    Boolean(offerAuthored && harness === Harness.CENTRAL_SAMPLER && authored)
                   )
                 }
               >

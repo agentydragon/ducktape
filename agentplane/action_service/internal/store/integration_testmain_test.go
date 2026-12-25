@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -114,13 +117,17 @@ func eventStates(events []Event) []action_servicepb.ActionState {
 }
 
 // storedError is the `action_execution.error` document of a request's Execution.
-func (f fixture) storedError(t *testing.T, id uuid.UUID) []byte {
+func (f fixture) storedError(t *testing.T, id uuid.UUID) *action_servicepb.ExecutionError {
 	t.Helper()
 	var document []byte
 	if err := f.db.QueryRowContext(t.Context(), `SELECT error FROM action_execution WHERE request_id = $1`, id).Scan(&document); err != nil {
 		t.Fatal(err)
 	}
-	return document
+	var failure action_servicepb.ExecutionError
+	if err := proto.Unmarshal(document, &failure); err != nil {
+		t.Fatal(err)
+	}
+	return &failure
 }
 
 // awaitBound only fails a test whose condition never comes.
@@ -170,14 +177,7 @@ func async[T any](f func() T) <-chan T {
 }
 
 func await[T any](t *testing.T, result <-chan T) T {
-	t.Helper()
-	select {
-	case value := <-result:
-		return value
-	case <-time.After(awaitBound):
-		t.Fatal("the call never returned")
-		panic("unreachable")
-	}
+	return channeltest.ReceiveWithin(t, awaitBound, result, "the call")
 }
 
 type decided struct {

@@ -65,6 +65,40 @@
   z-index: 10;
 }
 
+/* The actions slot and, just left of it, the connection indicator (stream_status.tsx). */
+.agentplane-topbar-trailing {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+/* Connection trouble: a spinner laid over the title's trailing end, out of flow so showing or hiding
+   it never moves the title or the actions. Its ::before fades out the title beneath it. */
+.agentplane-connection-indicator {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  margin-right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.agentplane-connection-indicator::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 12px;
+  background: linear-gradient(90deg, transparent, var(--mantine-color-body));
+}
+
 .agentplane-topbar-title {
   flex: 1;
   min-width: 0;
@@ -75,6 +109,18 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+}
+
+.agentplane-new-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  flex: 0 0 auto;
+  padding: 4px var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-blue-5);
+  background: var(--mantine-color-body);
 }
 
 @media (min-width: 48em) {

@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 type (
@@ -24,7 +26,7 @@ type (
 type Index[R any] struct {
 	mu       sync.RWMutex
 	catalog  *resolution.Catalog[R]
-	bindings map[string]policyapi.PolicyBinding
+	bindings map[string]*policypb.PolicyBinding
 	// expiries fire a change at each binding's expiresAt, when it stops granting with no event.
 	expiries map[string]*time.Timer
 	// identities holds the UID of each live Identity in the policy namespace, by name.
@@ -37,10 +39,10 @@ type Index[R any] struct {
 }
 
 // NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
-func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Index[R] {
+func NewIndex[R any](ruleType string, parse func(*resourcepb.Rule) (R, error), extraTypes ...string) *Index[R] {
 	return &Index[R]{
 		catalog:    resolution.New(ruleType, parse, extraTypes...),
-		bindings:   map[string]policyapi.PolicyBinding{},
+		bindings:   map[string]*policypb.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
 		identities: map[string]string{}, namesByUID: map[string]string{},
 		changed: make(chan struct{}),
@@ -64,12 +66,12 @@ func (i *Index[R]) notifyChanged() {
 // PutPolicySet adds or replaces a set. A set with a rule of this type that does not parse is
 // refused whole: it grants nothing rather than part of what its author meant. Other readers' rule
 // types are ignored.
-func (i *Index[R]) PutPolicySet(set *policyapi.PolicySet) {
+func (i *Index[R]) PutPolicySet(set *policypb.PolicySet) {
 	parsed := i.catalog.Parse(set)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	i.putPolicySet(set.Name, parsed)
+	i.putPolicySet(set.GetIdentity().GetName(), parsed)
 }
 
 // putPolicySet is called with mu held.
@@ -80,7 +82,7 @@ func (i *Index[R]) putPolicySet(name string, parsed resolution.ParsedSet[R]) {
 }
 
 // replacePolicySets publishes a complete watch snapshot as one change.
-func (i *Index[R]) replacePolicySets(sets []*policyapi.PolicySet, removed []string) {
+func (i *Index[R]) replacePolicySets(sets []*policypb.PolicySet, removed []string) {
 	parsed := make([]resolution.ParsedSet[R], len(sets))
 	for n, set := range sets {
 		parsed[n] = i.catalog.Parse(set)
@@ -92,7 +94,7 @@ func (i *Index[R]) replacePolicySets(sets []*policyapi.PolicySet, removed []stri
 		i.catalog.Delete(name)
 	}
 	for n, set := range sets {
-		i.putPolicySet(set.Name, parsed[n])
+		i.putPolicySet(set.GetIdentity().GetName(), parsed[n])
 	}
 }
 
@@ -112,16 +114,16 @@ func (i *Index[R]) Resolve(names []string) Resolution[R] {
 
 // PutBinding adds or replaces a binding. A binding grants while it exists and is live: the Policy
 // Controller deletes it at expiry, and until then the index treats an expired one as absent.
-func (i *Index[R]) PutBinding(binding *policyapi.PolicyBinding) {
+func (i *Index[R]) PutBinding(binding *policypb.PolicyBinding) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	i.stopExpiry(binding.Name)
+	i.stopExpiry(binding.GetIdentity().GetName())
 	i.putBinding(binding)
 }
 
 // replaceBindings publishes a complete watch snapshot as one change.
-func (i *Index[R]) replaceBindings(bindings []*policyapi.PolicyBinding, removed []string) {
+func (i *Index[R]) replaceBindings(bindings []*policypb.PolicyBinding, removed []string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
@@ -130,17 +132,17 @@ func (i *Index[R]) replaceBindings(bindings []*policyapi.PolicyBinding, removed 
 		delete(i.bindings, name)
 	}
 	for _, binding := range bindings {
-		i.stopExpiry(binding.Name)
+		i.stopExpiry(binding.GetIdentity().GetName())
 		i.putBinding(binding)
 	}
 }
 
 // putBinding is called with mu held.
-func (i *Index[R]) putBinding(binding *policyapi.PolicyBinding) {
-	i.bindings[binding.Name] = *binding.DeepCopy()
-	name := binding.Name
-	if expiresAt := binding.Spec.ExpiresAt; expiresAt != nil {
-		if remaining := expiresAt.Sub(i.now()); remaining > 0 {
+func (i *Index[R]) putBinding(binding *policypb.PolicyBinding) {
+	name := binding.GetIdentity().GetName()
+	i.bindings[name] = proto.CloneOf(binding)
+	if expiresAt := binding.GetSpec().GetExpiresAt(); expiresAt != nil {
+		if remaining := expiresAt.AsTime().Sub(i.now()); remaining > 0 {
 			var timer *time.Timer
 			timer = time.AfterFunc(remaining, func() {
 				i.mu.Lock()
@@ -196,7 +198,10 @@ type Subject interface{ subject() }
 
 // ServiceAccount is a Kubernetes ServiceAccount, as the caller authenticated. It names the bindings
 // whose subject is that ServiceAccount.
-type ServiceAccount policyapi.ServiceAccountRef
+type ServiceAccount struct {
+	Namespace string
+	Name      string
+}
 
 // Identity is one incarnation of an Identity in the policy namespace: its name and UID. It names the
 // bindings whose subject is that name, only while the live Identity of that name has that UID.
@@ -255,15 +260,14 @@ func (i *Index[R]) KnowsIdentity(caller Identity) bool {
 
 func (i *Index[R]) knowsIdentity(caller Identity) bool {
 	live, ok := i.identities[caller.Name]
-	return ok && policyapi.MatchesUID(caller.UID, live)
+	return ok && resolution.MatchesUID(caller.UID, live)
 }
 
 func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 	var granted []Grant[R]
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
-		spec := i.bindings[name].Spec
-		for _, set := range i.catalog.ResolvePinned(spec.PolicySetRefs).Sets {
+		for _, set := range i.catalog.ResolvePinned(i.bindings[name].GetSpec().GetPolicySetRefs()).Sets {
 			if len(set.Rules) > 0 {
 				sets = append(sets, set)
 			}
@@ -277,7 +281,7 @@ func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 
 // BindingResolution is a binding and how the sets it names stand.
 type BindingResolution[R any] struct {
-	Binding policyapi.PolicyBinding
+	Binding *policypb.PolicyBinding
 	Resolution[R]
 }
 
@@ -292,7 +296,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
-		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.ResolvePinned(binding.Spec.PolicySetRefs)})
+		found = append(found, BindingResolution[R]{Binding: proto.CloneOf(binding), Resolution: i.catalog.ResolvePinned(binding.GetSpec().GetPolicySetRefs())})
 	}
 	return found
 }
@@ -302,7 +306,7 @@ func (i *Index[R]) naming(subject Subject) []string {
 	var names []string
 	now := i.now()
 	for name, binding := range i.bindings {
-		if i.names(binding, subject) && policyapi.Live(binding.Spec.ExpiresAt, now) {
+		if i.names(binding, subject) && resolution.Live(binding.GetSpec().GetExpiresAt(), now) {
 			names = append(names, name)
 		}
 	}
@@ -311,23 +315,22 @@ func (i *Index[R]) naming(subject Subject) []string {
 }
 
 // names reports whether a binding's subject is the lookup's.
-func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool {
-	bound := binding.Spec.Subject
+func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool {
+	bound := binding.GetSpec().GetSubject()
 	switch subject := subject.(type) {
 	case ServiceAccount:
-		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
+		return bound.GetIdentity() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
 	case Identity:
-		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) ||
-			bound.Identity.UID != subject.UID {
+		if !i.knowsIdentity(subject) || bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale
 		// binding cannot become an unowned, name-following grant.
-		ownerUID := binding.Labels[policyapi.IdentityUIDLabel]
-		for _, owner := range binding.OwnerReferences {
-			if owner.Kind == "Identity" {
-				if owner.APIVersion != policyapi.SchemeGroupVersion.String() || owner.Name != bound.Identity.Name ||
-					owner.UID == "" || string(owner.UID) != ownerUID {
+		ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]
+		for _, owner := range binding.GetOwnerReferences() {
+			if owner.GetKind() == "Identity" {
+				if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion || owner.GetName() != subject.Name ||
+					owner.GetUid() == "" || owner.GetUid() != ownerUID {
 					return false
 				}
 			}

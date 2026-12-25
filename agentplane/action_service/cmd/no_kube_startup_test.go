@@ -18,14 +18,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
@@ -36,7 +35,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/runtime"
 )
 
 const (
@@ -48,7 +46,7 @@ const (
 var noKubeActionsDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &noKubeActionsDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &noKubeActionsDatabase))
 }
 
 func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.T) {
@@ -61,14 +59,14 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-actions-"+uuid.NewString())
 	const setName, bindingName = "short-echo", "echo-workload"
-	policy.SeedDatabasePolicySet(t, setName, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+	policy.SeedDatabasePolicySet(t, setName, &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 		Type: "action_auto_approve",
-		Policy: &policyapi.ActionPolicy{
-			Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-mcp": {"echo"}},
-			Schema: &runtime.RawExtension{Raw: []byte(`{
+		Policy: &resourcepb.ActionPolicy{
+			Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("echo")},
+			Schema: policyspec.Object(`{
 				"type":"object","required":["message"],"additionalProperties":false,
 				"properties":{"message":{"type":"string","maxLength":200}}
-			}`)},
+			}`),
 		},
 	}}})
 	binding, err := policy.Manager().CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
@@ -83,10 +81,10 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 
 	// Workload authentication requires a live binding. Keep that grant independent of the
 	// expiring rule so the same SVID can submit after losing auto-approval.
-	policy.SeedDatabasePolicySet(t, "workload-access", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+	policy.SeedDatabasePolicySet(t, "workload-access", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
 		Type: "action_auto_approve",
-		Policy: &policyapi.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"unused": {"read"}},
+		Policy: &resourcepb.ActionPolicy{
+			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"unused": policyspec.ActionNames("read")},
 		},
 	}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")

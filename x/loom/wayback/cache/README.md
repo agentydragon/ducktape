@@ -37,18 +37,32 @@ concurrency. Internet Archive API details are in <../../docs/archive_org_apis.md
 
 ## Publish the image for revival
 
-From the reviewed `devel` revision, authenticate to the
-[Forgejo image registry](../../../../cluster/docs/container-images.md#forgejo-hosted-images)
-with package write access, then build, load, and publish the cache image.
+The [Flux Kustomization](../deploy/flux-kustomization.yaml) is suspended
+and outside the active bundle. The archived package still points at the
+[retired Forgejo registry](../../../../TODO.md#forgejo-leftovers).
+Keep it parked during preparation.
 
-```bash
-bb run //x/loom/wayback/cache:load
-cache_tag="devel-$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short=7 HEAD)"
-cache_image="git.allegedly.works/ducktape-ci/wayback-archive:$cache_tag"
-docker tag wayback-cache:latest "$cache_image"
-docker push "$cache_image"
-```
+1. From the reviewed `devel` revision, authenticate to the
+   [GitLab image registry](../../../../cluster/docs/container-images.md#gitlab-hosted-images)
+   with package write access. Build and publish one image for both processes.
 
-Pin that reference in [the input Deployment](../deploy/deployment.yaml) and
-[the filler Deployment](../deploy/filler-deployment.yaml) before restoring the
-cache's Flux owner. Restore the cache's storage package as part of its revival.
+   ```bash
+   bbr test //x/loom/wayback/cache:wayback_cache_test
+   bb run //x/loom/wayback/cache:load
+   cache_tag="devel-$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short=7 HEAD)"
+   cache_image="registry-gitlab.allegedly.works/agentydragon/ducktape/wayback-archive:$cache_tag"
+   docker tag wayback-cache:latest "$cache_image"
+   docker push "$cache_image"
+   ```
+
+2. Allow pull-secret reflection into `wayback-cache` per the registry guide.
+   Pin that image and select the GitLab pull Secret in both the
+   [input](../deploy/deployment.yaml) and [filler](../deploy/filler-deployment.yaml)
+   Deployments. Drop the obsolete `forgejo-images` dependency and the
+   [Forgejo ExternalSecret](../deploy/forgejo-images-creds-eso.yaml) from the
+   [package](../deploy/kustomization.yaml).
+3. Restore the database, [bucket](../deploy/bucket.yaml) and S3 identity
+   with the package. The former bucket was deleted. Check the remaining
+   Flux dependencies, restore the Kustomization to the active bundle and
+   clear its suspension only for a deliberate revival. Verify image pulls
+   and storage access for both Deployments.

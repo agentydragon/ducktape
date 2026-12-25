@@ -1,0 +1,29 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "access",
+    srcs = ["policy.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/access",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/reader",
+        "//agentplane/policy/resolution",
+        "@io_k8s_apimachinery//pkg/types",
+    ],
+)
+
+go_test(
+    name = "access_test",
+    srcs = ["policy_test.go"],
+    embed = [":access"],
+    deps = [
+        "//agentplane/identity/auth",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/reader",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

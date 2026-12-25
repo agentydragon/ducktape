@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: factory } }
+  - selector: { binding: { name: readList } }
+imports: [{ module: command }, { module: list }]

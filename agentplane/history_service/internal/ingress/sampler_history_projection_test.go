@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -334,14 +333,22 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 			}
 			records = append(records, record)
 		}
-		return &samplerRecoveryResult{Audit: response.Audit(), Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
+		audit, err := response.Audit()
+		if err != nil {
+			return nil, err
+		}
+		return &samplerRecoveryResult{Audit: audit, Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
 	}
 	response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key",
 		&samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, []byte(`{}`), evidence, false, protocol.ProviderHooks{})
 	if err != nil {
 		return nil, err
 	}
-	return &samplerRecoveryResult{Audit: response.Audit(), Records: []json.RawMessage{response.Message}, ContextTokens: response.ContextTokens}, nil
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, err
+	}
+	return &samplerRecoveryResult{Audit: audit, Records: []json.RawMessage{response.Message}, ContextTokens: response.ContextTokens}, nil
 }
 
 type samplerProjectedHistory struct {
@@ -406,19 +413,19 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 		switch kind {
 		case "item":
 			item := &historypb.ThreadItem{}
-			if err := protojson.Unmarshal(state, item); err != nil {
+			if err := proto.Unmarshal(state, item); err != nil {
 				t.Fatal(err)
 			}
 			projected.items[id] = item
 		case "command":
 			command := &historypb.ThreadCommand{}
-			if err := protojson.Unmarshal(state, command); err != nil {
+			if err := proto.Unmarshal(state, command); err != nil {
 				t.Fatal(err)
 			}
 			projected.commands[id] = command
 		case "lifecycle":
 			lifecycle := &historypb.ThreadLifecycle{}
-			if err := protojson.Unmarshal(state, lifecycle); err != nil {
+			if err := proto.Unmarshal(state, lifecycle); err != nil {
 				t.Fatal(err)
 			}
 			projected.lifecycle = append(projected.lifecycle, lifecycle)

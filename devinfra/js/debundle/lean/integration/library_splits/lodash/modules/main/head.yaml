@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function head(array) { return array && array.length ? array[0] : void 0; }
-    bindings: [head]

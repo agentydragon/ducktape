@@ -140,10 +140,9 @@ starts Bazel on the hosted runner. That process reads `RunRequest.steps[].run` o
 Sandbox and makes its own nested BES, cache and Remote Execution requests, without the caller
 Pod's workload token or egress path, so a placeholder copied into `steps[].run` stays inert.
 
-The execution policy that follows (when to use direct `bb run` instead of `bbr`) is in
-[`bazel_configuration.md`](../../docs/bazel_configuration.md#credential-boundary-for-hosted-bb-remote).
-The design tradeoffs of the hosted-runner alternatives are in
-[`agentplane/docs/buildbuddy_remote_auth.md`](../../../agentplane/docs/buildbuddy_remote_auth.md).
+For staging's projected BuildBuddy key, its exposure and the agent-container execution policy,
+see [Agentplane hosted-run authentication](../../../agentplane/docs/buildbuddy_remote_auth.md).
+Choose the client using the [Bazel execution guide](../../docs/bazel_configuration.md#execution-environments-and-entry-points).
 
 ## Git state synchronization
 
@@ -357,15 +356,20 @@ different revision or configuration.
 
 ## Limitations
 
-### `bb remote` only supports bazel commands, not bb commands
+### Run shell commands with `bb remote --script`
 
 `bb remote` dispatches recognized Bazel subcommands, including `mod` and
 `vendor`, to the runner. For shell commands or bb-specific commands, use
-`--script` instead. For example:
+`--script`. Disable client retries for a one-shot run.
 
 ```bash
-bb remote --script 'git --no-pager status --short'
+bb remote --disable_retry=true --script 'git --no-pager status --short'
 ```
+
+The CLI can treat a canceled invocation as a transient error and submit the script
+again under a new ID. If a raw client is still running with retries enabled, stop
+that client before canceling its remaining invocations. Check the outer runner
+and any child Bazel invocations separately.
 
 **Gotcha: `git` can page inside `--script`.** A `git diff` there stopped at `less`'s `:` prompt
 and hung the run until the client's 28-minute timeout (2026-09-26); the same script with

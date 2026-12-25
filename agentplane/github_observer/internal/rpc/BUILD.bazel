@@ -1,0 +1,83 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
+
+go_library(
+    name = "rpc",
+    srcs = [
+        "errors.go",
+        "notifications.go",
+        "provider.go",
+        "service.go",
+        "subscribe.go",
+        "views.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/rpc",
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sources",
+        "//agentplane/github_observer/internal/sources/github/client",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/subscriptions/api:notifications_go_proto",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "//agentplane/subscriptions/notificationprovider",
+        "//agentplane/subscriptions/sourcecodec",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "unit_test",
+    srcs = [
+        "errors_test.go",
+        "views_test.go",
+    ],
+    embed = [":rpc"],
+    deps = [
+        "//agentplane/github_observer/internal/sources",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/subscriptions/api:notifications_go_proto",
+        "//agentplane/subscriptions/model",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/fieldmaskpb",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "integration_test",
+    size = "medium",
+    srcs = [
+        "fixture_test.go",
+        "integration_testmain_test.go",
+        "notifications_test.go",
+        "provider_test.go",
+    ],
+    embed = [":rpc"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/github_observer/internal/mailbox",
+        "//agentplane/github_observer/internal/sources",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/migrations",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/subscriptions/api:notifications_go_proto",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "//agentplane/subscriptions/notificationprovider",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)

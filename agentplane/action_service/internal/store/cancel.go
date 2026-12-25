@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/google/uuid"
 )
 
@@ -63,7 +64,5 @@ func cancelPendingDispatch(ctx context.Context, tx *sql.Tx, id uuid.UUID, at tim
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
-		`UPDATE action_execution SET state = $2, completed_at = $3 WHERE request_id = $1`, id, ExecutionCancelled, at)
-	return err
+	return sqlcdb.New(tx).CancelExecution(ctx, id, string(ExecutionCancelled), &at)
 }

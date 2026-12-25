@@ -11,8 +11,15 @@ from uuid import uuid4
 import grpc
 import pytest
 import pytest_bazel
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    admitted,
+    create_and_wait,
+)
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
@@ -23,10 +30,7 @@ from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 
@@ -40,12 +44,11 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     first_id = str(uuid4())
     first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
@@ -84,9 +87,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
 
 
 async def runtime_ready(remote: SandboxControlClient, sandbox: SandboxCluster, session_id: str) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(20), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
         with attempt:
             sessions = await remote.list_sessions(sandbox.destination)
             session = next(row for row in sessions if row.session_id == session_id)
@@ -102,11 +103,10 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     remote = gateway_service.environment_runtime_client("spiffe://agentplane/sessions")
     command_id = str(uuid4())
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="Reply ORIGINAL")
@@ -162,11 +162,11 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, session_id = started_session
     seed_id, active_id, next_id = (str(uuid4()) for _ in range(3))
     seed = await dispatcher.submit_input(session_id, seed_id, "Reply SEED")
     seed_receipt = (await admitted(dispatcher, seed)).admission
@@ -233,12 +233,10 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
-    await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    _, session_id = started_session
     first_id, second_id = (str(uuid4()) for _ in range(2))
     first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
@@ -259,12 +257,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
                 await reader.read_session_events(session_id)
             await model.reply(request, Text("OFFLINE"))
             # Observe completion at Runtime while History cannot serve or acknowledge it.
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(20),
-                wait=wait_fixed(0.05),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
+            async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
                 with attempt:
                     sessions = await remote.list_sessions(sandbox.destination)
                     session = next(row for row in sessions if row.session_id == session_id)

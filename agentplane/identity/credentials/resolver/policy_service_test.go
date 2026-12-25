@@ -1,18 +1,17 @@
 package resolver_test
 
 import (
-	"crypto/x509"
 	"testing"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -28,13 +27,16 @@ func serveLookup(t *testing.T, namespaces ...string) (*policyservice.Fixture, po
 	return fixture, policypb.NewPolicyServiceClient(conn)
 }
 
-// register stores a registration and the status the issuer would report, and a leaf for the status's URI.
-func register(t *testing.T, policy *policyservice.Fixture, ca *peertesting.CA, namespace, name string, owner *metav1.OwnerReference, spec workloadapi.WorkloadCredentialSpec, accepted *workloadapi.Binding, id string) issued {
+// register stores a registration and the status the issuer would report once it issues credential id for binding,
+// and a leaf for its URI.
+func register(t *testing.T, policy *policyservice.Fixture, ca *peertesting.CA, namespace, name string, holder registration.Holder, subject registration.Identity, binding registration.Binding, id string) issued {
 	t.Helper()
-	record := newRecord(namespace, name, owner, spec)
-	record.Status = issuedStatus(t, namespace, name, accepted, id)
-	policy.RegisterWorkload(t, record)
-	return issued{record: record, leaf: leafFor(t, ca, record.Status.URI, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)}
+	record := registration.Registration{
+		Namespace: namespace, Name: name, Holder: holder, Subject: subject, Binding: binding,
+		Status: registration.Status{CredentialID: id, SecretName: "svid-" + name + "-" + id, Accepted: registration.IncarnationOf(binding)},
+	}
+	policy.RegisterWorkload(t, &record)
+	return issuedOf(t, ca, record)
 }
 
 func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
@@ -80,41 +82,37 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	}
 
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
-	managedSpec := identityPodSpec(pod, types.UID(identity.UID))
-	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", sandboxOwner("owner-managed"), managedSpec, managedSpec.Binding, credentialIDs[0])
+	subject := registration.Identity{Name: subjectIdentity, UID: types.UID(identity.UID)}
+	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", sandboxHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
 	proof := resolve(managed, identity.UID)
 	owner := proof.GetOwner()
-	if recordOwner := sandboxOwner("owner-managed"); owner.GetApiVersion() != recordOwner.APIVersion || owner.GetKind() != recordOwner.Kind ||
-		owner.GetName() != recordOwner.Name || owner.GetUid() != string(recordOwner.UID) || !owner.GetController() {
-		t.Fatalf("managed owner proof = %v, want %+v", owner, recordOwner)
+	if holder := sandboxHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.SandboxAPIVersion || owner.GetKind() != reference.SandboxKind ||
+		owner.GetName() != holder.Name || owner.GetUid() != string(holder.UID) || !owner.GetController() {
+		t.Fatalf("managed owner proof = %v, want %+v", owner, holder)
 	}
-	if proof.GetPodUid() != string(pod) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != managedSpec.Pod.Name {
+	if proof.GetPodUid() != string(pod) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != podBinding(pod).Name {
 		t.Fatalf("managed Pod proof = %v", proof)
 	}
 
-	vmSpec := identityPodSpec(pod, types.UID(identity.UID))
-	vmSpec.Binding = &workloadapi.Binding{VMIUID: "22222222-2222-4222-8222-222222222222"}
-	vmSpec.Pod = nil
-	vm := register(t, fixture, ca, servedNamespace, "resolve-vmi", sandboxOwner("owner-vm"), vmSpec, vmSpec.Binding, credentialIDs[0])
+	const vmiUID = types.UID("22222222-2222-4222-8222-222222222222")
+	vm := register(t, fixture, ca, servedNamespace, "resolve-vmi", sandboxHolder("owner-vm"), subject, registration.VMI{UID: vmiUID}, credentialIDs[0])
 	proof = resolve(vm, identity.UID)
-	if proof.GetVmiUid() != string(vmSpec.Binding.VMIUID) || proof.GetPod() != nil || proof.GetOwner().GetKind() != "Sandbox" {
+	if proof.GetVmiUid() != string(vmiUID) || proof.GetPod() != nil || proof.GetOwner().GetKind() != reference.SandboxKind {
 		t.Fatalf("VMI before launcher Pod = %v", proof)
 	}
-	vm.record.Spec.Pod = &workloadapi.PodRef{Name: "launcher-pod", UID: pod}
-	fixture.UpdateWorkload(t, servedNamespace, vm.record.Name, vm.record.Spec)
+	fixture.UpdateWorkload(t, servedNamespace, vm.record.Name, subject, registration.VMI{UID: vmiUID, Launcher: &registration.Pod{Name: "launcher-pod", UID: pod}})
 	proof = resolve(vm, identity.UID)
-	if proof.GetVmiUid() != string(vmSpec.Binding.VMIUID) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != "launcher-pod" {
+	if proof.GetVmiUid() != string(vmiUID) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != "launcher-pod" {
 		t.Fatalf("VMI with launcher Pod = %v", proof)
 	}
 
-	box := register(t, fixture, ca, servedNamespace, "resolve-action-box", nil, managedSpec, managedSpec.Binding, credentialIDs[0])
+	box := register(t, fixture, ca, servedNamespace, "resolve-action-box", boxHolder, subject, podBinding(pod), credentialIDs[0])
 	proof = resolve(box, identity.UID)
 	if proof.GetOwner() != nil || proof.GetPodUid() != string(pod) || proof.GetPod().GetUid() != string(pod) {
 		t.Fatalf("Action box proof = %v", proof)
 	}
 
-	standingSpec := workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectIdentity, UID: types.UID(identity.UID)}}}
-	standing := register(t, fixture, ca, servedNamespace, "resolve-standing", nil, standingSpec, nil, credentialIDs[0])
+	standing := register(t, fixture, ca, servedNamespace, "resolve-standing", standingHolder, subject, nil, credentialIDs[0])
 	proof = resolve(standing, identity.UID)
 	if proof.GetOwner() != nil || proof.GetAcceptedBinding() != nil || proof.GetPod() != nil {
 		t.Fatalf("standing credential gained provenance: %v", proof)
@@ -132,18 +130,18 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	if _, err := reader.ResolveWorkloadCredential(t.Context(), &policypb.ResolveWorkloadCredentialRequest{Uri: peertls.AppURI}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("service URI accepted as a workload credential: %v", err)
 	}
-	unserved := register(t, fixture, ca, unservedNamespace, "resolve-elsewhere", nil, standingSpec, nil, credentialIDs[0])
+	unserved := register(t, fixture, ca, unservedNamespace, "resolve-elsewhere", standingHolder, subject, nil, credentialIDs[0])
 	refuse(unserved)
 
 	// Changing the desired incarnation revokes the current leaf immediately, before status rotates.
 	newPod := types.UID("33333333-3333-4333-8333-333333333333")
-	managed.record.Spec = identityPodSpec(newPod, types.UID(identity.UID))
-	fixture.UpdateWorkload(t, servedNamespace, managed.record.Name, managed.record.Spec)
+	fixture.UpdateWorkload(t, servedNamespace, managed.record.Name, subject, podBinding(newPod))
 	refuse(managed)
-	rotatedStatus := issuedStatus(t, servedNamespace, managed.record.Name, managed.record.Spec.Binding, credentialIDs[1])
-	fixture.ReportWorkload(t, servedNamespace, managed.record.Name, rotatedStatus)
+	fixture.ReportWorkload(t, servedNamespace, managed.record.Name, registration.Status{
+		CredentialID: credentialIDs[1], SecretName: "svid-resolve-managed-" + credentialIDs[1], Accepted: registration.PodIncarnation{UID: newPod},
+	})
 	refuse(managed)
-	rotated := issued{record: managed.record, leaf: leafFor(t, ca, rotatedStatus.URI, managed.leaf.ExtKeyUsage...)}
+	rotated := issuedOf(t, ca, fixture.Workload(t, servedNamespace, managed.record.Name))
 	if got := resolve(rotated, identity.UID).GetPodUid(); got != string(newPod) {
 		t.Fatalf("rotated Pod UID = %q, want %s", got, newPod)
 	}
@@ -152,8 +150,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	fixture.RevokeWorkload(t, servedNamespace, managed.record.Name)
 	refuse(managed)
 	refuse(rotated)
-	replacementSpec := identityPodSpec(pod, types.UID(identity.UID))
-	replacement := register(t, fixture, ca, servedNamespace, managed.record.Name, sandboxOwner("replacement-managed"), replacementSpec, replacementSpec.Binding, "11112222333344445555666677778888")
+	replacement := register(t, fixture, ca, servedNamespace, managed.record.Name, sandboxHolder("replacement-managed"), subject, podBinding(pod), "11112222333344445555666677778888")
 	if replacement.record.UID == managed.record.UID {
 		t.Fatal("same-name record was not replaced")
 	}

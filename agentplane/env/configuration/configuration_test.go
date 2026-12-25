@@ -1,7 +1,7 @@
 package configuration
 
 import (
-	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -11,19 +11,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/protobuf/proto"
 )
+
+func writeLaunchFixture(t *testing.T, path string, launch *envconfig.Launch) {
+	t.Helper()
+	data, err := proto.Marshal(launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	t.Helper()
 	directory := t.TempDir()
 	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.json")
-	writeJSONFixture(t, launchPath, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "sandbox-uid"}, "bootstrap": "echo initialized"})
+	writeLaunchFixture(t, filepath.Join(directory, "launch.pb"), &envconfig.Launch{
+		Sandbox:   &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
+		Bootstrap: proto.String("echo initialized"),
+	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
 		"version":     3, "state_dir": filepath.Join(directory, "state"), "initialization_cwd": directory,
@@ -705,14 +721,13 @@ func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T)
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
-	for _, data := range []string{`{"sandbox":{"namespace":"test","name":"sandbox"}}`, `{"sandbox":{"namespace":"test","name":"sandbox","uid":"uid"},"bootstrap":""}`} {
-		var launch any
-		if err := json.Unmarshal([]byte(data), &launch); err != nil {
-			t.Fatal(err)
-		}
-		writeJSONFixture(t, launchPath, launch)
+	for _, launch := range []*envconfig.Launch{
+		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")}},
+		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("uid")}, Bootstrap: proto.String("")},
+	} {
+		writeLaunchFixture(t, filepath.Join(filepath.Dir(launchPath), "launch.pb"), launch)
 		if _, _, _, err := load(path, launchPath); err == nil {
-			t.Fatalf("accepted invalid launch %s", data)
+			t.Fatalf("accepted invalid launch %v", launch)
 		}
 	}
 }
@@ -723,7 +738,6 @@ func TestConfigurationToleratesUnknownFields(t *testing.T) {
 	value, path, launchPath := configurationFixture(t)
 	value["unexpected"] = true
 	writeJSONFixture(t, path, value)
-	writeJSONFixture(t, launchPath, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "sandbox-uid"}, "platform_instructions": "override"})
 	config, _, _, err := load(path, launchPath)
 	if err != nil {
 		t.Fatal(err)
@@ -845,6 +859,45 @@ func TestLaunchHarnessStorePin(t *testing.T) {
 	}
 }
 
+func TestLaunchBinaryHarnessStorePin(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, legacy := configurationFixture(t)
+	writeJSONFixture(t, path, value)
+	binary := binaryLaunchPath(legacy)
+	var launch envconfig.Launch
+	if err := loadLaunch(binary, &launch); err != nil {
+		t.Fatal(err)
+	}
+	const uid = "00000000-0000-4000-8000-000000000001"
+	launch.HarnessStoreUid = proto.String(uid)
+	writeLaunchFixture(t, binary, &launch)
+	for _, arg := range []string{legacy, binary} {
+		config, _, _, err := load(path, arg)
+		if err != nil || config.HarnessStoreUID != uid {
+			t.Fatalf("binary pin via %s: %q, %v", arg, config.HarnessStoreUID, err)
+		}
+	}
+	if err := os.WriteFile(legacy+".harness-store-uid", []byte(uid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := load(path, binary); err != nil {
+		t.Fatal(err)
+	}
+	launch.HarnessStoreUid = proto.String("00000000-0000-4000-8000-000000000002")
+	writeLaunchFixture(t, binary, &launch)
+	if _, _, _, err := load(path, binary); err == nil {
+		t.Fatal("accepted conflicting pins")
+	}
+	if err := os.Remove(legacy + ".harness-store-uid"); err != nil {
+		t.Fatal(err)
+	}
+	launch.HarnessStoreUid = proto.String("invalid")
+	writeLaunchFixture(t, binary, &launch)
+	if _, _, _, err := load(path, binary); err == nil {
+		t.Fatal("accepted malformed pin")
+	}
+}
+
 func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, _ := configurationFixture(t)
@@ -862,5 +915,27 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	}
 	if got := config.GetEnvironment().GetResources().GetGuestMemoryBytes(); got != guestMemory {
 		t.Fatalf("guest_memory_bytes = %d", got)
+	}
+}
+
+func TestLaunchRequiresBinaryPayload(t *testing.T) {
+	_, _, path := configurationFixture(t)
+	binary := filepath.Join(filepath.Dir(path), "launch.pb")
+	launch := new(envconfig.Launch)
+	if err := loadLaunch(binary, launch); err != nil || launch.GetBootstrap() != "echo initialized" {
+		t.Fatalf("binary launch: %v %v", launch, err)
+	}
+	writeJSONFixture(t, path, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "uid"}})
+	if err := os.WriteFile(binary, []byte{0xff}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(path, launch); err == nil {
+		t.Fatal("invalid launch.pb silently fell back to JSON")
+	}
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadLaunch(path, launch); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing binary should fail even with valid JSON: %v", err)
 	}
 }

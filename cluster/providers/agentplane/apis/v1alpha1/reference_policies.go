@@ -36,9 +36,3 @@ type PolicySetReferencePolicies struct {
 	// Credentials controls resolution for each credentialRef.name in forProvider.rules.
 	Credentials map[string]ReferencePolicy `json:"credentials,omitempty"`
 }
-
-// ServiceAccountGrantReferencePolicies overrides resolution for a ServiceAccountGrant's RoleSets.
-type ServiceAccountGrantReferencePolicies struct {
-	// RoleSets controls resolution for each name in forProvider.roleSets.
-	RoleSets map[string]ReferencePolicy `json:"roleSets,omitempty"`
-}

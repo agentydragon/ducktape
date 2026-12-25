@@ -2,8 +2,6 @@ package rpc
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"slices"
 	"testing"
 	"time"
@@ -22,9 +20,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -239,7 +235,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	wantCode(t, "an Action method without Connection delegation", err, codes.Unauthenticated)
 
 	set := namespace.policySet(t, "connection-subject-set", exactActions("other-group", "not-this-action"))
-	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, identity, set.GetIdentity().GetName())
 
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
 		admitted, _ := s.index.AdmitsIdentity(identity)
@@ -274,7 +270,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 
 	streamContext, cancel := context.WithTimeout(delegated(identityRef), 12*time.Second)
 	defer cancel()
-	stream, err := s.client.WatchActionPolicy(streamContext, &action_servicepb.GetActionPolicyRequest{})
+	stream, err := s.client.WatchActionPolicy(streamContext, &action_servicepb.WatchActionPolicyRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +288,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	}
 
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
-	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
+	namespace.identities.GrantIdentityPolicy(t, successor, set.GetIdentity().GetName())
 
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
 		admitted, _ := s.index.AdmitsIdentity(successor)
@@ -300,14 +296,6 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	})
 	samplerCA := transporttesting.NewCA(t)
 	samplerLeaf := samplerCA.Issue(t, peertls.CentralSamplerURI)
-	pair, err := tls.LoadX509KeyPair(samplerLeaf.CertFile, samplerLeaf.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	sessionEnvelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: successor.Name, Uid: successor.UID}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
@@ -316,9 +304,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionCtx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{
-		PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}},
-	}}})
+	sessionCtx := transporttesting.PeerContext(t, t.Context(), samplerLeaf)
 	sessionCtx = metadata.NewIncomingContext(sessionCtx, metadata.Pairs(auth.DelegationMetadataKey, string(encoded)))
 	var admittedSession context.Context
 	err = s.gate.StreamInterceptor(nil, contextStream{ctx: sessionCtx}, &grpc.StreamServerInfo{FullMethod: action_servicepb.ActionService_WatchActionRequest_FullMethodName}, func(_ any, stream grpc.ServerStream) error {
@@ -351,24 +337,16 @@ func TestServiceActorMustAlsoProveOperatorOIDC(t *testing.T) {
 		{"app and operator", peertls.AppURI, s.operatorToken, true},
 		{"app alone", peertls.AppURI, "", false},
 		{"app and Kubernetes bearer", peertls.AppURI, validKubernetesToken, false},
-		{"ungranted actor with operator", peertls.NotificationsURI, s.operatorToken, false},
+		{"ungranted actor with operator", peertls.GitHubObserverURI, s.operatorToken, false},
 		{"expired operator", peertls.AppURI, s.issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()}), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := ca.Issue(t, tc.actor)
-			pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			leaf, err := x509.ParseCertificate(pair.Certificate[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}, VerifiedChains: [][]*x509.Certificate{{leaf}}}}})
+			ctx := transporttesting.PeerContext(t, t.Context(), files)
 			if tc.token != "" {
 				ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("authorization", "Bearer "+tc.token))
 			}
-			_, err = s.gate.UnaryInterceptor(ctx, nil, &grpc.UnaryServerInfo{FullMethod: operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName}, func(ctx context.Context, _ any) (any, error) {
+			_, err := s.gate.UnaryInterceptor(ctx, nil, &grpc.UnaryServerInfo{FullMethod: operator_action_servicepb.OperatorActionService_DecideActionRequest_FullMethodName}, func(ctx context.Context, _ any) (any, error) {
 				if _, ok := grpcgate.Admitted(ctx).Principal.(store.OperatorPrincipal); !ok {
 					t.Fatalf("operator proof = %#v", grpcgate.Admitted(ctx).Principal)
 				}

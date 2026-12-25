@@ -1,0 +1,19 @@
+imports:
+  - module: parse/namespace
+  - module: stringify/stringifyString
+  - module: errors
+  - module: compose/resolve_block_scalar
+  - module: compose/resolve_flow_scalar
+source_matches:
+  - match: |
+      defineExports(CST, { ANYTHING, createScalarToken: () => createScalarToken, ANYTHING,
+        resolveAsScalar: () => resolveAsScalar, setScalarValue: () => setScalarValue, ANYTHING });
+    bindings: [createScalarToken, resolveAsScalar, setScalarValue]
+  - match: |
+      function setBlockScalarValue(token, source) { STMT_LIST; }
+      function addEndtoBlockProps(props, end) {
+        if (end) for (let item of end) STMT;
+        return !1;
+      }
+      function setFlowScalarValue(token, source, type) { STMT_LIST; }
+    bindings: [setBlockScalarValue, addEndtoBlockProps, setFlowScalarValue]

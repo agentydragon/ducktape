@@ -1,0 +1,24 @@
+imports:
+  - module: v4/core/api
+  - module: v4/core/util
+  - module: v4/core/registries
+private_helpers: true
+source_matches:
+  - match: |
+      var FOLDABLE_KEYS = new Set(["type", "properties", "required", "additionalProperties"]), UNION_KEYS = ["oneOf", "anyOf"];
+    bindings: [FOLDABLE_KEYS, UNION_KEYS]
+  - match: |
+      register(core, {ANYTHING, createStandardJSONSchemaMethod: () => createStandardJSONSchemaMethod,
+        createToJSONSchemaMethod: () => createToJSONSchemaMethod, ANYTHING, extractDefs: () => extractDefs,
+        finalize: () => finalize, ANYTHING, handleUnrepresentable: () => handleUnrepresentable,
+        initializeContext: () => initializeContext, ANYTHING, processSchema: () => processSchema, ANYTHING});
+    bindings:
+      [
+        createStandardJSONSchemaMethod,
+        createToJSONSchemaMethod,
+        extractDefs,
+        finalize,
+        handleUnrepresentable,
+        initializeContext,
+        processSchema,
+      ]

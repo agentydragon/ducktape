@@ -1,0 +1,10 @@
+imports: []
+members:
+  - selector: { export: curveBasis }
+source_matches:
+  - match: "function basisPoint(s,x,y) { s._context.bezierCurveTo((2 * s._x0 + s._x1) / 3, ARGS); }"
+    bindings: [basisPoint]
+  - match: "function Bundle(ctx, beta) { this._basis = new Basis(ctx), this._beta = beta; }"
+    bindings: [Basis]
+  - match: "Basis.prototype = EXPR;"
+    claim_statement: true

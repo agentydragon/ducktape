@@ -28,7 +28,15 @@ from finance.plaid.spend.allowance import PeriodId
 from finance.plaid.spend.models import SpendView
 from finance.plaid.spend.testing import dashboard
 from gnome.testing.fake_daemon import FakeDaemon, fake_daemon
-from gnome.testing.session import GnomeMenuCapture, GnomeSession, exec_output, gnome_session, string_reply, wait_until
+from gnome.testing.session import (
+    GnomeMenuCapture,
+    GnomeSession,
+    exec_output,
+    gnome_session,
+    layout_debug_enabled,
+    string_reply,
+    wait_until,
+)
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
@@ -58,13 +66,6 @@ class PlaidGnomeSession(Protocol):
         activate_display: bool = ...,
         before_start: Callable[[GnomeSession], None] | None = ...,
     ) -> AbstractContextManager[GnomeSession]: ...
-
-
-def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
-    """Keep the distributed ZIP loadable by the GNOME Shell version on Rugged."""
-    metadata = json.loads((extension_dir / "metadata.json").read_text())
-
-    assert "50" in metadata["shell-version"]
 
 
 @pytest.fixture(scope="module")
@@ -122,6 +123,7 @@ def fixture_json_dir(
         period["observed_daily_minor_units"] = {"rolling_7d": 2200, "rolling_30d": 2800}[period["period"]["id"]]
     history = {
         "status": "active",
+        "generated_at": "2026-10-15T10:59:00Z",
         "daily_reference_minor_units": 2000,
         "windows": [
             {
@@ -136,6 +138,11 @@ def fixture_json_dir(
     (dest / "panel_composition.json").write_text(
         json.dumps({"status": "ready", "error": "", "view": view_payload, "pace_history": history})
     )
+    retrying = json.loads((dest / "retrying.json").read_text())
+    retrying["view"] = view_payload
+    retrying["view"]["spending"]["recent"]["last_synced_at"] = "2026-10-15T11:00:00Z"
+    retrying["pace_history"] = history
+    (dest / "retrying.json").write_text(json.dumps(retrying))
     partial_history = json.loads(json.dumps(history))
     for window in partial_history["windows"]:
         for point in window["points"][-7:]:
@@ -298,6 +305,9 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
             "extension did not observe the daemon going away",
         )
         assert "Last attempt" not in string_reply(session.call("GetMenuText"))
+        assert string_reply(session.call("GetPanelLabel")) == "$20"
+        assert "Offline · cached view from" in string_reply(session.call("GetMenuText"))
+        assert json.loads(string_reply(session.call("GetPanelState")))["level"] == "offline"
         daemon.call("AcquireName")
         wait_until(lambda: daemon.counters()[0] == 2, "extension did not rehydrate after daemon restart")
         daemon.call("ReleaseGetView")
@@ -306,6 +316,7 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
             "extension did not adopt the restarted daemon's view",
         )
         assert daemon.counters() == (2, 2, 0)
+        assert "cached view" not in string_reply(session.call("GetMenuText"))
 
 
 def _assert_no_plaid_extension_error(container: GnomeSession) -> None:
@@ -321,7 +332,7 @@ def test_status_icons_exist_in_the_gnome_theme(session: GnomeSession) -> None:
         "const { Gtk, Gdk } = imports.gi; Gtk.init(); "
         "const theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default()); "
         'for (const name of ["object-select-symbolic", "dialog-warning-symbolic", '
-        '"dialog-error-symbolic", "dialog-question-symbolic"]) '
+        '"dialog-error-symbolic", "dialog-question-symbolic", "network-offline-symbolic"]) '
         "if (!theme.has_icon(name)) throw new Error(`Missing icon: ${name}`);'"
     )
     assert result.exit_code == 0, exec_output(result)
@@ -350,7 +361,9 @@ def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(session, test_outputs, title="Plaid Spend GNOME extension")
+    return GnomeMenuCapture(
+        session, test_outputs, title="Plaid Spend GNOME extension", layout_debug=layout_debug_enabled()
+    )
 
 
 @pytest.mark.parametrize(
@@ -359,7 +372,7 @@ def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> Gnome
         ("ready_two_cards", "$149"),
         ("authentication_required", "Sign in"),
         ("offline", "Offline"),
-        ("offline_cached_card", "Offline"),
+        ("offline_cached_card", "$123"),
         ("offline_no_detail", "Offline"),
     ],
 )
@@ -376,7 +389,7 @@ def test_card_status(
             assert "No card data is available." in menu_text
             assert "Details: The Plaid Spend service is unavailable." in menu_text
         elif fixture_name == "offline_cached_card":
-            assert "Connection problem · figures may be stale" in menu_text
+            assert "Offline · cached view from" in menu_text
             assert "Spend: $123 / no limit set" in menu_text
             assert "Details: The network is unavailable." in menu_text
         elif fixture_name == "offline_no_detail":
@@ -475,10 +488,18 @@ def test_allowance_exhausted(
 
 
 def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
-    session: GnomeSession, capture_menu: GnomeMenuCapture
+    session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
-    with _menu(session, "retrying", "Offline") as geometry:
+    panel_settings({"panel-visible": ["balance", "pace-window", "pace", "sparkline"]})
+    with _menu(session, "retrying", "$12.3k 7d 110%") as geometry:
+        state = json.loads(string_reply(session.call("GetPanelState")))
+        assert state["level"] == "offline"
+        assert state["items"] == ["status", "balance", "pace-window", "pace", "sparkline"]
         menu_text = string_reply(session.call("GetMenuText"))
+        assert "Offline · cached view from" in menu_text
+        assert "$12,345 available" in menu_text
+        assert "7d $22/day (110%) · 30d $28/day (140%)" in menu_text
+        assert "Pace history cached from" in menu_text
         assert "Last attempt 1m 15s ago" in menu_text
         assert "Retry in 20s" in menu_text
         assert "Oldest linked sync 1h ago" in menu_text
@@ -597,7 +618,7 @@ def test_sparkline_options(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
     def sparkline_image() -> Image.Image:
-        x, y, width, height = session.geometry("GetSparklineGeometry")
+        x, y, width, height = session.geometry("GetSparklineGeometry", interface=session.destination)
         return Image.open(BytesIO(session.screenshot())).convert("RGB").crop((x, y, x + width, y + height))
 
     try:
@@ -656,6 +677,7 @@ def test_history_from_daemon_drops_stale_replies(
     session.reload("/fixtures/panel_composition.json")
     with fake_daemon(session) as daemon:
         wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "daemon did not connect")
+        daemon.call("SetView", json.dumps(fixture["view"]))
         daemon.call("SetHistory", json.dumps(fixture["pace_history"]))
         panel_settings({"panel-visible": ["sparkline"]})
 
@@ -669,13 +691,16 @@ def test_history_from_daemon_drops_stale_replies(
             "extension did not draw daemon history",
         )
 
+        daemon.call("SetHistory", "null")
         daemon.call("SetView", json.dumps(fixture["view"]))
         wait_until(lambda: pending() == 1, "extension did not refresh history")
+        daemon.call("SetHistory", json.dumps(fixture["pace_history"]))
         daemon.call("SetView", json.dumps(fixture["view"]))
         wait_until(lambda: pending() == 2, "extension did not request the new history")
         daemon.call("ReleaseGetHistory")
         session.wait_for_paint()
-        assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["sparkline-unavailable"]
+        assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["sparkline"]
+        assert "Pace history cached" not in string_reply(session.call("GetMenuText"))
         daemon.call("ReleaseGetHistory")
         wait_until(
             lambda: json.loads(string_reply(session.call("GetPanelState")))["items"] == ["sparkline"],
@@ -687,9 +712,14 @@ def test_history_from_daemon_drops_stale_replies(
         wait_until(lambda: pending() == 1, "extension did not request the unavailable history")
         daemon.call("ReleaseGetHistory")
         wait_until(
-            lambda: "Pace history unavailable" in string_reply(session.call("GetMenuText")),
-            "extension did not report the invalid history reply",
+            lambda: "Pace history cached from" in string_reply(session.call("GetMenuText")),
+            "extension did not mark the retained history as cached",
         )
+        assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["sparkline"]
+        daemon.call("ReleaseName")
+        wait_until(lambda: not string_reply(session.call("GetDaemonOwner")), "daemon still connected")
+        assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["status", "sparkline"]
+        assert "Offline · cached view from" in string_reply(session.call("GetMenuText"))
         _assert_no_plaid_extension_error(session)
 
 

@@ -1,0 +1,101 @@
+imports:
+  - module: v4/core/parse
+  - module: runtime
+  - module: v4/core/util
+source_matches:
+  # The public getters identify the local bindings without matching regex literals.
+  - match: |
+      register(regexes, {
+        anyString: () => anyString, base64: () => base64, base64url: () => base64url,
+        bigint: () => bigint, boolean: () => boolean, browserEmail: () => browserEmail, ANYTHING
+      });
+    bindings: [regexes, anyString, base64, base64url, bigint, boolean, browserEmail]
+  - match: |
+      register(regexes, EXPR);
+    claim_statement: true
+  - match: |
+      register(regexes, {ANYTHING,
+        cidrv4: () => cidrv4, cidrv6: () => cidrv6, creditCard: () => creditCard,
+        cuid: () => cuid, cuid2: () => cuid2, currencyCode: () => currencyCode, ANYTHING
+      });
+    bindings: [cidrv4, cidrv6, creditCard, cuid, cuid2, currencyCode]
+  - match: |
+      register(regexes, {ANYTHING,
+        date: () => date, datetime: () => datetime, domain: () => domain, duration: () => duration,
+        e164: () => e164, email: () => email, emoji: () => emoji, extendedDuration: () => extendedDuration, ANYTHING
+      });
+    bindings: [date, datetime, domain, duration, e164, email, emoji, extendedDuration]
+  - match: |
+      register(regexes, {ANYTHING,
+        guid: () => guid, hex: () => hex, hostname: () => hostname, html5Email: () => html5Email,
+        httpProtocol: () => httpProtocol, iban: () => iban, idnEmail: () => idnEmail, ANYTHING
+      });
+    bindings: [guid, hex, hostname, html5Email, httpProtocol, iban, idnEmail]
+  - match: |
+      register(regexes, {ANYTHING,
+        integer: () => integer, ipv4: () => ipv4, ipv6: () => ipv6,
+        ksuid: () => ksuid, lowercase: () => lowercase, mac: () => mac, ANYTHING
+      });
+    bindings: [integer, ipv4, ipv6, ksuid, lowercase, mac]
+  - match: |
+      register(regexes, {ANYTHING,
+        md5_base64: () => md5_base64, md5_base64url: () => md5_base64url,
+        md5_hex: () => md5_hex, nanoid: () => nanoid, ANYTHING
+      });
+    bindings: [md5_base64, md5_base64url, md5_hex, nanoid]
+  - match: |
+      register(regexes, {ANYTHING,
+        null: () => _null, number: () => number, rfc5322Email: () => rfc5322Email, ANYTHING
+      });
+    bindings: [_null, number, rfc5322Email]
+  - match: |
+      register(regexes, {ANYTHING,
+        sha1_base64: () => sha1_base64, sha1_base64url: () => sha1_base64url, sha1_hex: () => sha1_hex,
+        sha256_base64: () => sha256_base64, sha256_base64url: () => sha256_base64url, sha256_hex: () => sha256_hex,
+        ANYTHING
+      });
+    bindings: [sha1_base64, sha1_base64url, sha1_hex, sha256_base64, sha256_base64url, sha256_hex]
+  - match: |
+      register(regexes, {ANYTHING,
+        sha384_base64: () => sha384_base64, sha384_base64url: () => sha384_base64url, sha384_hex: () => sha384_hex,
+        sha512_base64: () => sha512_base64, sha512_base64url: () => sha512_base64url, sha512_hex: () => sha512_hex,
+        ANYTHING
+      });
+    bindings: [sha384_base64, sha384_base64url, sha384_hex, sha512_base64, sha512_base64url, sha512_hex]
+  - match: |
+      register(regexes, {ANYTHING,
+        string: () => string, time: () => time, ulid: () => ulid,
+        undefined: () => _undefined, unicodeEmail: () => unicodeEmail, uppercase: () => uppercase, ANYTHING
+      });
+    bindings: [string, time, ulid, _undefined, unicodeEmail, uppercase]
+  - match: |
+      register(regexes, {ANYTHING,
+        uuid: () => uuid, uuid4: () => uuid4, uuid6: () => uuid6, uuid7: () => uuid7, xid: () => xid
+      });
+    bindings: [uuid, uuid4, uuid6, uuid7, xid]
+
+  # Capture private dependencies through the public functions and initializers.
+  - match: |
+      function emoji() { return new RegExp(_emoji, "u"); }
+    bindings: [_emoji]
+  - match: |
+      function anchor(source) { return new RegExp(`^${source}$`); }
+      var date = anchor(dateSource);
+    bindings: [anchor, dateSource]
+  - match: |
+      function fixedBase64(length, padding) { return new RegExp(`^[A-Za-z0-9+/]{${length}}${padding}$`); }
+      function fixedBase64url(length) { return new RegExp(`^[A-Za-z0-9_-]{${length}}$`); }
+    bindings: [fixedBase64, fixedBase64url]
+  - match: |
+      function nanoidOfLength(length) {
+        return new RegExp(`^[a-zA-Z0-9_-]{${length}}$`);
+      }
+    bindings: [nanoidOfLength]
+  - match: |
+      function timeSource(args) {
+        let timeBase = "(?:[01]\\d|2[0-3]):[0-5]\\d";
+        return typeof args.precision == "number"
+          ? args.precision === -1 ? EXPR : args.precision === 0 ? EXPR : EXPR
+          : args.seconds ? EXPR : EXPR;
+      }
+    bindings: [timeSource]

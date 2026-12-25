@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requirePatch = __commonJS((exports, module) => {
-        STMT_LIST;
-        var SemVer = requireSemVer(), patch = (version, options) => new SemVer(version, ARGS).patch;
-        STMT_LIST;
-      });
-    bindings: [requirePatch]

@@ -39,8 +39,8 @@ func TestAnOperatorLinksAndDisconnectsAnMCPServer(t *testing.T) {
 		ServerId: testServer, ServerUrl: provider.URL + "/mcp", Status: operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED,
 	}
 	stream := s.watchLinkages(t, ctx)
-	if snapshot := linkageSnapshot(t, stream); len(snapshot) != 1 || !proto.Equal(snapshot[0], unlinked) {
-		t.Errorf("the snapshot is %v", snapshot)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 1 || !proto.Equal(opening[0], unlinked) {
+		t.Errorf("the opening is %v", opening)
 	}
 
 	started, err := s.operators.StartMcpServerLinkage(ctx, &operator_action_servicepb.StartMcpServerLinkageRequest{ServerId: testServer})
@@ -106,24 +106,14 @@ func (s *served) watchLinkages(t *testing.T, ctx context.Context) linkageStream 
 	return stream
 }
 
-// linkageSnapshot reads the frames up to snapshot_complete and returns the linkages they carried.
-func linkageSnapshot(t *testing.T, stream linkageStream) []*operator_action_servicepb.McpServerLinkage {
-	t.Helper()
-	var linkages []*operator_action_servicepb.McpServerLinkage
-	for _, chunk := range grpcstream.Snapshot(t, stream) {
-		linkages = append(linkages, chunk.GetLinkages()...)
-	}
-	return linkages
-}
-
 func TestAnMCPServerWatchSendsEachChangeOfALinkageIncludingItsTokensExpiry(t *testing.T) {
 	// Each token lapses a few seconds after it is granted, and is not refreshed.
 	provider := oauthprovider.New(t, oauthprovider.Options{Metadata: true, ExpiresIn: 5})
 	s := serveWith(t, &catalog.Catalog{}, provider.Server(testServer), provider.Server("test-other-server"))
 	stream := s.watchLinkages(t, as(t, s.operatorToken))
-	if snapshot := linkageSnapshot(t, stream); len(snapshot) != 2 || snapshot[0].GetServerId() != "test-other-server" ||
-		snapshot[1].GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED {
-		t.Errorf("the snapshot is %v", snapshot)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 2 || opening[0].GetServerId() != "test-other-server" ||
+		opening[1].GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED {
+		t.Errorf("the opening is %v", opening)
 	}
 
 	linked := s.link(t, testServer)

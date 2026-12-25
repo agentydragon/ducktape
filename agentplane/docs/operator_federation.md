@@ -12,10 +12,8 @@ token. Check constraints keep a row from holding part of a login. ID tokens are 
 Neither identity nor OAuth/token material is encoded in the cookie. The row key is a SHA-256 digest
 of the handle.
 
-The table and its expiry index originated in the app's Alembic history. The Go app runs its
-embedded Goose migrations before workers or HTTP serving begin. The baseline creates the current
-schema or adopts a completed version-2 Goose database without changing its rows. Earlier databases
-must first be upgraded with the previous image. The Action schema is unchanged.
+The Go app runs its embedded Goose migrations before workers or HTTP serving begin. The baseline creates the current
+schema or adopts a completed version-2 Goose database without changing its rows. The Action schema is unchanged.
 Existing signed-payload cookies are deliberately invalid after rollout: log in again. Replicas
 must use the same app database, OIDC configuration, public origin, and session signing secret.
 
@@ -62,13 +60,12 @@ Cookies remain HttpOnly, SameSite=Lax, and Secure with the `__Host-` name on HTT
 session-authenticated requests, including logout, require an **exact** same-origin `Origin` header;
 missing, trailing-slash, and foreign origins fail. Kubernetes-token callers keep their separate
 non-ambient authentication and never enter the operator Action path. Responses are `no-store`,
-except where a route states its own `Cache-Control`: Electric shapes are `private, no-cache`, stored
-but served only after a request the app authorizes. The Go app uses structured JSON `slog` and does
+except where a route states its own `Cache-Control`. The Go app uses structured JSON `slog` and does
 not install HTTP request access logging. MCP callback failure metadata identifies
 `LinkageService.CompleteCallback` without exposing an Action Service URL, callback state, code, or
 provider error details.
 Already-admitted requests are not retrospectively cancelled by logout; revocation gates the next
-request. An Action facade watch under `/upstream/actions/v1/` is bound to the operator session row:
+request. An Action facade watch under `/upstream/actions/` is bound to the operator session row:
 deleting the row notifies every replica, and the stream ends at its own row's deletion or expiry.
 Upstream account disablement
 is not polled: the browser identity lasts until its idle or absolute deadline. In Authentik 2026.8.2's
@@ -114,7 +111,7 @@ Action federation path uses below.
 cookie today for the same reason a REST call does, and bearer-versus-cookie is a header
 decision Connect, gRPC-Web and REST carry identically — so an RPC transport choice neither
 constrains nor is constrained by this. The transport decision is recorded separately in
-<thread_view_sync.md> § RPC transport and generation.
+<runner_delivery_and_harness_design.md> § API transports and agent workflows.
 
 ## Explicit configuration required before deployment
 
@@ -172,7 +169,7 @@ is the operator admission boundary; the Action Service only accepts a valid toke
 target audience. Configure network reachability for BFF-to-token/JWKS/Action and Action-to-JWKS
 explicitly. No live cluster change or live-provider claim-mapping validation was performed here.
 
-The isolated testing issuer is Dex, not Authentik. Its pinned
+A testing issuer may be Dex rather than Authentik. Dex's pinned
 [v2.45.1 token implementation](https://github.com/dexidp/dex/blob/v2.45.1/server/oauth2.go#L249-L250)
 issues access tokens using its ID-token claim builder, which
 [omits `azp` for a single audience](https://github.com/dexidp/dex/blob/v2.45.1/server/oauth2.go#L363-L367).

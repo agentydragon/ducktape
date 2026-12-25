@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 import shutil
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,17 +15,15 @@ import pytest
 import pytest_bazel
 from google.protobuf.message import DecodeError
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -60,9 +58,7 @@ def retain_attempt_records(config: RunnerTestConfig) -> Iterator[None]:
 
 
 async def _read_attempts(directory: Path, count: int) -> list[dict[str, object]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             paths, records = await asyncio.to_thread(_load_attempts, directory)
             assert len(paths) >= count, f"Runtime recorded {len(paths)} matching handler results, wanted {count}"
@@ -88,14 +84,11 @@ def _response(record: dict[str, object]) -> harness_host_pb2.SubmitInputResponse
 async def test_dispatcher_retries_after_real_runtime_admission_reply_is_lost(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
     config: RunnerTestConfig,
-    start_runtime: Callable[[], Awaitable[RunnerProcess]],
+    started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
-    spec: session_pb2.SessionSpec,
 ) -> None:
-    await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    _, session_id = started_session
     command_id = str(uuid4())
     fault_directory = config.state_dir / _FAULT_DIRECTORY
     await asyncio.to_thread(fault_directory.joinpath("command").write_text, command_id)

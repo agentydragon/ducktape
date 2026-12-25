@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'var seq = { collection: "seq", ANYTHING, nodeClass: YAMLSeq, tag: "tag:yaml.org,2002:seq", ANYTHING };'
-    bindings: [seq]

@@ -1,0 +1,88 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
+
+go_library(
+    name = "state",
+    srcs = [
+        "api_budget.go",
+        "branch.go",
+        "comments.go",
+        "commit.go",
+        "completion.go",
+        "ingest.go",
+        "lock_metrics.go",
+        "mergeability.go",
+        "nudge.go",
+        "pr.go",
+        "reconcile.go",
+        "refresh_health.go",
+        "repair_metrics.go",
+        "state.go",
+        "status.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state",
+    deps = [
+        "//agentplane/github_observer/internal/sources/github/facts",
+        "//agentplane/github_observer/internal/sources/github/publication",
+        "//agentplane/github_observer/internal/sources/github/storagecodec",
+        "//agentplane/github_observer/internal/sqlcdb",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/postgres/lease",
+        "//agentplane/protosettings",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_metric//:metric",
+    ],
+)
+
+go_test(
+    name = "branch_metric_test",
+    srcs = ["branch_metric_test.go"],
+    embed = [":state"],
+    deps = [
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+    ],
+)
+
+go_test(
+    name = "lock_metric_test",
+    srcs = ["lock_metric_test.go"],
+    embed = [":state"],
+    deps = [
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+    ],
+)
+
+go_test(
+    name = "state_integration_test",
+    size = "medium",
+    srcs = [
+        "export_test.go",
+        "fixture_integration_test.go",
+        "integration_testmain_test.go",
+        "reconcile_integration_test.go",
+        "state_integration_test.go",
+    ],
+    embed = [":state"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/github_observer/internal/sources/github/publication",
+        "//agentplane/github_observer/internal/sources/github/state/statetest",
+        "//agentplane/github_observer/internal/sqlcdb",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/migrations",
+        "//agentplane/protosettings",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+    ],
+)

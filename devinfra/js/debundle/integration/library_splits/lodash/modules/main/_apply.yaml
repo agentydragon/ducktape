@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function apply(func, receiver, args) {
+        switch (args.length) {
+          case 0: return func.call(receiver);
+          case CASE_REST:
+        }
+        return func.apply(receiver, args);
+      }
+    bindings: [apply]

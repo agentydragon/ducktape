@@ -1,0 +1,19 @@
+imports:
+  - module: parse/parser
+  - module: nodes/identity
+  - module: log
+  - module: doc/Document
+  - module: errors
+  - module: compose/composer
+  - module: parse/line_counter
+source_matches:
+  - match: |
+      function parseOptions(options) {
+        let pretty = options.prettyErrors !== !1;
+        STMT_LIST;
+      }
+    bindings: [parseOptions]
+  - match: |
+      defineExports(namespace, { ANYTHING, parse: () => parse, parseAllDocuments: () => parseAllDocuments,
+        parseDocument: () => parseDocument, stringify: () => publicStringify, ANYTHING });
+    bindings: [parse, parseAllDocuments, parseDocument, publicStringify]

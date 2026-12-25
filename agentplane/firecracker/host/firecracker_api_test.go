@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 )
 
@@ -166,11 +167,7 @@ func TestVMMExitErrorReportsUnexpectedExit(t *testing.T) {
 			t.Errorf("close VMM during cleanup: %v", err)
 		}
 	})
-	select {
-	case <-vmm.Done():
-	case <-time.After(3 * time.Second):
-		t.Fatal("VMM did not exit")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, vmm.Done(), "VMM exit")
 	var exitError *exec.ExitError
 	if err := vmm.ExitError(); !errors.As(err, &exitError) || exitError.ExitCode() != 17 {
 		t.Fatalf("ExitError = %v, want exit code 17", err)

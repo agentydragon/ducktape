@@ -65,12 +65,17 @@ one deployment go here; reusable service scripts live with the workload
 ## Current state
 
 The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
-Basalt serves Qwen4-35B-A3B NVFP4 with
-[four slots per 5090](runs/2026-12-15_basalt_pool/README.md). Each GPU has its
-own model copy and a shared KV pool. A single request can use up to
-1,048,576 tokens including generation. The
-[engine comparison](runs/2026-12-15_qwen4_engines/README.md) covers
-throughput, tool calls and the QEngine streaming issue.
+Use [Basalt](../../cdk8s/ollama/README.md#basalt) for daily work. Start with
+Qwen4 for parallel long histories, Muse for shorter coding sessions or
+Mistral 5 Nano for agent workflows. Abliterated Nano is a separate opt-in route.
+See [Agentplane's picker and budgets](../../cdk8s/agentplane/wyrm2.md).
+
+The [December 25 Wyrm2 measurements](https://github.com/agentydragon/ducktape/blob/50d2d7440b04c83cf36853d5b9dda3bdd482b7cb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md)
+cover tool round trips, decode speed, retrieval and GPU residency. On two 5090s,
+one Qwen4 instance split 20/20 sustained four cached million-token histories.
+The [earlier pool setup](runs/2026-12-15_basalt_pool/README.md) had higher burst
+throughput but [lost throughput after long sessions](runs/2026-12-15_basalt_long_agents/README.md).
+See the [engine comparison](runs/2026-12-15_qwen4_engines/README.md) for the QEngine streaming issue.
 
 When selected, TabbyAPI shares both RTX 5090s on `wyrm2` across four EXL3
 checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock

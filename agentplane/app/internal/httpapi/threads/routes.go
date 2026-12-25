@@ -2,86 +2,123 @@ package threads
 
 import (
 	"context"
-	"fmt"
-	"io"
-	"net/http"
 
+	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// RegisterRoutes mounts Thread metadata reads, mutations and its generated ProtoJSON watch through
-// the caller registrar's authenticated boundary.
-func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) error {
-	mux := runtime.NewServeMux(runtime.WithErrorHandler(httpapi.AppServiceGatewayError))
-	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), mux, h); err != nil {
-		return fmt.Errorf("register generated Thread Metadata gateway: %w", err)
-	}
-	gateway := http.StripPrefix("/upstream/app", mux)
-	server.RegisterRawRoute("GET /upstream/app/v1/threads", gateway, false)
-	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}", gateway, false)
-	server.RegisterRawRoute("PATCH /upstream/app/v1/threads/{thread_id}", gateway, false)
-	// These preferences are shared between operator browsers. Workload credentials cannot
-	// inspect which notices the operator has read or suppress their display.
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
-	server.RegisterRawRoute("POST /upstream/app/v1/threads/{thread_id}/notice-acknowledgements:batchGet", gateway, true)
-	server.RegisterRawRoute("GET /upstream/app/v1/threads/{thread_id}/notice-acknowledgements", gateway, true)
-	for _, route := range []string{"GET /upstream/app/v1/draft-threads", "GET /upstream/app/v1/threads/{thread_id}/drafts", "POST /upstream/app/v1/threads/{thread_id}/drafts"} {
-		server.RegisterRawRoute(route, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			gateway.ServeHTTP(w, r)
-		}), true)
-	}
-	// grpc-gateway's in-process registration supports unary calls only. Forward the same typed
-	// watch through its standard stream encoder, without a local gRPC listener or transport.
-	server.RegisterRawRoute("GET /upstream/app/v1/threads:watch", h.watchHandler(mux), false)
-	return nil
+// RegisterRoutes mounts Connect handlers behind the app's authentication boundary.
+func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
+	httpapi.RegisterUnary(server, apppb.AppService_GetThreadMetadata_FullMethodName, h.GetThreadMetadata, false)
+	httpapi.RegisterUnary(server, apppb.AppService_RenameThread_FullMethodName, h.RenameThread, false)
+	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
+	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
+	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
+	const drafts = apppb.AppService_WatchDraftChanges_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+drafts, connect.NewServerStreamHandler(drafts, h.watchDrafts), true)
+	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 }
 
-func (h *Handler) subscribeThreadMetadata() (<-chan struct{}, func(), error) {
+func (h *Handler) subscribeThreadMetadata(ctx context.Context) (<-chan struct{}, func(), error) {
 	if h.updates == nil {
 		return nil, nil, status.Error(codes.Unavailable, "Thread metadata updates are unavailable")
 	}
 	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
 	if err != nil {
-		return nil, nil, status.Error(codes.Internal, "subscribe to Thread metadata updates")
+		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Thread metadata updates", err)
 	}
 	return updates, unsubscribe, nil
 }
 
-func (h *Handler) watchHandler(mux *runtime.ServeMux) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-		ctx := runtime.NewServerMetadataContext(request.Context(), runtime.ServerMetadata{})
-		_, marshaler := runtime.MarshalerForRequest(mux, request)
-		updates, unsubscribe, err := h.subscribeThreadMetadata()
-		if err == nil {
-			defer unsubscribe()
+func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
+	// Subscribe before the first read so a change made during it wakes another read.
+	updates, unsubscribe, err := h.subscribeThreadMetadata(ctx)
+	if err != nil {
+		return httpapi.ConnectError(err)
+	}
+	defer unsubscribe()
+	shown := make(map[string]*apppb.ThreadMetadata)
+	for {
+		// Every change of the listener state wakes this loop, so either order of the two reads is current.
+		connected := h.updates.Connected()
+		threads, err := h.readThreadMetadata(ctx)
+		if err != nil {
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Internal, "list Thread metadata", err))
 		}
-		// Subscribe before the first frame so changes during the initial refresh wake the client.
-		initial := true
-		runtime.ForwardResponseStream(ctx, mux, marshaler, w, request, func() (proto.Message, error) {
-			if err != nil {
-				return nil, err
+		for _, thread := range threads {
+			if held, ok := shown[thread.GetThreadId()]; ok && proto.Equal(held, thread) {
+				continue
 			}
-			if !initial {
-				select {
-				case <-ctx.Done():
-					return nil, status.FromContextError(ctx.Err()).Err()
-				case <-h.drainDone:
-					return nil, io.EOF
-				case <-updates:
-				}
+			shown[thread.GetThreadId()] = thread
+			if err := stream.Send(&apppb.WatchThreadMetadataResponse{
+				Frame: &apppb.WatchThreadMetadataResponse_Upsert{Upsert: thread}, UpdatesConnected: connected,
+			}); err != nil {
+				return err
 			}
-			initial = false
-			return &apppb.WatchThreadMetadataResponse{
-				Changed: &emptypb.Empty{}, UpdatesConnected: h.updates.Connected(),
-			}, nil
-		})
-	})
+		}
+		if err := stream.Send(&apppb.WatchThreadMetadataResponse{
+			Frame: &apppb.WatchThreadMetadataResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}, UpdatesConnected: connected,
+		}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return httpapi.ConnectError(status.FromContextError(ctx.Err()).Err())
+		case <-h.drainDone:
+			return stream.Send(&apppb.WatchThreadMetadataResponse{
+				Frame:            &apppb.WatchThreadMetadataResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+				UpdatesConnected: h.updates.Connected(),
+			})
+		case <-updates:
+		}
+	}
+}
+
+func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[apppb.WatchDraftChangesRequest], stream *connect.ServerStream[apppb.WatchDraftChangesResponse]) error {
+	op, err := verifiedOperator(ctx)
+	if err != nil {
+		return httpapi.ConnectError(err)
+	}
+	key := threadstore.DraftAccountKey(op)
+	if a := request.Msg.GetAttachment(); a != nil {
+		scope, _, err := h.draftScope(ctx, a)
+		if err != nil {
+			return httpapi.ConnectError(err)
+		}
+		key = threadstore.DraftKey(scope)
+	}
+	if h.updates == nil {
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft changes unavailable"))
+	}
+	changes, stop, err := h.updates.SubscribeKey(threadstore.DraftChannel, key)
+	if err != nil {
+		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Draft changes unavailable", err))
+	}
+	defer stop()
+	for {
+		if !h.updates.Connected() {
+			return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft listener disconnected"))
+		}
+		if err := stream.Send(&apppb.WatchDraftChangesResponse{}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.drainDone:
+			return nil
+		case <-changes:
+		}
+	}
 }

@@ -1,0 +1,8 @@
+imports: [{ module: internmap/index }]
+source_matches:
+  - match: |
+      function intersection(values, ...others) {
+        values = new InternSet(values), others = others.map(asInternSet);
+        STMT_LIST;
+      }
+    bindings: [intersection, asInternSet]

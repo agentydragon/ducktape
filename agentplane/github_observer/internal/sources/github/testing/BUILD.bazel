@@ -1,0 +1,22 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "testing",
+    testonly = True,
+    srcs = [
+        "fake.go",
+        "golden.go",
+        "mailbox_entries.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing",
+    visibility = ["//agentplane/github_observer:__subpackages__"],
+    deps = [
+        "//agentplane/github_observer:config_go_proto",
+        "//agentplane/github_observer/internal/mailbox/testing",
+        "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/subscriptions/github/model",
+        "@com_github_google_uuid//:uuid",
+        "@io_bazel_rules_go//go/runfiles",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

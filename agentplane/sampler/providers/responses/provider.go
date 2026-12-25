@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -200,103 +201,118 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 }
 
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
-	result := &Response{}
-	seenItemTransitions := map[string]struct{}{}
+	stream := newResponseStream(evidence)
+	return stream.finish(providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, stream.dispatch))
+}
+
+// responseStream assembles one response from its events, whether they arrive as SSE events or socket messages.
+type responseStream struct {
+	evidence            protocol.EvidenceSink
+	result              *Response
+	seenItemTransitions map[string]struct{}
 	// Canonical JSON of each completed item, by identity. Some upstreams repeat output_item.done.
-	doneItems := map[string][]byte{}
-	var projector observationProjector
-	dispatch := func(data string, batch *providerio.Batch) error {
-		event, err := decodeProviderEvent(data)
+	doneItems map[string][]byte
+	projector observationProjector
+}
+
+func newResponseStream(evidence protocol.EvidenceSink) *responseStream {
+	return &responseStream{evidence: evidence, result: &Response{}, seenItemTransitions: map[string]struct{}{}, doneItems: map[string][]byte{}}
+}
+
+func (s *responseStream) dispatch(data string, batch *providerio.Batch) error {
+	event, err := decodeProviderEvent(data)
+	if err != nil {
+		return malformedStream("event is not a valid Responses event", err)
+	}
+	var observations []*eventpb.Event
+	var payload streamEvent
+	if s.evidence != nil {
+		observations, err = s.projector.observations(event)
 		if err != nil {
-			return malformedStream("event is not a valid Responses event", err)
+			return malformedStream("event has an invalid shape", err)
 		}
-		var observations []*eventpb.Event
-		var payload streamEvent
-		if evidence != nil {
-			observations, err = projector.observations(event)
-			if err != nil {
-				return malformedStream("event has an invalid shape", err)
-			}
-			payload, err = eventPayload(event)
-			if err != nil {
-				return malformedStream("event is not a JSON object", err)
-			}
+		payload, err = eventPayload(event)
+		if err != nil {
+			return malformedStream("event is not a JSON object", err)
 		}
-		result.Events = append(result.Events, event)
-		semanticProgress := false
-		var eventErr error
-		switch event.Type {
-		case EventOutputTextDelta, EventReasoningSummaryTextDelta, EventReasoningTextDelta,
-			EventFunctionCallArgumentsDelta, EventCustomToolCallInputDelta:
-			semanticProgress = event.ItemID != "" && event.Delta != nil && *event.Delta != ""
-		case EventOutputItemAdded, EventOutputItemDone:
-			if event.Item != nil && len(observations) > 0 {
-				if identity := providerItemIdentity(*event.Item); identity != "" {
-					key := string(event.Type) + "\x00" + identity
-					if _, seen := seenItemTransitions[key]; !seen {
-						seenItemTransitions[key] = struct{}{}
-						semanticProgress = true
-					}
+	}
+	s.result.Events = append(s.result.Events, event)
+	semanticProgress := false
+	var eventErr error
+	switch event.Type {
+	case EventOutputTextDelta, EventReasoningSummaryTextDelta, EventReasoningTextDelta,
+		EventFunctionCallArgumentsDelta, EventCustomToolCallInputDelta:
+		semanticProgress = event.ItemID != "" && event.Delta != nil && *event.Delta != ""
+	case EventOutputItemAdded, EventOutputItemDone:
+		if event.Item != nil && len(observations) > 0 {
+			if identity := providerItemIdentity(*event.Item); identity != "" {
+				key := string(event.Type) + "\x00" + identity
+				if _, seen := s.seenItemTransitions[key]; !seen {
+					s.seenItemTransitions[key] = struct{}{}
+					semanticProgress = true
 				}
 			}
-			if event.Type == EventOutputItemDone {
-				if event.Item == nil {
-					eventErr = malformedStream("output item event has no item object", nil)
+		}
+		if event.Type == EventOutputItemDone {
+			if event.Item == nil {
+				eventErr = malformedStream("output item event has no item object", nil)
+				break
+			}
+			if identity := providerItemIdentity(*event.Item); identity != "" {
+				encoded, err := json.Marshal(*event.Item)
+				if err == nil {
+					encoded, err = jsonwire.Canonical(encoded)
+				}
+				if err != nil {
+					eventErr = malformedStream("output item is not valid JSON", err)
 					break
 				}
-				if identity := providerItemIdentity(*event.Item); identity != "" {
-					encoded, err := json.Marshal(*event.Item)
-					if err == nil {
-						encoded, err = jsonwire.Canonical(encoded)
+				if previous, seen := s.doneItems[identity]; seen {
+					if !bytes.Equal(previous, encoded) {
+						eventErr = malformedStream("output item completed twice with different content", nil)
 					}
-					if err != nil {
-						eventErr = malformedStream("output item is not valid JSON", err)
-						break
-					}
-					if previous, seen := doneItems[identity]; seen {
-						if !bytes.Equal(previous, encoded) {
-							eventErr = malformedStream("output item completed twice with different content", nil)
-						}
-						break
-					}
-					doneItems[identity] = encoded
+					break
 				}
-				result.Output = append(result.Output, *event.Item)
+				s.doneItems[identity] = encoded
 			}
-		case EventCompleted:
-			if event.Response == nil {
-				eventErr = malformedStream("completion event has no response object", nil)
-				break
-			}
-			if status, present := event.Response.StatusValue(); present && status != "completed" {
-				eventErr = responseFailureError(event)
-				break
-			}
-			// Like Codex, consume output_item.done items. Antigravity through LiteLLM can
-			// rewrite reasoning and add items only in terminal output.
-			result.Terminal = event.Response
-			semanticProgress = true
-			eventErr = providerio.ErrComplete
-		case EventFailed, EventIncomplete, EventError:
+			s.result.Output = append(s.result.Output, *event.Item)
+		}
+	case EventCompleted:
+		if event.Response == nil {
+			eventErr = malformedStream("completion event has no response object", nil)
+			break
+		}
+		if status, present := event.Response.StatusValue(); present && status != "completed" {
 			eventErr = responseFailureError(event)
+			break
 		}
-		if evidence != nil {
-			var terminal json.RawMessage
-			if event.Type == EventCompleted {
-				terminal = event.ResponseRaw
-			}
-			batch.Add(protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}, terminal)
-		}
-		return eventErr
+		// Like Codex, consume output_item.done items. Antigravity through LiteLLM can
+		// rewrite reasoning and add items only in terminal output.
+		s.result.Terminal = event.Response
+		semanticProgress = true
+		eventErr = providerio.ErrComplete
+	case EventFailed, EventIncomplete, EventError:
+		eventErr = responseFailureError(event)
 	}
-	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, dispatch)
+	if s.evidence != nil {
+		var terminal json.RawMessage
+		if event.Type == EventCompleted {
+			terminal = event.ResponseRaw
+		}
+		batch.Add(protocol.EvidenceRecord{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}, terminal)
+	}
+	return eventErr
+}
+
+// finish is the response once the reader returns err.
+func (s *responseStream) finish(err error) (*Response, error) {
 	if err == io.EOF {
 		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Responses stream ended without response.completed"}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return result, nil
+	return s.result, nil
 }
 
 // failureCode is an error code from a Responses failure event. The set is open: OpenAI adds
@@ -439,7 +455,8 @@ func decodeProviderEvent(data string) (Event, error) {
 	return event, nil
 }
 
-// streamEvent is the evidence of one Responses SSE event, recorded in its canonical JSON form.
+// streamEvent is the evidence of one Responses SSE event, recorded in its canonical JSON form. An event's
+// response object is recorded as its summary.
 type streamEvent struct{ value any }
 
 func (streamEvent) Kind() eventpb.ExecutionProgress_Kind {
@@ -461,8 +478,10 @@ func eventPayload(event Event) (streamEvent, error) {
 	if err != nil {
 		return streamEvent{}, err
 	}
-	if _, ok := value.(map[string]any); !ok {
+	object, ok := value.(map[string]any)
+	if !ok {
 		return streamEvent{}, fmt.Errorf("provider event must be an object: %w", protocol.ErrInvalid)
 	}
-	return streamEvent{value: value}, nil
+	responsesummary.Event(object)
+	return streamEvent{value: object}, nil
 }

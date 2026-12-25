@@ -9,6 +9,7 @@ import (
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/google/uuid"
 )
 
@@ -120,11 +121,11 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 		if err := replaceJournalStorage(ctx, tx, sessionID, current, nil); err != nil {
 			return err
 		}
-		var through uint64
-		err = tx.QueryRowContext(ctx, `UPDATE sampler_journal_protection SET reclaimed_through=$2
-   WHERE session_id=$1 AND reclaimed_through=$3 AND verified_through=$4
-   RETURNING reclaimed_through`, sessionID, result.Through, state.reclaimed, state.verified).Scan(&through)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && through != result.Through) {
+		through, err := sqlcdb.New(tx).AdvanceJournalReclaim(ctx, sqlcdb.AdvanceJournalReclaimParams{
+			ReclaimedThrough: int32(result.Through), SessionID: sessionID, PreviousReclaimed: int32(state.reclaimed),
+			VerifiedThrough: int32(state.verified),
+		})
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && uint64(through) != result.Through) {
 			return ErrJournalBatchChanged
 		}
 		return err

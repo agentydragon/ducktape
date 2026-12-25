@@ -2,7 +2,6 @@ package rpc
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -214,29 +212,24 @@ func TestADecisionRacingTheOwnersCancellationNeverLeavesADispatch(t *testing.T) 
 	}
 }
 
-func TestTheHTTPFacadeDecidesAndCancels(t *testing.T) {
+func TestNativeOperatorAndActionServicesDecideAndCancel(t *testing.T) {
 	s := serve(t)
 	decided := s.submit(t, s.caller, "test-decided")
-	path := "/v1/operator/action-requests/" + decided.ID.String() + "/decision"
-	body := `{"verdict": "VERDICT_DENY", "expected_version": 1, "idempotency_key": "test-http-decision"}`
-	if code, answer := s.post(t, path, callerCertificate, body); code != http.StatusUnauthorized {
-		t.Errorf("a caller's decision: %d %s", code, answer)
+	decisionRequest := decision(decided, deny)
+	if _, err := s.decideAs(t, callerCertificate, decisionRequest); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("a caller's decision: %v, want UNAUTHENTICATED", err)
 	}
-	code, answer := s.post(t, path, s.operatorToken, body)
-	got := &operator_action_servicepb.DecideActionRequestResponse{}
-	if code != http.StatusOK || protojson.Unmarshal(answer, got) != nil || got.GetActionRequest().GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED {
-		t.Errorf("the operator's decision: %d %s", code, answer)
+	got, err := s.decideAs(t, s.operatorToken, decisionRequest)
+	if err != nil || got.GetState() != action_servicepb.ActionState_ACTION_STATE_DENIED {
+		t.Errorf("the operator's decision: %v, %v", got, err)
 	}
 
 	cancelled := s.submit(t, s.caller, "test-cancelled")
-	path = "/v1/action-requests/" + cancelled.ID.String() + ":cancel"
-	if code, answer := s.post(t, path, s.operatorToken, ""); code != http.StatusForbidden {
-		t.Errorf("an operator's cancellation: %d %s", code, answer)
+	if _, err := s.cancel(t, s.operatorToken, cancelled); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("an operator's cancellation: %v, want PERMISSION_DENIED", err)
 	}
-	code, answer = s.post(t, path, callerCertificate, "")
-	withdrawn := &action_servicepb.CancelActionRequestResponse{}
-	if code != http.StatusOK || protojson.Unmarshal(answer, withdrawn) != nil ||
-		withdrawn.GetOutcome() != action_servicepb.CancellationOutcome_CANCELLATION_OUTCOME_CANCELLED {
-		t.Errorf("the owner's cancellation: %d %s", code, answer)
+	withdrawn, err := s.cancel(t, callerCertificate, cancelled)
+	if err != nil || withdrawn.GetOutcome() != action_servicepb.CancellationOutcome_CANCELLATION_OUTCOME_CANCELLED {
+		t.Errorf("the owner's cancellation: %v, %v", withdrawn, err)
 	}
 }

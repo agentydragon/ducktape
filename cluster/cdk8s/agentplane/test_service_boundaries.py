@@ -1,5 +1,5 @@
 """Staging manifests keep each service to its own data and authority: History owns its database, the Sandbox
-Controller owns environment management, and Notifications never calls the app."""
+Controller and Sessions serve environment management, and Notifications never calls the app."""
 
 import re
 from collections.abc import Callable
@@ -17,9 +17,9 @@ from cluster.cdk8s.agentplane import (
     app,
     central_sampler,
     database,
+    github_observer,
     history_service,
-    notifications,
-    sandbox_controller,
+    runner_gateway,
     staging,
 )
 from cluster.cdk8s.agentplane.service_database import Database
@@ -65,7 +65,7 @@ def test_deployments_have_no_sandbox_cr_grants(staging_manifests: list[dict[str,
         assert not forbidden, (deployment["metadata"]["name"], account, forbidden)
 
 
-def test_only_environments_receives_record_database_credentials(staging_manifests: list[dict[str, Any]]) -> None:
+def test_only_management_replicas_receive_record_database_credentials(staging_manifests: list[dict[str, Any]]) -> None:
     consumers = set()
     for deployment in staging_manifests:
         if deployment["kind"] != "Deployment":
@@ -81,9 +81,9 @@ def test_only_environments_receives_record_database_credentials(staging_manifest
                 entry.get("valueFrom", {}).get("secretKeyRef", {}).get("name") for entry in container.get("env", [])
             )
             secrets.update(source.get("secretRef", {}).get("name") for source in container.get("envFrom", []))
-        if Database.ENVIRONMENTS.secret_name in secrets:
+        if Database.SESSION_DISPATCHER.secret_name in secrets:
             consumers.add(deployment["metadata"]["name"])
-    assert consumers == {sandbox_controller.NAME}
+    assert consumers == {runner_gateway.NAME}
 
 
 def test_app_environment_management_authority(staging_manifests: list[dict[str, Any]]) -> None:
@@ -100,9 +100,9 @@ def test_app_environment_management_authority(staging_manifests: list[dict[str, 
 
 
 def test_notifications_have_their_own_account_without_app_egress(staging_manifests: list[dict[str, Any]]) -> None:
-    pod = find_resource(staging_manifests, "Deployment", notifications.NAME)["spec"]["template"]["spec"]
-    assert pod["serviceAccountName"] == notifications.NAME
-    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", notifications.NAME)["spec"]
+    pod = find_resource(staging_manifests, "Deployment", github_observer.NAME)["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == github_observer.NAME
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", github_observer.NAME)["spec"]
     assert not any(
         target["matchLabels"].get("app.kubernetes.io/name") == app.NAME
         for rule in policy["egress"]

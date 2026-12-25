@@ -1,0 +1,34 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/controlplane/environments:__subpackages__"])
+
+go_library(
+    name = "hostresources",
+    srcs = ["provider.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources",
+    deps = [
+        "//agentplane/controlplane/environments/internal/resourcemetrics",
+        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+go_test(
+    name = "hostresources_test",
+    srcs = ["provider_test.go"],
+    embed = [":hostresources"],
+    deps = [
+        "//agentplane/controlplane/environments/internal/resourcemetrics",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/resource",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
+    ],
+)

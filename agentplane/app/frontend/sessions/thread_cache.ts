@@ -1,38 +1,30 @@
-import type { JsonValue } from "@bufbuild/protobuf";
-import type { Offset } from "@electric-sql/client";
-
-export interface SavedWindow {
-  rows: [string, JsonValue][];
-  lowest: string | null;
-  /** Highest row in the paged range; other subsets can add rows beyond it. */
-  highest: string | null;
-  exhausted: boolean;
-  position: { handle: string; offset: Offset };
+/**
+ * The Events a reader holds of each thread, kept on disk so a thread opens at once on its next
+ * visit: binary `EventEntry` messages and the `BodyCut`s of their bodies, with the cursors they
+ * cover. Folded rows live in memory only.
+ */
+export interface SavedEvents {
+  entries: Uint8Array[];
+  cuts: Uint8Array[];
+  /** Every entry from this cursor through `through` is held; held entries below it are context. */
+  start: string;
+  through: string;
+  olderAvailable: boolean;
 }
 interface Entry {
   id: string;
   version: string;
   value: unknown;
 }
-const DATABASE = "agentplane-history-v1";
-// Persisted values: the eviction index sorts bodies before windows.
-enum EntryKind {
-  Body = 0,
-  Window = 1,
-}
+const DATABASE = "agentplane-history-v2";
+// Rows folded from Electric shapes, which no reader opens any more.
+const RETIRED_DATABASE = "agentplane-history-v1";
 interface UsageRow {
   id: string;
-  priority: EntryKind;
   bytes: number;
   used: number;
 }
-const emptyUsage = (): ThreadCacheUsage => ({ windows: 0, bodies: 0, bytes: 0 });
-
-function accountFor(total: ThreadCacheUsage, kind: EntryKind, records: number, bytes: number): void {
-  if (kind === EntryKind.Window) total.windows += records;
-  else total.bodies += records;
-  total.bytes += bytes;
-}
+const emptyUsage = (): ThreadCacheUsage => ({ threads: 0, bytes: 0 });
 
 let opening: Promise<IDBDatabase> | undefined;
 
@@ -50,31 +42,15 @@ async function openHistoryDatabase(): Promise<IDBDatabase> {
   const buckets = historyBuckets();
   if (!buckets) throw new Error("Named storage buckets unavailable");
   const { indexedDB } = await buckets.open("agentplane-history");
+  // Deleting a large database can take long: never wait for it, nor delete stores in an upgrade.
+  indexedDB.deleteDatabase(RETIRED_DATABASE);
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
-    request.onupgradeneeded = ({ oldVersion }) => {
+    const request = indexedDB.open(DATABASE, 1);
+    request.onupgradeneeded = () => {
       const db = request.result;
-      if (oldVersion === 0) {
-        db.createObjectStore("entries", { keyPath: "id" });
-        db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", ["priority", "used"]);
-      }
-      const totals = db.createObjectStore("totals");
-      const total = emptyUsage();
-      if (oldVersion === 0) totals.put(total, "history");
-      else {
-        // Backfill existing caches once. Subsequent writes and evictions maintain this record.
-        const metadata = request.transaction!.objectStore("usage").openCursor();
-        metadata.onsuccess = () => {
-          const row = metadata.result;
-          if (!row) {
-            totals.put(total, "history");
-            return;
-          }
-          const meta = row.value as UsageRow;
-          accountFor(total, meta.priority, 1, meta.bytes);
-          row.continue();
-        };
-      }
+      db.createObjectStore("entries", { keyPath: "id" });
+      db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", "used");
+      db.createObjectStore("totals").put(emptyUsage(), "history");
     };
     request.onblocked = () => reject(new Error("Cache upgrade blocked"));
     request.onerror = () => reject(request.error);
@@ -111,8 +87,7 @@ function finished(tx: IDBTransaction): Promise<void> {
 }
 
 export interface ThreadCacheUsage {
-  windows: number;
-  bodies: number;
+  threads: number;
   bytes: number;
 }
 
@@ -135,8 +110,8 @@ function updateTotals(tx: IDBTransaction, change: (total: ThreadCacheUsage) => v
   };
 }
 
-// Evict complete bodies first, then windows, oldest use first within each group. Read only
-// metadata while selecting victims; the origin's other stores (notably pending input) are untouched.
+// Evict the threads used longest ago first. Read only metadata while selecting victims; the
+// origin's other stores (notably pending input) are untouched.
 async function trim(db: IDBDatabase, bytes: number): Promise<void> {
   const tx = db.transaction(["entries", "usage", "totals"], "readwrite");
   const done = finished(tx);
@@ -145,16 +120,16 @@ async function trim(db: IDBDatabase, bytes: number): Promise<void> {
   cursor.onsuccess = () => {
     const row = cursor.result;
     if (!row || bytes <= 0) {
-      if (removed.windows || removed.bodies)
+      if (removed.threads)
         updateTotals(tx, (total) => {
-          total.windows -= removed.windows;
-          total.bodies -= removed.bodies;
+          total.threads -= removed.threads;
           total.bytes -= removed.bytes;
         });
       return;
     }
     const meta = row.value as UsageRow;
-    accountFor(removed, meta.priority, 1, meta.bytes);
+    removed.threads++;
+    removed.bytes += meta.bytes;
     bytes -= meta.bytes;
     tx.objectStore("entries").delete(meta.id);
     row.delete();
@@ -175,114 +150,87 @@ async function makeRoom(db: IDBDatabase): Promise<void> {
 export class ThreadCache {
   private constructor(
     private db: IDBDatabase,
-    private prefix: string
+    private id: string
   ) {}
+  // The version last read or written; a save replaces only that one.
   private version: string | null = null;
   private writable = true;
 
-  static async open(account: string | null, threadId: string, epoch: string): Promise<ThreadCache | null> {
+  static async open(account: string | null, threadId: string): Promise<ThreadCache | null> {
     if (!account) return null;
     try {
-      return new ThreadCache(await database(), JSON.stringify([account, threadId, epoch]));
-    } catch {
+      return new ThreadCache(await database(), JSON.stringify([account, threadId]));
+    } catch (error) {
+      console.warn("Thread cache unavailable", error);
       return null;
     }
   }
 
-  private async read<T>(name: string): Promise<T | null> {
-    const id = this.prefix + name;
-    const tx = this.db.transaction(["entries", "usage"], "readwrite");
-    const store = tx.objectStore("usage");
-    const reading = tx.objectStore("entries").get(id);
-    const used = store.get(id);
-    used.onsuccess = () => {
-      if (used.result) store.put({ ...used.result, used: Date.now() });
-    };
-    const [entry] = await Promise.all([result<Entry | undefined>(reading), finished(tx)]);
-    if (!entry) return null;
-    if (name === "window") this.version = entry.version;
-    return entry.value as T;
+  /** The thread's saved Events, marked as used now. */
+  async read(): Promise<SavedEvents | null> {
+    try {
+      const tx = this.db.transaction(["entries", "usage"], "readwrite");
+      const store = tx.objectStore("usage");
+      const reading = tx.objectStore("entries").get(this.id);
+      const used = store.get(this.id);
+      used.onsuccess = () => {
+        if (used.result) store.put({ ...used.result, used: Date.now() });
+      };
+      const [entry] = await Promise.all([result<Entry | undefined>(reading), finished(tx)]);
+      // Read even an entry this reader cannot use, so a save knows its version and can replace it.
+      this.version = entry?.version ?? null;
+      return (entry?.value as SavedEvents | undefined) ?? null;
+    } catch (error) {
+      console.warn("Could not read the saved thread", error);
+      return null;
+    }
   }
 
-  private async write(name: string, value: unknown): Promise<void> {
-    const id = this.prefix + name;
-    const bytes = new Blob([JSON.stringify(value)]).size;
+  /** Replaces the thread's saved Events in one transaction, unless another tab replaced them
+   * since this one read or wrote them: then this one stops saving. */
+  async save(saved: SavedEvents): Promise<void> {
+    if (!this.writable) return;
+    const bytes =
+      saved.entries.reduce((total, entry) => total + entry.byteLength, 0) +
+      saved.cuts.reduce((total, cut) => total + cut.byteLength, 0);
     const version = crypto.randomUUID();
     const commit = async () => {
       const tx = this.db.transaction(["entries", "usage", "totals"], "readwrite");
       const done = finished(tx);
       const entries = tx.objectStore("entries");
-      const request = entries.getKey(id);
-      // Bodies are immutable by revision. A window may advance only from the version we read.
-      request.onsuccess = () => {
-        const put = () => {
-          const kind = name === "window" ? EntryKind.Window : EntryKind.Body;
-          const meta = tx.objectStore("usage").get(id);
-          meta.onsuccess = () => {
-            const previous = meta.result as UsageRow | undefined;
-            updateTotals(tx, (total) => accountFor(total, kind, previous ? 0 : 1, bytes - (previous?.bytes ?? 0)));
-          };
-          entries.put({ id, version, value });
-          tx.objectStore("usage").put({
-            id,
-            used: Date.now(),
-            priority: kind,
-            bytes,
-          });
-        };
-        if (name !== "window") {
-          if (!request.result) put();
+      const old = entries.get(this.id);
+      old.onsuccess = () => {
+        if ((old.result?.version ?? null) !== this.version) {
+          console.warn("The saved thread was changed or removed elsewhere: no longer saving it");
+          this.writable = false;
           return;
         }
-        const old = entries.get(id);
-        old.onsuccess = () => {
-          if ((old.result?.version ?? null) !== this.version) this.writable = false;
-          else put();
+        const meta = tx.objectStore("usage").get(this.id);
+        meta.onsuccess = () => {
+          const previous = meta.result as UsageRow | undefined;
+          updateTotals(tx, (total) => {
+            total.threads += previous ? 0 : 1;
+            total.bytes += bytes - (previous?.bytes ?? 0);
+          });
         };
+        entries.put({ id: this.id, version, value: saved });
+        tx.objectStore("usage").put({ id: this.id, used: Date.now(), bytes });
       };
       await done;
     };
-    await makeRoom(this.db);
     try {
-      await commit();
-    } catch (error) {
-      if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
-      await trim(this.db, Math.max(4 * 1024 * 1024, bytes * 2));
-      await commit();
-    }
-    if (name === "window" && this.writable) this.version = version;
-  }
-
-  async readWindow(): Promise<SavedWindow | null> {
-    try {
-      // Read even an obsolete checkpoint so write() knows its version and can replace it.
-      // Without an explicit page boundary, missing tail rows cannot be detected reliably.
-      const saved = await this.read<Partial<SavedWindow>>("window");
-      return saved && saved.highest !== undefined ? (saved as SavedWindow) : null;
-    } catch {
-      return null;
-    }
-  }
-  async saveWindow(window: SavedWindow): Promise<void> {
-    if (this.writable)
+      await makeRoom(this.db);
       try {
-        await this.write("window", window);
-      } catch {
-        this.writable = false;
+        await commit();
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+        await trim(this.db, Math.max(4 * 1024 * 1024, bytes * 2));
+        await commit();
       }
-  }
-  async readBody(id: string): Promise<string[] | null> {
-    try {
-      return await this.read<string[]>(id);
-    } catch {
-      return null;
-    }
-  }
-  async saveBody(id: string, chunks: string[]): Promise<void> {
-    try {
-      await this.write(id, chunks);
-    } catch {
-      /* Disk storage is optional. */
+      if (this.writable) this.version = version;
+    } catch (error) {
+      console.warn("Could not save the thread: it stops being saved", error);
+      this.writable = false;
     }
   }
 }

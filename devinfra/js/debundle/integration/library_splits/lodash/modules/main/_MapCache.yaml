@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function store(key, value) {
+        STMT_LIST;
+        return data.set(key, value), this.size += EXPR, this;
+      }
+      var storeAlias = store;
+      function MapCache(entries) {
+        STMT_LIST;
+        for (this.clear(); EXPR;) { STMT_LIST; this.set(pair[0], pair[1]); }
+      }
+    bindings: [MapCache]

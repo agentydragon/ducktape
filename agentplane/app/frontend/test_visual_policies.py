@@ -18,23 +18,16 @@ from agentplane.app.frontend.testing.visual_assertions import (
     _open_settings,
     _select_reconnect,
 )
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
+from agentplane.app.frontend.testing.visual_fixtures import (
+    DESKTOP_AND_MOBILE,
+    MOBILE_ONLY,
+    action_presentation_contract,
+)
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
-
-
-def _presentation_contract(group: str, name: str) -> str:
-    family = {
-        "gmail": "gmail",
-        "grocy_sf": "grocy",
-        "github": "github",
-        "tana": "tana",
-        "google_calendar": "google_calendar",
-    }.get(group)
-    return f"{family}.{name}" if family else ""
 
 
 # Actions whose closed compact card already shows every argument of the calls below, so it has no expanded version.
@@ -59,6 +52,12 @@ async def _close_navigation_for_strip(page: Page, viewport: Viewport) -> Locator
         await page.get_by_role("button", name="Toggle navigation").click()
     await expect(page.get_by_role("navigation")).to_be_visible(visible=False)
     return page.locator(".agentplane-actions-attention")
+
+
+async def _mount_thread_sidebar(page: Page, app: AgentplaneFixture) -> Locator:
+    await app.mount_thread(IDLE_THREAD)
+    await _open_phone_navigation(page)
+    return page.locator(".agentplane-actions-sidebar")
 
 
 @DESKTOP_AND_MOBILE
@@ -182,10 +181,8 @@ async def test_actions_sidebar_resize(view: VisualPage, app: AgentplaneFixture) 
 @DESKTOP_AND_MOBILE
 async def test_sidebar_compact_pod_approval(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.COMPACT_POD_ACTION)
-    await app.mount_thread(IDLE_THREAD)
     page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
+    section = await _mount_thread_sidebar(page, app)
     await expect(section.get_by_text("inspect running demo pods")).to_be_visible()
     await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
         "List pods in namespace test-apps"
@@ -315,19 +312,17 @@ async def test_action_argument_layouts(
     visible: list[str],
     overview: str,
 ) -> None:
-    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
-    await app.mount_thread(IDLE_THREAD)
+    await app.show_action_preview(
+        group, name, arguments, presentation_contract=action_presentation_contract(group, name)
+    )
     page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
+    section = await _mount_thread_sidebar(page, app)
     title = "inspect running demo pods" if name == "pods_list_in_namespace" else f"review {name.replace('_', ' ')}"
     disclosure = section.get_by_role("button", name=f"Expand {title}")
     if expanded:
         await disclosure.click()
         for value in visible:
             await expect(section.get_by_text(value, exact=False)).to_be_visible()
-        await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
-        await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
     else:
         await expect(section.get_by_text(overview, exact=False)).to_be_visible()
         if name == "update_pull_request_branch":
@@ -336,8 +331,8 @@ async def test_action_argument_layouts(
             await expect(disclosure).to_have_count(0)
             for value in visible:
                 await expect(section.get_by_text(value, exact=False)).to_be_visible()
-        await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
-        await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
+    await expect(section.get_by_role("button", name=f"Approve {title}")).to_be_visible()
+    await expect(section.get_by_role("button", name=f"Deny {title}")).to_be_visible()
     if group == "tana" and name == "get_or_create_calendar_node":
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
             "Get or create Tana calendar node"
@@ -486,11 +481,9 @@ async def test_compact_action_summaries(
         else None
     )
     await app.show_action_preview(
-        group, name, arguments, summaries, presentation_contract=_presentation_contract(group, name)
+        group, name, arguments, summaries, presentation_contract=action_presentation_contract(group, name)
     )
-    await app.mount_thread(IDLE_THREAD)
-    await _open_phone_navigation(view.page)
-    section = view.page.locator(".agentplane-actions-sidebar")
+    section = await _mount_thread_sidebar(view.page, app)
     if group == "kubernetes_admin" and name == "pods_list_in_namespace":
         title = "inspect running demo pods"
     else:
@@ -603,11 +596,11 @@ async def test_compact_exec_long_command(
     token: str,
     expanded: bool,
 ) -> None:
-    await app.show_action_preview(group, name, arguments, presentation_contract=_presentation_contract(group, name))
-    await app.mount_thread(IDLE_THREAD)
+    await app.show_action_preview(
+        group, name, arguments, presentation_contract=action_presentation_contract(group, name)
+    )
     page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
+    section = await _mount_thread_sidebar(page, app)
     title = f"review {name.replace('_', ' ')}"
     if expanded:
         await section.get_by_role("button", name=f"Expand {title}").click()
@@ -643,7 +636,7 @@ async def test_action_argument_fallbacks_use_json_view(
     view: VisualPage, app: AgentplaneFixture, group: str, name: str
 ) -> None:
     await app.show_action_preview(
-        group, name, {"vendor_field": "fixture"}, presentation_contract=_presentation_contract(group, name)
+        group, name, {"vendor_field": "fixture"}, presentation_contract=action_presentation_contract(group, name)
     )
     await app.mount_thread(IDLE_THREAD)
     page = view.page
@@ -675,9 +668,7 @@ async def test_compact_pr_with_description_offers_card_decisions(view: VisualPag
         },
         presentation_contract="github.create_pull_request",
     )
-    await app.mount_thread(IDLE_THREAD)
-    section = view.page.locator(".agentplane-actions-sidebar")
-    await _open_phone_navigation(view.page)
+    section = await _mount_thread_sidebar(view.page, app)
     collapsed_summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
     await expect(
         collapsed_summary.get_by_text("Important PR description visible on the compact card.", exact=False)
@@ -712,9 +703,7 @@ async def test_compact_pull_request_search_offers_card_decisions(view: VisualPag
         },
         presentation_contract="github.search_pull_requests",
     )
-    await app.mount_thread(IDLE_THREAD)
-    section = view.page.locator(".agentplane-actions-sidebar")
-    await _open_phone_navigation(view.page)
+    section = await _mount_thread_sidebar(view.page, app)
     collapsed_summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
     await expect(collapsed_summary).to_contain_text("is:open label:bug")
     await expect(collapsed_summary).to_contain_text("example")
@@ -903,7 +892,7 @@ async def test_oauth_clients_update_while_settings_stays_open(view: VisualPage, 
     await _open_settings(page)
     name = page.locator(f'[data-connection-id="{BOUND_CONNECTION}"]').get_by_role("textbox", name="Client name")
     await expect(name).to_have_value("Claude desktop")
-    await app.publish(Flag.CONNECTION_RENAMED, "/upstream/connections/v1/operator/connections:watch")
+    await app.publish(Flag.CONNECTION_RENAMED)
     await expect(name).to_have_value("Updated OAuth client")
     await view.capture(name="oauth_clients_live_rename")
 
@@ -1086,9 +1075,9 @@ async def test_mcp_servers_linkage_and_health_update_while_open(view: VisualPage
     page = view.page
     docs = page.locator('[data-mcp-server="linkage:example_docs"]')
     await expect(docs.get_by_text("linked", exact=True)).to_be_visible()
-    await app.publish(Flag.MCP_LINKAGE_CHANGED, "/upstream/actions/v1/operator/mcp-servers:watch")
+    await app.publish(Flag.MCP_LINKAGE_CHANGED)
     await expect(docs.get_by_text("expired", exact=True)).to_be_visible()
-    await app.publish(Flag.MCP_HEALTH_CHANGED, "/upstream/actions/v1/action-groups:watch")
+    await app.publish(Flag.MCP_HEALTH_CHANGED)
     await expect(docs.get_by_text("connect_failed", exact=True)).to_be_visible()
     await view.capture(name="mcp_linkage_and_health_live")
 
@@ -1159,6 +1148,60 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
     page = view.page
     await _open_select(page, label="Policy sets", available="pypi", picked="test-basic", press_arrow_down=True)
     await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
+async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/sandboxes")
+    await view.page.get_by_role("button", name="Choose Workspace volume").click()
+    picker = view.page.get_by_role("table", name="Available volumes")
+    await expect(picker).to_be_visible()
+    await expect(picker.get_by_role("button", name="Delete")).to_have_count(0)
+    await view.capture(target=view.page.locator("#app"))
+    await view.page.get_by_text("Create a retained volume", exact=True).click()
+    await view.page.get_by_label("Storage class", exact=True).fill("test-storage")
+    await view.page.get_by_label("Capacity (GiB)", exact=True).fill("42")
+    await view.page.get_by_role("button", name="Create volume", exact=True).click()
+    await expect(picker.get_by_text("test-storage", exact=True)).to_be_visible()
+
+
+@DESKTOP_AND_MOBILE
+async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/volumes")
+    await expect(view.page.get_by_text("Available", exact=True)).to_have_count(2)
+    table = view.page.get_by_role("table", name="Retained volumes")
+    await expect(table.get_by_role("link", name="ready-sandbox")).to_have_attribute("href", "#/sandboxes/ready-sandbox")
+    uid = "98f6fba0-f271-4533-a721-b15667023ab1"
+    delete = table.get_by_role("button", name=f"Delete volume {uid}", exact=True)
+    await expect(delete).to_be_visible()
+    await expect(table.get_by_role("button", name="Delete")).to_have_count(2)
+    await view.capture(target=view.page.locator("#app"))
+    await view.page.get_by_role("button", name="Delete unused (2)").click()
+    bulk = view.page.get_by_role("dialog", name="Delete 2 unused volumes?")
+    await expect(bulk.get_by_text("110.0 GiB total", exact=False)).to_be_visible()
+    await expect(bulk.get_by_text("de124a9d", exact=False)).to_have_count(0)
+    await view.capture(name="confirm_unused_volumes", target=bulk)
+    await bulk.get_by_role("button", name="Cancel").click()
+    await expect(bulk).to_have_count(0)
+    await delete.click()
+    dialog = view.page.get_by_role("dialog", name="Delete retained volume?")
+    await expect(dialog.get_by_text(uid)).to_be_visible()
+    await view.capture(name="confirm_volume_deletion", target=dialog)
+    await dialog.get_by_role("button", name="Cancel").click()
+    await expect(dialog).to_have_count(0)
+    search = view.page.get_by_role("searchbox", name="Search volumes")
+    await search.fill("DirectoryTree")
+    await expect(view.page.get_by_role("button", name="Delete matching unused (1)")).to_be_enabled()
+    details = table.locator("details").filter(has_text="de124a9d")
+    await details.locator("summary").click()
+    await delete.click()
+    await dialog.get_by_role("button", name="Delete volume", exact=True).click()
+    await expect(dialog).to_have_count(0)
+    await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
+    await expect(table.get_by_text(uid[:8], exact=True)).to_have_count(0)
+    await expect(search).to_have_value("DirectoryTree")
+    await expect(details).to_have_js_property("open", True)
+    await view.capture(name="after_volume_deletion", target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE

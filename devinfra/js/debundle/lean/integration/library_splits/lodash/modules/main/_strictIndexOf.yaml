@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function strictIndexOf(array, value, fromIndex) {
-        for (var index = fromIndex - 1, length = EXPR; ANYTHING;)
-          if (array[index] === value) return index;
-        return -1;
-      }
-    bindings: [strictIndexOf]

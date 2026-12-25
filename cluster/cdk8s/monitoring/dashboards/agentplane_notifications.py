@@ -4,7 +4,7 @@ from grafana_foundation_sdk.models import dashboard
 
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
-_JOB = 'job="agentplane/notifications"'
+_JOB = 'job="agentplane/github-observer"'
 _GITHUB = "agentplane_notifications_github"
 _WEBHOOK = f"{_GITHUB}_webhook"
 _QUEUE = f"{_GITHUB}_receipt_queue"
@@ -23,9 +23,9 @@ _REFUSALS = f'sum(increase({_WEBHOOK}_failures_total{{{_JOB},reason=~"ingress_bu
 _LIFETIME = "Totals across reporting processes since each started. Counts can fall when replicas restart or retire."
 
 
-def _quantile(metric: str, group: str = "", *, percentile: int = 95) -> str:
+def _quantile(metric: str, group: str = "", *, percentile: int = 95, window: str = "5m") -> str:
     labels = f"le, {group}" if group else "le"
-    return f"histogram_quantile({percentile / 100}, sum by ({labels}) (rate({metric}_bucket{{{_JOB}}}[5m])))"
+    return f"histogram_quantile({percentile / 100}, sum by ({labels}) (rate({metric}_bucket{{{_JOB}}}[{window}])))"
 
 
 def _slower_than(seconds: int) -> str:
@@ -232,8 +232,7 @@ def build_dashboard() -> dashboard.Dashboard:
         18,
         "Queued GitHub receipts",
         "short",
-        "Durable receipts waiting for publication. Each replica samples the same queue, so the chart takes the maximum. "
-        "An empty queue is normal during inline processing.",
+        "Durable receipts waiting for publication. Each replica samples the same queue, so the chart takes the maximum.",
         (f"max({_QUEUE}_depth{{{_JOB}}})", "Pending receipts"),
     )
     result.chart(
@@ -249,7 +248,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "GitHub receipt queue throughput",
         "suffix: receipts/s",
         "Five-minute rates across replicas. Counts committed queue inserts and completed publications. "
-        "Excludes duplicates, empty polls and receipts processed inline.",
+        "Excludes duplicates and empty polls.",
         (f"sum(rate({_QUEUE}_enqueued_total{{{_JOB}}}[5m]))", "Enqueued"),
         (f"sum(rate({_QUEUE}_applied_total{{{_JOB}}}[5m]))", "Applied"),
     )
@@ -334,7 +333,7 @@ def build_dashboard() -> dashboard.Dashboard:
         (f"max by (resource) ({_PR_REFRESH_WITHOUT_SUCCESS}{{{_JOB}}})", "{{resource}}"),
     )
     provider = "agentplane_notification_provider"
-    jobs = 'job=~"agentplane/(actions|notifications)"'
+    jobs = 'job=~"agentplane/(actions|github-observer)"'
     ready = f"{provider}_watch_ready{{{jobs}}}"
     result.chart(
         37,
@@ -388,5 +387,77 @@ def build_dashboard() -> dashboard.Dashboard:
             "Action replay and delivery",
         ),
         (_quantile(_PUBLICATION), "GitHub queued publication"),
+    )
+    result.chart(
+        44,
+        "Repair reads finding changes no webhook recorded",
+        "suffix: changes/h",
+        "Hourly rates of repair reads by resource and PR state that found a change while no receipt was queued. "
+        "A webhook delivered seconds later still counts; compare the change-age panel.",
+        (
+            f'sum by (resource, pr_state) (rate({_GITHUB}_repair_observations_total{{{_JOB},outcome="changed_not_seen_at_poll"}}[1h])) * 3600',
+            "{{resource}} · {{pr_state}}",
+        ),
+    )
+    result.chart(
+        45,
+        "Repair read outcomes",
+        "suffix: reads/s",
+        "Five-minute rates of repair reads by outcome. Unchanged reads found what a webhook or an earlier read already stored.",
+        (f"sum by (outcome) (rate({_GITHUB}_repair_observations_total{{{_JOB}}}[5m]))", "{{outcome}}"),
+        stacked=True,
+    )
+    result.chart(
+        46,
+        "Age of changes only repair found",
+        "s",
+        "One-hour percentiles of how old, by GitHub's timestamp, a change was when a repair read found it without a webhook. "
+        "Ages well beyond the repair interval mean a longer interval would lose little.",
+        (_quantile(f"{_GITHUB}_repair_change_age_seconds", percentile=50, window="1h"), "p50 age"),
+        (_quantile(f"{_GITHUB}_repair_change_age_seconds", window="1h"), "p95 age"),
+    )
+    result.chart(
+        47,
+        "Worker passes by reason",
+        "suffix: passes/s",
+        "Five-minute rates of reads of due GitHub subscriptions by why they were due. "
+        "Unknown covers deadlines an older replica moved during a roll.",
+        (f"sum by (reason) (rate({_GITHUB}_passes_total{{{_JOB}}}[5m]))", "{{reason}}"),
+        stacked=True,
+    )
+    result.chart(
+        48,
+        "Empty worker passes by reason",
+        "percentunit",
+        "Share of each reason's five-minute passes that delivered nothing.",
+        (
+            f'sum by (reason) (rate({_GITHUB}_passes_total{{{_JOB},outcome="empty"}}[5m])) / sum by (reason) (rate({_GITHUB}_passes_total{{{_JOB}}}[5m]))',
+            "{{reason}}",
+        ),
+    )
+    result.chart(
+        49,
+        "GitHub delivery latency",
+        "s",
+        "Five-minute percentiles from a GitHub event to its mailbox append. Received starts when the webhook was stored; "
+        "provider_update starts at the updated_at GitHub sent, for event types that carry one.",
+        (_quantile(f"{_GITHUB}_delivery_latency_seconds", "clock", percentile=50), "p50 · {{clock}}"),
+        (_quantile(f"{_GITHUB}_delivery_latency_seconds", "clock"), "p95 · {{clock}}"),
+    )
+    result.chart(
+        50,
+        "PR API budget lag",
+        "s",
+        "How far the furthest App budget clock runs ahead of now: seconds of PR API requests already queued. "
+        "Replicas sample the same row, so this takes the maximum.",
+        (f"max({_PR_API}api_budget_lag_seconds{{{_JOB}}})", "Lag"),
+    )
+    result.chart(
+        51,
+        "Live watches",
+        "short",
+        "Unexpired subscriptions by PR state, and expired rows still stored. Replicas sample the same table, so this takes the maximum.",
+        (f'max by (pr_state) (agentplane_notifications_subscriptions{{{_JOB},provider="github"}})', "{{pr_state}}"),
+        (f"max(agentplane_notifications_expired_subscriptions{{{_JOB}}})", "Expired, still stored"),
     )
     return result.build()

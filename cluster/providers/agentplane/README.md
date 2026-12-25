@@ -47,8 +47,15 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
 - The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
-  binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way; ServiceAccountGrant
-  resolves each `roleSets` name to a KubernetesRoleSet UID.
+  binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
+- For PolicyBinding references with `resolve: Always`, names stay in the declaration. The provider writes only the
+  resolved UIDs to PolicyService, including when reconciling an older named binding. If a lookup fails, reconciliation
+  retries without changing the binding.
+- To pin a binding directly, set `subject.identity.uid` and list the UIDs in `policySetRefs` (one `{uid: ...}` per
+  entry). Omit `policySets`, `policySetUids`, and name-based resolution policies for those sets. Named
+  `IfNotPresent` references also become UID-only in PolicyService. Crossplane status associates names with
+  observed UIDs so edits and reordered sets keep the original pins. If status is lost, recovery requires a
+  live match with a stored UID. Supply explicit UIDs for ambiguous edits. List position does not establish a match.
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
   missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
@@ -60,8 +67,8 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 - The provider resolves the declaration fields into ordered UID-pinned references. PolicyService stores and returns
   only those references. If a stored binding or grant lacks those references or a stored reference lacks a UID, the default
   policy refuses to look up a replacement by name. Supply an explicit UID or select `Always` to resolve it.
-- The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>`, `credentials.<name>` and
-  `roleSets.<name>` on PolicyBinding, PolicySet and ServiceAccountGrant as applicable. Ducktape declarations that should
+- The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>` and `credentials.<name>`
+  on PolicyBinding and PolicySet as applicable. Ducktape declarations that should
   follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.
 
 ## StandingWorkloadRegistration
@@ -79,17 +86,13 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   without a UID pin; recreate it to establish a pin. `status.atProvider.uid` is the registration record UID used to fence
   updates and deletion.
 
-## Kubernetes account intent
+## Kubernetes accounts
 
-ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
-authorization and create recovery rules as policy sets and bindings. Synced records can
-still be waiting for Kubernetes: grant Ready reflects PolicyService's
-`KubernetesReady` for the current generation. Deletion remains pending until PolicyService
-observes target cleanup. Keep Git declarations free of expiry timestamps for standing grants.
+GitOps owns account RBAC. PolicyBindings grant use of an account through the egress proxy.
 
 ## EnvironmentTemplate
 
-- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/environments/templatespec`, with its validation. The template name
+- `spec.forProvider` is the `SandboxTemplateSpec` of `agentplane/controlplane/environments/templatespec`, with its validation. The template name
   is `metadata.name`; Sandboxes name their template by it.
 - Name, UID and create recovery follow policy sets. EnvironmentService refuses a spec that cannot start a Sandbox
   (`INVALID_ARGUMENT`), reported as `Synced=False`.

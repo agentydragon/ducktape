@@ -39,6 +39,32 @@ def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -
     assert not stack._pod_template_images(objects) - stack._deployment_images(objects)
 
 
+def test_firecracker_defers_container_images_but_keeps_guest_disks_before_deployments() -> None:
+    def template(boot: str, runner: str, containers: list[str]) -> dict[str, Any]:
+        return {
+            "kind": "EnvironmentTemplate",
+            "spec": {
+                "forProvider": {
+                    "firecracker": {
+                        "bootImage": boot,
+                        "runnerImage": runner,
+                        "pod": {
+                            "spec": {
+                                "containers": [{"image": name} for name in containers],
+                                "initContainers": [{"image": "relay"}],
+                                "volumes": [{"image": {"reference": "image-volume"}}],
+                            }
+                        },
+                    }
+                }
+            },
+        }
+
+    first = template("boot", "runner", ["launcher", "shared-disk"])
+    second = template("shared-disk", "other-runner", ["launcher"])
+    assert stack._firecracker_container_images([first, second]) == {"launcher", "relay"}
+
+
 @pytest.fixture
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(
@@ -47,7 +73,6 @@ def fixture() -> rendered_fixture.RenderedFixture:
         namespace=NAMESPACE,
         app_origin="http://app.test.invalid",
         browser_services=[],
-        mcp_fixtures=None,
         objects=[
             {"kind": "Namespace", "metadata": {"name": name}}
             for name in (NAMESPACE, CREDENTIALS_NAMESPACE, kubernetes_accounts_namespace(NAMESPACE))
@@ -291,6 +316,43 @@ def test_enabled_image_import_profiles_cancel_incomplete_on_short_fixture_failur
         assert metadata["requested_duration_seconds"] == seconds
         assert metadata["status"] == "cancelled"
         assert metadata["complete"] is False
+
+
+@pytest.mark.parametrize("drain_fails", [False, True])
+def test_sampler_drain_precedes_workload_namespace_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixture: rendered_fixture.RenderedFixture, drain_fails: bool
+) -> None:
+    fixture.objects.append({"kind": "Deployment", "metadata": {"name": "central-sampler", "namespace": NAMESPACE}})
+    node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
+    order: list[str] = []
+
+    def kubectl(*args: str, **kwargs: object) -> str:
+        if args[:2] == ("get", "pv"):
+            return '{"items": []}'
+        if args[:2] == ("get", "namespace"):
+            return ""
+        assert args[:4] == ("-n", NAMESPACE, "delete", "deployment/central-sampler")
+        assert "--cascade=foreground" in args
+        assert "--wait=true" in args
+        order.append("sampler")
+        if drain_fails:
+            raise RuntimeError("Sampler drain timed out")
+        return ""
+
+    def delete_namespaces(_node: baseline.K3s, names: list[str], *, optional: bool = False) -> None:
+        assert (names == ["monitoring"]) == optional
+        order.append("collector" if optional else "workloads")
+
+    monkeypatch.setattr(node, "kubectl", kubectl)
+    monkeypatch.setattr(stack, "_delete_namespaces", delete_namespaces)
+    monkeypatch.setattr(stack, "_clean_cluster_resources", lambda *_: None)
+    if drain_fails:
+        with pytest.raises(RuntimeError, match="Sampler drain timed out"):
+            stack._baseline_clean(node, fixture)
+        assert order == ["sampler"]
+    else:
+        stack._baseline_clean(node, fixture)
+        assert order == ["sampler", "workloads", "collector"]
 
 
 def test_stuck_namespace_reports_finalizers_even_when_object_query_fails(

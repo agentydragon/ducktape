@@ -1,8 +1,8 @@
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import {
   SessionStatus_Admission,
   SessionStatus_RequiredEnvironment,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
   ActionIcon,
   Anchor,
@@ -16,7 +16,6 @@ import {
   Text,
   UnstyledButton,
 } from "@mantine/core";
-import type { ModelOption } from "../../../sandboxes/runtimeconfig/catalog_pb";
 import type { LangfuseSearch, TraceSearch } from "../../public_config_pb";
 import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
@@ -29,7 +28,7 @@ import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
-import { harnessLabel, modelsForHarness } from "./model_catalog";
+import { harnessLabel, modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
@@ -219,14 +218,14 @@ function AutosuspendHint({
 }
 
 interface ThreadConversationProps {
+  showInput: boolean;
   drafts: ThreadComposerProps["drafts"];
   threadId: string;
   thread: ThreadView;
   available: boolean;
   canQueueCommands: boolean;
-  canResumeSandbox: boolean;
+  resumeControl: ThreadComposerProps["resumeControl"];
   composerPlaceholder: string;
-  onResumeSandbox: () => void;
   onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
@@ -235,15 +234,15 @@ interface ThreadConversationProps {
 }
 
 function ConversationBody({
+  showInput,
   threadId,
   drafts,
   thread,
   history,
   available,
   canQueueCommands,
-  canResumeSandbox,
+  resumeControl,
   composerPlaceholder,
-  onResumeSandbox,
   onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
@@ -265,7 +264,7 @@ function ConversationBody({
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
   const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
-    (commandId: string) => commands.store.acknowledgeEcho(commandId),
+    (commandId: string) => void commands.store.acknowledgeEcho(commandId),
     [commands.store]
   );
   const openDebug = useOpenChronologicalDebug();
@@ -315,10 +314,10 @@ function ConversationBody({
         ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
         : null;
   const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
-  const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
-  const effortOptions = modelOptions.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
+  const effortOptions = picker.models.find((option) => option.model === selectedModel)?.reasoningEfforts ?? [];
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
@@ -328,9 +327,7 @@ function ConversationBody({
       : !history.caughtUp
         ? "Catching up…"
         : "Model";
-  const modelData = modelOptions.map((option) => ({ value: option.model, label: option.displayName }));
-  const modelLabel =
-    modelData.find((option) => option.value === appliedModel)?.label ?? appliedModel ?? modelPlaceholder;
+  const modelLabel = appliedModel ? (picker.labels.get(appliedModel) ?? appliedModel) : modelPlaceholder;
   const modelSettings = (inDialog: boolean): JSX.Element => (
     <>
       <Select
@@ -338,11 +335,14 @@ function ConversationBody({
         label={inDialog ? "Model" : undefined}
         className={inDialog ? undefined : "agentplane-composer-model"}
         comboboxProps={inDialog ? { zIndex: 210 } : undefined}
-        data={modelData}
+        w={picker.renderOption && !inDialog ? 280 : undefined}
+        title={modelLabel}
+        data={picker.data}
+        renderOption={picker.renderOption}
         value={appliedModel}
         placeholder={modelPlaceholder}
         disabled={!canSend}
-        onChange={(model) => model && commands.changeModel(model)}
+        onChange={(model) => model && void commands.changeModel(model)}
       />
       {effortOptions.length > 0 && (
         <Select
@@ -354,7 +354,7 @@ function ConversationBody({
           value={appliedEffort}
           placeholder="Effort"
           disabled={!canSend}
-          onChange={(effort) => effort && commands.changeReasoningEffort(effort)}
+          onChange={(effort) => effort && void commands.changeReasoningEffort(effort)}
         />
       )}
     </>
@@ -363,13 +363,13 @@ function ConversationBody({
   useEffect(() => {
     // Unknown until the Thread's summary folds a runner attachment; no model fits it yet.
     if (harness === undefined || harness === Harness.UNSPECIFIED) {
-      setModelOptions([]);
+      setPicker(modelPicker(null, Harness.UNSPECIFIED));
       return;
     }
     let active = true;
     void listModels().then(
       (catalog) => {
-        if (active) setModelOptions(modelsForHarness(catalog, harness));
+        if (active) setPicker(modelPicker(catalog, harness));
       },
       (reason: unknown) => {
         if (active) setModelError(displayableError(reason));
@@ -438,9 +438,7 @@ function ConversationBody({
   const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
   const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
   const dismissedExecutionIds = new Set(
-    executionFailures
-      .filter((notice) => executionAttention.state(notice).acknowledged)
-      .map((notice) => notice.commandId)
+    executionFailures.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
   const rows = historyRows(
     entities
@@ -582,15 +580,15 @@ function ConversationBody({
           </Text>
         )}
         <ThreadComposer
+          showInput={showInput}
           drafts={drafts}
           canSend={canSend}
           running={running}
           activeTurn={activeTurn}
-          canResumeSandbox={canResumeSandbox}
+          resumeControl={resumeControl}
           composerPlaceholder={composerPlaceholder}
-          onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
-          onInterrupt={commands.interruptTurn}
+          onInterrupt={(id) => void commands.interruptTurn(id)}
           activity={
             <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
               <AutosuspendHint
@@ -618,9 +616,7 @@ function ConversationBody({
             disabled={!canSend}
             aria-haspopup="dialog"
             aria-label={`Model and effort: ${modelLabel}${appliedEffort ? ` · ${appliedEffort}` : ""}`}
-            rightSection={
-              canSend && <IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />
-            }
+            rightSection={canSend && <IconChevronDown aria-hidden="true" color="var(--mantine-color-dimmed)" />}
             onClick={() => setModelSettingsOpen(true)}
           >
             <span className="agentplane-composer-model-label">{modelLabel}</span>
@@ -660,7 +656,7 @@ function ConversationBody({
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>
                 <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
-                  <IconDotsVertical size={16} />
+                  <IconDotsVertical />
                 </ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
@@ -684,7 +680,7 @@ function ConversationBody({
                 {!thread.historical && (
                   <Menu.Item
                     color={sessionClosed ? undefined : "red"}
-                    leftSection={<SessionBox open={sessionClosed} size={15} />}
+                    leftSection={<SessionBox open={sessionClosed} />}
                     closeMenuOnClick={false}
                     onClick={() => {
                       setAdmissionError(null);
@@ -701,7 +697,7 @@ function ConversationBody({
                     {admissionError}
                   </Menu.Label>
                 )}
-                <Menu.Item leftSection={<IconHistory size={15} />} onClick={() => openDebug()}>
+                <Menu.Item leftSection={<IconHistory />} onClick={() => openDebug()}>
                   Debug history
                 </Menu.Item>
                 {traceSearch && (
@@ -710,7 +706,7 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<GrafanaIcon size={18} />}
+                    leftSection={<GrafanaIcon />}
                   >
                     Thread traces Grafana
                   </Menu.Item>
@@ -721,7 +717,7 @@ function ConversationBody({
                     href={langfuseTraceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<LangfuseIcon size={18} />}
+                    leftSection={<LangfuseIcon />}
                   >
                     {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>
@@ -751,7 +747,7 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
           items={inlineDispatches(delivery)}
           onOpenDeliveryHistory={onOpenDeliveryHistory}
         />
-        <DraftOnlyComposer drafts={drafts} />
+        {props.showInput && <DraftOnlyComposer drafts={drafts} />}
       </>
     );
   }

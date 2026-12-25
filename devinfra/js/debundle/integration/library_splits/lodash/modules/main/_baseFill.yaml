@@ -1,0 +1,10 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function baseFill(array, value, start, end) {
+        STMT_LIST;
+        for (ANYTHING; start < end;) array[start++] = value;
+        return array;
+      }
+    bindings: [baseFill]

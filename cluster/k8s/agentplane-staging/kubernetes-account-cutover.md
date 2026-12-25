@@ -1,4 +1,10 @@
-# Retire native Kubernetes account intent in staging
+# Kubernetes account cutover (historical)
+
+The [current model](../../docs/agent_rbac.md#kubernetes-accounts) uses static RBAC and expiring
+Identity bindings. The inventory and instructions below describe the previous migration only.
+ServiceAccountGrant, KubernetesRoleSet and ManagedServiceAccount are retired.
+
+## Previous cutover
 
 PolicyService is the authority for managed account, role set and ServiceAccount grant intent.
 Crossplane sends requests to PolicyService using its service SVID. Kubernetes continues to

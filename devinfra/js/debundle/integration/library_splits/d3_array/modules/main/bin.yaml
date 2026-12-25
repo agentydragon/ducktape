@@ -1,0 +1,11 @@
+imports:
+  - module: bisect
+  - module: extent
+  - module: identity
+  - module: array
+  - module: constant
+  - module: ticks
+  - module: nice
+  - module: threshold/sturges
+members:
+  - selector: { export: bin }

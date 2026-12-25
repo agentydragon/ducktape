@@ -76,7 +76,7 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := stream.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Announce{Announce: source.Announce()}}); err != nil {
+	if err := stream.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Announce{Announce: source.Announce()}}); err != nil {
 		return false, err
 	}
 	type receivedAck struct {
@@ -149,7 +149,7 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 			}
 			for _, entry := range entries {
 				sent = entry.Cursor
-				if err := stream.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Entry{Entry: entry}}); err != nil {
+				if err := stream.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Entry{Entry: entry}}); err != nil {
 					return progressed, err
 				}
 				lastSent = time.Now()
@@ -159,7 +159,7 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 			}
 			if seal := source.Journal.SealState(); seal != nil && sent == seal.Cursor {
 				uid := seal.IncarnationUID
-				if err := stream.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Sealed{Sealed: &sessionpb.Sealed{Cursor: seal.Cursor, IncarnationUid: &uid}}}); err != nil {
+				if err := stream.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Sealed{Sealed: &sessionpb.Sealed{Cursor: seal.Cursor, IncarnationUid: &uid}}}); err != nil {
 					return progressed, err
 				}
 				sealedSent = true
@@ -210,7 +210,7 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 				return progressed, errors.New("no frame from ingress")
 			}
 			if !sealedSent && time.Since(lastSent) >= heartbeatInterval {
-				if err := stream.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}}); err != nil {
+				if err := stream.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Heartbeat{Heartbeat: &ingresspb.Heartbeat{}}}); err != nil {
 					return progressed, err
 				}
 				lastSent = time.Now()

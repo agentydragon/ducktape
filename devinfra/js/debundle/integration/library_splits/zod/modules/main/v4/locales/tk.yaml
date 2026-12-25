@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/th
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var tkErrorMap = AST_CONTAINS_STRING("kredit kartynyň nomeri");
+      function localeTk() { return { localeError: tkErrorMap() }; }
+    bindings: [tkErrorMap, localeTk]

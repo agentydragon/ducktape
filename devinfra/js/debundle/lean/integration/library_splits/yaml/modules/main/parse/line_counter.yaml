@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      var LineCounter = class {
-        constructor() { this.lineStarts = [], this.addNewLine = EXPR, this.linePos = EXPR; }
-      };
-    bindings: [LineCounter]

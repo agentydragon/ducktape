@@ -1,4 +1,4 @@
-# Shared OpenCode access to the Atlas-hosted Qwen models.
+# Shared OpenCode access to the Atlas-hosted models.
 { config, lib, ... }:
 let
   cfg = config.ducktape.atlasInference;
@@ -49,7 +49,7 @@ in
               output = 8192;
             };
           };
-          qwen4 = name: effort: {
+          localModel = name: context: output: effort: {
             inherit name;
             capabilities = {
               tools = true;
@@ -60,13 +60,26 @@ in
             };
             compatibility.reasoningField = "reasoning_content";
             limit = {
-              context = 1048576;
-              output = 32768;
+              inherit context output;
             };
           };
         in
         {
-          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = qwen4 "Qwen4 35B-A3B NVFP4 (1M)" [ "high" ];
+          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = localModel "Qwen4 35B-A3B NVFP4 (1M)" 1048576 32768 [
+            "high"
+          ];
+          "basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k" =
+            localModel "Muse Glimmer 1.5 30B NVFP4 (128K)" 131072 16384
+              [
+                "low"
+                "high"
+              ];
+          "basalt/oai-chat/mistral-5-nano-mxfp4-128k" =
+            localModel "Mistral 5 Nano Preview MXFP4 (128K)" 131072 16384
+              [ "high" ];
+          "basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k" =
+            localModel "Mistral 5 Nano Abliterated MXFP4 (32K)" 32768 8192
+              [ "high" ];
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw" =
             qwen "Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)";
@@ -74,11 +87,13 @@ in
             qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
         }
         // lib.optionalAttrs (cfg.machine == "wyrm2") {
-          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = qwen4 "Qwen4 35B-A3B EXL3 5.13 bpw (1M)" [
-            "high"
-            "low"
-            "xhigh"
-          ];
+          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" =
+            localModel "Qwen4 35B-A3B EXL3 5.13 bpw (1M)" 1048576 32768
+              [
+                "high"
+                "low"
+                "xhigh"
+              ];
         };
     };
 

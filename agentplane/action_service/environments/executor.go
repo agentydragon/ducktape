@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/codes"

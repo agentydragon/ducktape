@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function resolveBlockSeq({ composeNode: node, composeEmptyNode: empty }, ctx, token, onError, tag) {
-        let Class = tag?.nodeClass ?? YAMLSeq, result = new Class(ctx.schema);
-        STMT_LIST;
-      }
-    bindings: [resolveBlockSeq]

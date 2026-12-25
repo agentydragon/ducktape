@@ -1,0 +1,284 @@
+package recordstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+func TestEnvironmentFieldsUpgrade(t *testing.T) {
+	ctx := t.Context()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 400)
+	start := time.Now()
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("400 environments: %v", time.Since(start))
+	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
+ JOIN environment_create_receipt r USING(environment_uid) WHERE e.bootstrap_utf8=decode('6265666f7265006166746572','hex')`); got != 400 {
+		t.Fatalf("projected %d rows", got)
+	}
+	var data []byte
+	if err := db.QueryRowContext(ctx, "SELECT request_proto FROM environment_create_receipt WHERE environment_uid=$1", first.UID).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var req environmentpb.CreateEnvironmentRequest
+	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != first.Name || !req.GetWakeOnSend() {
+		t.Fatalf("receipt: %v %v", &req, err)
+	}
+	store, err := Open(ctx, url, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	next := get(t, store, first)
+	next.Spec.Running = false
+	next.Spec.InboxTags = nil
+	next.Spec.WakeGeneration++
+	if err := store.WriteSpec(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_inbox_tag"); got != 798 {
+		t.Fatalf("typed update left %d tags", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND wake_generation=1"); got != 1 {
+		t.Fatalf("updated %d", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 400 {
+		t.Fatalf("receipts after update: %d", got)
+	}
+	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", first.UID)
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 399 {
+		t.Fatalf("receipts after delete: %d", got)
+	}
+}
+
+func TestEnvironmentCatchUp(t *testing.T) {
+	ctx := t.Context()
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 21)
+	// Open would migrate to the latest schema before the mixed-version writes.
+	store := &Store{db: db, queries: sqlcdb.New(db)}
+	legacyCreate := func(name, receipt string) *sandboxapi.Sandbox {
+		t.Helper()
+		s := testSandbox(name, types.UID(uuid.NewString()), "template", "")
+		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: receipt}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, db, "INSERT INTO sandbox_record(uid,namespace,name,object,resource_version) VALUES ($1,$2,$3,$4,nextval('sandbox_record_version'))", s.UID, s.Namespace, s.Name, raw)
+		return s
+	}
+	receipt := fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"mixed"}}`, secondUID)
+	mixed := legacyCreate("mixed", receipt)
+	// Simulate a Goose 21 writer without relying on the current reader's schema.
+	if err := projectEnvironment(ctx, store.queries, mixed); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec LEFT JOIN environment_create_receipt USING(environment_uid) WHERE request_proto IS NULL"); got != 1 {
+		t.Fatalf("expected a projected spec without a receipt, got %d", got)
+	}
+	unknown := legacyCreate("unknown", "not a receipt")
+	postgres.Exec(t, db, "INSERT INTO environment_create_receipt VALUES ($1,$2,$3,$4)", mixed.UID, "spiffe://example.org/service", secondUID, []byte{})
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "conflicting create receipt") {
+		t.Fatalf("expected conflicting request, got %v", err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_spec"); got != 1 {
+		t.Fatalf("failed migration left %d specs", got)
+	}
+	postgres.Exec(t, db, "DELETE FROM environment_create_receipt WHERE environment_uid=$1", mixed.UID)
+	migratetest.UpTo(t, db, schema, 22)
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_lifecycle"); got != 2 {
+		t.Fatalf("caught up %d lifecycle rows", got)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 1 {
+		t.Fatalf("caught up %d receipts", got)
+	}
+	var data []byte
+	if err := db.QueryRowContext(ctx, "SELECT request_proto FROM environment_create_receipt WHERE environment_uid=$1", mixed.UID).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var req environmentpb.CreateEnvironmentRequest
+	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != mixed.Name {
+		t.Fatalf("receipt: %v %v", &req, err)
+	}
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "cannot retire create annotation") {
+		t.Fatalf("unexpected result with missing receipt: %v", err)
+	}
+	if got := recorded(t, db, unknown.UID).Annotations[sandboxapi.CreateIntentAnnotation]; got != "not a receipt" {
+		t.Fatalf("lost unmatched annotation: %q", got)
+	}
+	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", unknown.UID)
+	postgres.Exec(t, db, "UPDATE environment_create_receipt SET creator_spiffe_id='wrong'")
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "conflicting create receipt") {
+		t.Fatalf("unexpected result with wrong caller: %v", err)
+	}
+	postgres.Exec(t, db, "UPDATE environment_create_receipt SET creator_spiffe_id='spiffe://example.org/service'")
+	var before string
+	if err := db.QueryRowContext(ctx, "SELECT resource_version::text FROM sandbox_record WHERE uid=$1", mixed.UID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	after := get(t, store, mixed)
+	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before == after.ResourceVersion {
+		t.Fatal("annotation retirement did not advance the record")
+	}
+	req.ActingIdentityUid = string(secondUID)
+	if ok, err := (Records{Store: store}).MatchesCreation(ctx, string(mixed.UID), "spiffe://example.org/service", &req); err != nil || !ok {
+		t.Fatalf("retry after cleanup: %v, %v", ok, err)
+	}
+}
+
+func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *sandboxapi.Sandbox {
+	t.Helper()
+	var first *sandboxapi.Sandbox
+	for i := range count {
+		s := testSandbox(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
+		s.Spec.Bootstrap = "before\x00after"
+		s.Spec.InboxTags = []string{"one", "two"}
+		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true}}`, secondUID, s.Name)}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, db, `INSERT INTO sandbox_record(uid,namespace,name,object,resource_version) VALUES ($1,$2,$3,$4,nextval('sandbox_record_version'))`, s.UID, s.Namespace, s.Name, raw)
+		if i == 0 {
+			first = s
+		}
+	}
+	return first
+}
+
+func TestCatchUpWriterWait(t *testing.T) {
+	for _, count := range []int{3, 400} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			db := postgres.Open(t, integrationDatabase.Clone(t))
+			migratetest.UpTo(t, db, schema, 19)
+			first := seedLegacyInventory(t, db, count)
+			migratetest.UpTo(t, db, schema, 21)
+
+			// Queue a writer on a parent before timing the migration so even
+			// a small inventory exercises the entire wait through commit.
+			writer, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Close()
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if _, err := tx.ExecContext(ctx, "SELECT FROM sandbox_record WHERE uid=$1 FOR UPDATE", first.UID); err != nil {
+				t.Fatal(err)
+			}
+			pid := postgres.BackendPID(t, ctx, writer)
+			done := make(chan error, 1)
+			go func() {
+				_, err := writer.ExecContext(ctx, "UPDATE sandbox_record SET resource_version=resource_version+1 WHERE uid=$1", first.UID)
+				done <- err
+			}()
+			postgres.WaitForBlocker(t, ctx, db, pid, postgres.BackendPID(t, ctx, tx))
+			start := time.Now()
+			if err := catchUpEnvironments(ctx, tx); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%d environments: catch-up through queued writer completion %v", count, time.Since(start))
+		})
+	}
+}
+
+func TestRecordDetailsRejectDivergentProjection(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 2)
+	migratetest.UpTo(t, db, schema, 24)
+	postgres.Exec(t, db, "UPDATE environment_spec SET desired_running=NOT desired_running WHERE environment_uid=$1", first.UID)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "typed record differs") {
+		t.Fatalf("mismatch: %v", err)
+	}
+	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_record_details"); got != 0 {
+		t.Fatalf("partially migrated %d records", got)
+	}
+}
+
+func TestTypedWriteUpgradeRejectsDrift(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 2)
+	migratetest.UpTo(t, db, schema, 25)
+	postgres.Exec(t, db, "UPDATE environment_spec SET desired_running=NOT desired_running WHERE environment_uid=$1", first.UID)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "typed record differs") {
+		t.Fatalf("mismatch: %v", err)
+	}
+}
+
+func TestTypedReadsAfterObjectRemoval(t *testing.T) {
+	ctx := t.Context()
+	store := openMigrated(t)
+	s := testSandbox("typed", "", "template", "")
+	s.Labels = map[string]string{"agentplane.allegedly.works/preset": "preset", "other": "keep"}
+	s.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
+	s.Spec.InboxTags = []string{"z", "a"}
+	s.Spec.Bootstrap = "start\x00end"
+	s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{}
+	if err := store.Create(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	s.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Fixture", Message: "ok\x00", LastTransitionTime: metav1.Now().Rfc3339Copy()}}
+	s.Status.Incarnation = &sandboxapi.Incarnation{Name: "runtime", UID: "incarnation"}
+	if err := store.WriteStatus(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='sandbox_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
+		t.Fatal("legacy object column still present")
+	}
+	check := func(got *sandboxapi.Sandbox) {
+		t.Helper()
+		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.ResourceVersion != s.ResourceVersion {
+			t.Fatalf("typed read: %v, %v", got, err)
+		}
+	}
+	check(get(t, store, s))
+	page, _, err := store.List(ctx, s.Namespace, "", 1)
+	if err != nil || len(page) != 1 {
+		t.Fatalf("page: %v %v", page, err)
+	}
+	check(&page[0])
+	if err := store.RequestDeletion(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, store, s).DeletionTimestamp == nil {
+		t.Fatal("lost deletion on locked update")
+	}
+}

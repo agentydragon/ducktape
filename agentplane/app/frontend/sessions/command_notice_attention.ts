@@ -1,11 +1,11 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { CommandNoticeRevisionSchema, type CommandNoticeRevision } from "../../app_service_pb";
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./command_notice_client";
 import type { LocalCommand } from "./local_commands";
@@ -76,9 +76,10 @@ export interface NoticeAttention {
   issues: readonly DispatchWorksetItem[];
   acknowledged: (item: Revision) => boolean;
   canAcknowledge: (item: DispatchWorksetItem) => boolean;
-  acknowledge: (item: DispatchWorksetItem) => void;
+  /** Records `item` as seen; rejects with a displayable failure. Track it with `DismissNotice`. */
+  acknowledge: (item: DispatchWorksetItem) => Promise<void>;
   historyRevision: number;
-  pending: string | null;
+  /** The acknowledgement lookup's failure, or the selected receipt's. A dismissal's failure shows at its button. */
   error: string | null;
 }
 
@@ -101,7 +102,6 @@ export function useCommandNoticeAttention(
     canAcknowledge: (item) => isDeliveryIssue(item.state) && acknowledgements.eligible(item),
     acknowledge: acknowledgements.acknowledge,
     historyRevision: acknowledgements.historyRevision,
-    pending: acknowledgements.pending,
     error: acknowledgements.error ?? selectedError,
   };
 }
@@ -109,11 +109,11 @@ export function useCommandNoticeAttention(
 export interface NoticeAcknowledgements {
   acknowledged: (notice: Revision) => boolean;
   eligible: (notice: Revision) => boolean;
-  state: (notice: CommandNoticeRevision) => { acknowledged: boolean; saving: boolean };
   historyRevision: number;
-  pending: string | null;
+  /** The acknowledgement lookup's failure. */
   error: string | null;
-  acknowledge: (notice: Revision) => void;
+  /** Records `notice` as seen; rejects with a displayable failure. Track it with `DismissNotice`. */
+  acknowledge: (notice: Revision) => Promise<void>;
 }
 
 export function useNoticeAcknowledgements(
@@ -128,10 +128,7 @@ export function useNoticeAcknowledgements(
   const currentSelection = useEffectEvent(() => eligible);
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set());
   const [lookupError, setLookupError] = useState<string | null>(null);
-  const [writeError, setWriteError] = useState<string | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [pending, setPending] = useState<string | null>(null);
-  const writing = useRef(false);
 
   useEffect(() => {
     const selection = currentSelection();
@@ -167,32 +164,19 @@ export function useNoticeAcknowledgements(
   return {
     acknowledged: (notice) => acknowledged.has(noticeKey(notice)),
     eligible: (notice) => eligible.has(noticeKey(notice)),
-    state: (notice: CommandNoticeRevision) => {
-      const key = noticeKey(notice);
-      return { acknowledged: acknowledged.has(key), saving: pending === key };
-    },
     historyRevision,
-    pending,
-    error: writeError ?? lookupError,
-    acknowledge: (revision) => {
+    error: lookupError,
+    acknowledge: async (revision) => {
       const key = noticeKey(revision);
       const notice = eligible.get(key);
-      if (!notice || acknowledged.has(key) || writing.current) return;
-      writing.current = true;
-      setPending(key);
-      setWriteError(null);
-      acknowledgeCommandNotice(sessionId, notice)
-        .then(() => {
-          setAcknowledged((previous) => new Set([...previous, key]));
-          setHistoryRevision((revision) => revision + 1);
-        })
-        .catch((error: unknown) => {
-          setWriteError(`${writeFailure} ${displayableError(error)}`);
-        })
-        .finally(() => {
-          writing.current = false;
-          setPending(null);
-        });
+      if (!notice || acknowledged.has(key)) return;
+      try {
+        await acknowledgeCommandNotice(sessionId, notice);
+      } catch (error) {
+        throw new Error(`${writeFailure} ${displayableError(error)}`, { cause: error });
+      }
+      setAcknowledged((previous) => new Set([...previous, key]));
+      setHistoryRevision((revision) => revision + 1);
     },
   };
 }

@@ -1,0 +1,7 @@
+imports: [{ module: stringify/stringifyNumber }, { module: nodes/Scalar }]
+source_matches:
+  - match: |
+      var coreFloatNaN = { ANYTHING, tag: "tag:yaml.org,2002:float", ANYTHING, stringify: stringifyNumber },
+          coreFloatExp = { ANYTHING, format: "EXP", ANYTHING, resolve: str => parseFloat(str), ANYTHING },
+          coreFloat = { ANYTHING, tag: "tag:yaml.org,2002:float", ANYTHING, stringify: stringifyNumber };
+    bindings: [coreFloatNaN, coreFloatExp, coreFloat]

@@ -1,0 +1,21 @@
+imports:
+  - module: v4/locales/az
+  - module: v4/core/util
+source_matches:
+  # This plural rule also appears in Russian; keep it with the Belarusian error map and factory.
+  - match: |
+      function plural(count, one, few, many) {
+        let absolute = Math.abs(count), units = absolute % 10, tens = absolute % 100;
+        return tens >= 11 && tens <= 19 ? many : units === 1 ? one : units >= 2 && units <= 4 ? few : many;
+      }
+      var errorMap = AST_CONTAINS_STRING("нумар крэдытнай карты");
+      function locale() {
+        return { localeError: errorMap() };
+      }
+    bindings:
+      - local: plural
+        name: belarusianPlural
+      - local: errorMap
+        name: beErrorMap
+      - local: locale
+        name: localeBe

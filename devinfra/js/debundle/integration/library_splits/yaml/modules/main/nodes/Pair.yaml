@@ -1,0 +1,19 @@
+imports:
+  - module: nodes/addPairToJSMap
+  - module: nodes/identity
+  - module: doc/createNode
+  - module: stringify/stringifyPair
+source_matches:
+  - match: |
+      function createPair(key, value, ctx) {
+        let k = createNode(key, void 0, ctx), v = createNode(value, void 0, ctx);
+        return new Pair(k, v);
+      }
+    bindings: [createPair]
+  - match: |
+      var Pair = class Self {
+        ANYTHING;
+        toJSON(arg, ctx) { STMT_LIST; return addPairToJSMap(ctx, target, this); }
+        ANYTHING;
+      };
+    bindings: [Pair]

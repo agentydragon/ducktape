@@ -2,7 +2,9 @@
 
 This runbook upgrades the installed Talos OS on one Kubernetes node at a time.
 It covers the OVH bare-metal fleet and the home OptiPlex worker. It is not a
-Kubernetes-version upgrade, a node reprovision, or a disk/PVC migration.
+Kubernetes-version upgrade (see
+[talos_kubernetes_upgrades.md](talos_kubernetes_upgrades.md)), a node reprovision, or a
+disk/PVC migration.
 
 The Terraform machine-configuration resource only reconciles the configured
 installer image; it does **not** upgrade the running OS. After applying that

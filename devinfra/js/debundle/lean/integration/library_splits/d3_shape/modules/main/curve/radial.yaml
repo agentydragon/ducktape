@@ -1,9 +1,0 @@
-source_matches:
-  - match: "var curveRadialLinear = curveRadial(curveLinear);"
-    bindings: [curveRadialLinear]
-  - match: "function Radial(curve) { this._curve = curve; }"
-    bindings: [Radial]
-  - match: "Radial.prototype = EXPR;"
-    claim_statement: true
-  - match: "function curveRadial(curve) { STMT_LIST; return wrap._curve = curve, wrap; }"
-    bindings: [curveRadial]

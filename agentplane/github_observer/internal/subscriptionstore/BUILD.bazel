@@ -1,0 +1,77 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
+
+go_library(
+    name = "subscriptionstore",
+    srcs = [
+        "claims.go",
+        "due_reason.go",
+        "mailbox_metrics.go",
+        "source_schedule.go",
+        "status.go",
+        "store.go",
+        "subscriptions.go",
+        "watch_metrics.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore",
+    deps = [
+        "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sqlcdb",
+        "//agentplane/github_observer/internal/subscriptionstore/internal/watchrow",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/internal/wakeup",
+        "//agentplane/postgres",
+        "//agentplane/postgres/lease",
+        "//agentplane/protosettings",
+        "//agentplane/subscriptions/model",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_metric//:metric",
+    ],
+)
+
+go_test(
+    name = "store_integration_test",
+    size = "medium",
+    srcs = [
+        "claims_integration_test.go",
+        "creation_contract_integration_test.go",
+        "due_reason_integration_test.go",
+        "integration_testmain_test.go",
+        "mailbox_metrics_integration_test.go",
+        "subscriptions_integration_test.go",
+        "wakeups_integration_test.go",
+    ],
+    embed = [":subscriptionstore"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sources/github/storagecodec",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/internal/wakeup",
+        "//agentplane/github_observer/migrations",
+        "//agentplane/proto:command_go_proto",
+        "//agentplane/proto:event_go_proto",
+        "//agentplane/proto:event_log_go_proto",
+        "//agentplane/proto:identity_go_proto",
+        "//agentplane/protosettings",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "//agentplane/testing/metrics",
+        "//agentplane/testing/postgres",
+        "//agentplane/testing/wakeups",
+        "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//encoding/protowire",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+exports_files(
+    ["golden.json"],
+    visibility = ["//agentplane/github_observer:__subpackages__"],
+)

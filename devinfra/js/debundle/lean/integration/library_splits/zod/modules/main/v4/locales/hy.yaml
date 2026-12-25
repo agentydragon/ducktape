@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function armenianPlural(count, one, many) { STMT_LIST; }
-      function withDefiniteArticle(word) { STMT_LIST; }
-      var hyErrorMap = AST_CONTAINS_STRING("կրեդիտ քարտի համար");
-      function localeHy() { return { localeError: hyErrorMap() }; }
-    bindings: [armenianPlural, withDefiniteArticle, hyErrorMap, localeHy]

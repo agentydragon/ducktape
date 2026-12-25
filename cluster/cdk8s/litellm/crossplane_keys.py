@@ -43,6 +43,7 @@ from cluster.cdk8s.litellm.endpoint import API_BASE, NAMESPACE
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 from cluster.cdk8s.reflector import mirror_annotations
+from model_catalog.catalog import SERVED_ROUTES
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/litellm/crossplane-keys"
@@ -196,6 +197,11 @@ def chart(app: App) -> Chart:
 
     dynamic_keys = [
         _DynamicKey(
+            name="agentplane-agents-all-models",
+            models=[route.id for route in SERVED_ROUTES],
+            consumer="agentplane-inference-all-models",
+        ),
+        _DynamicKey(
             name="cheap-experiments",
             models=_lane_models("cheap_experiments_models"),
             consumer="haku-console-temporary-agent-experiments",
@@ -288,7 +294,7 @@ def chart(app: App) -> Chart:
                 (
                     "tabbyapi_chat_client_models",
                     *(("tabbyapi_qwen4_client_models",) if host == "wyrm2" else ()),
-                    "basalt_qwen4_client_models",
+                    "basalt_chat_client_models",
                 ),
                 f"{host}-atlas-inference",
                 None,

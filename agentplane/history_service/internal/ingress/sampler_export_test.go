@@ -20,7 +20,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -92,7 +92,7 @@ type samplerExportIngressServer struct {
 	admissions []auth.Admission
 }
 
-func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]) error {
+func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]) error {
 	admission, err := auth.Admitted(stream.Context())
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[sessio
 }
 
 type samplerExportStream struct {
-	grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
 	plan *samplerExportPlan
 }
 
@@ -129,7 +129,7 @@ func (s *samplerExportStream) Send(ack *session_ingresspb.Acknowledgement) error
 	return s.BidiStreamingServer.Send(ack)
 }
 
-func (s *samplerExportStream) Recv() (*session_ingresspb.PushFrame, error) {
+func (s *samplerExportStream) Recv() (*session_ingresspb.PushRequest, error) {
 	frame, err := s.BidiStreamingServer.Recv()
 	if err != nil || frame == nil {
 		return frame, err

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/lib/pq"

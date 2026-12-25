@@ -4,13 +4,8 @@ import asyncio
 import base64
 import io
 import json
-import logging
 import os
 import shlex
-import traceback
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -21,21 +16,14 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
-from agentplane.env.e2e.testing import launches
-from agentplane.env.e2e.testing.gateway import serve_gateway
-from agentplane.env.e2e.testing.history_ingress import history_ingress
-from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.runtime.execution import executor_pb2, executor_pb2_grpc
 from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
-from agentplane.environments.testing.environment_service_process import (
-    EnvironmentServiceProcess,
-    run_environment_service,
-)
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
-from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
-from agentplane.identity.auth import delegation_pb2
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
+from agentplane.history_service.testing.go_service import wait_for_history_session
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import (
     CustomToolCall,
@@ -45,302 +33,22 @@ from agentplane.native.codex.testing.responses_sse import (
     response_stream,
 )
 from agentplane.native.testing.model_endpoint import ModelExchange
-from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    APP_URI,
-    CENTRAL_SAMPLER_URI,
-    GATEWAY_RUNTIME_PROXY_URI,
-    GATEWAY_SESSIONS_URI,
-    HISTORY_SERVICE_URI,
-    SANDBOX_CONTROLLER_URI,
-)
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
-from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
+from agentplane.sampler.gateway_stack import GatewayStack, assert_history_ready, capture_sampler_failure
 from agentplane.sampler.parent_actions_fixture import workload_actions
-from agentplane.sampler.testing import (
-    Endpoint,
-    Request,
-    SamplerTestClient,
-    create_request,
-    go_sampler,
-    settings,
-    turn_completed,
-    wait_for_command,
-)
-from agentplane.sampler.testing_store import Store
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
-from agentplane.session_dispatcher import config_pb2
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
-from agentplane.subjects import ServiceAccountRef
+from agentplane.sampler.testing import Request, create_request, turn_completed, wait_for_command
 from agentplane.system_tests.driver.action_cli import submission
-from agentplane.testing.electric_role import ensure_electric_role
-from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
-from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-from testing.postgres import DatabaseNames, create_temporary_database
-from testing.sqlalchemy_engines import postgres_async_engine
 
-# gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
-# gazelle:include_dep //agentplane/history_service/testing:fixtures
-# gazelle:include_dep //agentplane/testing:codex_fixtures
-# gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
-# gazelle:include_dep //testing:postgres_fixtures
-pytest_plugins = (
-    "agentplane.env.runtime.execution.testing.executor_companion",
-    "agentplane.history_service.testing.fixtures",
-    "agentplane.testing.codex_fixtures",
-    "agentplane.testing.kubernetes_apiserver_fixtures",
-    "testing.postgres_fixtures",
-)
-logger = logging.getLogger(__name__)
+pytest_plugins = ("agentplane.sampler.gateway_stack",)
 
-
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    """The Gateway and History share a test PolicyService with the production History reader scope."""
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({HISTORY_SERVICE_URI, ACTIONS_URI}),
-    ) as controllers:
-        yield controllers
-
-
-@asynccontextmanager
-async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterator[None]:
-    directory = undeclared_outputs_dir()
-    try:
-        yield
-    except BaseException:
-        try:
-            async with asyncio.timeout(5):
-                with (directory / "sampler-events.jsonl").open("w") as output:
-                    cursor = 0
-                    while entries := await store.events(session_id, cursor):
-                        for entry in entries:
-                            output.write(json.dumps(MessageToDict(entry, preserving_proto_field_name=True)) + "\n")
-                        cursor = entries[-1].cursor
-                (directory / "sampler-intents.json").write_text(
-                    json.dumps([asdict(intent) for intent in await store.intents()])
-                )
-                (directory / "sampler-state.json").write_text(json.dumps(asdict(await store.get_session(session_id))))
-        except Exception:
-            logger.exception("Could not collect sampler failure diagnostics")
-            try:
-                (directory / "sampler-diagnostics-error.txt").write_text(traceback.format_exc())
-            except OSError:
-                logger.exception("Could not retain sampler diagnostics collection error")
-        raise
-
-
-@pytest.fixture
-async def sandbox(
-    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
-) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server, policy_controllers) as sandbox:
-        yield sandbox
-
-
-async def assert_history_ready(history: GoHistoryService, session_id: str, through: int) -> None:
-    summary = await history.folded(UUID(session_id), through)
-    assert summary.committed_cursor >= through, summary
-    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-    entities = await history.reader.read_thread_entities(
-        history_service_pb2.ReadThreadEntitiesRequest(
-            session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
-        )
-    )
-    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
-    assert not view.controls.HasField("active_turn_id"), view
-
-
-@dataclass(frozen=True)
-class GatewayStack:
-    endpoint: Endpoint
-    environments: EnvironmentServiceProcess
-    dispatcher_service: DispatcherProcess
-    dispatcher: SessionDispatcherClient
-    history: GoHistoryService
-    sampler: SamplerTestClient
-    runner: RunningRunner
-    remote: SandboxControlClient
-    store: Store
-
-
-def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
-    return delegation_pb2.ServiceDelegation(
-        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
-        methods=tuple(f"{prefix}/{method}" for method in methods),
-    )
-
-
-@asynccontextmanager
-async def gateway_stack(
-    sandbox: SandboxCluster,
-    database_url: str,
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    executor_companion: ExecutorCompanion,
-    code_mode_host: str,
-    tmp_path: Path,
-    *,
-    delegated: bool = False,
-) -> AsyncIterator[GatewayStack]:
-    sampler = ServiceAccountRef(namespace="test-central", name="sampler")
-    policy_controller = await policy_controllers.serving(sandbox.namespace)
-    ensure_electric_role(postgres_admin_url)
-    with (
-        create_temporary_database(postgres_admin_url, "central_gateway_" + uuid4().hex) as gateway_database,
-        create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database,
-    ):
-        migrate_history_database(history_database)
-        async with (
-            postgres_async_engine(database_url) as engine,
-            Endpoint() as endpoint,
-            serve_gateway(sandbox, tmp_path) as runner_gateway,
-            run_environment_service(
-                api_server.kubeconfig,
-                policy_controller,
-                caller_uri=APP_URI,
-                runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
-                actions_delegation=delegated,
-            ) as environments,
-            go_history_service(
-                history_database,
-                api=api_server,
-                policy_controller=policy_controller,
-                policy_controllers=policy_controllers,
-                directory=tmp_path,
-                writer_namespaces=[sampler.namespace, sandbox.namespace],
-                sampler_service_actor=CENTRAL_SAMPLER_URI,
-                svid_ca=environments.ca,
-                actions_delegation=actions_delegation(
-                    "/agentplane.history_service.HistoryService",
-                    "GetSessionSummary",
-                    "ReadSessionEvents",
-                    "FollowSession",
-                    "ReadThreadEntities",
-                    "WatchSessionSummaries",
-                )
-                if delegated
-                else None,
-            ) as history,
-        ):
-            store = Store(engine)
-            initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
-            assert not initial_companion.owned
-            config = launches.config(
-                session_pb2.HARNESS_CODEX,
-                endpoint.origin,
-                sandbox=sandbox.identity,
-                state_dir=tmp_path / "runner-state",
-                home=tmp_path / "runner-home",
-                executor_url=executor_companion.url,
-                executor_socket=executor_companion.socket,
-            )
-            control = env_config_pb2.EnvironmentRuntimeControl(
-                listen_address="127.0.0.1:9090",
-                security=peertls_config_pb2.Security(
-                    mtls=environments.issue_workload_tls(
-                        sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
-                    )
-                ),
-            )
-            async with (
-                history_ingress(history.ingress_target) as ingress,
-                RunningRunner(
-                    config,
-                    runner_gateway,
-                    history=history.reader,
-                    ingress_endpoint=ingress,
-                    control_endpoint=control,
-                    observe_control=False,
-                    controller_credentials=environments.channel_credentials(SANDBOX_CONTROLLER_URI),
-                    incarnation_uid=sandbox.pod_uid,
-                ) as running_runner,
-            ):
-                remote = SandboxControlClient(
-                    control_target=environments.target,
-                    host_target=environments.runtime_target,
-                    request_timeout_s=10,
-                    channel_credentials=environments.channel_credentials(GATEWAY_SESSIONS_URI),
-                )
-                await environments.wait_for_runner(remote, sandbox)
-                sampler_settings = settings(
-                    endpoint.origin,
-                    None,
-                    "/opt/codex/bin/codex",
-                    code_mode_host,
-                    undeclared_outputs_dir(),
-                    gateway=sampler_config_pb2.Gateway(
-                        target=environments.runtime_target,
-                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=GATEWAY_RUNTIME_PROXY_URI),
-                    ),
-                    history_target=history.ingress_target,
-                    history_tls=history.history_tls,
-                )
-                sampler_settings.environment_namespace = sandbox.destination.target.namespace
-                sampler_settings.event_block_v2_writes = True
-                async with (
-                    go_sampler(sampler_settings, undeclared_outputs_dir(), database_url) as stub,
-                    run_dispatcher(
-                        environments,
-                        policy_controller,
-                        database_url=gateway_database,
-                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
-                        actions_delegation=actions_delegation(
-                            "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
-                            "CreateSession",
-                            "GetSession",
-                            "SubmitInput",
-                            "GetDispatch",
-                        )
-                        if delegated
-                        else None,
-                    ) as dispatcher_service,
-                    SessionDispatcherClient.connect(
-                        dispatcher_service.target,
-                        request_timeout_s=10,
-                        channel_credentials=dispatcher_service.service_credentials(APP_URI),
-                    ) as dispatcher,
-                ):
-                    yield GatewayStack(
-                        endpoint,
-                        environments,
-                        dispatcher_service,
-                        dispatcher,
-                        history,
-                        stub,
-                        running_runner,
-                        remote,
-                        store,
-                    )
+policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_URI)
 
 
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
-    sandbox: SandboxCluster,
-    database_url: str,
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    executor_companion: ExecutorCompanion,
-    code_mode_host: str,
-    tmp_path: Path,
+    sandbox: SandboxCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path / "workspace")
     request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
@@ -349,19 +57,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         "printf before > artifact.txt\nprintf 'gateway setup stdout\\n'\nprintf 'gateway setup stderr\\n' >&2\n"
     )
     session_id = request.session_id
-    async with (
-        gateway_stack(
-            sandbox,
-            database_url,
-            postgres_admin_url,
-            api_server,
-            policy_controllers,
-            executor_companion,
-            code_mode_host,
-            tmp_path,
-        ) as stack,
-        capture_sampler_failure(stack.store, session_id),
-    ):
+    stack = gateway_stack
+    async with capture_sampler_failure(stack.store, session_id):
         stub, endpoint, dispatcher = stack.sampler, stack.endpoint, stack.dispatcher
         environments, remote, running_runner = stack.environments, stack.remote, stack.runner
         history, store = stack.history, stack.store
@@ -600,28 +297,12 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         assert summary.environment_uid == sandbox.uid
 
 
+@pytest.mark.parametrize("delegated", [True])
 async def test_parent_cli_delegates_to_native_and_central_children(
-    sandbox: SandboxCluster,
-    database_url: str,
-    postgres_admin_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    executor_companion: ExecutorCompanion,
-    code_mode_host: str,
-    tmp_path: Path,
+    sandbox: SandboxCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
 ) -> None:
+    stack = gateway_stack
     async with (
-        gateway_stack(
-            sandbox,
-            database_url,
-            postgres_admin_url,
-            api_server,
-            policy_controllers,
-            executor_companion,
-            code_mode_host,
-            tmp_path,
-            delegated=True,
-        ) as stack,
         workload_actions(
             sandbox, stack.dispatcher_service, stack.history, postgres_admin_url, tmp_path / "actions"
         ) as actions,
@@ -639,7 +320,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                             "type": "exact_actions",
                             "actions": {
                                 "sessions": ["create", "submit_input", "get_session", "get_dispatch"],
-                                "history": ["get_session_summary", "wait_for_turn", "read_turns"],
+                                "history": [
+                                    "get_session_summary",
+                                    "wait_for_turn",
+                                    "list_session_turns",
+                                    "read_session_events",
+                                ],
                             },
                         },
                     }
@@ -736,8 +422,9 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             output = await run_cli(
                 "--json", *submission(group, name, arguments, title="Delegate through CLI", wait=True)
             )
-            (raw,) = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
-            receipt = Parse(raw, action_service_pb2.ActionRequest())
+            receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
+            assert len(receipts) == 1, output
+            receipt = Parse(receipts[0], action_service_pb2.ActionRequest())
             assert (receipt.action.group, receipt.action.name) == (group, name)
             assert receipt.caller_identity == sandbox.execution_identity
             assert receipt.state == state, receipt
@@ -804,24 +491,25 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "policySetRefs": [{"name": "bind-child"}],
             },
         )
-        async with asyncio.timeout(15):
-            while True:
-                binding = await manager.get_policy_binding("bind-child")
-                if binding is not None and any(
-                    c.type == "EnvironmentReady" and c.status == "True" for c in binding.status.conditions
-                ):
-                    break
-                await asyncio.sleep(0.1)
+        await manager.wait_for_binding("bind-child", "EnvironmentReady", timeout_s=15, poll_s=0.1)
         created = await succeeded("sessions", "create", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
         assert created["session"]["identity"] == MessageToDict(sandbox.execution_identity)
         retained = await stack.dispatcher.get_session(central)
         assert retained.placement.central_sampler_v1.executor_environment.uid == sandbox.uid
 
+        async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
+            listed = await succeeded("history", "list_session_turns", session_id=child, limit=10)
+            return Parse(json.dumps(listed), history_service_pb2.ListSessionTurnsResponse())
+
         for child in (native, central):
             expected: list[str] = []
             inputs: list[str] = []
-            page = await succeeded("history", "read_turns", session_id=child, count=10)
-            assert page["turns"] == []
+            # Dispatcher creation can return before History records the child, which History's reads
+            # do not find until then.
+            async with asyncio.timeout(15):
+                await wait_for_history_session(stack.history.reader, child)
+            listed = await list_turns(child)
+            assert not listed.turns
             for _ in range(2 if child == native else 1):
                 child_input = f"Return child marker {uuid4()}."
                 answer = f"Child answer {uuid4()}."
@@ -833,7 +521,11 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 )
                 assert child_submission["dispatch"]["session_id"] == child
                 waited = await succeeded(
-                    "history", "wait_for_turn", session_id=child, after_cursor=page["through_cursor"], wait_seconds=30
+                    "history",
+                    "wait_for_turn",
+                    session_id=child,
+                    after_cursor=str(listed.through_cursor),
+                    wait_seconds=30,
                 )
                 assert waited["completed"]
                 assert waited["turn"]["status"] == "TURN_STATUS_COMPLETED"
@@ -844,10 +536,56 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 assert summary["session_id"] == child
                 expected.append(answer)
                 inputs.append(child_input)
-                page = await succeeded("history", "read_turns", session_id=child, count=10)
-                assert page["source"] == "history"
-                assert [turn["final_assistant_message"] for turn in page["turns"]] == expected
-                assert [entry["text"] for turn in page["turns"] for entry in turn["input"]] == inputs
+                listed = await list_turns(child)
+                turns = list(reversed(listed.turns))
+                assert [turn.status for turn in turns] == [event_pb2.TURN_STATUS_COMPLETED] * len(expected)
+                # The CLI's output reaches the test through the parent's exec_command output, which
+                # Codex truncates, so the read leaves out the bulky kinds (boundary records, deltas).
+                read = await succeeded(
+                    "history",
+                    "read_session_events",
+                    session_id=child,
+                    turns={"turn_ids": [turn.turn_id for turn in turns]},
+                    kinds=TURN_SUMMARY_KINDS,
+                    limit=1000,
+                )
+                page = Parse(json.dumps(read), history_service_pb2.ReadSessionEventsResponse())
+                assert len(page.entries) < 1000
+                assert (turn_answers(page), confirmed_inputs(page)) == (expected, inputs)
+
+
+TURN_SUMMARY_KINDS = [
+    "EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED",
+    "EVENT_KIND_TURN_STARTED",
+    "EVENT_KIND_ITEM_STARTED",
+    "EVENT_KIND_ITEM_COMPLETED",
+    "EVENT_KIND_TURN_COMPLETED",
+]
+
+
+def turn_answers(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
+    """Each read turn's last assistant text, in turn order."""
+    assistant_items: set[str] = set()
+    answers: list[str] = []
+    for entry in page.entries:
+        match entry.event.WhichOneof("observation"):
+            case "turn_started":
+                answers.append("")
+            case "item_started" if entry.event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
+                assistant_items.add(entry.event.item_started.item_id)
+            case "item_completed" if entry.event.item_completed.item_id in assistant_items:
+                answers[-1] = entry.event.item_completed.text
+    return answers
+
+
+def confirmed_inputs(page: history_service_pb2.ReadSessionEventsResponse) -> list[str]:
+    """The inputs the harness confirmed, once each: a harness can confirm one message again."""
+    inputs: dict[str, str] = {}
+    for entry in page.entries:
+        if entry.event.HasField("harness_user_message_confirmed"):
+            confirmed = entry.event.harness_user_message_confirmed
+            inputs.setdefault(confirmed.harness_message_id or str(entry.cursor), confirmed.text)
+    return list(inputs.values())
 
 
 if __name__ == "__main__":

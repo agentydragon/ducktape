@@ -1,20 +1,16 @@
 package orchestrationv1
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -22,22 +18,21 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/servicetest"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/google/uuid"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
@@ -45,33 +40,20 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
 		"inbox_tags": ["test-tag"], "bootstrap": "true", "wake_on_send": true, "idle_suspend_after_seconds": 600,
-		"launcher_grants": ["submit_input", "send_message"]
+		"launcher_grants": ["session_read", "send_message"]
 	}`))
 	sandbox := f.sandbox(t, "test-worker")
 	uid := types.UID(sandbox.GetUid())
 	if launched.Sandbox != (contract.SandboxRef{Name: "test-worker", UID: uid}) {
 		t.Errorf("launch answered %v, want the Sandbox %s", launched.Sandbox, uid)
 	}
-	var intent struct {
-		Actor struct {
-			Kind            string `json:"kind"`
-			ServiceSPIFFEID string `json:"service_spiffe_id"`
-		} `json:"actor"`
-		Request struct {
-			LaunchOrigin struct {
-				CallerIdentity store.Identity `json:"caller_identity"`
-				ActionGroup    string         `json:"action_group"`
-			} `json:"launch_origin"`
-		} `json:"request"`
+	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
+	origin := intent.GetLaunchOrigin()
+	id := origin.GetCallerIdentity()
+	if actor != peertls.ActionsURI || id.GetName() != f.caller.Identity.Name || id.GetUid() != f.caller.Identity.UID || origin.GetActionGroup() != testGroup {
+		t.Errorf("launch actor %q, origin %v", actor, origin)
 	}
-	if err := json.Unmarshal([]byte(f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})), &intent); err != nil {
-		t.Fatal(err)
-	}
-	if intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != peertls.ActionsURI ||
-		intent.Request.LaunchOrigin.CallerIdentity != f.caller.Identity || intent.Request.LaunchOrigin.ActionGroup != testGroup {
-		t.Errorf("launch attribution = %+v", intent)
-	}
-	if want := []string{"send_message", "submit_input"}; !slices.Equal(launched.LauncherGrants, want) {
+	if want := []string{"send_message", "session_read"}; !slices.Equal(launched.LauncherGrants, want) {
 		t.Errorf("launch granted %q, want %q", launched.LauncherGrants, want)
 	}
 	spec := sandbox.GetConfiguration()
@@ -86,66 +68,47 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		t.Errorf("Sandbox Identity UID = %q, want %q", sandbox.GetIdentityUid(), identity.UID)
 	}
 	grant := f.identityGrant(t, identity)
-	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "test-worker" ||
-		len(grant.Spec.PolicySetRefs) != 1 || grant.Spec.PolicySetRefs[0].Name != testExtraPolicy || grant.Spec.PolicySetRefs[0].UID == "" ||
-		len(grant.OwnerReferences) != 0 || grant.Labels[policyapi.IdentityUIDLabel] != string(identity.UID) {
-		t.Errorf("the Identity grant is %+v owned by %v, labels %v", grant.Spec, grant.OwnerReferences, grant.Labels)
+	subject, refs := grant.GetSpec().GetSubject().GetIdentity(), grant.GetSpec().GetPolicySetRefs()
+	if subject == nil || subject.GetName() != "" || subject.GetUid() != identity.UID ||
+		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() != f.policySet(t, testExtraPolicy).UID ||
+		len(grant.GetOwnerReferences()) != 0 || grant.GetLabels()[resolution.IdentityUIDLabel] != identity.UID {
+		t.Errorf("the Identity grant is %v", grant)
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != f.caller.Identity.Name ||
-		len(binding.Spec.PolicySetRefs) != 1 || binding.Spec.PolicySetRefs[0].Name != "test-worker.launcher" || binding.Spec.PolicySetRefs[0].UID == "" {
-		t.Errorf("the launcher grant binds %+v", binding.Spec)
+	subject, refs = binding.GetSpec().GetSubject().GetIdentity(), binding.GetSpec().GetPolicySetRefs()
+	if subject == nil || subject.GetName() != "" || subject.GetUid() != f.caller.Identity.UID ||
+		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() == "" {
+		t.Errorf("the launcher grant binds %v", binding.GetSpec())
 	}
 	set := f.policySet(t, "test-worker.launcher")
-	for _, owned := range []client.Object{&binding, &set} {
-		if owners := owned.GetOwnerReferences(); len(owners) != 1 || owners[0].UID != uid {
-			t.Errorf("%s is owned by %v, want the Sandbox alone", owned.GetName(), owners)
+	for name, owners := range map[string][]*kubernetespb.OwnerReference{"binding": binding.GetOwnerReferences(), "set": set.OwnerReferences} {
+		if len(owners) != 1 || owners[0].GetUid() != string(uid) {
+			t.Errorf("the launcher %s is owned by %v, want the Sandbox alone", name, owners)
 		}
 	}
 
-	var inbox, actions *policyapi.Rule
-	for i, rule := range set.Spec.Rules {
-		switch rule.Type {
+	var inbox, actions *resourcepb.Rule
+	for _, rule := range set.Spec.GetRules() {
+		switch rule.GetType() {
 		case "session_inbox_access":
-			inbox = &set.Spec.Rules[i]
-		case "action_auto_approve":
-			actions = &set.Spec.Rules[i]
+			inbox = rule
+		case "session_access":
+			actions = rule
 		}
 	}
-	if inbox == nil || !reflect.DeepEqual(inbox.Targets.Sandboxes, []policyapi.SandboxTarget{{Name: "test-worker", UID: uid}}) {
-		t.Errorf("the inbox rule is %+v, want send_message to this Sandbox alone", inbox)
+	if sandboxes := inbox.GetTargets().GetSandboxes(); len(sandboxes) != 1 || sandboxes[0].GetName() != "" || sandboxes[0].GetUid() != string(uid) {
+		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions == nil || !reflect.DeepEqual(actions.Policy.Actions, map[string]policyapi.ActionNames{testGroup: {"submit_input"}}) {
-		t.Fatalf("the Action rule is %+v, want the granted Actions of this group", actions)
-	}
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(actions.Policy.Schema.Raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rule, err := catalog.CompileSchema(document, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, request := range []struct {
-		sandbox contract.SandboxRef
-		matches bool
-	}{
-		{contract.SandboxRef{Name: "test-worker", UID: uid}, true},
-		{contract.SandboxRef{Name: "test-worker", UID: "00000000-0000-0000-0000-000000000000"}, false},
-		{contract.SandboxRef{Name: "test-other", UID: uid}, false},
-	} {
-		arguments := map[string]any{"sandbox": map[string]any{"name": request.sandbox.Name, "uid": string(request.sandbox.UID)}, "text": "hi"}
-		if matched := rule.Validate(t.Context(), arguments) == nil; matched != request.matches {
-			t.Errorf("the rule matches %v: %t, want %t", request.sandbox, matched, request.matches)
-		}
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
+		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }
 
 func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	f := newFixture(t)
-	first := f.launch(t, "test-worker", contract.GrantSendMessage, contract.ActionSubmitInput)
-	if again := f.launch(t, "test-worker", contract.GrantSendMessage, contract.ActionSubmitInput); first != again {
+	first := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read")
+	if again := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read"); first != again {
 		t.Fatalf("retry launched %+v, want %+v", again, first)
 	}
 
@@ -156,35 +119,21 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	var launcher *policypb.PolicySet
-	for {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, set := range frame.GetSnapshot().GetPolicySets() {
-			if set.GetIdentity().GetName() == "test-worker.launcher" {
-				launcher = set
-			}
-		}
-		if frame.GetSnapshotComplete() != nil {
-			break
+	for _, set := range grpcstream.Opening(t, stream) {
+		if set.GetIdentity().GetName() == "test-worker.launcher" {
+			launcher = set
 		}
 	}
 	rules := launcher.GetSpec().GetRules()
-	if len(rules) != 2 || rules[0].GetType() != "session_inbox_access" || rules[1].GetType() != "action_auto_approve" {
-		t.Fatalf("launcher PolicySet rules = %v, want inbox and Action rules", rules)
+	if len(rules) != 2 || rules[0].GetType() != "session_inbox_access" || rules[1].GetType() != "session_access" {
+		t.Fatalf("launcher PolicySet rules = %v, want inbox and Session rules", rules)
 	}
 	targets := rules[0].GetTargets().GetSandboxes()
-	if len(targets) != 1 || targets[0].GetName() != first.Name || targets[0].GetUid() != string(first.UID) {
+	if len(targets) != 1 || targets[0].GetName() != "" || targets[0].GetUid() != string(first.UID) {
 		t.Fatalf("launcher grant targets = %v, want only %+v", targets, first)
 	}
-	actionPolicy := rules[1].GetPolicy()
-	actions := actionPolicy.GetActions()[testGroup].GetValues()
-	constant := actionPolicy.GetSchema().GetFields()["properties"].GetStructValue().
-		GetFields()["sandbox"].GetStructValue().GetFields()["const"].GetStructValue().GetFields()
-	if len(actionPolicy.GetActions()) != 1 || len(actions) != 1 || actions[0].GetStringValue() != contract.ActionSubmitInput ||
-		constant["name"].GetStringValue() != first.Name || constant["uid"].GetStringValue() != string(first.UID) {
-		t.Fatalf("Action grant = %v, want %s/%s only for %+v", actionPolicy, testGroup, contract.ActionSubmitInput, first)
+	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.sandboxIdentity(t, first).GetUid() {
+		t.Fatalf("Session grant targets the wrong Identity: %v", rules[1])
 	}
 
 	bindings, err := f.policy.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
@@ -195,11 +144,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := bindings.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	grants := frame.GetSnapshot().GetBindings()
+	grants := grpcstream.Opening(t, bindings)
 	if len(grants) != 1 || len(grants[0].GetSpec().GetPolicySetRefs()) != 1 || grants[0].GetSpec().GetPolicySetRefs()[0].GetUid() != launcher.GetIdentity().GetUid() {
 		t.Fatalf("launcher's bindings = %v, want one binding of test-worker.launcher", grants)
 	}
@@ -212,7 +157,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 func TestServiceAccountLauncherGrantRefusedBeforeLaunch(t *testing.T) {
 	f := newFixture(t)
 	caller := store.ServiceAccountCaller{Account: store.ServiceAccount{Namespace: f.namespace, Name: "legacy"}}
-	attempt := f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`)
+	attempt := f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["session_read"]}`)
 	if kind := attempt.Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED {
 		t.Fatalf("legacy launcher failure = %v", kind)
 	}
@@ -226,36 +171,27 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	launcher := f.createIdentity(t, "test-launcher")
 	caller := store.IdentityCaller{Identity: store.Identity{Name: launcher.Name, UID: string(launcher.UID)}}
 	launch := func(caller store.Caller) executortest.Attempt {
-		return f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`)
+		return f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["session_read"]}`)
 	}
 	first := executortest.Result[Launched](launch(caller))
 	if again := executortest.Result[Launched](launch(caller)); again.Sandbox != first.Sandbox {
 		t.Fatalf("retry launched %+v, want %+v", again.Sandbox, first.Sandbox)
 	}
 	binding := f.policyBinding(t, "test-worker.launcher")
-	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != launcher.Name || binding.Spec.Subject.Namespace != "" || binding.Spec.Subject.Name != "" {
-		t.Fatalf("launcher grant subject = %+v", binding.Spec.Subject)
+	subject := binding.GetSpec().GetSubject()
+	if subject.GetIdentity() == nil || subject.GetIdentity().GetName() != "" || subject.GetIdentity().GetUid() != string(launcher.UID) ||
+		subject.GetNamespace() != "" || subject.GetName() != "" {
+		t.Fatalf("launcher grant subject = %v", subject)
 	}
-	if len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].Kind != reference.SandboxKind || binding.OwnerReferences[0].UID != first.Sandbox.UID ||
-		binding.Labels[policyapi.IdentityUIDLabel] != string(launcher.UID) {
-		t.Fatalf("launcher grant owners = %+v, labels %v", binding.OwnerReferences, binding.Labels)
+	if owners := binding.GetOwnerReferences(); len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.Sandbox.UID) ||
+		binding.GetLabels()[resolution.IdentityUIDLabel] != string(launcher.UID) {
+		t.Fatalf("launcher grant owners = %v, labels %v", owners, binding.GetLabels())
 	}
-	var intent struct {
-		Actor struct {
-			Kind            string `json:"kind"`
-			ServiceSPIFFEID string `json:"service_spiffe_id"`
-		} `json:"actor"`
-		Request struct {
-			LaunchOrigin struct {
-				CallerIdentity store.Identity `json:"caller_identity"`
-			} `json:"launch_origin"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal([]byte(f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})), &intent); err != nil {
-		t.Fatal(err)
-	}
-	if intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != peertls.ActionsURI || intent.Request.LaunchOrigin.CallerIdentity != caller.Identity {
-		t.Fatalf("actor and effective launcher attribution = %+v", intent)
+	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
+	origin := intent.GetLaunchOrigin()
+	id := origin.GetCallerIdentity()
+	if actor != peertls.ActionsURI || id.GetName() != caller.Identity.Name || id.GetUid() != caller.Identity.UID {
+		t.Errorf("launch actor %q, origin %v", actor, origin)
 	}
 	f.identities.DeleteIdentityAndWait(t, auth.Identity{Name: launcher.Name, UID: string(launcher.UID)})
 	replacement := f.createIdentity(t, launcher.Name)
@@ -268,7 +204,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	}
 	// Deleting the original Identity also removes its owned binding before the replacement exists.
 	for _, retained := range f.identities.DatabasePolicyBindings(t) {
-		if retained.Name == binding.Name {
+		if retained.GetIdentity().GetName() == binding.GetIdentity().GetName() {
 			t.Fatalf("the original caller's grant survived: %+v", retained)
 		}
 	}
@@ -300,8 +236,8 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if current, found := f.lookupIdentity(t, first.Sandbox.Name); !found || current.UID != uid {
 		t.Fatalf("refused changed launch removed or replaced the adopted Identity: %v, %v", current, found)
 	}
-	if binding := f.identityGrant(t, identity); binding.Labels[policyapi.IdentityUIDLabel] != string(uid) {
-		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.Labels)
+	if binding := f.identityGrant(t, identity); binding.GetLabels()[resolution.IdentityUIDLabel] != string(uid) {
+		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.GetLabels())
 	}
 	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.GetUid() != string(first.Sandbox.UID) || sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID {
 		t.Fatalf("refused changed launch altered the original Sandbox: %v", sandbox)
@@ -398,65 +334,6 @@ func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 	}
 }
 
-func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testing.T) {
-	f := newFixture(t)
-	launched := f.launch(t, "test-worker")
-	session, command := uuid.NewString(), uuid.NewString()
-	sandbox := fmt.Sprintf(`{"name": %q, "uid": %q}`, launched.Name, launched.UID)
-	f.dispatcher.hold(&dispatcherpb.Session{SessionId: session, Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}})
-	dispatch := executortest.Result[map[string]any](f.attempt(t, f.caller, contract.ActionSubmitInput,
-		fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "text": "hello"}`, sandbox, session, command)))
-	if dispatch["command_id"] != command {
-		t.Errorf("submit_input answered %v", dispatch)
-	}
-	want := []proto.Message{
-		&dispatcherpb.SubmitInputRequest{
-			CommandId: command, SessionId: session, Text: "hello",
-		},
-	}
-	if received := f.dispatcher.received(); !slices.EqualFunc(received, want, proto.Equal) {
-		t.Errorf("the Dispatcher received %v, want %v", received, want)
-	}
-
-	// Both Sandboxes are live. Approval for the other one cannot authorize
-	// a command on this Session, even when the caller knows its ID.
-	other := f.launch(t, "other-worker")
-	mismatched := fmt.Sprintf(`{"sandbox":{"name":%q,"uid":%q},"session_id":%q,"command_id":%q,"text":"wrong placement"}`,
-		other.Name, other.UID, session, uuid.NewString())
-	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, mismatched).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SESSION_NOT_FOUND {
-		t.Fatalf("input with another live Sandbox: %v", kind)
-	}
-
-	replaced := fmt.Sprintf(`{"name": %q, "uid": "00000000-0000-0000-0000-000000000000"}`, launched.Name)
-	absent := fmt.Sprintf(`{"name": "test-absent", "uid": %q}`, launched.UID)
-	for target, kind := range map[string]action_servicepb.ExecutionErrorKind{replaced: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_REPLACED, absent: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_NOT_FOUND} {
-		arguments := fmt.Sprintf(`{"sandbox": %s, "session_id": %q, "command_id": %q, "text": "test"}`, target, session, command)
-		if failed := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).Failure(); failed != kind {
-			t.Errorf("submit_input of %s failed %v, want %v", target, failed, kind)
-		}
-	}
-	if received := f.dispatcher.received(); len(received) != len(want) {
-		t.Errorf("the Dispatcher received %d requests for other incarnations", len(received)-len(want))
-	}
-}
-
-func TestADispatcherRefusalFailsAndAnyOtherErrorLeavesTheOutcomeUnknown(t *testing.T) {
-	f := newFixture(t)
-	launched := f.launch(t, "test-worker")
-	session := uuid.NewString()
-	f.dispatcher.hold(&dispatcherpb.Session{SessionId: session, Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}})
-	arguments := fmt.Sprintf(`{"sandbox": {"name": %q, "uid": %q}, "session_id": %q, "command_id": %q, "text": "hello"}`,
-		launched.Name, launched.UID, session, uuid.NewString())
-	f.dispatcher.refuse(status.Error(codes.AlreadyExists, "command_id was used for other work"))
-	if kind := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ID_REUSED {
-		t.Errorf("a refused submit_input failed %q, want id_reused", kind)
-	}
-	f.dispatcher.refuse(status.Error(codes.Unavailable, "dispatcher storage unavailable"))
-	if attempt := f.attempt(t, f.caller, contract.ActionSubmitInput, arguments); !errors.Is(attempt.Err, worker.ErrOutcomeUnknown) {
-		t.Errorf("an unavailable Dispatcher ended the attempt %s, %v; want its outcome unknown", attempt.Outcome.State, attempt.Err)
-	}
-}
-
 func TestEnvironmentCreateUnavailableLeavesLaunchOutcomeUnknown(t *testing.T) {
 	if err := launchError(status.Error(codes.Unavailable, "connection ended after create")); !errors.Is(err, worker.ErrOutcomeUnknown) {
 		t.Fatalf("uncertain create = %v, want outcome unknown", err)
@@ -500,53 +377,9 @@ func TestAnExecutorRefusesAPresetThatCannotFillItsActions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			binding := catalog.OrchestrationBinding{Description: "d", Namespace: "test", Presets: json.RawMessage(presets)}
-			if _, err := NewExecutor(testGroup, binding, nil, nil, nil, 30*time.Second, time.Second); err == nil {
+			if _, err := NewExecutor(testGroup, binding, nil, nil, 30*time.Second, time.Second); err == nil {
 				t.Error("NewExecutor() accepted the presets")
 			}
 		})
-	}
-}
-
-// A launcher grant names an Action of this group by its name, and its rule matches the Action's `sandbox` argument.
-func TestEveryGrantableActionIsOfferedAndTakesItsSandbox(t *testing.T) {
-	f := newFixture(t)
-	var launch struct {
-		Properties struct {
-			LauncherGrants struct {
-				Items struct {
-					Enum []string `json:"enum"`
-				} `json:"items"`
-			} `json:"launcher_grants"`
-		} `json:"properties"`
-	}
-	offered := f.executor.Actions()
-	if err := json.Unmarshal(offered[contract.ActionLaunchSandbox].InputSchema, &launch); err != nil {
-		t.Fatal(err)
-	}
-	capabilities := []string{contract.GrantSendMessage, "session_read", "session_control", "session_create"}
-	offeredGrants := launch.Properties.LauncherGrants.Items.Enum
-	for _, capability := range capabilities {
-		if !slices.Contains(offeredGrants, capability) {
-			t.Errorf("missing launcher capability %s", capability)
-		}
-	}
-	grantable := slices.DeleteFunc(offeredGrants, func(grant string) bool { return slices.Contains(capabilities, grant) })
-	wantActions := []string{"submit_input"}
-	if len(offered) != 3 || offered["list_launch_presets"].InputSchema == nil || offered["submit_input"].InputSchema == nil {
-		t.Fatalf("expected only preset discovery, launch and input; got %d Actions", len(offered))
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(grantable)), slices.Sorted(slices.Values(wantActions))) {
-		t.Errorf("launcher_grants offers %q, want this group's Actions on one Sandbox, %q", grantable, wantActions)
-	}
-	for _, action := range wantActions {
-		var schema struct {
-			Required []string `json:"required"`
-		}
-		if err := json.Unmarshal(offered[action].InputSchema, &schema); err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Contains(schema.Required, "sandbox") {
-			t.Errorf("%s does not require the sandbox a launcher grant matches", action)
-		}
 	}
 }

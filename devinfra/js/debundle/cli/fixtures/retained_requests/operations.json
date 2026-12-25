@@ -1,0 +1,23 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "first.mjs",
+    "units": [1],
+    "importOrder": ["shared.mjs"],
+    "imports": { "entry.mjs": ["shared.mjs", "first.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "second.mjs",
+    "units": [2],
+    "importOrder": ["shared.mjs"],
+    "imports": { "entry.mjs": ["shared.mjs", "first.mjs", "second.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "third.mjs",
+    "units": [3],
+    "importOrder": ["first.mjs"],
+    "imports": { "entry.mjs": ["shared.mjs", "first.mjs", "second.mjs", "third.mjs"] }
+  }
+]

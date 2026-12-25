@@ -7,7 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 
-import { routes } from "../../testing/fetch_mock";
+import { registerRoutes } from "../../testing/fetch_mock";
 import { mount } from "../../testing/mount";
 import { createAppQueryClient } from "../../transport/query";
 import { ActionHistoryCard } from "../history";
@@ -16,18 +16,17 @@ import { gmailPresentationGroup } from "../rendering/gmail";
 import { kubernetesAdminPresentationGroup } from "../rendering/kubernetes_admin/index";
 import { sandboxPresentationGroup } from "../rendering/sandbox";
 import { sshPresentationGroup } from "../rendering/ssh/index";
-import { PendingActionCard } from "../requests";
+import { ActionRequestsContext, PendingActionCard } from "../requests";
 import {
-  actionIntegrationSummaryRoute,
+  actionIntegrationSummaryRoutes,
   actionReceipt,
-  SSH_COMPLETED_ACTION,
   SSH_PENDING_ACTION,
   type ActionArguments,
   type ActionKey,
 } from "./visual_fixtures";
 
 // These cases exercise recorded calls without supplemental server previews.
-routes.push(actionIntegrationSummaryRoute(() => null));
+registerRoutes(...actionIntegrationSummaryRoutes(() => null));
 
 const registry: ActionRegistry = new Map([
   gmailPresentationGroup,
@@ -53,19 +52,22 @@ function mountCard(width: number, card: ReactNode): void {
 Object.assign(window, {
   agentplaneVisual: {
     mountSshApproval(width: number): void {
+      const actions = {
+        requests: [SSH_PENDING_ACTION],
+        loading: false,
+        applyDecision: () => {
+          throw new Error("Action presentation fixtures do not execute decisions.");
+        },
+      };
       mountCard(
         width,
-        <PendingActionCard
-          request={SSH_PENDING_ACTION}
-          deciding={false}
-          onDecide={() => {
-            throw new Error("Action presentation fixtures do not execute decisions.");
-          }}
-        />
+        <ActionRequestsContext.Provider value={actions}>
+          <PendingActionCard request={SSH_PENDING_ACTION} />
+        </ActionRequestsContext.Provider>
       );
     },
     mountReceipt(width: number, action: ActionKey, args: ActionArguments, result: JsonValue, compact: boolean): void {
-      const receipt = actionReceipt(SSH_COMPLETED_ACTION, action, args, result);
+      const receipt = actionReceipt(action, args, result);
       if (action.group === "sandbox") receipt.title = `Review ${action.name} result`;
       mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
     },

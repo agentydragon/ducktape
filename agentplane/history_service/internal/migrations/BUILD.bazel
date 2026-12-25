@@ -1,16 +1,32 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
-    srcs = ["migrations.go"],
-    embedsrcs = glob(["history/*.sql"]),
+    srcs = [
+        "background.go",
+        "migrations.go",
+        "response_summaries.go",
+    ],
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/migrations",
     visibility = [
         "//agentplane/history_service/cmd:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
     ],
     deps = [
+        "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/journal/eventblock",
+        "//agentplane/journal/responsesummary",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
+        "//agentplane/proto:event_log_go_proto",
+        "//agentplane/proto:session_go_proto",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
+        "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -21,7 +37,10 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/internal/storage",
+        "//agentplane/journal/eventblock",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",
@@ -29,7 +48,17 @@ go_test(
         "//agentplane/proto/sessionplacement",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
-        "@org_golang_google_protobuf//encoding/protojson",
+        "@com_github_lib_pq//:pq",
         "@org_golang_google_protobuf//proto",
+    ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["history/*.sql"]),
+    probe_table = "history_store",
+    visibility = [
+        "//agentplane/history_service/internal/sqlcdb:__pkg__",
+        "//agentplane/sampler/internal/sessionstore/historyaudit:__pkg__",
     ],
 )

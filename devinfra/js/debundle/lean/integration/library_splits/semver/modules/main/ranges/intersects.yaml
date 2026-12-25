@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireIntersects = __commonJS((exports, module) => {
-        AST_CONTAINS_BINDING(requireRange);
-        var ANYTHING = (left, right, options) => (SEQ_EXPRS, left.intersects(right, ARGS));
-        STMT_LIST;
-      });
-    bindings: [requireIntersects]

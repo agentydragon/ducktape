@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var psErrorMap = AST_CONTAINS_STRING("د کریډیټ کارت شمیره");
-      function localePs() { return { localeError: psErrorMap() }; }
-    bindings: [psErrorMap, localePs]

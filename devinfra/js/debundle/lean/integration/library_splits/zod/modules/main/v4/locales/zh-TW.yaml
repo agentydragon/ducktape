@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var zhTWErrorMap = AST_CONTAINS_STRING("信用卡號");
-      function localeZhTW() { return { localeError: zhTWErrorMap() }; }
-    bindings: [zhTWErrorMap, localeZhTW]

@@ -1,4 +1,4 @@
-// Import individual subpaths here; importing the package barrel OOMs esbuild on RBE.
+// Import individual subpaths here; the package barrel makes every build load all the icons.
 import IconAlertTriangle from "@tabler/icons-react/dist/esm/icons/IconAlertTriangle.mjs";
 import IconArchive from "@tabler/icons-react/dist/esm/icons/IconArchive.mjs";
 import IconArchiveOff from "@tabler/icons-react/dist/esm/icons/IconArchiveOff.mjs";
@@ -13,9 +13,9 @@ import IconChevronRight from "@tabler/icons-react/dist/esm/icons/IconChevronRigh
 import IconCircleCheck from "@tabler/icons-react/dist/esm/icons/IconCircleCheck.mjs";
 import IconCircleX from "@tabler/icons-react/dist/esm/icons/IconCircleX.mjs";
 import IconClock from "@tabler/icons-react/dist/esm/icons/IconClock.mjs";
+import IconDatabase from "@tabler/icons-react/dist/esm/icons/IconDatabase.mjs";
 import IconDotsVertical from "@tabler/icons-react/dist/esm/icons/IconDotsVertical.mjs";
 import IconFileText from "@tabler/icons-react/dist/esm/icons/IconFileText.mjs";
-import IconFiles from "@tabler/icons-react/dist/esm/icons/IconFiles.mjs";
 import IconHeartbeat from "@tabler/icons-react/dist/esm/icons/IconHeartbeat.mjs";
 import IconHistory from "@tabler/icons-react/dist/esm/icons/IconHistory.mjs";
 import IconFingerprint from "@tabler/icons-react/dist/esm/icons/IconFingerprint.mjs";
@@ -34,17 +34,15 @@ import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
 import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
+import "./icon_size.css";
 
 // Matching closed and open boxes for Session admission, distinct from the archive tray.
-export function SessionBox({
-  open = false,
-  size = 24,
-  ...props
-}: SVGProps<SVGSVGElement> & { open?: boolean; size?: number }): JSX.Element {
+export function SessionBox({ open = false, ...props }: SVGProps<SVGSVGElement> & { open?: boolean }): JSX.Element {
   return (
     <svg
-      width={size}
-      height={size}
+      className="agentplane-icon"
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -68,11 +66,12 @@ export function SessionBox({
 }
 
 // A drive enclosure with a front panel and activity lights.
-export function IconHardDrive({ size = 24, ...props }: SVGProps<SVGSVGElement> & { size?: number }): JSX.Element {
+export function IconHardDrive(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (
     <svg
-      width={size}
-      height={size}
+      className="agentplane-icon"
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -103,9 +102,9 @@ export {
   IconCircleCheck,
   IconCircleX,
   IconClock,
+  IconDatabase,
   IconDotsVertical,
   IconFileText,
-  IconFiles,
   IconHeartbeat,
   IconHistory,
   IconFingerprint,

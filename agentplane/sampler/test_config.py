@@ -1,7 +1,6 @@
 """config.proto's enum-comparing CEL rules hold under protovalidate-py, which checks the settings cdk8s renders.
 
-Each rule accepts the old string form and the new enum form, whether the Model is validated alone or as a
-`Settings.models` value.
+Each rule holds whether the Model is validated alone or as a `Settings.models` value.
 """
 
 from collections.abc import Callable
@@ -35,8 +34,6 @@ def _broken(message: Message) -> set[str]:
 
 _LITE = config_pb2.Responses(api_dialect=config_pb2.RESPONSES_DIALECT_LITE)
 _STANDARD = config_pb2.Responses(api_dialect=config_pb2.RESPONSES_DIALECT_STANDARD)
-_OLD_LITE = config_pb2.Responses(dialect="lite")
-_OLD_STANDARD = config_pb2.Responses(dialect="standard")
 
 
 def _chat(encoding: config_pb2.Model) -> config_pb2.Model:
@@ -62,12 +59,8 @@ def _responses(responses: config_pb2.Responses, *, auto_compact_tokens: int | No
     [
         (_chat(config_pb2.Model(exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON)), set()),
         (_chat(config_pb2.Model(exec_tool_encoding=config_pb2.EXEC_ENCODING_FREEFORM)), {"model.json_exec_encoding"}),
-        (_chat(config_pb2.Model(exec_encoding="json")), set()),
-        (_chat(config_pb2.Model(exec_encoding="freeform")), {"model.json_exec_encoding"}),
         (_responses(_LITE, auto_compact_tokens=5), set()),
         (_responses(_STANDARD, auto_compact_tokens=5), {"model.auto_compact_tokens"}),
-        (_responses(_OLD_LITE, auto_compact_tokens=5), set()),
-        (_responses(_OLD_STANDARD, auto_compact_tokens=5), {"model.auto_compact_tokens"}),
         (_responses(_STANDARD), set()),
     ],
 )
@@ -77,14 +70,7 @@ def test_model_rules(place: Placement, model: config_pb2.Model, broken: set[str]
 
 @pytest.mark.parametrize(
     ("first", "second", "broken"),
-    [
-        (_LITE, _LITE, set()),
-        (_LITE, _OLD_LITE, set()),
-        (_STANDARD, _OLD_STANDARD, set()),
-        (_LITE, _STANDARD, {"settings.context_group_shape"}),
-        (_OLD_LITE, _STANDARD, {"settings.context_group_shape"}),
-        (_OLD_LITE, _OLD_STANDARD, {"settings.context_group_shape"}),
-    ],
+    [(_LITE, _LITE, set()), (_STANDARD, _STANDARD, set()), (_LITE, _STANDARD, {"settings.context_group_shape"})],
 )
 def test_context_group_routes_share_a_dialect(
     first: config_pb2.Responses, second: config_pb2.Responses, broken: set[str]

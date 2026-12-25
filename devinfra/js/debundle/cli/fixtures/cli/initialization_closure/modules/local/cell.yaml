@@ -1,0 +1,10 @@
+members:
+  - name: state
+    selector: { binding: { name: state, kind: variable_declarator } }
+  - name: setState
+    selector: { binding: { name: setState, kind: function_declaration } }
+  - name: install
+    selector: { binding: { name: install, kind: function_declaration } }
+  - name: handle
+    selector: { binding: { name: handle, kind: variable_declarator } }
+imports: []

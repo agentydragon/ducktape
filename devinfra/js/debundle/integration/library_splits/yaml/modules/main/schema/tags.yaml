@@ -1,0 +1,29 @@
+imports:
+  - module: schema/yaml_1_1/schema
+  - module: schema/yaml_1_1/merge
+  - module: schema/common/map
+  - module: schema/common/seq
+  - module: schema/common/string
+  - module: schema/common/null
+  - module: schema/core/bool
+  - module: schema/core/float
+  - module: schema/core/int
+  - module: schema/core/schema
+  - module: schema/json/schema
+  - module: schema/yaml_1_1/binary
+  - module: schema/yaml_1_1/pairs
+  - module: schema/yaml_1_1/omap
+  - module: schema/yaml_1_1/set
+  - module: schema/yaml_1_1/timestamp
+source_matches:
+  - match: |
+      var schemas = new Map(EXPR),
+          tagsByName = { binary: binary, bool: boolTag, ANYTHING },
+          coreKnownTags = { "tag:yaml.org,2002:binary": binary, ANYTHING };
+    bindings: [schemas, tagsByName, coreKnownTags]
+  - match: |
+      function getTags(customTags, schemaName, addMergeTag) {
+        let defaults = schemas.get(schemaName);
+        STMT_LIST;
+      }
+    bindings: [getTags]

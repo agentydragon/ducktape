@@ -1,0 +1,42 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+go_library(
+    name = "main_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/cmd",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/controlplane",
+        "@com_github_go_logr_logr//:logr",
+        "@io_k8s_sigs_controller_runtime//pkg/log",
+    ],
+)
+
+go_binary(
+    name = "control-plane",
+    embed = [":main_lib"],
+    pure = "on",
+    visibility = ["//agentplane:__subpackages__"],
+)
+
+pkg_tar(
+    name = "binary_layer",
+    srcs = [":control-plane"],
+    package_dir = "/usr/local/bin",
+)
+
+oci_image(
+    name = "image",
+    base = "@distroless_static_debian13_linux_amd64",
+    entrypoint = ["/usr/local/bin/control-plane"],
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [
+        ":binary_layer",
+        "//agentplane/grpc/healthprobe:binary_layer",
+    ],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+    workdir = "/",
+)

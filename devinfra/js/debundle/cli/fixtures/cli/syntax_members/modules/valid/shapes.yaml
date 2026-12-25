@@ -1,0 +1,15 @@
+source_matches:
+  - match: |
+      class Selected {
+        constructor() { STMT_LIST_CTOR; }
+        ANYTHING;
+        open() { ANYTHING; }
+        ANYTHING;
+        close(delta) { return this.value + delta; }
+        ANYTHING;
+      }
+    bindings: [Selected]
+  - match: |
+      const factory = (options) => ({kind: "widget", ANYTHING, render: EXPR});
+    bindings: [factory]
+imports: []

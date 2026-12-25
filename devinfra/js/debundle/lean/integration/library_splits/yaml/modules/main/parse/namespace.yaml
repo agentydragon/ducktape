@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var CST = {};
-      defineExports(CST, { BOM: EXPR, ANYTHING });
-    bindings: [CST]
-  - match: "defineExports(CST, EXPR);"
-    claim_statement: true

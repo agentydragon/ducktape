@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var otaErrorMap = AST_CONTAINS_STRING("i'tibâr kartı numarası");
-      function localeOta() { return { localeError: otaErrorMap() }; }
-    bindings: [otaErrorMap, localeOta]

@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { Code, Text } from "@mantine/core";
-import type { z } from "zod";
+import type * as z from "zod";
 
 import { type ActionPresentation, expandsForDetails } from "../presentation";
 import { definePreview, type ArgumentsPreview } from "../entry";

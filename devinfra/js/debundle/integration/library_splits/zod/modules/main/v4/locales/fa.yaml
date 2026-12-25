@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/es
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var faErrorMap = AST_CONTAINS_STRING("شماره کارت اعتباری");
+      function localeFa() { return { localeError: faErrorMap() }; }
+    bindings: [faErrorMap, localeFa]

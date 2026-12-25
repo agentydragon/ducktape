@@ -30,7 +30,7 @@ const reactProjects = [
   "agentplane/app/frontend/**",
   "aiquota/frontend/**",
   "airlock/frontend/**",
-  "attendant/viewer/**",
+  "attendant/ui/**",
   "devinfra/claude/session_export/frontend/**",
   "finance/augur/frontend/**",
   "finance/plaid/spend/ui/**",
@@ -38,12 +38,12 @@ const reactProjects = [
   "props/frontend/**",
   "util/frontend/**",
 ];
-const projectGlobs = reactProjects;
+const projectGlobs = [...reactProjects, "attendant/**"];
 
-// All React projects' .ts/.tsx get the shared TypeScript, React, and hooks rules.
+// Apply TypeScript and Vitest rules to all TS projects, and React rules to the UI projects.
 const tsFiles = projectGlobs.map((g) => `${g}/*.{ts,tsx}`);
 const reactFiles = reactProjects.map((g) => `${g}/*.{ts,tsx}`);
-const testFiles = reactProjects.map((g) => `${g}/*.test.{ts,tsx}`);
+const testFiles = projectGlobs.map((g) => `${g}/*.test.{ts,tsx}`);
 
 // Import ordering (the TS equivalent of ruff's isort) is intentionally OFF.
 // import/order crashes under Bazel: ranking an import calls getContextPackagePath,
@@ -92,6 +92,17 @@ const coreRules = {
   // TypeScript already resolves identifiers/types; eslint's no-undef misfires on type-only
   // names (e.g. `RequestInit`) and ambient globals, so defer to the compiler.
   "no-undef": "off",
+  // zod's `z` export (also its default) is one object holding all of zod, so importing it keeps every
+  // locale (about 260 KB) in the bundle. The namespace import lets the bundler drop what a file doesn't use.
+  // (no-restricted-imports can't allow the namespace form while banning the `z` binding.)
+  "no-restricted-syntax": [
+    "error",
+    {
+      selector:
+        "ImportDeclaration[source.value='zod'] > :matches(ImportSpecifier[imported.name='z'], ImportDefaultSpecifier)",
+      message: 'Use `import * as z from "zod"`.',
+    },
+  ],
   ...importRules,
 };
 
@@ -106,7 +117,7 @@ export default [
   // These scripts execute in browser pages or service workers.
   {
     files: [
-      "attendant/fetch.js",
+      "attendant/page.js",
       "testing/frontend_visual/assets/capture_diagnostics.js",
       "testing/frontend_visual/assets/capture_diagnostics_fixture.js",
       "testing/frontend_visual/assets/frozen_clock.js",
@@ -190,7 +201,7 @@ export default [
 
   // Debundle Lean fixtures: input bundles and expected outputs that the tests load in Node.
   {
-    files: ["devinfra/js/debundle/lean/**/fixtures/**/*.js"],
+    files: ["devinfra/js/debundle/**/fixtures/**/*.js"],
     languageOptions: { globals: globals.node },
   },
 ];

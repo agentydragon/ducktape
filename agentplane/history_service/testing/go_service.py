@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import aclosing, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,11 +24,12 @@ from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
-from agentplane.grpc.calls import ServiceError
+from agentplane.controlplane.environments.testing.controller_site import ControllerSite, controller_site
+from agentplane.controlplane.environments.v1.environment_service_pb2 import CreateEnvironmentResponse
 from agentplane.history_service import config_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
-from agentplane.history_service.client import HistoryServiceClient
+from agentplane.history_service.client import EVERY_SUMMARY_FIELD, HistoryServiceClient
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -38,9 +39,9 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
+from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.policy_controller.testing.workload_registrations import request_registration, revoke_registration
+from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
@@ -62,6 +63,18 @@ _PROGRESS_BOUND_SECONDS = 30
 _UNCOVERED_CURSOR = 2**62
 
 WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
+
+
+# Tests run every background migration at once: their databases are small and have no replication slots.
+_BACKGROUND_MIGRATIONS = runner_pb2.Runner(
+    lease=Duration(seconds=60),
+    lock_timeout=Duration(seconds=1),
+    batch_delay=Duration(),
+    pass_delay=Duration(),
+    poll=Duration(seconds=1),
+    max_retained_wal_bytes=1 << 30,
+    status_interval=Duration(seconds=1),
+)
 
 
 def _listener(listen_address: str, *, cert_file: Path, key_file: Path, ca_file: Path) -> listener_pb2.Listener:
@@ -99,6 +112,7 @@ def migrate_history_database(database_url: str) -> None:
                 commit_byte_limit=1 << 20,
                 frame_queue_limit=16,
             ),
+            background_migrations=_BACKGROUND_MIGRATIONS,
         )
         config = directory / "history-service.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
@@ -147,6 +161,7 @@ class GoHistoryService:
     # serves it.
     policy_controllers: PolicyControllers
     _restart: RestartGoProcess
+    default_writer: ServiceAccountRef = WRITER
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], _WriterCredential] = field(
         default_factory=dict, init=False
     )
@@ -212,19 +227,13 @@ class GoHistoryService:
             except k8s_client.ApiException as error:
                 if error.status != 409:
                     raise
-        records = self.policy_controllers.sandbox_records
-        if (sandbox := await records.get(writer.namespace, writer.name)) is not None:
+        site = await self.writer_site(writer.namespace)
+        if (sandbox := await site.find(writer.name)) is not None:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
-                namespace=writer.namespace, name=writer.name, environment_uid=sandbox["metadata"]["uid"]
+                namespace=writer.namespace, name=writer.name, environment_uid=sandbox.uid
             )
-            async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+            async with site.policy.client(SANDBOX_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
-            named = sandbox["spec"].get("identity", {}).get("name")
-            if current is None and named is not None and identity_name in {None, named}:
-                # A Sandbox no controller registered, as the app tests' runners are. PolicyService registers a
-                # Sandbox only for the Identity it names.
-                owner.subject.CopyFrom(await self._writer_identity(writer, named, identity_uid))
-                return owner, await self._register(owner, pod_name=writer.name)
             if current is not None and identity_name in {None, current.subject.name}:
                 if identity_uid not in {None, current.subject.uid}:
                     raise ValueError(f"Sandbox {writer} runs as another incarnation of Identity {identity_name!r}")
@@ -233,16 +242,15 @@ class GoHistoryService:
 
         identity = await self._writer_identity(writer, identity_name or f"history-{writer_id}", identity_uid)
         name = f"history-{writer_id}"
-        sandbox = await records.create(
-            writer.namespace,
-            name,
-            {"template": "test-template", "running": True, "identity": {"name": identity.name}},
-            identity_uid=identity.uid,
-        )
-        owner = policy_service_pb2.WorkloadRegistrationOwner(
-            namespace=writer.namespace, name=name, environment_uid=sandbox["metadata"]["uid"], subject=identity
-        )
-        return owner, await self._register(owner, pod_name=name)
+        created = await site.create(name, identity.uid)
+        _, credential_id = await site.run_pod(created)
+        owner = site.owner(created)
+        owner.subject.CopyFrom(identity)
+        return owner, workload_uri(writer.namespace, name, credential_id)
+
+    async def writer_site(self, namespace: str) -> ControllerSite:
+        policy = await self.policy_controllers.serving(namespace, workload_registrations=True)
+        return await controller_site(self.api, policy)
 
     async def _writer_identity(
         self, writer: ServiceAccountRef, identity_name: str, identity_uid: str | None
@@ -261,25 +269,12 @@ class GoHistoryService:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
         return identity_pb2.Identity(name=identity_name, uid=identity.identity.uid)
 
-    async def _register(self, owner: policy_service_pb2.WorkloadRegistrationOwner, *, pod_name: str) -> str:
-        """Register `owner` for a runner Pod as the Sandbox Controller does, returning its URI."""
-        controller = await self.policy_controllers.serving(owner.namespace, workload_registrations=True)
-        unbound = await request_registration(
-            controller, self.api, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)
-        )
-        bound = await request_registration(
-            controller,
-            self.api,
-            policy_service_pb2.EnsureWorkloadRegistrationRequest(
-                owner=owner, pod_uid=str(uuid4()), pod_name=pod_name, expected_credential_id=unbound.credential_id
-            ),
-        )
-        return bound.uri
-
     async def revoke_writer(self, writer: ServiceAccountRef, *, identity_name: str, identity_uid: str) -> None:
         """Remove the workload registration before deleting its Identity."""
         key = (writer, identity_name, identity_uid)
-        await revoke_registration(self.policy_controller, self._writer_credentials[key].owner)
+        owner = self._writer_credentials[key].owner
+        site = await self.writer_site(owner.namespace)
+        await site.remove(CreateEnvironmentResponse(name=owner.name, uid=owner.environment_uid))
         del self._writer_credentials[key]
 
     async def push(
@@ -287,7 +282,7 @@ class GoHistoryService:
         session_id: UUID,
         entries: Sequence[event_log_pb2.EventEntry],
         *,
-        writer: ServiceAccountRef = WRITER,
+        writer: ServiceAccountRef | None = None,
         attached: session_pb2.Attached | None = None,
     ) -> int:
         """Push `entries` of the Session's journal as `writer`'s runner does, returning the cursor committed through.
@@ -301,7 +296,7 @@ class GoHistoryService:
             announce.CopyFrom(attached)
         announce.session_id = str(session_id)
         writer_credentials = await self.writer_channel_credentials(
-            writer,
+            writer or self.default_writer,
             identity_name=announce.execution_identity.name or None if announce.HasField("execution_identity") else None,
             identity_uid=announce.execution_identity.uid or None if announce.HasField("execution_identity") else None,
         )
@@ -318,9 +313,9 @@ class GoHistoryService:
                 )
                 return acknowledgement.cursor
 
-            await call.write(session_ingress_pb2.PushFrame(announce=announce))
+            await call.write(session_ingress_pb2.PushRequest(announce=announce))
             for entry in entries:
-                await call.write(session_ingress_pb2.PushFrame(entry=entry))
+                await call.write(session_ingress_pb2.PushRequest(entry=entry))
             # Closing the call commits what arrived without acknowledging it, so wait for the acknowledgement first.
             committed = await acknowledged_cursor()
             while committed < max((entry.cursor for entry in entries), default=0):
@@ -329,37 +324,23 @@ class GoHistoryService:
             assert await call.code() == grpc.StatusCode.OK, await call.details()
             return committed
 
-    async def until(self, holds: Callable[[], Awaitable[bool]]) -> None:
-        """Return once `holds()` is true, asking at the watch's opening and after every change the fold notices."""
-        async with asyncio.timeout(_PROGRESS_BOUND_SECONDS), aclosing(self.reader.watch_session_summaries()) as changes:
-            async for _ in changes:
-                if await holds():
-                    return
-        raise AssertionError("the summaries watch ended before the condition held")
-
     async def settled(
         self, session_id: UUID, condition: Callable[[history_service_pb2.SessionSummary], bool]
     ) -> history_service_pb2.SessionSummary:
         """The Session's summary once `condition` holds of it."""
         latest: history_service_pb2.SessionSummary | None = None
-
-        async def holds() -> bool:
-            nonlocal latest
-            try:
-                latest = await self.reader.get_session_summary(str(session_id))
-            except ServiceError as error:
-                if error.code != grpc.StatusCode.NOT_FOUND:
-                    raise
-                return False
-            return condition(latest)
-
         try:
-            await self.until(holds)
+            async with (
+                asyncio.timeout(_PROGRESS_BOUND_SECONDS),
+                aclosing(self.reader.watch_session_summary(str(session_id), fields=EVERY_SUMMARY_FIELD)) as summaries,
+            ):
+                async for latest in summaries:
+                    if latest is not None and condition(latest):
+                        return latest
         except TimeoutError as error:
             error.add_note(f"the last summary of {session_id}:\n{latest}")
             raise
-        assert latest is not None
-        return latest
+        raise AssertionError("the summary watch ended before the condition held")
 
     async def folded(self, session_id: UUID, through: int) -> history_service_pb2.SessionSummary:
         """The Session's summary once the fold has reached `through`."""
@@ -369,9 +350,9 @@ class GoHistoryService:
 async def wait_for_history_session(history: HistoryServiceClient, session_id: str) -> None:
     """Wait until History records the Session."""
     while True:
-        async with aclosing(history.watch_recorded_sessions(after_position=0)) as recorded_sessions:
-            async for recorded in recorded_sessions:
-                if str(recorded.session_id) == session_id:
+        async with aclosing(history.watch_session_summary(session_id, fields=("committed_cursor",))) as summaries:
+            async for summary in summaries:
+                if summary is not None:
                     return
 
 
@@ -406,6 +387,7 @@ async def go_history_service(
     policy_controllers: PolicyControllers,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
+    default_writer: ServiceAccountRef = WRITER,
     sampler_service_actor: str | None = None,
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
@@ -464,6 +446,7 @@ async def go_history_service(
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval=Duration(nanos=50_000_000),
+            background_migrations=_BACKGROUND_MIGRATIONS,
         )
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
 
@@ -497,6 +480,7 @@ async def go_history_service(
                 directory=directory,
                 policy_controller=policy_controller,
                 policy_controllers=policy_controllers,
+                default_writer=default_writer,
             )
             async with service.reader:
                 yield service

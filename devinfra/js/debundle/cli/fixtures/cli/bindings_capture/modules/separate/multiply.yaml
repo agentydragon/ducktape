@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: mul, kind: function_declaration } }
+imports: [{ chunk: main }]

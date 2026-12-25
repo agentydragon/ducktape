@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function listCacheClear() { this.__data__ = [], this.size = 0; }
-    bindings: [listCacheClear]

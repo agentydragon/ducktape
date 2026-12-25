@@ -1,0 +1,8 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+  - module: functions/gt
+  - module: classes/range
+source_matches:
+  - match: var requireMinVersion = __commonJS(AST_CONTAINS_STRING("0.0.0-0"));
+    bindings: [requireMinVersion]

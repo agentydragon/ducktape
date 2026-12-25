@@ -5,9 +5,6 @@ import (
 	"context"
 	"log/slog"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
-
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -15,8 +12,6 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -65,13 +60,9 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 // a credential read wrongly is a placeholder forwarded raw or a secret sent where it should not go.
 func (i *Informer) putCredential(record *policypb.EgressCredential) {
 	name := record.GetIdentity().GetName()
-	credential := &egressapi.EgressCredential{ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(record.GetIdentity().GetUid())}}
-	if err := resourceproto.Decode(record.GetSpec(), &credential.Spec); err == nil {
-		parsed, err := resources.CredentialFromAPI(credential)
-		if err == nil {
-			i.index.PutCredential(parsed)
-			return
-		}
+	if parsed, err := resources.CredentialFromAPI(record); err == nil {
+		i.index.PutCredential(parsed)
+		return
 	}
 	slog.Warn("EgressCredential refused", "credential", name)
 	i.index.DeleteCredential(name)

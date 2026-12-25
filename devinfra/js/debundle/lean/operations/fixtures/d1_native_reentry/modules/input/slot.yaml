@@ -1,5 +1,0 @@
-members:
-  - name: live
-    selector: { binding: { name: live, kind: variable_declarator } }
-  - name: publish
-    selector: { binding: { name: write, kind: function_declaration } }

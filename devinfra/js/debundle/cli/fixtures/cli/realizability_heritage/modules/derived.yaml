@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: api } }
+  - selector: { binding: { name: Derived } }
+imports: [{ module: state }]

@@ -12,14 +12,13 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, context
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import cast
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
-from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, async_playwright
-from python.runfiles import Runfiles
+from playwright.async_api import Locator, Page, async_playwright
 
+from agentplane.app.frontend.testing.history_interactions import expect_projected_cursor, thread_page_script
 from agentplane.app.testing import history_probe, thread_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.history import SessionHistory
@@ -33,25 +32,22 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.history_service.testing.electric_service import (
-    BrowserPostgres,
-    ElectricService,
-    browser_electric_service,
-    browser_postgres_server,
+from agentplane.controlplane.environments.testing.controller_site import SandboxSite
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    accepted_session,
 )
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.controlplane.session_dispatcher.testing.runner_server import runner_server
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
-from agentplane.session_dispatcher.testing.runner_server import runner_server
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.context import deterministic_browser_context, disable_animations_script
 from testing.frontend_visual.viewports import DESKTOP, Viewport
-from testing.postgres import DatabaseNames
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -222,9 +218,7 @@ async def page(
         await context.add_init_script(path=thread_view_marks.script_path())
         if capture_geometry:
             await context.add_init_script(path=history_probe.script_path())
-        await context.add_init_script(
-            path=Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/thread_page.js"
-        )
+        await context.add_init_script(path=thread_page_script())
         await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         opened = await context.new_page()
         await history_probe.throttle_cpu(context, opened)
@@ -244,16 +238,6 @@ async def page(
             await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
 
 
-async def expect_projected_cursor(page: Page, cursor: int) -> None:
-    await page.wait_for_function(
-        """cursor => {
-            const value = document.querySelector('[data-projection-cursor]')?.dataset.projectionCursor;
-            return value !== undefined && BigInt(value) >= BigInt(cursor);
-        }""",
-        arg=str(cursor),
-    )
-
-
 @dataclass
 class ThreadBrowser:
     page: Page
@@ -270,20 +254,6 @@ class ThreadBrowser:
         """Release the history copy and wait until the browser applies its current projection."""
         self.opened.replay.set()
         await expect_projected_cursor(self.page, self.source.entries[-1].cursor)
-
-
-@pytest.fixture(scope="session")
-def thread_browser_postgres() -> Iterator[BrowserPostgres]:
-    with browser_postgres_server() as postgres:
-        yield postgres
-
-
-@pytest.fixture
-async def electric(
-    database_names: DatabaseNames, thread_browser_postgres: BrowserPostgres
-) -> AsyncIterator[ElectricService]:
-    async with browser_electric_service(thread_browser_postgres, database_names()) as service:
-        yield service
 
 
 @asynccontextmanager
@@ -319,10 +289,10 @@ type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 def browser_app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: SandboxSite,
     gateway_access: GatewayAccess,
+    gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
-    electric: ElectricService,
     replay_after: int | None,
 ) -> BrowserApp:
     """Start the app and its HTTP/2 ingress when the test has prepared its sandbox and runner."""
@@ -335,10 +305,10 @@ def browser_app(
                 history_service,
                 sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
                 gateway=gateway_access,
+                environment_service=gateway_service.environment_service,
                 browser_login=True,
                 certificate=certificate,
                 replay_after=replay_after,
-                electric_url=electric.url,
             ) as app,
             http2_proxy(app.url, certificate) as ingress,
         ):
@@ -380,11 +350,20 @@ async def create_browser_session(
     )
 
 
+@asynccontextmanager
+async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[ThreadHTTP]:
+    """Use the browser's app for test RPCs. Only cross-replica tests need a second app."""
+    assert app.login_ca is not None
+    async with httpx.AsyncClient(
+        base_url=ingress.url, verify=app.login_ca, headers={"Origin": ingress.url}, timeout=60
+    ) as client:
+        yield ThreadHTTP(client)
+
+
 @pytest.fixture
 def thread_browser_session(
     request: pytest.FixtureRequest,
     browser_app: BrowserApp,
-    store: ThreadHTTP,
     event_logs: SessionHistory,
     content: SessionHistory,
     thread_source: ReplicationSource,
@@ -409,11 +388,11 @@ def thread_browser_session(
                 )
 
         thread_id = await event_logs.seed(SANDBOX, SESSION)
-        await store.rename(thread_id, "Browser thread")
         async with (
             scripted_runner(thread_source, sandbox, gateway_service, sandbox_control, tmp_path),
             thread_source.ingesting(history),
             browser_app as (app, ingress),
+            _browser_store(app, ingress) as store,
         ):
             await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
             await accepted_session(session_dispatcher, thread_id)
@@ -421,6 +400,8 @@ def thread_browser_session(
             record("login_start")
             await app.login(page)
             record("login_done")
+            store.http.cookies.update(app.cookies)
+            await store.rename(thread_id, "Browser thread")
             profile_session = None
             navigation_started_at = None
             navigation_done = False
@@ -487,84 +468,55 @@ async def thread_browser(
         yield browser
 
 
-def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
-    """One finished assistant message per number, of varying height; the entry of the last."""
+# Messages a seeded turn holds, so a long thread opens on its newest turns with older ones a page away.
+TURN_MESSAGES = 10
+
+
+def append_messages(
+    thread_browser: ThreadBrowser, prefix: str, numbers: range, text: Callable[[int], str]
+) -> event_log_pb2.EventEntry:
+    """One finished assistant message per number, a turn to each ten; the entry of the last."""
+    source = thread_browser.source
     latest = None
     for number in numbers:
+        if number % TURN_MESSAGES == 0:
+            source.append(
+                event_pb2.Event(
+                    turn_completed=event_pb2.TurnCompleted(
+                        turn_id=source.attached.active_turn_id, status=event_pb2.TURN_STATUS_COMPLETED
+                    )
+                )
+            )
+            source.attached.active_turn_id = f"{prefix}-turn-{number:03d}"
+            source.append(
+                event_pb2.Event(
+                    turn_started=event_pb2.TurnStarted(
+                        turn_id=source.attached.active_turn_id, model=source.attached.spec.model
+                    )
+                )
+            )
         item_id = f"{prefix}-{number:03d}"
-        thread_browser.source.append(
+        source.append(
             event_pb2.Event(
                 item_started=event_pb2.ItemStarted(item_id=item_id, kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT)
             )
         )
-        latest = thread_browser.source.append(
-            event_pb2.Event(
-                item_completed=event_pb2.ItemCompleted(
-                    item_id=item_id,
-                    text=f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),
-                )
-            )
+        latest = source.append(
+            event_pb2.Event(item_completed=event_pb2.ItemCompleted(item_id=item_id, text=text(number)))
         )
     assert latest is not None
     return latest
 
 
+def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
+    """Messages of varying height, as `append_messages` appends them."""
+    return append_messages(
+        thread_browser,
+        prefix,
+        numbers,
+        lambda number: f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),
+    )
+
+
 def message_composer(page: Page) -> Locator:
     return page.get_by_role("textbox", name="Message", exact=True)
-
-
-async def capture_reading_anchor(area: Locator) -> dict[str, str | float]:
-    """The first row whose bottom is below the viewport top, and its position -- the reader's
-    place, sampled once two consecutive frames agree so a pending re-measure right after a
-    just-ended gesture cannot register as a false position."""
-    return cast("dict[str, str | float]", await area.evaluate("area => window.__threadPage.settledAnchor(area)"))
-
-
-async def wheel_and_capture_anchor_at_scrollend(page: Page, area: Locator, delta_y: float) -> dict[str, str | float]:
-    """Wheel `area` and return the reader's place as the gesture's scrollend event sees it -- the
-    instant the app adopts it. capture_reading_anchor samples frames later, which is too late when
-    older pages land right after the scrollend: it can catch the position part-way through the
-    scroll restorations they trigger, not the one the reader left."""
-    gesture = await area.evaluate_handle("area => window.__threadPage.anchorAtScrollend(area)")
-    await page.mouse.wheel(0, delta_y)
-    async with asyncio.timeout(30):
-        anchor = cast("dict[str, str | float]", await gesture.evaluate("gesture => gesture.anchor"))
-    await gesture.dispose()
-    return anchor
-
-
-async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> None:
-    try:
-        await page.wait_for_function(
-            """anchor => {
-            const area = document.querySelector('[aria-label="Thread history"]');
-            const item = area.querySelector(`[data-thread-anchor="${anchor.cursor}"]`);
-            return item !== null && Math.abs(
-                item.getBoundingClientRect().top - area.getBoundingClientRect().top - anchor.offset
-            ) <= 2;
-        }""",
-            arg=anchor,
-        )
-    except PlaywrightTimeoutError:
-        geometry = await page.evaluate(
-            """expected => {
-                const area = document.querySelector('[aria-label="Thread history"]');
-                const top = area.getBoundingClientRect().top;
-                return {
-                    expected,
-                    scrollTop: area.scrollTop,
-                    scrollHeight: area.scrollHeight,
-                    viewportHeight: area.clientHeight,
-                    viewportWidth: area.clientWidth,
-                    rows: [...area.querySelectorAll('[data-thread-anchor]')].map(item => ({
-                        cursor: item.dataset.threadAnchor,
-                        offset: item.getBoundingClientRect().top - top,
-                        height: item.getBoundingClientRect().height,
-                    })),
-                };
-            }""",
-            anchor,
-        )
-        thread_id = urlsplit(page.url).fragment.split("/")[-1]
-        (undeclared_outputs_dir() / f"reading-anchor-{thread_id}.json").write_text(json.dumps(geometry, indent=2))
-        raise

@@ -1,0 +1,288 @@
+// The Sandbox Controller settings file. The Environment records live in the Sessions database.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.environments;
+
+import "agentplane/identity/auth/delegation.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
+import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.runner_gateway_svid"
+    message: "runner_gateway_tls.client_uri must be the Sandbox Controller's"
+    expression: "this.runner_gateway_tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the Sandbox Controller's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+
+  // The controller calls the runner Gateway with its service SVID.
+  agentplane.net.peertls.ClientTLS runner_gateway_tls = 1 [(buf.validate.field).required = true];
+  agentplane.net.peertls.Security runner_security = 2 [(buf.validate.field).required = true];
+  // Every replica serves lifecycle authorization for any Sandbox owner.
+  EnvironmentService environment_service = 3 [(buf.validate.field).required = true];
+  // Where the reconciler and EnvironmentService follow Identities through PolicyService.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 4 [(buf.validate.field).required = true];
+  // Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them.
+  IdentityClaims identity_claims = 5 [(buf.validate.field).required = true];
+  // Namespace where the Sandboxes, their templates, Pods and state PVCs live.
+  string namespace = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Where Prometheus metrics are served; absent means `:8080`.
+  string metrics_bind_address = 7 [(buf.validate.field).string.min_len = 1];
+  // Where /healthz and /readyz are served; absent means `:8081`.
+  string health_probe_bind_address = 8 [(buf.validate.field).string.min_len = 1];
+  // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
+  RecordStore record_store = 11 [(buf.validate.field).required = true];
+
+  // GatewayLifecycle uses the controller certificate
+  // from runner_gateway_tls and pins the standalone Runtime Proxy service.
+  string lifecycle_gateway_target = 12 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+
+  reserved 9, 10;
+  reserved runner_gateway_target, runner_gateway_token_file;
+}
+
+// Disabled makes no claim call and takes no limits; enabled takes both.
+message IdentityClaims {
+  // Claims each Sandbox's Identity at PolicyService.
+  message Enabled {
+    // Bounds each claim call and a whole claim sync.
+    google.protobuf.Duration request_timeout = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).duration.gt = {}
+    ];
+    // Period of the claim sync that repairs drift.
+    google.protobuf.Duration sync_interval = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).duration.gt = {}
+    ];
+  }
+  // Makes no claim call.
+  message Disabled {}
+
+  oneof state {
+    option (buf.validate.oneof).required = true;
+    Enabled enabled = 6;
+    Disabled disabled = 7;
+  }
+  reserved 1, 2, 3, 4, 5;
+  reserved mode, request_timeout_s, sync_interval_s, request_timeout, sync_interval;
+}
+
+// The Environments database: the templates Sandboxes name, and every Sandbox record.
+message RecordStore {
+  // Bounds the database pool.
+  int32 database_max_connections = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+}
+
+message EnvironmentService {
+  option (buf.validate.message).cel = {
+    id: "environment_service.delegatable_methods"
+    message: "service_delegation methods must be delegatable EnvironmentService methods"
+    expression: "this.service_delegation.methods.all(method, method in ['/agentplane.environments.v1.EnvironmentService/ListEnvironments', '/agentplane.environments.v1.EnvironmentService/WatchEnvironments', '/agentplane.environments.v1.EnvironmentService/GetEnvironment', '/agentplane.environments.v1.EnvironmentService/WatchEnvironment', '/agentplane.environments.v1.EnvironmentService/ResumeEnvironment'])"
+  };
+
+  option (buf.validate.message).cel = {
+    id: "environment_service.sandbox_ownership_duration"
+    message: "sandbox_ownership_duration must exceed two sandbox_writer_timeout passes"
+    expression: "this.sandbox_ownership_duration > this.sandbox_writer_timeout + this.sandbox_writer_timeout"
+  };
+
+  // The Sessions listener serves EnvironmentService.
+  reserved 1, 16;
+  reserved rpc, shared_listener_only;
+  string policy_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  repeated string service_readers = 3 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  repeated string service_managers = 4 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  repeated string service_launchers = 5 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  repeated string service_operators = 6 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
+  repeated string wake_service_callers = 7 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.
+  repeated string wake_executors = 8 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
+  RuntimeProxy runtime_proxy = 10;
+  // Absent reports no resource measurements.
+  ResourceMetrics resource_metrics = 11;
+  agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;
+  bool independent_volume_defaults = 13;
+  // Exact service SVIDs that may read and write templates through the template RPCs.
+  repeated string template_writers = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
+  // How long a Sandbox claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
+  google.protobuf.Duration sandbox_ownership_duration = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds one controller pass over a Sandbox, its lifecycle calls included. Shutdown waits this long plus 5 s.
+  google.protobuf.Duration sandbox_writer_timeout = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // The shortest idle suspend duration CreateEnvironment and SetEnvironmentIdleSuspend accept.
+  google.protobuf.Duration minimum_idle_suspend_after = 19 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+
+  // Retired; a file still carrying it gets the unknown-key warning.
+  reserved 15;
+  reserved resolve_workloads_via_policy_service;
+}
+
+// The optional Runtime proxy receiver. Only the exact service allowlists confer authority.
+message RuntimeProxy {
+  reserved 3, 5;
+  reserved session_callers, executor_callers;
+  option (buf.validate.message).cel = {
+    id: "runtime_proxy.file_credentials"
+    message: "Runtime proxy runner_security requires file-backed client credentials"
+    expression: "!has(this.runner_security.mtls.workload_api_socket)"
+  };
+
+  agentplane.net.peertls.Security runner_security = 1 [(buf.validate.field).required = true];
+  repeated string readers = 2 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  repeated string controller_callers = 4 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
+  reserved 10;
+  reserved assignment_canary_uids;
+
+  reserved 7, 8, 9;
+  reserved report_interval, report_timeout, report_retention;
+
+  // Retired; a file still carrying it gets the unknown-key warning.
+  reserved 6;
+  reserved audience;
+}
+
+// Settings for the Runtime gateway.
+message RuntimeGatewaySettings {
+  option (buf.validate.message).cel = {
+    id: "runtime_gateway.peer_identities"
+    message: "Runtime gateway must use its RuntimeProxy SVID to reach EnvironmentService and Runtime"
+    expression: "this.environments_tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher'] && this.environments_tls.client_uri == 'spiffe://agentplane/runtime-proxy' && has(this.runner_security.mtls)"
+  };
+
+  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  // Environments gRPC target, normally environments.<namespace>.svc:8082.
+  string environments_target = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // RuntimeProxy SVID verifies the configured EnvironmentService peer and authenticates this gateway.
+  agentplane.net.peertls.ClientTLS environments_tls = 3 [(buf.validate.field).required = true];
+  // File-backed mutual TLS to each Runtime's expected peer identity.
+  agentplane.net.peertls.Security runner_security = 4 [(buf.validate.field).required = true];
+  string metrics_bind_address = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string health_probe_bind_address = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Maximum age of the latest complete assignment inventory. Defaults to 30s.
+  google.protobuf.Duration assignment_timeout = 8 [(buf.validate.field).duration.gt = {}];
+  // Maximum silence on each authenticated Runtime stream. Defaults to 30s.
+  google.protobuf.Duration runtime_heartbeat_timeout = 9 [(buf.validate.field).duration.gt = {}];
+  // Upper bound of the jittered backoff, from 100ms, between attempts of the assignment watch
+  // and of each Runtime observation. Defaults to 5s.
+  google.protobuf.Duration max_reconnect_delay = 10 [(buf.validate.field).duration.gt = {}];
+
+  reserved 7;
+  reserved reconnect_delay;
+}
+
+// A Prometheus-compatible instant-query endpoint. URL rules live in Go.
+message ResourceMetrics {
+  string url = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  reserved 2, 3;
+  reserved request_timeout_seconds, max_sample_age_seconds;
+  google.protobuf.Duration request_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 30}
+    }
+  ];
+  google.protobuf.Duration max_sample_age = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 300}
+    }
+  ];
+}

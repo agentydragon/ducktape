@@ -88,7 +88,7 @@ measurement.
 |     | Build from today                                                                                                                                                                                                                                                                                                                                                                                         | Back out later                                                    | Bets that                                                                                                                                           |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D1  | A delete cascades, held by the Sandbox Controller's finalizer: a History delete RPC (none exists) keyed by a recorded Sandbox UID, Notification's inboxes and entries, and app Threads from the app's own watch, since no service calls the app. History's and the app's documented promise that history outlives the Sandbox changes                                                                    | Cheap: stop cascading. History deleted meanwhile is gone          | The operator never wants a deleted Sandbox's history back, and retired Sandboxes stay affordable in the cluster's etcd and their state PVCs on disk |
-| D2  | The Sandbox UID recorded in History; a membership table with a git reconciler; archive grants apart from live grants; possibly the History re-key, which touches 11 of its 12 tables and the Electric shapes                                                                                                                                                                                             | Moderate: membership and grants move back into Kubernetes objects | Kubernetes and the databases stay consistent through UID keys and a reconciler                                                                      |
+| D2  | The Sandbox UID recorded in History; a membership table with a git reconciler; archive grants apart from live grants; possibly the History re-key, which touches 11 of its 12 tables                                                                                                                                                                                                                     | Moderate: membership and grants move back into Kubernetes objects | Kubernetes and the databases stay consistent through UID keys and a reconciler                                                                      |
 | D3  | A control plane per environment to run. Children deleted explicitly, since ownership does not cross apiservers. A new Pod-to-Sandbox binding for the Gateway and the launcher relay policy. Token authentication through the primary (not tried). A second client in services that read records and touch cluster objects, such as the app, both controllers, the Gateway, egress and the Action Service | Moderate: the protocol is the same; owner references come back    | Running a control plane costs less than what it buys: a separate etcd, CRDs per environment, CNPG backups                                           |
 | D4  | The records service with a resumable watch, status, conflict checks, cascade deletion, authorization and audit, the watch being the hard piece; every reader ported; a tofu provider or importer. Reverses the [2026-10-14 decision](../docs/adr_sandbox_session_control.md#decisions) that there is no Sandbox Service                                                                                  | Expensive: re-create the CRDs and port every reader back          | Rebuilding the Kubernetes record machinery pays for itself in lifetime and schema freedom                                                           |
 
@@ -111,7 +111,7 @@ exploration (#10990, closed after this section absorbed it).
 
 - **Workload objects.** The Sandbox Controller creates a Pod or KubeVirt VM, the state and workspace
   PVCs, the launch ConfigMap and the ServiceAccount for each Sandbox (`environments/`). Lifecycle
-  calls use `environments:8082`; HarnessHost and Executor use `runtime-gateway:8082`.
+  calls use `sessions:8080`; HarnessHost and Executor use `runtime-gateway:8082`.
   Both dial the Runtime at its Pod IP; the code creates no per-Sandbox control Service or EndpointSlice and publishes no
   connection Lease. Existing route objects, if present, remain owned by the Sandbox for normal
   garbage collection. These workloads need
@@ -223,14 +223,14 @@ reconciler if needed between those and live sandboxes", which the history-tag wa
 Already landed under every direction: History records and checks the writing Sandbox's UID on every
 push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
 and inbox tags live on the Sandbox as `spec.inboxTags`
-([Sandboxes](../sandboxes/README.md)). The remaining candidates still
+([Sandbox records](../controlplane/environments/README.md#sandbox-records)). The remaining candidates still
 need the operator's go.
 
 - **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
   [design](sandbox_tags.md). D1 deletes by the recorded UID, D2 keys grants by it, and D3 and D4
   still identify a Sandbox by it.
 - **Drop a Sandbox's workspace without deleting the Sandbox.** Deferred by the operator, "not needed
-  for this plan" (23:32). [Independent Volumes](../environments/internal/service/SPEC.md#independent-volumes)
+  for this plan" (23:32). [Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
   now exist and can be attached when an Environment is created; dropping a live Sandbox's
   workspace is still not built. The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
   start with `VolumeLayoutMismatch` (`environments/internal/controller/workspace.go`), so deleting the Sandbox is
@@ -271,7 +271,7 @@ Held until one is chosen:
   account and grant intent, `EgressCredential`, standing workload registrations and
   `EnvironmentTemplate` through the Agentplane provider in `agentplane.m.allegedly.works`. The
   provider writes records through PolicyService or EnvironmentService.
-- **Sandbox.** A row in the Environments database. EnvironmentService owns management operations,
+- **Sandbox.** A row in the Environment schema of the Sessions database. EnvironmentService owns management operations,
   the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
   wake/resume. Policy bindings are PolicyService records.
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
@@ -288,14 +288,13 @@ Held until one is chosen:
   Sandbox record.
 - **Leases.** Runtime lifecycle facts come from direct Controller observation and stay in memory.
   Dispatcher delivery holds a PostgreSQL lease per Session, not a Kubernetes Lease
-  ([contract](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
+  ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
 
 ### Databases and runner storage
 
 - **Session history** (raw Events, observations, settlements, the Thread fold). The History database
-  `sandbox_service`, which outlives the Sandbox; four fold tables replicate through Electric to the
-  browser. Operator: agent traces and big objects should not go into the control-plane etcd
-  (2026-10-18 22:39).
+  `sandbox_service`, which outlives the Sandbox; the browser reads its Events through the App.
+  Operator: agent traces and big objects should not go into the control-plane etcd (2026-10-18 22:39).
 - **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
   egress credential definition and workload registration records. The Crossplane declarations reconcile through
   PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
@@ -312,7 +311,7 @@ Held until one is chosen:
   (`dispatch`, `session`, `wake_attempt`, `session_delivery_lease`). Session records are
   addressed by Session ID, retain their exact required Sandbox placement, and survive that
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
-  ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
+  ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
 - **Inbox entries, peer messages, notices and subscriptions** live in the Dispatcher database.
   GitHub observations and provider processing state live in the Notification database.

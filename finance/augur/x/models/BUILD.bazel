@@ -178,7 +178,6 @@ py_test(
     name = "observation_config_test",
     srcs = ["observation_config_test.py"],
     deps = [
-        ":conftest",
         ":vecm",
         "//:conftest",
         "//finance/augur:conftest",
@@ -198,7 +197,6 @@ py_test(
     size = "large",
     srcs = ["vecm_test.py"],
     deps = [
-        ":conftest",
         ":vecm",
         "//:conftest",
         "//finance/augur:conftest",
@@ -219,7 +217,6 @@ py_test(
     size = "medium",
     srcs = ["sample_sanity_test.py"],
     deps = [
-        ":conftest",
         ":sample_sanity",
         "//:conftest",
         "//finance/augur:conftest",
@@ -237,7 +234,6 @@ py_test(
     srcs = ["composite_test.py"],
     deps = [
         ":composite",
-        ":conftest",
         ":private_equity_protocol",
         "//:conftest",
         "//finance/augur:conftest",
@@ -256,7 +252,6 @@ py_test(
     srcs = ["private_equity_fit_test.py"],
     data = ["private-equity-training-fixture.yaml"],
     deps = [
-        ":conftest",
         ":jsonl",
         ":private_equity_fit",
         ":trained_private_equity",
@@ -276,7 +271,6 @@ py_test(
     size = "large",
     srcs = ["train_round_trip_test.py"],
     deps = [
-        ":conftest",
         ":provider_config",
         ":state_space",
         ":state_space_fit",
@@ -303,12 +297,13 @@ py_test(
     size = "large",
     srcs = ["state_space_acceptance_test.py"],
     deps = [
-        ":conftest",
+        ":jsonl",
         ":provider_config",
         ":state_space",
         ":train",
         "//:conftest",
         "//finance/augur:conftest",
+        "//finance/augur/model:asset_key",
         "//finance/augur/model:exogenous",
         "//finance/augur/model:series",
         "@pypi//numpy",
@@ -323,7 +318,6 @@ py_test(
     srcs = ["test_bayes_valuation.py"],
     deps = [
         ":bayes_valuation",
-        ":conftest",
         "//:conftest",
         "//finance/augur:conftest",
         "@pypi//jax",
@@ -338,7 +332,6 @@ py_test(
     srcs = ["test_bayes_dilution.py"],
     deps = [
         ":bayes_dilution",
-        ":conftest",
         ":private_equity_fit",
         "//:conftest",
         "//finance/augur:conftest",
@@ -355,7 +348,6 @@ py_test(
     srcs = ["test_bayes_mint_streams.py"],
     deps = [
         ":bayes_mint_streams",
-        ":conftest",
         ":private_equity_fit",
         "//:conftest",
         "//finance/augur:conftest",
@@ -536,7 +528,6 @@ py_library(
     deps = [
         ":private_equity_fit",
         ":state_space",
-        "//finance/augur:config_paths",
         "//finance/augur:dates",
         "//finance/augur/fit:evidence_data",
         "//finance/augur/model:asset_key",
@@ -566,7 +557,6 @@ py_test(
     name = "structural_macro_fit_test",
     srcs = ["structural_macro_fit_test.py"],
     deps = [
-        ":conftest",
         ":macro_var",
         ":structural_macro_fit",
         "//:conftest",
@@ -626,18 +616,10 @@ py_library(
     ],
 )
 
-py_library(
-    name = "conftest",
-    testonly = True,
-    srcs = ["conftest.py"],
-    deps = ["//finance/augur/fit:synthetic_evidence"],
-)
-
 py_test(
     name = "equity_fit_test",
     srcs = ["equity_fit_test.py"],
     deps = [
-        ":conftest",
         ":equity_fit",
         ":synthetic_rates",
         "//:conftest",
@@ -654,7 +636,6 @@ py_test(
     name = "independent_test",
     srcs = ["independent_test.py"],
     deps = [
-        ":conftest",
         ":independent",
         "//:conftest",
         "//finance/augur:conftest",
@@ -669,7 +650,6 @@ py_test(
     name = "macro_var_test",
     srcs = ["macro_var_test.py"],
     deps = [
-        ":conftest",
         ":macro_var",
         ":structural_macro",
         "//:conftest",
@@ -686,7 +666,6 @@ py_test(
     name = "mirroring_test",
     srcs = ["mirroring_test.py"],
     deps = [
-        ":conftest",
         ":mirroring",
         "//:conftest",
         "//finance/augur:conftest",
@@ -703,7 +682,6 @@ py_test(
     name = "private_equity_risk_test",
     srcs = ["private_equity_risk_test.py"],
     deps = [
-        ":conftest",
         ":private_equity_risk",
         ":provider_config",
         "//:conftest",
@@ -722,7 +700,6 @@ py_test(
     name = "state_space_factor_test",
     srcs = ["state_space_factor_test.py"],
     deps = [
-        ":conftest",
         ":state_space_factor",
         "//:conftest",
         "//finance/augur:conftest",
@@ -737,7 +714,6 @@ py_test(
     name = "state_space_test",
     srcs = ["state_space_test.py"],
     deps = [
-        ":conftest",
         ":state_space",
         ":trained_private_equity",
         "//:conftest",
@@ -757,7 +733,6 @@ py_test(
     name = "structural_macro_product_paths_test",
     srcs = ["structural_macro_product_paths_test.py"],
     deps = [
-        ":conftest",
         ":structural_macro",
         "//:conftest",
         "//finance/augur:conftest",
@@ -776,7 +751,6 @@ py_test(
     name = "structural_macro_test",
     srcs = ["structural_macro_test.py"],
     deps = [
-        ":conftest",
         ":provider_config",
         ":structural_macro",
         "//:conftest",
@@ -797,7 +771,6 @@ py_test(
     name = "test_metrics_report",
     srcs = ["test_metrics_report.py"],
     deps = [
-        ":conftest",
         ":metrics_report",
         "//:conftest",
         "//finance/augur:conftest",
@@ -832,7 +805,6 @@ py_test(
     name = "stationary_bootstrap_test",
     srcs = ["stationary_bootstrap_test.py"],
     deps = [
-        ":conftest",
         ":stationary_bootstrap",
         "//:conftest",
         "//finance:calendar_months",
@@ -854,7 +826,6 @@ py_test(
     name = "state_space_fit_test",
     srcs = ["state_space_fit_test.py"],
     deps = [
-        ":conftest",
         ":state_space_fit",
         "//:conftest",
         "//finance/augur:conftest",

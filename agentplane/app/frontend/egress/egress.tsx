@@ -1,19 +1,19 @@
+import { egress } from "../transport/egress_client";
 import { Badge, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { type JSX, useMemo, useState } from "react";
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { useSearchParams } from "react-router";
 
-import { WatchDecisionsResponseSchema, type Decision } from "../../../egress/api/admin/egress_admin_pb";
+import { type Decision, type DecisionRemoval } from "../../../egress/api/admin/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
 import {
-  useWatchDeltaCollection,
+  useWatchCollection,
   type CollectionConfig,
+  type CollectionFrame,
   type CollectionWatchHandlers,
-  type DeltaCollectionFrame,
 } from "../transport/watch_collection";
-import { followWatch } from "../transport/watch_stream";
+import { followConnect } from "../transport/connect";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
 
@@ -24,9 +24,10 @@ const EVERY_REQUEST_PARAM = "every_request";
 /** Requests listed under an open group before "Show all". */
 const MEMBERS_SHOWN = 50;
 
-const DECISIONS: Pick<CollectionConfig<Decision, never>, "kind" | "key"> = {
+const DECISIONS: CollectionConfig<Decision, DecisionRemoval> = {
   kind: "Egress decision",
   key: (decision) => decision.eventId,
+  removal: { key: (removed) => removed.eventId },
 };
 
 function reasonOf(decision: Decision): string {
@@ -229,37 +230,21 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   decisions: Decision[] | null;
   connection: StreamConnection;
 } {
-  const query = new URLSearchParams({ "filter.identityUid": uid }).toString();
   const follow = useMemo(
-    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Decision>>) =>
-      followWatch(`/upstream/egress/v1/decisions:watch?${query}`, {
-        initialFrameTimeoutMs: 5000,
-        idleTimeoutMs: 45_000,
-        onOpen: handlers.onOpen,
-        onFrame: (value) => {
-          const frame = fromJson(WatchDecisionsResponseSchema, value as JsonValue).frame;
-          switch (frame.case) {
-            case "snapshot":
-              handlers.onFrame({ case: "snapshot", value: frame.value.decisions });
-              break;
-            case "delta":
-              handlers.onFrame({
-                case: "delta",
-                value: { added: frame.value.added, removed: frame.value.removedEventIds },
-              });
-              break;
-            case "heartbeat":
-              handlers.onFrame({ case: "heartbeat" });
-              break;
-            default:
-              throw new Error("Egress returned an empty decision watch frame.");
-          }
-        },
-        onConnection: handlers.onConnection,
-      }),
-    [query]
+    () => (handlers: CollectionWatchHandlers<CollectionFrame<Decision, DecisionRemoval>>) =>
+      followConnect(
+        (options) => egress.watchDecisions({ filter: { scope: { case: "identityUid", value: uid } } }, options),
+        {
+          initialFrameTimeoutMs: 5000,
+          idleTimeoutMs: 45_000,
+          onOpen: handlers.onOpen,
+          onFrame: ({ frame }) => handlers.onFrame(frame),
+          onConnection: handlers.onConnection,
+        }
+      ),
+    [uid]
   );
-  const { items, connection } = useWatchDeltaCollection(DECISIONS, follow, true);
+  const { items, connection } = useWatchCollection(DECISIONS, follow, true);
   const decisions = useMemo(
     () =>
       items === null

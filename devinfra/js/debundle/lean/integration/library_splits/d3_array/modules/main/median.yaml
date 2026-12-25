@@ -1,3 +1,0 @@
-members:
-  - selector: { export: median }
-  - selector: { export: medianIndex }

@@ -5,32 +5,38 @@ import (
 	"strings"
 	"testing"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
-func credential(source egressapi.CredentialSource, targets ...egressapi.Target) *egressapi.EgressCredential {
-	return &egressapi.EgressCredential{
-		ObjectMeta: metav1.ObjectMeta{Name: "github-pat", UID: "uid-github"},
-		Spec:       egressapi.EgressCredentialSpec{Description: "d", Source: source, Targets: targets},
+func credential(from *policypb.EgressCredentialSpec_Source, targets ...*policypb.EgressCredentialSpec_Target) *policypb.EgressCredential {
+	return &policypb.EgressCredential{
+		Identity: &policypb.PolicyResourceIdentity{Name: "github-pat", Uid: "uid-github"},
+		Spec:     &policypb.EgressCredentialSpec{Description: "d", Source: from, Targets: targets},
 	}
 }
 
+func declared(method TargetMethod, header, field, scheme string) *policypb.EgressCredentialSpec_Target {
+	return &policypb.EgressCredentialSpec_Target{Method: string(method), Header: header, Field: field, Scheme: scheme}
+}
+
 var (
-	bearer       = egressapi.Target{Method: egressapi.SchemeToken, Header: "Authorization", Scheme: "Bearer"}
-	secretSource = egressapi.CredentialSource{SecretRef: &egressapi.SecretKeyRef{Name: "pat", Key: "token"}}
+	bearer       = declared(MethodSchemeToken, "Authorization", "", "Bearer")
+	secretSource = &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
+		SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "pat", Key: "token"},
+	}}
 )
 
-func accountSource(namespace, name string) egressapi.CredentialSource {
-	return egressapi.CredentialSource{KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{
-		Namespace: namespace, Name: name,
+func accountSource(namespace, name string) *policypb.EgressCredentialSpec_Source {
+	return &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{
+		KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: namespace, Name: name},
 	}}
 }
 
 func TestCredentialFromAPISources(t *testing.T) {
 	for name, tc := range map[string]struct {
-		source egressapi.CredentialSource
+		source *policypb.EgressCredentialSpec_Source
 		want   Source
 	}{
 		"secret": {secretSource, SecretKey{Name: "pat", Key: "token"}},
@@ -53,24 +59,24 @@ func TestCredentialFromAPISources(t *testing.T) {
 
 func TestCredentialFromAPITargets(t *testing.T) {
 	for name, tc := range map[string]struct {
-		target egressapi.Target
+		target *policypb.EgressCredentialSpec_Target
 		want   Target
 	}{
-		"whole value":       {egressapi.Target{Method: egressapi.WholeValue, Header: "X-Api-Key"}, WholeValue{Header: "X-Api-Key"}},
+		"whole value":       {declared(MethodWholeValue, "X-Api-Key", "", ""), WholeValue{Header: "X-Api-Key"}},
 		"scheme token":      {bearer, SchemeToken{Header: "Authorization", Scheme: "Bearer"}},
-		"basic username":    {egressapi.Target{Method: egressapi.BasicUsername, Header: "Authorization"}, BasicUsername{Header: "Authorization"}},
-		"basic password":    {egressapi.Target{Method: egressapi.BasicPassword, Header: "Authorization"}, BasicPassword{Header: "Authorization"}},
-		"basic whole":       {egressapi.Target{Method: egressapi.BasicWhole, Header: "Authorization"}, BasicWhole{Header: "Authorization"}},
-		"json field":        {egressapi.Target{Method: egressapi.JSONField, Field: "password"}, JSONField{Field: "password"}},
-		"postgres password": {egressapi.Target{Method: egressapi.PostgresPassword}, PostgresPassword{}},
+		"basic username":    {declared(MethodBasicUsername, "Authorization", "", ""), BasicUsername{Header: "Authorization"}},
+		"basic password":    {declared(MethodBasicPassword, "Authorization", "", ""), BasicPassword{Header: "Authorization"}},
+		"basic whole":       {declared(MethodBasicWhole, "Authorization", "", ""), BasicWhole{Header: "Authorization"}},
+		"json field":        {declared(MethodJSONField, "", "password", ""), JSONField{Field: "password"}},
+		"postgres password": {declared(MethodPostgresPassword, "", "", ""), PostgresPassword{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := CredentialFromAPI(credential(secretSource, tc.target))
 			if err != nil || got.Targets[0] != tc.want {
 				t.Fatalf("got %#v, %v", got.Targets, err)
 			}
-			if declared := got.Targets[0].ToAPI(); declared != tc.target {
-				t.Errorf("ToAPI() = %#v, want the target as declared, %#v", declared, tc.target)
+			if declared := got.Targets[0].ToAPI(); !proto.Equal(declared, tc.target) {
+				t.Errorf("ToAPI() = %v, want the target as declared, %v", declared, tc.target)
 			}
 		})
 	}
@@ -80,36 +86,27 @@ func TestCredentialFromAPIRefusesWhatItDoesNotUnderstand(t *testing.T) {
 	noDescription := credential(secretSource, bearer)
 	noDescription.Spec.Description = ""
 	noName := credential(secretSource, bearer)
-	noName.Name = ""
-	for name, credential := range map[string]*egressapi.EgressCredential{
-		"no name":        noName,
-		"no description": noDescription,
-		"no source":      credential(egressapi.CredentialSource{}, bearer),
-		"two sources":    credential(egressapi.CredentialSource{SecretRef: secretSource.SecretRef, KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{Namespace: "accounts", Name: "diagnostics"}}, bearer),
-		"no targets":     credential(secretSource),
-		"scheme token without scheme": credential(secretSource,
-			egressapi.Target{Method: egressapi.SchemeToken, Header: "Authorization"}),
-		"scheme on a basic target": credential(secretSource,
-			egressapi.Target{Method: egressapi.BasicWhole, Header: "Authorization", Scheme: "Bearer"}),
-		"header on a json target": credential(secretSource,
-			egressapi.Target{Method: egressapi.JSONField, Header: "X", Field: "password"}),
-		"field on a header target": credential(secretSource,
-			egressapi.Target{Method: egressapi.WholeValue, Header: "X", Field: "password"}),
-		"json target without a field":     credential(secretSource, egressapi.Target{Method: egressapi.JSONField}),
-		"unknown method":                  credential(secretSource, egressapi.Target{Method: "bearer", Header: "X"}),
-		"no header":                       credential(secretSource, egressapi.Target{Method: egressapi.WholeValue}),
+	noName.Identity.Name = ""
+	for name, credential := range map[string]*policypb.EgressCredential{
+		"no name":                         noName,
+		"no description":                  noDescription,
+		"no source":                       credential(&policypb.EgressCredentialSpec_Source{}, bearer),
+		"no targets":                      credential(secretSource),
+		"scheme token without scheme":     credential(secretSource, declared(MethodSchemeToken, "Authorization", "", "")),
+		"scheme on a basic target":        credential(secretSource, declared(MethodBasicWhole, "Authorization", "", "Bearer")),
+		"header on a json target":         credential(secretSource, declared(MethodJSONField, "X", "password", "")),
+		"field on a header target":        credential(secretSource, declared(MethodWholeValue, "X", "password", "")),
+		"json target without a field":     credential(secretSource, declared(MethodJSONField, "", "", "")),
+		"unknown method":                  credential(secretSource, declared("bearer", "X", "", "")),
+		"no header":                       credential(secretSource, declared(MethodWholeValue, "", "", "")),
 		"account in an invalid namespace": credential(accountSource("Accounts", "diagnostics"), bearer),
 		"account name with a colon":       credential(accountSource("accounts", "a:b"), bearer),
-		"account in a json field": credential(accountSource("accounts", "diagnostics"),
-			egressapi.Target{Method: egressapi.JSONField, Field: "token"}),
-		"account as postgres password": credential(accountSource("accounts", "diagnostics"),
-			egressapi.Target{Method: egressapi.PostgresPassword}),
-		"postgres target with a header": credential(secretSource,
-			egressapi.Target{Method: egressapi.PostgresPassword, Header: "Authorization"}),
-		"account in another header": credential(accountSource("accounts", "diagnostics"),
-			egressapi.Target{Method: egressapi.SchemeToken, Header: "X-Token", Scheme: "Bearer"}),
+		"account in a json field":         credential(accountSource("accounts", "diagnostics"), declared(MethodJSONField, "", "token", "")),
+		"account as postgres password":    credential(accountSource("accounts", "diagnostics"), declared(MethodPostgresPassword, "", "", "")),
+		"postgres target with a header":   credential(secretSource, declared(MethodPostgresPassword, "Authorization", "", "")),
+		"account in another header":       credential(accountSource("accounts", "diagnostics"), declared(MethodSchemeToken, "X-Token", "", "Bearer")),
 		"account in two targets": credential(accountSource("accounts", "diagnostics"), bearer,
-			egressapi.Target{Method: egressapi.BasicPassword, Header: "Authorization"}),
+			declared(MethodBasicPassword, "Authorization", "", "")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := CredentialFromAPI(credential); err == nil {
@@ -129,8 +126,8 @@ func TestKubernetesServiceAccountUsernameIsTheAPIServersServiceAccountForm(t *te
 
 func TestParseRuleRefusesABlanketThatSubstitutesOrReachesIn(t *testing.T) {
 	for _, hosts := range [][]string{{"*"}, {"api.github.com", "*"}} {
-		for _, rule := range []policyapi.Rule{
-			{Hosts: hosts, CredentialRef: &policyapi.CredentialRef{Name: "github-pat"}},
+		for _, rule := range []*resourcepb.Rule{
+			{Hosts: hosts, CredentialRef: &resourcepb.CredentialRef{Name: "github-pat"}},
 			{Hosts: hosts, ClusterInternal: true},
 		} {
 			if _, err := ParseRule(rule); err == nil {
@@ -138,13 +135,13 @@ func TestParseRuleRefusesABlanketThatSubstitutesOrReachesIn(t *testing.T) {
 			}
 		}
 	}
-	if _, err := ParseRule(policyapi.Rule{}); err == nil {
+	if _, err := ParseRule(&resourcepb.Rule{}); err == nil {
 		t.Fatal("a rule needs hosts")
 	}
 }
 
 func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
-	rule, err := ParseRule(policyapi.Rule{Hosts: []string{"a.test"}, Methods: []string{}, Paths: nil})
+	rule, err := ParseRule(&resourcepb.Rule{Hosts: []string{"a.test"}, Methods: []string{}, Paths: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +151,9 @@ func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
 }
 
 func TestParsePostgresRuleRequiresAnExactValidTarget(t *testing.T) {
-	valid := policyapi.Rule{
-		Type: PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-password"},
-		Postgres: &policyapi.PostgresRule{
+	valid := &resourcepb.Rule{
+		Type: PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: "db-password"},
+		Postgres: &resourcepb.PostgresRule{
 			Host: "db.example.com", Port: 5432, Databases: []string{"application", "analytics"}, Username: "reader",
 		},
 	}
@@ -165,15 +162,15 @@ func TestParsePostgresRuleRequiresAnExactValidTarget(t *testing.T) {
 		t.Fatalf("parsed %#v, error %v", parsed, err)
 	}
 
-	invalid := map[string]policyapi.Rule{
+	invalid := map[string]*resourcepb.Rule{
 		"missing postgres settings": {Type: PostgresRuleType, CredentialRef: valid.CredentialRef},
 		"missing credential":        {Type: PostgresRuleType, Postgres: valid.Postgres},
-		"wildcard host":             {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "*.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
-		"uppercase host":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "DB.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
-		"invalid port":              {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 65536, Databases: []string{"application"}, Username: "reader"}},
-		"empty database":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{""}, Username: "reader"}},
-		"duplicate database":        {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application", "application"}, Username: "reader"}},
-		"NUL in username":           {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &policyapi.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader\x00admin"}},
+		"wildcard host":             {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "*.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
+		"uppercase host":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "DB.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
+		"invalid port":              {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 65536, Databases: []string{"application"}, Username: "reader"}},
+		"empty database":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{""}, Username: "reader"}},
+		"duplicate database":        {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application", "application"}, Username: "reader"}},
+		"NUL in username":           {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader\x00admin"}},
 		"generic hosts field":       {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Hosts: []string{"*"}, Postgres: valid.Postgres},
 		"settings on HTTP rule":     {Type: EgressRuleType, Hosts: []string{"db.example.com"}, Postgres: valid.Postgres},
 	}

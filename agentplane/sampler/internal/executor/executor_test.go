@@ -19,6 +19,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
@@ -677,7 +679,7 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 	if message.RemoteOutcome != sessionstore.NestedUnknown || message.AutomaticReplay || message.Method != transport.MethodProcessRead ||
 		message.IntentID != "read-intent" || message.ProcessID != "observed-process" || message.AfterSeq == nil || *message.AfterSeq != cursor ||
 		message.ObservedOutput == nil || message.ObservedOutput.Text != "stdout before failure\n" || message.ObservedOutput.Truncated ||
-		!strings.Contains(message.Message, "read reply lost") || !strings.Contains(message.Message, "mutation was not replayed") {
+		!strings.Contains(message.Message, "read reply lost") || !strings.Contains(message.Message, "command may still be running") {
 		t.Fatalf("observed read rejection=%+v", message)
 	}
 	process, err := store.Process(t.Context(), owner, "observed-process")
@@ -799,7 +801,7 @@ func TestObservedProcessFailureMarksBothOutputTruncationLayers(t *testing.T) {
 	output.Append(bytes.Repeat([]byte("a"), 32*1024))
 	cursor := uint64(12)
 	message, err := executionFailureMessage(executionFailureRecord{
-		message: "typed execution process/read grpc failed; remote effect outcome is unknown; mutation was not replayed: connection closed",
+		message: "Output interrupted. The command may still be running.",
 		method:  transport.MethodProcessRead, phase: "grpc", intentID: "read-intent", processID: "observed-process",
 		afterSequence: &cursor, output: output,
 	})
@@ -968,11 +970,7 @@ func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
 	changed := e.ProcessChanges()
 	late.Store(true)
 	responses <- &executorpb.OpenSessionResponse{ExecutionSessionId: "retained-executor", NativeFrames: []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: []byte(`{"method":"process/output","params":{"processId":"exited-open","seq":2}}`)}}}
-	select {
-	case <-changed:
-	case <-time.After(time.Second):
-		t.Fatal("notification did not wake process reconciliation")
-	}
+	channeltest.ClosedWithin(t, time.Second, changed, "process reconciliation wake")
 	for range 2 {
 		progressed, err := e.ReconcileProcesses(t.Context(), time.Second)
 		if err != nil || !progressed {
@@ -1194,11 +1192,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		result <- err
 	}()
 	<-gatewayUnavailable
-	select {
-	case <-controlRouteUnavailable:
-	case <-time.After(reconnectTimeout):
-		t.Fatal("structured control-route refusal was not retried")
-	}
+	channeltest.ClosedWithin(t, reconnectTimeout, controlRouteUnavailable, "retry after control-route refusal")
 	process, err := store.Process(t.Context(), owner, "running-process")
 	if err != nil {
 		t.Fatal(err)
@@ -1445,10 +1439,10 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	}
 }
 
-func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
+func TestEffectJournalWaitsForConversationLock(t *testing.T) {
 	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
-	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 10 * time.Second})
+	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 30 * time.Second})
 	if _, err := e.transport.EnsureSession(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -1457,19 +1451,36 @@ func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	blocker := postgres.BackendPID(t, t.Context(), tx)
 	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
 		if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", owner.ConversationID); err != nil {
 			return nil, err
 		}
-		go func() {
-			time.Sleep(5200 * time.Millisecond)
-			_ = tx.Rollback()
-		}()
 		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
 	}
-	result, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
-	if err != nil || result.Outcome != transport.Completed {
-		t.Fatalf("read after lock release = %+v, %v; want completed", result, err)
+	type read struct {
+		operation transport.Operation[transport.ReadResult]
+		err       error
+	}
+	done := make(chan read, 1)
+	go func() {
+		operation, err := e.transport.Read(t.Context(), transport.ReadRequest{ProcessID: "test-process", MaxBytes: 1024})
+		done <- read{operation, err}
+	}()
+	// Release the lock only once the outcome's journal write waits on it.
+	eventually.Within(t, 10*time.Second, func() (bool, string) {
+		var blocked bool
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='sampler.finish_nested' AND $1=ANY(pg_blocking_pids(pid)))`, blocker).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		return blocked, "the read's journal write did not wait on the conversation lock"
+	})
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	result := <-done
+	if result.err != nil || result.operation.Outcome != transport.Completed {
+		t.Fatalf("read after lock release = %+v, %v; want completed", result.operation, result.err)
 	}
 	assertNoUnresolvedNestedIntents(t, store, owner)
 }

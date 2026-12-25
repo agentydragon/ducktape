@@ -1,0 +1,11 @@
+source_matches:
+  - match: |
+      function readable(cache, label) {
+        let memo;
+        return (EXPR ? (memo = async (id) => {
+          const base = `load:${label}`;
+          return `${base}:${id}`;
+        }, SEQ_EXPRS) : memo = EXPR), memo;
+      }
+    bindings: [{ local: readable, name: label_resource }]
+imports: []

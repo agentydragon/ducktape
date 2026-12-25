@@ -62,51 +62,43 @@ rollback. The one-time migration was already completed and its script removed; d
 
 ## Workload registrations
 
-A workload's SVID is requested by its owner as a workload registration in PolicyService. The Policy
-Controller stores each in its PostgreSQL database in the shape of a `WorkloadCredential`
-(`agentplane/identity/credentials`), named after the owner and labelled with it; an Identity's Action
-box's record has no owner and lives until the box is disposed of. The owner writes
-`spec` through `EnsureWorkloadRegistration`; only the issuer, hosted in the Policy Controller, writes
-`status` and creates the Certificate. The Sandbox Controller requests one per Sandbox, and the Action
-Service one per command or build box ([sandbox Actions](../action_service/sandbox/README.md)). A
-registration must pin the exact Identity UID as well as its name; a missing or stale UID never resolves
-to the current Identity. A Sandbox's record:
+A workload's SVID is requested by its holder as a workload registration in PolicyService. The Policy
+Controller stores each as a typed row of its PostgreSQL database
+([`registration.Registration`](../identity/credentials/registration/registration.go)). The holder
+writes the request through `EnsureWorkloadRegistration`; only the issuer, hosted in the Policy
+Controller, writes the status and creates the Certificate. The Sandbox Controller requests one per
+Sandbox, and the Action Service one per command or build box
+([sandbox Actions](../action_service/sandbox/README.md)). A registration must pin the exact Identity
+UID as well as its name; a missing or stale UID never resolves to the current Identity. A Sandbox's
+record:
 
-```yaml
-metadata:
-  name: agent-123 # the Sandbox's name
-  namespace: agentplane-staging
-  labels: # the Sandbox's
-    agentplane.allegedly.works/sandbox: agent-123
-    agentplane.allegedly.works/sandbox-uid: <sandbox-uid>
-spec: # the Sandbox Controller's
-  subject: { identity: { name: agent-123, uid: <identity-uid> } }
-  binding: { podUID: <pod-uid> } # or { vmiUID: <vmi-uid> }
-  pod: { name: agent-123, uid: <pod-uid> } # the caller's Pod: the bound Pod, or a VMI's virt-launcher
-status: # the Policy Controller's
-  observedGeneration: 2
-  credentialID: 9f2c...
-  uri: spiffe://agentplane/agentplane-staging/agent-123/9f2c...
-  secretName: svid-agent-123-9f2c...
-  acceptedBinding: { podUID: <pod-uid> } # the first binding seen for credentialID
-  conditions: [{ type: Ready, status: "True" }]
-```
+| Part    | Fields                                                                                                  | Written by             |
+| ------- | ------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Key     | namespace, name (the Sandbox's), UID, revision, generation                                              | the store              |
+| Holder  | Environment: the Sandbox's name and UID                                                                 | the Sandbox Controller |
+| Subject | Identity name and UID                                                                                   | the Sandbox Controller |
+| Binding | Pod name and UID, or VMI UID with its virt-launcher Pod once named                                      | the Sandbox Controller |
+| Status  | observed generation, credential ID, Secret name, accepted Pod or VMI UID, Ready with reason and message | the issuer             |
 
-The issuer reads the Sandbox labels as data and never reads the Sandbox. Its contract is in the
-[Policy Controller SPEC](../policy_controller/SPEC.md#workload-credentials).
+The other holders are an Action box (named by its delegated caller Identity) and a standing workload
+(named by its declaration UID). A holder never changes, and no requester adopts another holder's
+registration. An Action box's record lives until the box is disposed of. The issuer reads the holder
+as data and never reads the Sandbox. Its contract is in the
+[Policy Controller SPEC](../policy/SPEC.md#workload-credentials).
 
 - **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. The credential ID is the
   revocation; namespace and name pick the record with one uncached GET. There is no kind segment.
 - **Credential IDs** live exactly as long as the binding they were accepted for. The first binding
-  after a fresh ID accepts it, since the incarnation was started with it; when `spec.binding` later
-  leaves the accepted binding, cleared or replaced, the issuer mints a fresh ID, and nothing else
+  after a fresh ID accepts it, since the incarnation was started with it; when the binding later
+  leaves the accepted incarnation, cleared or replaced, the issuer mints a fresh ID, and nothing else
   rotates one. A new Pod or a VMI replacement is a new binding. Revoking a record takes effect at
   once; its row stays, marked revoked, so its URI is never issued again.
-- **Subjects** change only together with a new binding, and `spec.pod` only with a new binding
-  (the store refuses other updates), so a running incarnation is never re-pointed.
+- **Subjects** and caller Pods change only together with a new binding; the one exception is naming
+  a VMI's virt-launcher Pod once KubeVirt has created it. The store refuses other updates, so a
+  running incarnation is never re-pointed.
 - **Who writes:** the Sandbox Controller and the Action Service ensure and revoke records with their
   service SVIDs, each only in its `workload_writer_namespaces` scope; only the issuer writes
-  `status`. Each writer has its own upstream gate: who may set `Sandbox.spec.identity`, and the
+  the status. Each writer has its own upstream gate: who may set `Sandbox.spec.identity`, and the
   Identity caller the Action Service authenticates for a box.
 
 ### Standing workloads
@@ -157,11 +149,11 @@ including one inherited through a tunnel:
 2. The leaf's URI SAN must parse as `spiffe://agentplane/<namespace>/<name>/<credential-id>`, and
    the namespace must be one the verifier serves.
 3. PolicyService reads that record, uncached; a missing or revoked record is refused.
-4. `status.credentialID` must equal the URI's last segment and `status.uri` the whole URI. A record
-   with a controller owner or a binding also needs `spec.binding` to equal `status.acceptedBinding`,
-   so clearing or replacing the binding revokes before the ID rotates. A stale certificate is
-   refused after a name is reused, because the new record has a new ID.
-5. `spec.subject.identity` names an Identity and must include its UID. The verifier looks up the live
+4. The record's credential ID must equal the URI's last segment. A record held by an Environment or
+   with a binding also needs its bound incarnation to equal the accepted one, so clearing or
+   replacing the binding revokes before the ID rotates. A stale certificate is refused after a name
+   is reused, because the new record has a new ID.
+5. The subject names an Identity and must include its UID. The verifier looks up the live
    Identity of that name in its PolicyService Identity view (`policy/identitycache`, fed by
    `WatchIdentities`), never in the Kubernetes API. The live UID must match, so deleting an Identity
    revokes every credential and a same-named successor inherits none. The verifier refuses a record
@@ -178,8 +170,9 @@ A PolicyService error on that read, or a stale Identity view, fails closed for e
 Controller gates only starts on a stale view. Headers, metadata and
 request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
-`spec.pod` as provenance when the record binds one. It also carries the record (`auth.Workload`:
-namespace, name and its controller owner, or `NoController` for an ownerless record), so a service
+the caller Pod as provenance when the record binds one. It also carries the record (`auth.Workload`:
+namespace, name and its Sandbox as controller owner, or `NoController` for a record no Environment
+holds), so a service
 can pin state to a proven owner where the operation requires one. `AnySubject` with an
 `SVIDResolver` admits an Identity as an `IdentityAdmission`; handlers read `auth.Admitted`.
 `auth.Caller` and `EffectiveCaller` do not convert that admission into a
@@ -261,9 +254,9 @@ own methods and resources. A registration lookup grants no permission to use a s
 | [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod.                  | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
 | [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                           |
 | [History](../history_service/README.md)                             | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
-| [Notifications](../notification_service/README.md)                  | Identity name and UID.                                                                                                                                              | Subscription ownership and Session authority are checked through the existing Notifications and Dispatcher paths.                                                                                        |
-| [Session Dispatcher](../session_dispatcher/README.md)               | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
-| [EnvironmentService](../environments/SPEC.md)                       | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
+| [Notifications](../github_observer/README.md)                       | Identity name and UID.                                                                                                                                              | Subscription ownership and Session authority are checked through the existing Notifications and Dispatcher paths.                                                                                        |
+| [Session Dispatcher](../controlplane/session_dispatcher/README.md)  | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
+| [EnvironmentService](../controlplane/environments/SPEC.md)          | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
 | [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
 
 No receiver or writer reads registrations from Kubernetes. The issuer still creates Certificates

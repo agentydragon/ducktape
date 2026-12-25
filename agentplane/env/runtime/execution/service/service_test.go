@@ -13,6 +13,7 @@ import (
 	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
@@ -123,11 +124,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 				t.Fatal("service did not publish readiness")
 			}
 			backendDone <- test.backendErr
-			select {
-			case <-stopEntered:
-			case <-time.After(5 * time.Second):
-				t.Fatal("Execution service did not stop and fence its backend")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stopEntered, "Execution backend stop and fence")
 			select {
 			case err := <-stopResult:
 				t.Fatalf("Run returned before backend cleanup fence completed: %v", err)

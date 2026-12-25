@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/github_api"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
 
@@ -57,7 +56,7 @@ type Allowed struct {
 	// dial needs: the address check happens where the connection is made, not here.
 	ClusterInternal bool
 	// Impersonated is the ServiceAccount the proxy acts as on the API server, or nil.
-	Impersonated *policyapi.ServiceAccountRef
+	Impersonated *resources.KubernetesServiceAccount
 }
 
 // Denied is a request no rule admits, and why.
@@ -194,7 +193,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		allowed.Rewrites = append(allowed.Rewrites, presentation.HeaderRewrite{
 			Header: ImpersonateUserHeader, Values: []string{account.Username()},
 		})
-		allowed.Impersonated = &policyapi.ServiceAccountRef{Namespace: account.Namespace, Name: account.Name}
+		allowed.Impersonated = &resources.KubernetesServiceAccount{Namespace: account.Namespace, Name: account.Name}
 	}
 	return allowed
 }

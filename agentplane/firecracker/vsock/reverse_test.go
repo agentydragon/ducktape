@@ -5,12 +5,16 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
@@ -18,6 +22,10 @@ import (
 )
 
 func TestDialListenerRetriesAndReconnectsAfterPeerReset(t *testing.T) {
+	synctest.Test(t, testReconnectAfterPeerReset)
+}
+
+func testReconnectAfterPeerReset(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
@@ -59,13 +67,14 @@ func TestDialListenerRetriesAndReconnectsAfterPeerReset(t *testing.T) {
 		secondAccept <- connection
 	}()
 
+	synctest.Wait()
 	select {
-	case <-time.After(50 * time.Millisecond):
 	case connection := <-secondAccept:
 		_ = connection.Close()
 		t.Fatal("listener dialed again while the first stream was still open")
 	case err := <-secondErr:
 		t.Fatalf("second Accept returned before the first stream closed: %v", err)
+	default:
 	}
 	if got := dialCount.Load(); got != 2 {
 		t.Fatalf("dial attempts while first stream was open = %d, want 2", got)
@@ -104,11 +113,7 @@ func TestDialListenerCloseInterruptsInFlightDial(t *testing.T) {
 		_, err := listener.Accept()
 		accepted <- err
 	}()
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("dial function was not called")
-	}
+	channeltest.ClosedWithin(t, time.Second, entered, "dial function call")
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -123,21 +128,25 @@ func TestDialListenerCloseInterruptsInFlightDial(t *testing.T) {
 }
 
 func TestDialListenerContextStopsRepeatedDialFailures(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Millisecond)
-	defer cancel()
-	var dialCount atomic.Int32
-	listener := DialListener(ctx, func(context.Context) (net.Conn, error) {
-		dialCount.Add(1)
-		return nil, errors.New("guest is restarting")
-	})
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 75*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		var attempts []time.Duration
+		listener := DialListener(ctx, func(context.Context) (net.Conn, error) {
+			attempts = append(attempts, time.Since(start))
+			return nil, errors.New("guest is restarting")
+		})
 
-	_, err := listener.Accept()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Accept error = %v, want context deadline", err)
-	}
-	if got := dialCount.Load(); got < 2 || got > 10 {
-		t.Fatalf("dial attempts before deadline = %d, want retries with bounded backoff", got)
-	}
+		_, err := listener.Accept()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Accept error = %v, want context deadline", err)
+		}
+		want := []time.Duration{0, 10 * time.Millisecond, 30 * time.Millisecond, 70 * time.Millisecond}
+		if !slices.Equal(attempts, want) {
+			t.Fatalf("dial attempts at %v, want %v", attempts, want)
+		}
+	})
 }
 
 func TestAcceptDialerCanceledRequestDoesNotBlockNextConnection(t *testing.T) {

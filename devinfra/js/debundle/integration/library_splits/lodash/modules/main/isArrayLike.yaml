@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function isArrayLike(value) { return value != null && EXPR(value.length) && !EXPR(value); }
+    bindings: [isArrayLike]

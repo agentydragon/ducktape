@@ -11,8 +11,8 @@ from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s import agent_access_profiles, headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
 from cluster.cdk8s.agentplane.actions_staging_policies import (
@@ -71,7 +71,7 @@ _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_set
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"),
+    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"),
     "haku": ("haku",),
     "finance-agent": ("finance-agent",),
 }
@@ -102,7 +102,6 @@ def config(
     runtime: catalog_pb2.Catalog,
     app_origin: str,
     oidc_issuer: str,
-    electric_url: HttpEndpointUrl,
 ) -> config_pb2.Settings:
     cfg = settings(
         namespace=namespace,
@@ -113,7 +112,6 @@ def config(
         connection_service_url=connection_service_url,
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
-        electric_url=electric_url,
         public_coder_policy_sets=[
             GAFFER_CONTRIBUTE_POLICY,
             COMMON_GITHUB_READ_SET,
@@ -125,7 +123,9 @@ def config(
             SANDBOX_SELF_SET,
             *_launch_sets("public-coder", namespace=namespace),
         ],
+        thread_service_enabled=True,
         frontend_config=public_config_pb2.FrontendConfig(
+            authored_threads=True,
             trace_search=public_config_pb2.TraceSearch(
                 grafana_base_url=str(AnyHttpUrl(GRAFANA_BASE_URL)),
                 tempo_datasource_uid=TEMPO_DATASOURCE_UID,
@@ -260,6 +260,16 @@ def config(
     ssd_sandbox.name = "public-coder-ducktape-ssd"
     ssd_sandbox.title = "Public coder / ducktape / SSD"
     ssd_sandbox.template = ssd_sandbox_template
+    threads = cfg.sandbox_preset_list.add()
+    threads.CopyFrom(sandbox)
+    threads.name = "public-coder-threads"
+    threads.title = "Public coder / Threads"
+    threads.thread_preset = "public-coder-threads"
+    messenger = cfg.thread_presets[threads.thread_preset]
+    messenger.CopyFrom(thread)
+    messenger.title = "Public coder / Threads / Central sampler"
+    messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
+    messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
             inbox_preset = sandbox_preset_named(cfg, name)

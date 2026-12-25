@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: make } }
+  - selector: { binding: { name: copy } }
+imports: [{ chunk: main }]

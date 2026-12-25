@@ -1,0 +1,11 @@
+imports:
+  - module: classes/range
+  - module: commonjs
+  - module: internal/debug
+  - module: internal/re
+  - module: internal/parse-options
+  - module: classes/semver
+  - module: functions/cmp
+source_matches:
+  - match: var requireComparator = __commonJS(AST_CONTAINS_STRING("SemVer ANY"));
+    bindings: [requireComparator]

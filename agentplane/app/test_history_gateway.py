@@ -5,24 +5,24 @@ from uuid import UUID, uuid4
 import httpx
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
-from agentplane.env.e2e.testing import launches
-from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.harness_host import harness_host_pb2
-from agentplane.history_service.api.history import history_service_pb2
-from agentplane.proto import command_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import (
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
     admitted,
     create_and_wait,
 )
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.env.e2e.testing import launches
+from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.harness_host import harness_host_pb2
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.proto import command_pb2, session_pb2
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 
 # gazelle:include_dep @pypi//protobuf
@@ -52,9 +52,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     await accepted_session(session_dispatcher, UUID(session.session_id))
     (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
     assert runner_session.session_id == session.session_id
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             attached = await runner.history_snapshot(session.session_id)
             assert launches.PLATFORM_INSTRUCTIONS in attached.spec.instructions
@@ -72,15 +70,11 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     )
     assert receipt.admission.event.command_admitted.command == first
     # The runner receipt can arrive before the independent app archive copy.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             assert receipt.admission in await event_logs.events(thread, limit=1000)
     await model.reply(await model.request(), Text("FIRST"))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             first_turn = await runner.history_entries(str(thread))
             assert any(entry.event.WhichOneof("observation") == "turn_completed" for entry in first_turn)
@@ -107,9 +101,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     assert next_receipt.admission.cursor > receipt.admission.cursor
     assert next_receipt.admission.origin.source_id == receipt.admission.origin.source_id
     await model.reply(await model.request(), Text("SECOND"))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             history_entries = await runner.history_entries(str(thread))
             starts = [entry for entry in history_entries if entry.event.WhichOneof("observation") == "harness_started"]
@@ -129,9 +121,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     assert len(resumed.processes) == 1
     await runner.restart()
     await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(15), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=15, interval=0.1):
         with attempt:
             history_entries = await runner.history_entries(str(thread))
             archived = await event_logs.events(thread, limit=1000)
@@ -171,9 +161,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", "hi"))
     await model.reply(await model.request(), Text("hello"))
     client = sandbox_control.runner(sandbox.destination)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             (summary,) = await client.list_sessions()
             assert summary.session_id == session_id
@@ -186,9 +174,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     # directly is a process-loss failure, which is reported as FAILED.
     await runner.restart()
     await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             (summary,) = await client.list_sessions()
             assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
@@ -203,9 +189,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     )
     assert receipt.admission.event.command_admitted.command.command_id == "wake-on-input"
     await model.reply(await model.request(), Text("resumed"))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             entries = await runner.history_entries(session_id)
             starts = [entry for entry in entries if entry.event.WhichOneof("observation") == "harness_started"]

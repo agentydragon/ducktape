@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge, Card, Center, Loader, Table, Text, Title } from "@mantine/core";
 
 import { useNavigate } from "react-router";
-import type { SnapshotsListResponse } from "$lib/schema";
-import { fetchSnapshots } from "$lib/api/client";
-import { splitColor } from "$lib/colors";
-import { snapshotListQueryKey } from "$lib/queryKeys";
+import type { SnapshotsListResponse } from "../lib/schema";
+import { fetchSnapshots } from "../lib/api/client";
+import { splitColor } from "../lib/colors";
+import { snapshotListQueryKey } from "../lib/queryKeys";
 
 interface Props {
   initialData?: SnapshotsListResponse["snapshots"];

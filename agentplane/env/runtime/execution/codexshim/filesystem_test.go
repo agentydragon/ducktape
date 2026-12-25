@@ -168,12 +168,12 @@ func TestWalkLimitsIncludeSerializedErrors(t *testing.T) {
 	p.Options.MaxDirectories = 1
 	p.Options.MaxEntries = 2
 	p.Options.FollowDirectorySymlinks = true
-	p.maxWalkDepth = 1
+	p.limits.MaxWalkDepth = 1
 	if _, err := walkFiles(root, p); filesystemRPCError(err) != (rpcError{-32600, "filesystem walk limits exceed maximums: depth=1, directories=10000, entries=50000"}) {
 		t.Fatalf("walk validation error = %v", err)
 	}
-	p.maxWalkDepth = 3
-	p.maxWalkResponseBytes = 512
+	p.limits.MaxWalkDepth = 3
+	p.limits.MaxWalkResponseBytes = 512
 	result, err := walkFiles(root, p)
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestWalkLimitsIncludeSerializedErrors(t *testing.T) {
 	if err != nil || !strings.Contains(string(full), `"message":`) {
 		t.Fatalf("walk response without truncation = %s, %v", full, err)
 	}
-	p.maxWalkResponseBytes = len(full) - 1
+	p.limits.MaxWalkResponseBytes = len(full) - 1
 	result, err = walkFiles(root, p)
 	if err != nil {
 		t.Fatal(err)

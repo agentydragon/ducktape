@@ -1,0 +1,9 @@
+members:
+  - name: currentLogger
+    selector: { binding: { name: currentLogger, kind: variable_declarator } }
+  - name: setLogger
+    selector: { binding: { name: setLogger, kind: function_declaration } }
+source_matches:
+  - match: setLogger(new Backend());
+    claim_statement: true
+imports: [{ chunk: main }]

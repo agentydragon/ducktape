@@ -4,6 +4,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.frontend.actions.testing.action_presentation_cases import ActionExample, ActionPresentationCases
+from agentplane.app.frontend.actions.testing.home_assistant import MANAGE_UPDATES
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -196,25 +197,7 @@ class TestActionPresentations(ActionPresentationCases):
             },
             "Slate",
         ),
-        ActionExample(
-            "home_assistant",
-            "ha_manage_updates",
-            {"action": "list", "categories": ["addons"], "include_skipped": False},
-            {
-                "success": True,
-                "updates_available": 1,
-                "skipped_count": 0,
-                "updates": [
-                    {
-                        "entity_id": "update.weather_bridge",
-                        "name": "Weather Bridge",
-                        "installed_version": "1.0.0",
-                        "latest_version": "1.1.0",
-                    }
-                ],
-            },
-            "Weather Bridge",
-        ),
+        MANAGE_UPDATES,
         ActionExample(
             "home_assistant",
             "ha_reload_core",

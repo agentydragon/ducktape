@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var koErrorMap = AST_CONTAINS_STRING("신용카드 번호");
-      function localeKo() { return { localeError: koErrorMap() }; }
-    bindings: [koErrorMap, localeKo]

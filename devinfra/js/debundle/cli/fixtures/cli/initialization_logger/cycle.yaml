@@ -1,0 +1,6 @@
+main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode: { main: { kind: inline_in_entry } }
+module_roots: { without_backend: main }
+import_order: { main: [logger] }
+chunk_imports: { main: [{ module: logger }] }

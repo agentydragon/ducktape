@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "effects.mjs",
+    "units": [0, 1, 2, 3],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["effects.mjs"] }
+  }
+]

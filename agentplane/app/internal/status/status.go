@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
@@ -36,24 +35,6 @@ func GRPCHealthProbe(name string, connection healthpb.HealthClient) Probe {
 		}
 		if response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 			return fmt.Errorf("%s", response.GetStatus().String())
-		}
-		return nil
-	}}
-}
-
-func HTTPHealthProbe(name string, client *http.Client, path string) Probe {
-	return Probe{Name: name, Check: func(ctx context.Context) error {
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return err
-		}
-		response, err := client.Do(request)
-		if err != nil {
-			return err
-		}
-		_ = response.Body.Close()
-		if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-			return fmt.Errorf("HTTP %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 		}
 		return nil
 	}}

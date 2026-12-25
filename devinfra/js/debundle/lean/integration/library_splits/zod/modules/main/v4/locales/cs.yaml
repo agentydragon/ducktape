@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var csErrorMap = AST_CONTAINS_STRING("číslo kreditní karty");
-      function localeCs() { return { localeError: csErrorMap() }; }
-    bindings: [csErrorMap, localeCs]

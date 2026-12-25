@@ -4,7 +4,7 @@
   dequeue") and implemented (#16852, #16858); the per-Sandbox ownership table and Lease RBAC are
   gone (#16865, #16867)
 - **Scope:** Dispatcher delivery ownership in the Sessions binary
-- **Contract:** [Dispatcher specification § Session delivery lease](../session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)
+- **Contract:** [Dispatcher specification § Session delivery lease](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)
 
 ## Decision
 

@@ -1,4 +1,4 @@
-import { routes } from "../../testing/fetch_mock";
+import { registerRoutes } from "../../testing/fetch_mock";
 import "@mantine/core/styles.css";
 
 import type { JsonValue } from "@bufbuild/protobuf";
@@ -8,10 +8,9 @@ import { ActionPresentationsVisual } from "./action_presentations_visual";
 // Action decision buttons use the shell stylesheet at desktop widths.
 import "../../shell/shell.css";
 import {
-  actionIntegrationSummaryRoute,
+  actionIntegrationSummaryRoutes,
   actionPreview,
   actionReceipt,
-  SSH_COMPLETED_ACTION,
   type ActionArguments,
   type ActionKey,
 } from "./visual_fixtures";
@@ -22,7 +21,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
   let pending: ActionRequest | undefined;
   let receipt: ActionRequest | undefined;
   let integrationSummaries: Record<string, JsonValue> | null = null;
-  routes.push(actionIntegrationSummaryRoute(() => integrationSummaries));
+  registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries));
 
   Object.assign(window, {
     agentplaneVisual: {
@@ -36,7 +35,7 @@ export function installActionVisuals(registry: ActionRegistry): void {
         integrationSummaries = summaries;
       },
       showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void {
-        receipt = actionReceipt(SSH_COMPLETED_ACTION, action, args, result);
+        receipt = actionReceipt(action, args, result);
       },
       mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void {
         if (pending === undefined || receipt?.execution === undefined) {

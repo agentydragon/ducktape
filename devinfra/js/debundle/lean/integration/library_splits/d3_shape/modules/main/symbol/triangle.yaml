@@ -1,5 +1,0 @@
-source_matches:
-  - match: "var sqrt3 = Math.sqrt(3);"
-    bindings: [sqrt3]
-  - match: "var symbolTriangle = AST_CONTAINS_BINDING(sqrt3);"
-    bindings: [symbolTriangle]

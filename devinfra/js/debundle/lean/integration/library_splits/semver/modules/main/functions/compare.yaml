@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var requireCompare = __commonJS((exports, module) => {
-        STMT_LIST;
-        var SemVer = requireSemVer(), compare = (left, right, options) =>
-          new SemVer(left, ARGS).compare(new SemVer(right, ARGS));
-        STMT_LIST;
-      });
-    bindings: [requireCompare]

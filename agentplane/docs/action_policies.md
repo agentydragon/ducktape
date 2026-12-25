@@ -21,7 +21,7 @@ provider reconciles.
 | `PolicySet`     | `rules`: typed rules; each Action auto-approval rule holds one policy                              |
 | `PolicyBinding` | `subject` (an Identity `name`, or a ServiceAccount `{namespace, name}`), `policySets`, `expiresAt` |
 
-Both are shared with the other rule types' readers ([Policy Controller](../policy_controller/SPEC.md));
+Both are shared with the other rule types' readers ([Policy Controller](../policy/SPEC.md));
 the Action Service reads `action_auto_approve` rules. Set `policy.executionProfileId` to a profile ID
 to match it exactly, including when the Action selects its sole profile implicitly. A null or omitted
 selector matches only unprofiled requests. Each rule also checks the Action and its configured
@@ -61,7 +61,7 @@ Identity and grant its selected sets with `GrantIdentityPolicyBinding`, then cre
 naming that Identity. An Identity-owned grant is deleted with the Identity. Other bindings that
 reference it can block Identity deletion. Existing Sandbox-owned grants are cleaned up by the
 Policy Controller and remain revocable through the legacy Sandbox operation. See
-[Policy Controller grants](../policy_controller/SPEC.md#grants).
+[Policy Controller grants](../policy/SPEC.md#grants).
 
 An operator can add another binding to an Identity, optionally with `expiresAt`. The Action Service
 reads the resulting policy records; it does not interpret app preset names.

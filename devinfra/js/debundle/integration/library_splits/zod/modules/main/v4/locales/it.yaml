@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/is
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var itErrorMap = AST_CONTAINS_STRING("numero di carta di credito");
+      function localeIt() { return { localeError: itErrorMap() }; }
+    bindings: [itErrorMap, localeIt]

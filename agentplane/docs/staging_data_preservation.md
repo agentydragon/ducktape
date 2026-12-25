@@ -34,7 +34,7 @@ Before changing staging:
    release drops what the previous one reads, keep `Recreate` (or whatever keeps old replicas off the
    new schema) until every environment runs and passes checks on it, not just until it merges or
    builds. Restoring `RollingUpdate` early let an old staging replica hit a dropped column while the
-   new migration ran (#9723 before #9725). A dropped copy cannot be restored by Alembic downgrade;
+   new migration ran (#9723 before #9725). A dropped copy cannot be restored by a migration downgrade;
    rollback needs a pre-drop backup.
 
 If preservation proves infeasible, report exactly what would be lost, the alternatives considered

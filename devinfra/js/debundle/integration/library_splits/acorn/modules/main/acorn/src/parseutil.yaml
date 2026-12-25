@@ -1,0 +1,41 @@
+imports:
+  - module: acorn/src/identifier
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/state
+source_matches:
+  - match: |
+      function keywordOpAt(parser, pos) {
+        for (var end = pos + 1, limit = EXPR; end < limit;) {
+          var code = parser.fullCharCodeAt(end);
+          if (!isIdentifierChar(code, !0)) break;
+          STMT_LIST;
+        }
+        return EXPR;
+      }
+    bindings: [keywordOpAt]
+  - match: |
+      var parseUtilProto = Parser.prototype, literal = EXPR;
+      parseUtilProto.strictDirective = EXPR;
+    bindings: [parseUtilProto, literal]
+  - { match: "parseUtilProto.strictDirective = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.eat = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.isContextual = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.eatContextual = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.catchStackOverflow = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.expectContextual = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.canInsertSemicolon = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.insertSemicolon = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.semicolon = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.afterTrailingComma = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.expect = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.unexpected = EXPR;", claim_statement: true }
+  - match: |
+      var DestructuringErrors = function() {
+        this.shorthandAssign = this.trailingComma = this.parenthesizedAssign = EXPR;
+      };
+    bindings: [DestructuringErrors]
+  - { match: "parseUtilProto.checkPatternErrors = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.checkExpressionErrors = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.checkYieldAwaitInDefaultParams = EXPR;", claim_statement: true }
+  - { match: "parseUtilProto.isSimpleAssignTarget = EXPR;", claim_statement: true }

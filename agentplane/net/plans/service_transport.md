@@ -360,7 +360,7 @@ Before:
 
 ```proto
 agentplane.net.peertls.ClientTLS actions_tls = 1;                   // optional; required only with OAuth (CEL)
-agentplane.net.peertls.ServerTLSListener rpc_tls = 2;               // moving to listener.Listener rpc (S2, #26389)
+agentplane.identity.auth.listener.Listener rpc = 20;               // required
 repeated string operator_services = 3;                              // SPIFFE strings, checked in Go only
 string actions_target = 4;
 string docs_url = 5;                                                // http:// in staging: implicit plaintext
@@ -382,8 +382,8 @@ agentplane.net.transport.UrlPeer docs = 33 [(buf.validate.field).required = true
 agentplane.net.transport.ServicePeer policy_service = 34 [(buf.validate.field).required = true];
 ```
 
-The old rule `operator_services and rpc_tls.client_ca_file require each other` becomes `size(operator_services) > 0
-implies has(rpc.transport.mutual_tls)`. Staging would write `docs: {url: http://docs…:8080, transport: {plaintext:
+Today `rpc.spiffe` is required, so `operator_services` needs no client-CA rule. With `rpc.transport`, the rule becomes
+`size(operator_services) > 0 implies has(rpc.transport.mutual_tls)`. Staging would write `docs: {url: http://docs…:8080, transport: {plaintext:
 {}}}`. That keeps today's behaviour, but now explicitly. Q5 asks whether docs should move to `mutual_tls` on 8443.
 
 #### Sampler
@@ -394,7 +394,7 @@ Before:
 agentplane.net.peertls.ClientTLS history_tls = 2;                   // optional; absent = plaintext
 string history_target = 21;
 Actions actions = 4;                                                // {target, peertls.TLS tls}: pin in Go
-agentplane.net.peertls.ServerTLSListener listen_tls = 7;            // → listener.Listener rpc (S2)
+agentplane.identity.auth.listener.Listener rpc = 87;               // required
 map<string, Connection> connections = 8;
 Gateway gateway = 83;                                               // {target, ClientTLS tls} + 2 pin rules
 
@@ -564,7 +564,7 @@ The owner reserves "workload" for Agentplane Environments. These places use it f
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
 | `cluster/cdk8s/agentplane/workload_tls.py` (`service_certificate`, `mount_service_certificate`, `MountedCertificate`)                                                                                                              | Python module                           | `service_tls.py`                                                                 |
 | `cluster/cdk8s/agentplane/service_workload.py` (`add_service_workload`, `ServiceWorkload`)                                                                                                                                         | Python module (the Deployment skeleton) | `service_deployment.py`, `add_service_deployment`                                |
-| `central_sampler_workload.py`, `runner_gateway_workload.py`, `environments_workload` / `sessions_workload` locals                                                                                                                  | Python                                  | drop the suffix (`central_sampler_deployment.py`, …)                             |
+| `central_sampler_workload.py`, `control_plane_workload.py`, `environments_workload` / `sessions_workload` locals                                                                                                                   | Python                                  | drop the suffix (`central_sampler_deployment.py`, …)                             |
 | Certificates `*-workload` and Secrets `*-workload-tls` (15 service leaves in staging, for example `history-service-workload`)                                                                                                      | cluster objects                         | `*-service` / `*-service-tls`                                                    |
 | Mount paths `/run/agentplane/workload-tls`, `/run/agentplane/workload-trust`                                                                                                                                                       | container paths                         | `/run/agentplane/service-tls`, `/run/agentplane/service-trust`                   |
 | `peertls.WorkloadServerTLSConfig`, `…WithPublicHealth`, `…WithServices`, `workloadServerTLSConfig`                                                                                                                                 | Go                                      | `ServerTLSConfig…` (the Environment-facing variant can say `EnvironmentClients`) |

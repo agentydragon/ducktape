@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function baseAt(object, paths) {
-        for (var index = EXPR, length = paths.length, result = Array(length), missing = object == null; ANYTHING;)
-          result[index] = missing ? void 0 : EXPR(object, paths[index]);
-        return result;
-      }
-    bindings: [baseAt]

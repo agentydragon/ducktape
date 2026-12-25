@@ -1,0 +1,139 @@
+"""Session admission over the workload CLI, using envtest for registration only."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import pytest_bazel
+from google.protobuf.json_format import MessageToDict, MessageToJson
+from python.runfiles import Runfiles
+
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
+from agentplane.egress.testing.sidecar_process import workload_cli_origin
+from agentplane.history_service.testing.fixtures import workload_policy_controllers
+from agentplane.net.peertls.config import GATEWAY_SESSIONS_URI, SESSION_DISPATCHER_URI
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI
+from agentplane.proto import session_pb2
+
+# gazelle:include_dep //agentplane/testing:native_gateway_fixtures
+# gazelle:include_dep //agentplane/history_service/testing:fixtures
+# gazelle:include_dep @pypi//protobuf
+pytest_plugins = ("agentplane.testing.native_gateway_fixtures", "agentplane.history_service.testing.fixtures")
+
+
+policy_controllers = workload_policy_controllers(GATEWAY_SESSIONS_URI)
+
+
+@pytest.fixture
+async def sessions_url(gateway_service: DispatcherProcess, sandbox: SandboxCluster) -> AsyncIterator[str]:
+    service = gateway_service.environment_service
+    async with workload_cli_origin(
+        ca=service.ca,
+        ca_file=service.ca_file,
+        workload_uri=sandbox.environment_runtime_identity_uri,
+        target=gateway_service.target,
+        server_uri=SESSION_DISPATCHER_URI,
+        service_prefix="/agentplane.runner_gateway.dispatcher.SessionDispatcher/",
+    ) as origin:
+        yield origin
+
+
+async def test_workload_session_binding(
+    sessions_url: str, sandbox: SandboxCluster, dispatcher: SessionDispatcherClient, tmp_path: Path
+) -> None:
+    binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/cli/cmd/agentplane_/agentplane"
+
+    async def cli(*args: str, denied: bool = False) -> dict[str, Any]:
+        proc = await asyncio.create_subprocess_exec(
+            binary,
+            "--json",
+            "session-dispatcher",
+            *args,
+            env={"AGENTPLANE_SESSIONS_URL": sessions_url},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        output, _ = await proc.communicate()
+        assert (proc.returncode != 0) == denied, output
+        result = json.loads(output)
+        assert isinstance(result, dict)
+        return result
+
+    identity = sandbox.execution_identity
+    spec = session_pb2.SessionSpec(
+        placement=session_pb2.SessionPlacement(
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
+                harness=session_pb2.HARNESS_CODEX,
+            )
+        ),
+        model="test-model",
+        cwd=str(tmp_path),
+        reasoning_effort="low",
+    )
+    session_id = str(uuid4())
+    create = (
+        "create",
+        session_id,
+        "--sandbox",
+        sandbox.name,
+        "--sandbox-uid",
+        sandbox.uid,
+        "--identity",
+        identity.name,
+        "--identity-uid",
+        identity.uid,
+        "--spec",
+        MessageToJson(spec),
+    )
+    refused = await cli(*create, denied=True)
+    assert refused["error"]["code"] == "PERMISSION_DENIED", refused
+    assert refused["error"]["source"] == "grpc"
+
+    async with sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_policy_set(
+            "bind",
+            {
+                "rules": [
+                    {"type": "session_access", "operations": ["create"], "targetIdentity": {"uid": identity.uid}},
+                    {
+                        "type": "environment",
+                        "operations": ["bind_session"],
+                        "environments": [{"sandbox": {"uid": sandbox.uid}, "boundIdentity": {"self": True}}],
+                    },
+                ]
+            },
+        )
+        await manager.create_policy_binding(
+            "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
+        )
+        await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
+        created = await cli(*create)
+        assert created["sessionId"] == session_id
+        retained = await dispatcher.get_session(session_id)
+        assert retained.identity == identity
+        assert retained.placement == spec.placement
+        assert created["identity"] == MessageToDict(identity)
+        await manager.delete_policy_binding("bind")
+
+    # A fresh creation is denied again, but replay returns the original receipt.
+    other_id = str(uuid4())
+    denied = await cli("create", other_id, *create[2:], denied=True)
+    assert denied["error"]["code"] == "PERMISSION_DENIED", denied
+    recovered = await cli(*create)
+    for field in ("sessionId", "identity", "createdAt"):
+        assert recovered[field] == created[field]
+    listed = await cli("list")
+    assert not any(row["sessionId"] == other_id for row in listed["sessions"])
+    (existing,) = [row for row in listed["sessions"] if row["sessionId"] == session_id]
+    assert existing["identity"] == created["identity"]
+
+
+if __name__ == "__main__":
+    pytest_bazel.main()

@@ -25,6 +25,7 @@ go_library(
         "//agentplane/sampler/internal/settings:__pkg__",
     ],
     deps = [
+        "//agentplane/journal/responsesummary",
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",

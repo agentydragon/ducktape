@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { StreamConnection } from "../../transport/stream_reader";
 import { disconnectMcpLinkage, followMcpLinkages, startMcpLinkage } from "./mcp_linkage_client";
-import { type ServedWatch, stubWatchFetch } from "../../testing/watch";
+import { type ServedRpcWatch, stubRpcWatchFetch } from "../../testing/rpc_watch";
+import { rpcFetch, rpcRoute } from "../../testing/connect_fetch";
 import {
+  OperatorActionService,
   McpLinkageStatus,
   McpRefreshAction,
   McpServerLinkageSchema,
@@ -13,14 +15,14 @@ import {
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import { create, toJson } from "@bufbuild/protobuf";
 
-let fetchMock: ReturnType<typeof stubWatchFetch>;
+let fetchMock: { served: ServedRpcWatch<typeof OperatorActionService.method.watchMcpServers>[] };
 let frames: WatchMcpServersResponse["frame"][];
 let connections: StreamConnection[];
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  fetchMock = stubWatchFetch();
+  fetchMock = stubRpcWatchFetch(OperatorActionService.method.watchMcpServers);
   frames = [];
   connections = [];
 });
@@ -33,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function watch(index = 0): ServedWatch {
+function watch(index = 0): ServedRpcWatch<typeof OperatorActionService.method.watchMcpServers> {
   const served = fetchMock.served[index];
   if (served === undefined) throw new Error(`watch ${index} was not opened`);
   return served;
@@ -43,54 +45,34 @@ async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-it("starts linkage through the generated facade request and returns its authorization URL", async () => {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    Response.json({ authorizationUrl: "https://provider.example/authorize?state=flow" })
+it("starts linkage through Connect and returns its authorization URL", async () => {
+  const method = OperatorActionService.method.startMcpServerLinkage;
+  const authorizationUrl = "https://provider.example/authorize?state=flow";
+  const start = vi.fn(() => ({ authorizationUrl }));
+  const fetcher = rpcFetch([rpcRoute(method, start)]);
+  await expect(startMcpLinkage("example docs", ["openid", "read"], fetcher)).resolves.toBe(authorizationUrl);
+  expect(start).toHaveBeenCalledWith(
+    create(method.input, { serverId: "example docs", scopes: ["openid", "read"] }),
+    expect.any(AbortSignal)
   );
-
-  await expect(startMcpLinkage("example docs", ["openid", "read"], fetcher)).resolves.toBe(
-    "https://provider.example/authorize?state=flow"
-  );
-  const [input, init] = fetcher.mock.calls[0] ?? [];
-  expect(input).toBe("/upstream/actions/v1/operator/mcp-servers/example%20docs/linkage/start");
-  expect(init?.method).toBe("POST");
-  expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
-  expect(JSON.parse(String(init?.body))).toEqual({ scopes: ["openid", "read"] });
 });
 
 it("returns disconnect's generated linkage", async () => {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    Response.json({
-      linkage: {
-        serverId: "example",
-        serverUrl: "https://mcp.example.test",
-        status: "MCP_LINKAGE_STATUS_DEGRADED",
-        scopes: ["openid"],
-        refreshFailure: {
-          action: "MCP_REFRESH_ACTION_RECONNECT",
-          error: "invalid_grant",
-          attempts: 1,
-        },
-      },
-    })
-  );
-
-  await expect(disconnectMcpLinkage("example", fetcher)).resolves.toEqual(
-    create(McpServerLinkageSchema, {
-      serverId: "example",
-      serverUrl: "https://mcp.example.test",
-      status: McpLinkageStatus.DEGRADED,
-      scopes: ["openid"],
-      refreshFailure: { action: McpRefreshAction.RECONNECT, error: "invalid_grant", attempts: 1 },
-    })
-  );
-  const [input, init] = fetcher.mock.calls[0] ?? [];
-  expect(input).toBe("/upstream/actions/v1/operator/mcp-servers/example/linkage/disconnect");
-  expect(init?.method).toBe("POST");
-  expect(init?.body).toBeUndefined();
+  const method = OperatorActionService.method.disconnectMcpServer;
+  const linkage = create(McpServerLinkageSchema, {
+    serverId: "example",
+    serverUrl: "https://mcp.example.test",
+    status: McpLinkageStatus.DEGRADED,
+    scopes: ["openid"],
+    refreshFailure: { action: McpRefreshAction.RECONNECT, error: "invalid_grant", attempts: 1 },
+  });
+  const disconnect = vi.fn(() => ({ linkage }));
+  const fetcher = rpcFetch([rpcRoute(method, disconnect)]);
+  await expect(disconnectMcpLinkage("example", fetcher)).resolves.toEqual(linkage);
+  expect(disconnect).toHaveBeenCalledWith(create(method.input, { serverId: "example" }), expect.any(AbortSignal));
 });
 
-it("replays generated linkage snapshots and upserts", async () => {
+it("passes the generated opening upserts, caught_up and later upserts through", async () => {
   let opens = 0;
   stop = followMcpLinkages({
     onOpen: () => opens++,
@@ -98,34 +80,34 @@ it("replays generated linkage snapshots and upserts", async () => {
     onConnection: (connection) => connections.push(connection),
   });
   await settle();
-  expect(watch().url.pathname).toBe("/upstream/actions/v1/operator/mcp-servers:watch");
 
   watch().send({
-    snapshot: {
-      linkages: [
-        {
-          serverId: "example",
-          serverUrl: "https://mcp.example.test",
-          status: "MCP_LINKAGE_STATUS_LINKED",
-          scopes: ["openid"],
-        },
-      ],
+    frame: {
+      case: "upsert",
+      value: {
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: McpLinkageStatus.LINKED,
+        scopes: ["openid"],
+      },
     },
   });
   watch().send({
-    snapshot: {
-      linkages: [
-        { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
-      ],
+    frame: {
+      case: "upsert",
+      value: { serverId: "second", serverUrl: "https://second.example.test", status: McpLinkageStatus.UNLINKED },
     },
   });
-  watch().send({ snapshotComplete: {} });
+  watch().send({ frame: { case: "caughtUp", value: {} } });
   watch().send({
-    upsert: {
-      serverId: "example",
-      serverUrl: "https://mcp.example.test",
-      status: "MCP_LINKAGE_STATUS_EXPIRED",
-      scopes: ["openid"],
+    frame: {
+      case: "upsert",
+      value: {
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: McpLinkageStatus.EXPIRED,
+        scopes: ["openid"],
+      },
     },
   });
   await settle();
@@ -134,25 +116,17 @@ it("replays generated linkage snapshots and upserts", async () => {
     frames.map((frame) => toJson(WatchMcpServersResponseSchema, create(WatchMcpServersResponseSchema, { frame })))
   ).toEqual([
     {
-      snapshot: {
-        linkages: [
-          {
-            serverId: "example",
-            serverUrl: "https://mcp.example.test",
-            status: "MCP_LINKAGE_STATUS_LINKED",
-            scopes: ["openid"],
-          },
-        ],
+      upsert: {
+        serverId: "example",
+        serverUrl: "https://mcp.example.test",
+        status: "MCP_LINKAGE_STATUS_LINKED",
+        scopes: ["openid"],
       },
     },
     {
-      snapshot: {
-        linkages: [
-          { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
-        ],
-      },
+      upsert: { serverId: "second", serverUrl: "https://second.example.test", status: "MCP_LINKAGE_STATUS_UNLINKED" },
     },
-    { snapshotComplete: {} },
+    { caughtUp: {} },
     {
       upsert: {
         serverId: "example",
@@ -167,15 +141,15 @@ it("replays generated linkage snapshots and upserts", async () => {
 });
 
 it("preserves an unknown linkage enum value for presentation", async () => {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    Response.json({ linkage: { serverId: "example", serverUrl: "https://mcp.example.test", status: 91 } })
-  );
-
+  const fetcher = rpcFetch([
+    rpcRoute(OperatorActionService.method.disconnectMcpServer, () => ({
+      linkage: { serverId: "example", serverUrl: "https://mcp.example.test", status: 91 as McpLinkageStatus },
+    })),
+  ]);
   expect((await disconnectMcpLinkage("example", fetcher)).status).toBe(91);
 });
 
 it("rejects a missing disconnect linkage", async () => {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({}));
-
+  const fetcher = rpcFetch([rpcRoute(OperatorActionService.method.disconnectMcpServer, () => ({}))]);
   await expect(disconnectMcpLinkage("example", fetcher)).rejects.toThrow("omitted disconnected MCP linkage");
 });

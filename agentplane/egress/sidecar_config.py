@@ -19,5 +19,5 @@ POSTGRES_LISTEN_PORT = 15432
 POSTGRES_LISTEN_ADDRESS = f"127.0.0.1:{POSTGRES_LISTEN_PORT}"
 RUNNER_TLS_MOUNT_PATH = "/run/agentplane/environment-runtime-tls"
 # The workload CA alone, projected by the Sandbox Controller beside the runner's credential
-# (`EnvironmentRuntimeWorkloadTrustFile` in agentplane/environments/internal/controller/environment_runtime_credential.go).
+# (`EnvironmentRuntimeWorkloadTrustFile` in agentplane/controlplane/environments/internal/controller/environment_runtime_credential.go).
 RUNNER_WORKLOAD_TRUST_FILE = Path(RUNNER_TLS_MOUNT_PATH) / "workload-ca.crt"

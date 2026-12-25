@@ -1,4 +1,0 @@
-members:
-  - selector: { binding: { name: pathBase, kind: import_specifier } }
-  - selector: { binding: { name: pathname } }
-  - selector: { binding: { name: readBase } }

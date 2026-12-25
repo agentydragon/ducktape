@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function customOmitClone(value) { return EXPR(value) ? void 0 : value; }
-    bindings: [customOmitClone]

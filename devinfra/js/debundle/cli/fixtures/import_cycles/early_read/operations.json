@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "doubled.mjs",
+    "units": [2],
+    "importOrder": ["entry.mjs"],
+    "imports": { "entry.mjs": ["doubled.mjs"] }
+  }
+]

@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'decorateMember(Greeting.prototype, "greet");'
-    bindings: [decorateMember]

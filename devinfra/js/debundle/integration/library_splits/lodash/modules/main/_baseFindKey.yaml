@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function baseFindKey(collection, predicate, each) {
+        STMT_LIST;
+        return each(collection, function(value, key, object) {
+          if (predicate(ARGS)) return result = key, !1;
+        }), result;
+      }
+    bindings: [baseFindKey]

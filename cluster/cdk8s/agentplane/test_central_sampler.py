@@ -89,7 +89,6 @@ def test_history_export_destination_metrics(staging_manifests: list[dict[str, An
         ("llm-ingress", True),
         ("sessions", True),
         # A ServiceMonitor already scrapes the standard Go and process collectors from these `/metrics`.
-        ("environments", False),
         ("mcp-edge", False),
         ("policy-controller", False),
     ],
@@ -152,7 +151,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         for route in STAGING_APP_MODELS.central_sampler_chat
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
     }
-    assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == qwen_chat_ids
+    assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == {
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+        for route in STAGING_APP_MODELS.central_sampler_chat
+    }
     assert all(
         config["models"][model_id]["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
         for model_id in qwen_chat_ids
@@ -169,7 +171,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             "antigravity/ant-messages/gemini-3.5-flash-lite",
         ],
         "chatgpt-sub-gpt6": [
-            "chatgpt-sub/oai-responses/gpt-6.2-astra",
             "chatgpt-sub/oai-responses/gpt-6-luna",
             "chatgpt-sub/oai-responses/gpt-6.2-sol",
             "chatgpt-sub/oai-responses/gpt-6.1-terra",
@@ -252,7 +253,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert baggage[prefix + "attempt_id"]["claim"] == "VERIFIED_CLAIM_ATTEMPT_ID"
     assert baggage[prefix + "attempt_no"]["claim"] == "VERIFIED_CLAIM_ATTEMPT_NO"
 
-    environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
+    environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-api")["spec"]
     assert not _admits(environments, source=central_sampler.NAME, port=8082)
     runtime = find_resource(staging_manifests, "CiliumNetworkPolicy", "runtime-gateway")["spec"]
     assert _admits(runtime, source=central_sampler.NAME, port=8082)
@@ -371,13 +372,13 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES):
             assert (model.chat_sampling.top_p, model.chat_sampling.top_k) == (0.95, 20)
         else:
-            assert not model.HasField("chat_sampling")
-    qwen_chat_ids = {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-        for route in STAGING_APP_MODELS.central_sampler_chat
-        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
-    }
-    assert {model_id for model_id, model in models.items() if model.HasField("chat_sampling")} == qwen_chat_ids
+            assert route.upstream.provider == Provider.BASALT
+            limits = route.model.limits
+            assert isinstance(limits, TokenLimits)
+            assert model.chat_sampling == config_pb2.ChatSampling(max_tokens=limits.max_output_tokens)
+            assert model.chat_compaction.max_tokens == limits.max_output_tokens
+            assert model.chat_compaction.keep_recent_tokens < model.auto_compact_tokens < limits.max_input_tokens
+            assert model.response_header_timeout.seconds == 900
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:
@@ -397,8 +398,9 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
                     config_pb2.RESPONSES_DIALECT_LITE,
                     config_pb2.EXEC_ENCODING_FREEFORM,
                 )
-                # CLIProxyAPI drops `previous_response_id`, so a continued request would lose its context.
-                assert not model.responses.HasField("continuation")
+                # CLIProxyAPI drops `previous_response_id` over HTTP, so a continued request would lose its context.
+                assert model.responses.continuation == config_pb2.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+                assert model.responses.transport == config_pb2.RESPONSES_TRANSPORT_WEBSOCKET
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
                 assert (model.responses.api_dialect, model.exec_tool_encoding) == (

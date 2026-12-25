@@ -1,4 +1,0 @@
-members:
-  - selector: { binding: { name: right } }
-  - selector: { binding: { name: anchor } }
-  - selector: { binding: { name: second } }

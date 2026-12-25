@@ -13,7 +13,6 @@ import (
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -34,7 +33,7 @@ func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision,
 	return threadstore.NoticeRevision{CommandID: id, Version: receipt, OutcomeCursor: outcome}, nil
 }
 
-func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.AcknowledgeCommandNoticeRequest) (*emptypb.Empty, error) {
+func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.AcknowledgeCommandNoticeRequest) (*apppb.AcknowledgeCommandNoticeResponse, error) {
 	n, err := noticeRevision(request.GetNotice())
 	if err != nil {
 		return nil, err
@@ -46,10 +45,10 @@ func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.A
 	if err := h.store.AcknowledgeNotice(ctx, scope, n); err != nil {
 		return nil, noticeStorageError(err)
 	}
-	return &emptypb.Empty{}, nil
+	return &apppb.AcknowledgeCommandNoticeResponse{}, nil
 }
 
-func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, request *apppb.BatchGetCommandNoticeAcknowledgementsRequest) (*apppb.CommandNoticeAcknowledgements, error) {
+func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, request *apppb.BatchGetCommandNoticeAcknowledgementsRequest) (*apppb.BatchGetCommandNoticeAcknowledgementsResponse, error) {
 	if len(request.GetNotices()) == 0 || len(request.GetNotices()) > threadstore.MaxNoticePage {
 		return nil, status.Errorf(codes.InvalidArgument, "Expected 1 to %d notices", threadstore.MaxNoticePage)
 	}
@@ -69,10 +68,10 @@ func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, req
 	if err != nil {
 		return nil, noticeStorageError(err)
 	}
-	return noticeAcknowledgements(rows), nil
+	return &apppb.BatchGetCommandNoticeAcknowledgementsResponse{Acknowledgements: noticeAcknowledgements(rows)}, nil
 }
 
-func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request *apppb.ListCommandNoticeAcknowledgementsRequest) (*apppb.CommandNoticeAcknowledgements, error) {
+func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request *apppb.ListCommandNoticeAcknowledgementsRequest) (*apppb.ListCommandNoticeAcknowledgementsResponse, error) {
 	size := request.GetPageSize()
 	if size > threadstore.MaxNoticePage {
 		return nil, status.Errorf(codes.InvalidArgument, "Page size exceeds %d", threadstore.MaxNoticePage)
@@ -121,13 +120,11 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 		token := prefix + base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(rows[len(rows)-1].ID, 10)))
 		next = &token
 	}
-	result := noticeAcknowledgements(rows)
-	result.NextPageToken = next
-	return result, nil
+	return &apppb.ListCommandNoticeAcknowledgementsResponse{Acknowledgements: noticeAcknowledgements(rows), NextPageToken: next}, nil
 }
 
-func noticeAcknowledgements(rows []threadstore.NoticeAcknowledgement) *apppb.CommandNoticeAcknowledgements {
-	result := &apppb.CommandNoticeAcknowledgements{}
+func noticeAcknowledgements(rows []threadstore.NoticeAcknowledgement) []*apppb.CommandNoticeAcknowledgement {
+	var result []*apppb.CommandNoticeAcknowledgement
 	for _, r := range rows {
 		notice := &apppb.CommandNoticeRevision{CommandId: r.CommandID}
 		if r.OutcomeCursor > 0 {
@@ -135,7 +132,7 @@ func noticeAcknowledgements(rows []threadstore.NoticeAcknowledgement) *apppb.Com
 		} else {
 			notice.ReceiptVersion = &r.Version
 		}
-		result.Acknowledgements = append(result.Acknowledgements, &apppb.CommandNoticeAcknowledgement{
+		result = append(result, &apppb.CommandNoticeAcknowledgement{
 			Notice:         notice,
 			AcknowledgedAt: timestamppb.New(r.AcknowledgedAt),
 		})

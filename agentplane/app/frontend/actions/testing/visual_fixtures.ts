@@ -1,11 +1,12 @@
-import { clone, create, fromJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
+import { clone, create, fromJson, type DescMessage, type JsonObject, type JsonValue } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionIdentitySchema,
   ActionRequestSchema,
   type ActionRequest,
 } from "../../../../action_service/api/contracts/action_service_pb";
-import type { Route } from "../../testing/fetch_mock";
+import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
 
 export type ActionKey = { group: string; name: string; presentationContract?: string };
 export type ActionArguments = NonNullable<ActionRequest["arguments"]>;
@@ -124,13 +125,8 @@ export function actionPreview(action: ActionKey, args: ActionArguments): ActionR
   return preview;
 }
 
-export function actionReceipt(
-  template: ActionRequest,
-  action: ActionKey,
-  args: ActionArguments,
-  result: JsonValue
-): ActionRequest {
-  const receipt = clone(ActionRequestSchema, template);
+export function actionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): ActionRequest {
+  const receipt = clone(ActionRequestSchema, SSH_COMPLETED_ACTION);
   receipt.action = create(ActionIdentitySchema, action);
   receipt.presentationContract = action.presentationContract ?? "";
   receipt.arguments = args;
@@ -141,10 +137,40 @@ export function actionReceipt(
   return receipt;
 }
 
-export function actionIntegrationSummaryRoute(current: () => Record<string, JsonValue> | null): Route {
+export function actionIntegrationSummaryRoutes(current: () => Record<string, JsonValue> | null): RpcRoute[] {
+  const methods = OperatorActionService.method;
+  function preview<O extends DescMessage>(schema: O, key: string) {
+    return () => {
+      const data = current()?.[key];
+      return data === undefined ? undefined : fromJson(schema, data);
+    };
+  }
   return [
-    "GET",
-    /^\/upstream\/actions\/v1\/operator\/action-requests\/[^/]+\/(gmail-thread-summaries|gmail-resource-summaries|github-label-summaries|github-push-files-preview|shell-command-preview|tana-node-summaries|google-calendar-event-preview|grocy-reference-summaries)$/,
-    (match) => current()?.[match[1]!],
+    rpcRoute(
+      methods.getGmailThreadSummaries,
+      preview(methods.getGmailThreadSummaries.output, "gmail-thread-summaries")
+    ),
+    rpcRoute(
+      methods.getGmailResourceSummaries,
+      preview(methods.getGmailResourceSummaries.output, "gmail-resource-summaries")
+    ),
+    rpcRoute(
+      methods.getGitHubLabelSummaries,
+      preview(methods.getGitHubLabelSummaries.output, "github-label-summaries")
+    ),
+    rpcRoute(
+      methods.getGitHubPushFilesPreview,
+      preview(methods.getGitHubPushFilesPreview.output, "github-push-files-preview")
+    ),
+    rpcRoute(methods.getShellCommandPreview, preview(methods.getShellCommandPreview.output, "shell-command-preview")),
+    rpcRoute(methods.getTanaNodeSummaries, preview(methods.getTanaNodeSummaries.output, "tana-node-summaries")),
+    rpcRoute(
+      methods.getGoogleCalendarEventPreview,
+      preview(methods.getGoogleCalendarEventPreview.output, "google-calendar-event-preview")
+    ),
+    rpcRoute(
+      methods.getGrocyReferenceSummaries,
+      preview(methods.getGrocyReferenceSummaries.output, "grocy-reference-summaries")
+    ),
   ];
 }

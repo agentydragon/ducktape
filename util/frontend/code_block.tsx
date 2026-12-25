@@ -1,18 +1,3 @@
-import CodeMirror from "@uiw/react-codemirror";
-import { json } from "@codemirror/lang-json";
-import { yaml } from "@codemirror/lang-yaml";
-import { ensureSyntaxTree, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { diff } from "@codemirror/legacy-modes/mode/diff";
-import { go } from "@codemirror/legacy-modes/mode/go";
-import { javascript, typescript } from "@codemirror/legacy-modes/mode/javascript";
-import { protobuf } from "@codemirror/legacy-modes/mode/protobuf";
-import { python } from "@codemirror/legacy-modes/mode/python";
-import { rust } from "@codemirror/legacy-modes/mode/rust";
-import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { nix } from "@replit/codemirror-lang-nix";
-import { EditorState, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, highlightSpecialChars, WidgetType } from "@codemirror/view";
-import { highlightCode, type Tag, tagHighlighter, tags } from "@lezer/highlight";
 import {
   Fragment,
   type JSX,
@@ -25,232 +10,83 @@ import {
   useState,
 } from "react";
 
-import "./code_block.css";
+import { importChunk } from "./chunk_load";
+import type * as Editor from "./code_block_editor";
+import type * as Languages from "./code_block_languages";
+import type { Language } from "./code_block_languages";
+import { specialCharMarker, VISIBLE_SPECIAL_CHARS } from "./special_chars";
 
-export type Language =
-  "bash" | "diff" | "go" | "javascript" | "json" | "nix" | "protobuf" | "python" | "rust" | "typescript" | "yaml";
+import "./code_block.css";
 
 export type CodeBlockSurface = "framed" | "plain";
 export type CodeBlockFont = "monospace" | "prose";
 
-// Reuse CodeMirror language support instead of translating another highlighter's HTML into
-// decorations. JSON/YAML/Nix use language packages; the remaining curated grammars are the
-// CodeMirror legacy stream modes, as in Haku's shared read-only code viewer.
-const LEGACY_LANGUAGES = {
-  bash: StreamLanguage.define(shell),
-  diff: StreamLanguage.define(diff),
-  go: StreamLanguage.define(go),
-  javascript: StreamLanguage.define(javascript),
-  protobuf: StreamLanguage.define(protobuf),
-  python: StreamLanguage.define(python),
-  rust: StreamLanguage.define(rust),
-  typescript: StreamLanguage.define(typescript),
-};
-
-const LANGUAGE_EXTENSIONS: Record<Language, () => Extension> = {
-  bash: () => LEGACY_LANGUAGES.bash,
-  diff: () => LEGACY_LANGUAGES.diff,
-  go: () => LEGACY_LANGUAGES.go,
-  javascript: () => LEGACY_LANGUAGES.javascript,
-  json: () => json(),
-  nix: () => nix(),
-  protobuf: () => LEGACY_LANGUAGES.protobuf,
-  python: () => LEGACY_LANGUAGES.python,
-  rust: () => LEGACY_LANGUAGES.rust,
-  typescript: () => LEGACY_LANGUAGES.typescript,
-  yaml: () => yaml(),
-};
-
-const REGISTERED_LANGUAGES: ReadonlySet<string> = new Set(Object.keys(LANGUAGE_EXTENSIONS));
-
-// Which colour each kind of token takes, `--ui-code-<token>` in code_block.css. One table
-// serves the editor view (as CSS-variable colours) and the inline rendering (as classes).
-const CODE_TOKENS: ReadonlyArray<{ tag: Tag | readonly Tag[]; token: string }> = [
-  { tag: tags.propertyName, token: "key" },
-  { tag: tags.string, token: "string" },
-  { tag: tags.inserted, token: "string" },
-  { tag: tags.deleted, token: "keyword" },
-  { tag: tags.number, token: "number" },
-  { tag: [tags.bool, tags.atom, tags.literal], token: "literal" },
-  { tag: [tags.keyword, tags.controlKeyword], token: "keyword" },
-  { tag: tags.comment, token: "comment" },
-  { tag: tags.meta, token: "meta" },
-  { tag: tags.variableName, token: "variable" },
-  { tag: [tags.function(tags.variableName), tags.className], token: "title" },
-];
-
-const CODE_HIGHLIGHT = HighlightStyle.define(
-  CODE_TOKENS.map(({ tag, token }) => ({
-    tag,
-    color: `var(--ui-code-${token})`,
-    ...(token === "comment" && { fontStyle: "italic" }),
-  }))
-);
-
-const INLINE_HIGHLIGHT = tagHighlighter(CODE_TOKENS.map(({ tag, token }) => ({ tag, class: `ui-tok-${token}` })));
+// The grammars `Language` names, here so that checking a name doesn't load them.
+const REGISTERED_LANGUAGES = {
+  bash: true,
+  diff: true,
+  go: true,
+  javascript: true,
+  json: true,
+  nix: true,
+  protobuf: true,
+  python: true,
+  rust: true,
+  typescript: true,
+  yaml: true,
+} satisfies Record<Language, true>;
 
 /** Whether `language` names one of the grammars this widget can highlight. */
 export function isRegisteredLanguage(language: string): language is Language {
-  return REGISTERED_LANGUAGES.has(language);
+  return Object.hasOwn(REGISTERED_LANGUAGES, language);
 }
 
-// Render Unicode bidi controls, default-ignorable code points (including zero-width characters),
-// and C0/C1 controls as widgets. Newlines and tabs remain normal layout characters. The document
-// itself is never rewritten, so copying from the read-only editor retains the original value.
-// The controls are `\p{Cc}` less tab, LF and CR: a class of escapes such as `\u0000-\u001F` is what
-// `no-control-regex` rejects.
-export const VISIBLE_SPECIAL_CHARS: RegExp =
-  /(?![\t\n\r])\p{Cc}|[\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\u2028\u2029\uFFF9-\uFFFC]/gu;
-const BIDI_CONTROLS = /\p{Bidi_Control}/u;
-const CONTROL_NAMES: ReadonlyMap<number, string> = new Map([
-  [0x0000, "NUL"],
-  [0x0001, "SOH"],
-  [0x0002, "STX"],
-  [0x0003, "ETX"],
-  [0x0004, "EOT"],
-  [0x0005, "ENQ"],
-  [0x0006, "ACK"],
-  [0x0007, "BEL"],
-  [0x0008, "BS"],
-  [0x000b, "VT"],
-  [0x000c, "FF"],
-  [0x000e, "SO"],
-  [0x000f, "SI"],
-  [0x0010, "DLE"],
-  [0x0011, "DC1"],
-  [0x0012, "DC2"],
-  [0x0013, "DC3"],
-  [0x0014, "DC4"],
-  [0x0015, "NAK"],
-  [0x0016, "SYN"],
-  [0x0017, "ETB"],
-  [0x0018, "CAN"],
-  [0x0019, "EM"],
-  [0x001a, "SUB"],
-  [0x001b, "ESC"],
-  [0x001c, "FS"],
-  [0x001d, "GS"],
-  [0x001e, "RS"],
-  [0x001f, "US"],
-  [0x007f, "DEL"],
-  [0x00ad, "SHY"],
-  [0x061c, "ALM"],
-  [0x200b, "ZWSP"],
-  [0x200c, "ZWNJ"],
-  [0x200d, "ZWJ"],
-  [0x200e, "LRM"],
-  [0x200f, "RLM"],
-  [0x202a, "LRE"],
-  [0x202b, "RLE"],
-  [0x202c, "PDF"],
-  [0x202d, "LRO"],
-  [0x202e, "RLO"],
-  [0x2060, "WJ"],
-  [0x2066, "LRI"],
-  [0x2067, "RLI"],
-  [0x2068, "FSI"],
-  [0x2069, "PDI"],
-  [0xfeff, "BOM"],
-]);
+/** A module of CodeMirror code, fetched when a view first needs it and kept for every later one. */
+export class CodeChunk<T> {
+  #loaded: T | undefined;
+  #loading: Promise<T | undefined> | undefined;
 
-function codePointLabel(code: number): string {
-  return CONTROL_NAMES.get(code) ?? `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
-}
+  constructor(private readonly importModule: () => Promise<T>) {}
 
-interface SpecialCharMarker {
-  className: string;
-  ariaLabel: string;
-  title: string;
-  text: string;
-}
-
-function specialCharMarker(code: number, description: string | null): SpecialCharMarker {
-  const codePoint = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
-  const isBidi = BIDI_CONTROLS.test(String.fromCodePoint(code));
-  const isControl = code <= 0x001f || (code >= 0x007f && code <= 0x009f);
-  const kind = isBidi
-    ? "bidirectional control"
-    : isControl
-      ? "control character"
-      : code === 0x2028
-        ? "line separator"
-        : code === 0x2029
-          ? "paragraph separator"
-          : "default-ignorable character";
-  const label = codePointLabel(code);
-  return {
-    className: `cm-ui-special-char ${isBidi ? "cm-ui-special-char-bidi" : isControl ? "cm-ui-special-char-control" : "cm-ui-special-char-ignorable"}`,
-    ariaLabel: `${kind}: ${description ?? label}, ${codePoint}`,
-    title: `${kind}: ${label} (${codePoint})`,
-    text: `⟦${label}⟧`,
-  };
-}
-
-export function renderSpecialChar(code: number, description: string | null, _placeholder: string): HTMLElement {
-  const { className, ariaLabel, title, text } = specialCharMarker(code, description);
-  const marker = document.createElement("span");
-  marker.className = className;
-  marker.setAttribute("aria-label", ariaLabel);
-  marker.title = title;
-  marker.textContent = text;
-  return marker;
-}
-
-class StreamingCursor extends WidgetType {
-  eq(other: WidgetType): boolean {
-    return other === this;
+  get loaded(): T | undefined {
+    return this.#loaded;
   }
-  toDOM(): HTMLElement {
-    const cursor = document.createElement("span");
-    cursor.className = "ui-streaming-cursor";
-    cursor.setAttribute("role", "img");
-    cursor.setAttribute("aria-label", "Streaming");
-    cursor.setAttribute("data-character", "|");
-    return cursor;
+
+  /** The module, or `undefined` if the fetch failed. A later call fetches again: a slow connection
+   * can drop one fetch. */
+  load(): Promise<T | undefined> {
+    this.#loading ??= importChunk(this.importModule).then(
+      (module) => (this.#loaded = module),
+      (error: unknown) => {
+        console.warn("Code views stay plain: a CodeMirror chunk did not load", error);
+        this.#loading = undefined;
+        return undefined;
+      }
+    );
+    return this.#loading;
   }
 }
 
-const STREAMING_CURSOR_WIDGET = new StreamingCursor();
+// CodeMirror is most of what the code views weigh, so the first load leaves it out. Until it
+// arrives, CodeBlock shows its text plain and InlineCode shows it uncoloured.
+export const CODE_BLOCK_EDITOR: CodeChunk<typeof Editor> = new CodeChunk(() => import("./code_block_editor"));
+export const CODE_BLOCK_LANGUAGES: CodeChunk<typeof Languages> = new CodeChunk(() => import("./code_block_languages"));
 
-function streamingCursorDecoration(offset: number): Extension {
-  return EditorView.decorations.compute(["doc"], (state) =>
-    Decoration.set([
-      Decoration.widget({ widget: STREAMING_CURSOR_WIDGET, side: 1 }).range(Math.min(offset, state.doc.length)),
-    ])
-  );
+/** `chunk`'s module once it has loaded; asks for it while `wanted`. */
+function useCodeChunk<T>(chunk: CodeChunk<T>, wanted: boolean): T | undefined {
+  const [loaded, setLoaded] = useState(() => chunk.loaded);
+  useEffect(() => {
+    if (!wanted || loaded !== undefined) return;
+    let current = true;
+    void chunk.load().then((module) => {
+      if (current && module !== undefined) setLoaded(() => module);
+    });
+    return () => {
+      current = false;
+    };
+  }, [chunk, wanted, loaded]);
+  return loaded;
 }
-
-const CODE_BLOCK_THEME = EditorView.theme({
-  "&": {
-    backgroundColor: "var(--ui-code-surface-background)",
-    border: "var(--ui-code-surface-border)",
-    borderRadius: "var(--ui-code-surface-radius)",
-    color: "var(--mantine-color-text)",
-    fontSize: "var(--mantine-font-size-sm)",
-  },
-  ".cm-content": {
-    fontFamily: "var(--ui-code-font-family, var(--mantine-font-family-monospace))",
-    padding: "var(--ui-code-surface-padding)",
-  },
-  ".cm-scroller": { fontFamily: "inherit" },
-  "&.cm-focused": { outline: "none" },
-});
-
-const MUTED_CODE_THEME = EditorView.theme({
-  "&": {
-    backgroundColor: "transparent",
-    border: "none",
-    borderRadius: "0",
-    color: "var(--mantine-color-dimmed)",
-    fontSize: "var(--mantine-font-size-xs)",
-  },
-  ".cm-content": {
-    fontFamily: "var(--mantine-font-family-monospace)",
-    padding: 0,
-  },
-  ".cm-scroller": { fontFamily: "inherit" },
-  "&.cm-focused": { outline: "none" },
-});
 
 const MOUNT_MARGIN_PX = 600;
 const UNMOUNT_MARGIN_PX = 1600;
@@ -306,59 +142,35 @@ function useNearViewport(releaseWhenFar: boolean): {
   return { ref, near, measuredHeight };
 }
 
-function MountedCodeBlock({
+/** The text a CodeBlock shows until its editor loads, laid out as the editor lays it out. */
+function PlainCodeBlock({
   text,
-  language,
   streamingCursorOffset,
-  presentation,
-  surface,
-  font,
+  className,
 }: {
   text: string;
-  language?: Language;
   streamingCursorOffset?: number;
-  presentation: "block" | "muted";
-  surface: CodeBlockSurface;
-  font: CodeBlockFont;
+  className: string;
 }): JSX.Element {
-  const extensions = useMemo(() => {
-    const result: Extension[] = [
-      EditorView.lineWrapping,
-      highlightSpecialChars({ specialChars: VISIBLE_SPECIAL_CHARS, render: renderSpecialChar }),
-      syntaxHighlighting(CODE_HIGHLIGHT),
-    ];
-    if (presentation === "muted") {
-      result.push(MUTED_CODE_THEME);
-    } else {
-      result.push(CODE_BLOCK_THEME);
-    }
-    if (language) result.unshift(LANGUAGE_EXTENSIONS[language]());
-    if (streamingCursorOffset !== undefined) result.push(streamingCursorDecoration(streamingCursorOffset));
-    return result;
-  }, [language, streamingCursorOffset, presentation]);
-
+  const cursorAt = streamingCursorOffset === undefined ? text.length : Math.min(streamingCursorOffset, text.length);
   return (
-    <CodeMirror
-      className={`ui-code-block ui-code-block-${presentation}${presentation === "block" ? ` ui-code-surface-${surface}${font === "prose" ? " ui-code-font-prose" : ""}` : ""}`}
-      value={text}
-      theme="none"
-      readOnly
-      editable={false}
-      extensions={extensions}
-      basicSetup={false}
-    />
+    <pre className={className}>
+      {withMarkers(text.slice(0, cursorAt))}
+      {streamingCursorOffset !== undefined && <StreamingCursor />}
+      {withMarkers(text.slice(cursorAt))}
+    </pre>
   );
 }
 
+function StreamingCursor(): JSX.Element {
+  return <span className="ui-streaming-cursor" role="img" aria-label="Streaming" data-character="|" />;
+}
+
 /** Re-measure the CodeBlock editors inside `container` after something changed which part of them
- * is visible without scrolling or resizing them, such as an ancestor that stops clipping them.
- * CodeMirror draws only the lines near its visible part and re-measures that on scroll and resize,
- * and then only once it has seen the editor intersect the viewport, so lines past a stale visible
- * part would stay undrawn. */
+ * is visible without scrolling or resizing them, such as an ancestor that stops clipping them. */
 export function remeasureCodeBlocks(container: Element): void {
-  for (const editor of container.querySelectorAll<HTMLElement>(".cm-editor")) {
-    EditorView.findFromDOM(editor)?.requestMeasure();
-  }
+  // Editors exist only once their chunk has loaded.
+  CODE_BLOCK_EDITOR.loaded?.remeasureCodeBlockEditors(container);
 }
 
 /** Read-only code and text viewer for application payloads. Syntax tokens, hidden Unicode markers,
@@ -385,6 +197,7 @@ export function CodeBlock({
   releaseWhenFar?: boolean;
 }): JSX.Element {
   const { ref, near, measuredHeight } = useNearViewport(releaseWhenFar);
+  const editor = useCodeChunk(CODE_BLOCK_EDITOR, true);
   const surfaceClass = presentation === "block" ? ` ui-code-surface-${surface}` : "";
   const fontClass = presentation === "block" && font === "prose" ? " ui-code-font-prose" : "";
   if (!near) {
@@ -397,57 +210,27 @@ export function CodeBlock({
       />
     );
   }
-  if (!releaseWhenFar) {
-    return (
-      <MountedCodeBlock
-        text={text}
-        language={language}
-        streamingCursorOffset={streamingCursorOffset}
-        presentation={presentation}
-        surface={surface}
-        font={font}
-      />
-    );
-  }
+  const block = editor ? (
+    <editor.CodeBlockEditor
+      text={text}
+      language={language}
+      streamingCursorOffset={streamingCursorOffset}
+      muted={presentation === "muted"}
+      className={`ui-code-block ui-code-block-${presentation}${surfaceClass}${fontClass}`}
+    />
+  ) : (
+    <PlainCodeBlock
+      text={text}
+      streamingCursorOffset={streamingCursorOffset}
+      className={`ui-code-text ui-code-text-${presentation}${surfaceClass}${fontClass}`}
+    />
+  );
+  if (!releaseWhenFar) return block;
   return (
     <div ref={ref} className={`ui-code-block-container${fontClass}`}>
-      <MountedCodeBlock
-        text={text}
-        language={language}
-        streamingCursorOffset={streamingCursorOffset}
-        presentation={presentation}
-        surface={surface}
-        font={font}
-      />
+      {block}
     </div>
   );
-}
-
-/** `text` as the runs its registered CodeMirror grammar colours, in the classes `INLINE_HIGHLIGHT` gives them. */
-function highlightInlineCode(
-  text: string,
-  language: Language | undefined,
-  preserveLineBreaks: boolean
-): Array<{ text: string; classes: string }> {
-  const runs: Array<{ text: string; classes: string }> = [];
-  if (!language) return [{ text, classes: "" }];
-
-  try {
-    const state = EditorState.create({ doc: text, extensions: LANGUAGE_EXTENSIONS[language]() });
-    const tree = ensureSyntaxTree(state, text.length, 50);
-    if (!tree) return [{ text, classes: "" }];
-    highlightCode(
-      text,
-      tree,
-      INLINE_HIGHLIGHT,
-      (code, classes) => runs.push({ text: code, classes }),
-      () => runs.push({ text: preserveLineBreaks ? "\n" : " ", classes: "" })
-    );
-  } catch {
-    // A short preview should stay readable if a grammar cannot parse this particular input.
-    return [{ text, classes: "" }];
-  }
-  return runs;
 }
 
 /** `text` with each hidden character as the viewer's marker for it. */
@@ -480,7 +263,14 @@ export function InlineCode({
   streamingCursor?: boolean;
   lineBreaks?: "space" | "preserve" | "mark";
 }): JSX.Element {
-  const runs = useMemo(() => highlightInlineCode(text, language, lineBreaks !== "space"), [text, language, lineBreaks]);
+  const languages = useCodeChunk(CODE_BLOCK_LANGUAGES, language !== undefined);
+  const runs = useMemo(
+    () =>
+      language && languages
+        ? languages.highlightInlineCode(text, language, lineBreaks !== "space")
+        : [{ text, classes: "" }],
+    [text, language, languages, lineBreaks]
+  );
   return (
     <code className="ui-code-inline">
       {runs.map((run, index) => (
@@ -500,15 +290,7 @@ export function InlineCode({
             : withMarkers(run.text)}
         </span>
       ))}
-      {streamingCursor && (
-        <span
-          key="ui-streaming-cursor"
-          className="ui-streaming-cursor"
-          role="img"
-          aria-label="Streaming"
-          data-character="|"
-        />
-      )}
+      {streamingCursor && <StreamingCursor key="ui-streaming-cursor" />}
     </code>
   );
 }

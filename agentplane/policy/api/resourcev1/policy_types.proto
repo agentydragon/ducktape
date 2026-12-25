@@ -1,0 +1,198 @@
+syntax = "proto3";
+package agentplane.policy.resource.v1;
+option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1;resourcev1";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// Input discriminator for PolicyService. During rollout, readers still receive
+// the legacy type and writers targeting older servers must send it too.
+enum RuleKind {
+  RULE_KIND_UNSPECIFIED = 0;
+  RULE_KIND_EGRESS = 1;
+  RULE_KIND_ACTION_AUTO_APPROVE = 2;
+  RULE_KIND_SESSION_INBOX_ACCESS = 3;
+  RULE_KIND_SESSION_ACCESS = 4;
+  RULE_KIND_ENVIRONMENT = 5;
+  RULE_KIND_GIT_SMART_HTTP = 6;
+  RULE_KIND_GITHUB_API = 7;
+  RULE_KIND_POSTGRES = 8;
+}
+
+// Kubernetes condition status, including the generation this reader observed.
+message Condition {
+  string type = 1;
+  string status = 2;
+  int64 observed_generation = 3;
+  google.protobuf.Timestamp last_transition_time = 4;
+  string reason = 5;
+  string message = 6;
+}
+
+// IdentitySpec remains a PolicyService resource payload, not a Kubernetes API type.
+message IdentitySpec {
+  string description = 1 [json_name = "description"];
+}
+
+message RoleRef {
+  string kind = 1 [json_name = "kind"];
+  string name = 2 [json_name = "name"];
+}
+
+message Rule {
+  string type = 1 [json_name = "type"];
+  RoleRef role = 2 [json_name = "role"];
+  repeated string namespaces = 3 [json_name = "namespaces"];
+  string cluster_role = 4 [json_name = "clusterRole"];
+  repeated string hosts = 5 [json_name = "hosts"];
+  repeated string methods = 6 [json_name = "methods"];
+  repeated string paths = 7 [json_name = "paths"];
+  CredentialRef credential_ref = 8 [json_name = "credentialRef"];
+  bool cluster_internal = 9 [json_name = "clusterInternal"];
+  ActionPolicy policy = 10 [json_name = "policy"];
+  repeated string operations = 11 [json_name = "operations"];
+  SandboxTargets targets = 12 [json_name = "targets"];
+  repeated EnvironmentSelector environments = 13 [json_name = "environments"];
+  GitSmartHTTPRule git_smart_http = 14 [json_name = "gitSmartHttp"];
+  GitHubAPIRule github_api = 15 [json_name = "githubApi"];
+  PostgresRule postgres = 16 [json_name = "postgres"];
+  SessionIdentity target_identity = 17 [json_name = "targetIdentity"];
+  RuleKind kind = 18;
+}
+
+message SandboxTargets {
+  repeated SandboxTarget sandboxes = 1 [json_name = "sandboxes"];
+  bool all_sandboxes = 2 [json_name = "allSandboxes"];
+  repeated string inbox_tags = 3 [json_name = "inboxTags"];
+}
+
+message SandboxTarget {
+  string name = 1 [json_name = "name"];
+  string uid = 2 [json_name = "uid"];
+}
+
+message EnvironmentSelector {
+  SandboxTarget sandbox = 1 [json_name = "sandbox"];
+  BoundIdentitySelector bound_identity = 2 [json_name = "boundIdentity"];
+}
+
+message BoundIdentitySelector {
+  string name = 1 [json_name = "name"];
+  bool self = 2 [json_name = "self"];
+  string uid = 3 [json_name = "uid"];
+}
+
+message CredentialRef {
+  string name = 1 [json_name = "name"];
+  string uid = 2 [json_name = "uid"];
+}
+
+message ActionPolicy {
+  string type = 1 [json_name = "type"];
+  map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
+  google.protobuf.Struct schema = 3 [json_name = "schema"];
+  string owner = 4 [json_name = "owner"];
+  string repository = 5 [json_name = "repository"];
+  map<string, google.protobuf.ListValue> entities = 6 [json_name = "entities"];
+  optional string execution_profile_id = 7 [json_name = "executionProfileId"];
+}
+
+message PolicySetSpec {
+  repeated Rule rules = 1 [json_name = "rules"];
+}
+
+message MissingRole {
+  string namespace = 1 [json_name = "namespace"];
+  string kind = 2 [json_name = "kind"];
+  string name = 3 [json_name = "name"];
+}
+
+message Status {
+  repeated Condition conditions = 1 [json_name = "conditions"];
+  repeated MissingRole missing_roles = 2 [json_name = "missingRoles"];
+}
+
+message IdentityRef {
+  string name = 1 [json_name = "name"];
+  string uid = 2 [json_name = "uid"];
+}
+
+message Subject {
+  string namespace = 1 [json_name = "namespace"];
+  string name = 2 [json_name = "name"];
+  IdentityRef identity = 3 [json_name = "identity"];
+}
+
+message SetReference {
+  string name = 1 [json_name = "name"];
+  string uid = 2 [json_name = "uid"];
+}
+
+message PolicyBindingSpec {
+  Subject subject = 1 [json_name = "subject"];
+  google.protobuf.Timestamp expires_at = 3 [json_name = "expiresAt"];
+  repeated SetReference policy_set_refs = 5 [json_name = "policySetRefs"];
+  reserved 2;
+  reserved "policy_sets";
+  reserved 4;
+  reserved "policy_set_uids";
+}
+
+message GitSmartHTTPRule {
+  string repository_url = 1 [json_name = "repositoryUrl"];
+  bool fetch = 2 [json_name = "fetch"];
+  repeated GitPushRule push = 3 [json_name = "push"];
+}
+
+message GitPushRule {
+  string refs = 1 [json_name = "refs"];
+  repeated string operations = 2 [json_name = "operations"];
+}
+
+message GitHubAPIRule {
+  string api_base_url = 1 [json_name = "apiBaseUrl"];
+  string repository = 2 [json_name = "repository"];
+  GitHubPullRequestRule pull_requests = 3 [json_name = "pullRequests"];
+  string credential_principal_id = 4 [json_name = "credentialPrincipalId"];
+  GitHubStackRule stacks = 5 [json_name = "stacks"];
+}
+
+message GitHubPullRequestRule {
+  bool read = 1 [json_name = "read"];
+  GitHubPRCreate create = 2 [json_name = "create"];
+  GitHubPRAuthor edit = 3 [json_name = "edit"];
+  GitHubPRAuthor close = 4 [json_name = "close"];
+}
+
+message GitHubPRCreate {
+  repeated string head_refs = 1 [json_name = "headRefs"];
+}
+
+message GitHubPRAuthor {
+  string author = 1 [json_name = "author"];
+}
+
+message GitHubStackRule {
+  bool unstack = 6 [json_name = "unstack"];
+  bool read = 1 [json_name = "read"];
+  bool create = 2 [json_name = "create"];
+  bool append = 3 [json_name = "append"];
+  GitHubStackMemberSelector member_pull_requests = 5 [json_name = "memberPullRequests"];
+}
+
+message GitHubStackMemberSelector {
+  string author = 1 [json_name = "author"];
+  repeated string head_refs = 2 [json_name = "headRefs"];
+}
+
+message PostgresRule {
+  string host = 1 [json_name = "host"];
+  int32 port = 2 [json_name = "port"];
+  repeated string databases = 3 [json_name = "databases"];
+  string username = 4 [json_name = "username"];
+  bool cluster_internal = 5 [json_name = "clusterInternal"];
+}
+
+message SessionIdentity {
+  string name = 1 [json_name = "name"];
+  string uid = 2 [json_name = "uid"];
+}

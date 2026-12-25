@@ -18,6 +18,7 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -295,7 +296,7 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 	manager, peers := newFakeCodeModeManager(t)
 	atStamp := make(chan struct{})
 	allowStamp := make(chan struct{})
-	journal := blockingStampJournal{codeJournal: codeJournal{store: store, owner: owner}, atStamp: atStamp, allowStamp: allowStamp}
+	journal := blockingStampJournal{codeJournal: codeJournal{store: store, owner: owner, frames: true}, atStamp: atStamp, allowStamp: allowStamp}
 	t.Cleanup(func() {
 		select {
 		case <-allowStamp:
@@ -312,11 +313,7 @@ func TestCodeModeHostStampsOpenedHostWhenItFailsBeforeStamp(t *testing.T) {
 		_, err := manager.Manager.OpenSession(t.Context(), session.ConversationID, journal, (&CodeMode{}).delegate)
 		opened <- err
 	}()
-	select {
-	case <-atStamp:
-	case <-time.After(3 * time.Second):
-		t.Fatal("host did not reach the post-ready stamp")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, atStamp, "post-ready stamp")
 	peer := peers()[0]
 	// Hold the stamp after session/ready while the actual host exits.
 	if err := peer.Close(); err != nil {
@@ -451,19 +448,11 @@ func TestCodeModeDelegateCancelUsesGlobalIDWithoutSessionID(t *testing.T) {
 	if err := peer.SendDelegate(3001, code.ID()); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("delegate did not start")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, started, "delegate start")
 	if err := peer.Send(codemode.Frame{Type: codemode.DelegateCancel, ID: new(int64(3001))}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-finished:
-	case <-time.After(3 * time.Second):
-		t.Fatal("delegate/cancel did not cancel the delegate routed by global ID")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, finished, "delegate cancellation by global ID")
 	if err := code.Detach(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -982,11 +971,7 @@ func TestForegroundObservationYieldsOnlyWhenTheHostAcknowledgesIt(t *testing.T) 
 				close(done)
 			}()
 			id := receiveOperationRequest(t, peer, code.ID())
-			select {
-			case <-code.ForegroundStarted():
-			case <-time.After(3 * time.Second):
-				t.Fatal("wait request did not signal foreground entry")
-			}
+			channeltest.ReceiveWithin(t, 3*time.Second, code.ForegroundStarted(), "foreground entry on wait")
 			sent, err := code.YieldForeground(ctx)
 			if err != nil || sent != (test.next == "operation/yield") {
 				t.Fatalf("yield sent=%v err=%v", sent, err)
@@ -1111,7 +1096,7 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
-	return NewCodeModeHost(manager, nil, nil), peers, directory
+	return NewCodeModeHost(manager, nil, nil, true), peers, directory
 }
 
 func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
@@ -1142,6 +1127,55 @@ func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {
 	conversation, err := store.Read(ctx, owner)
 	if err != nil || conversation.Pending != nil || !conversation.Transcript.TurnComplete() {
 		t.Fatalf("expected complete turn after one advance: %v", err)
+	}
+}
+
+func TestCodeModeFramesAreJournaledOnlyWhenEnabled(t *testing.T) {
+	for _, frames := range []bool{true, false} {
+		t.Run(fmt.Sprintf("frames=%t", frames), func(t *testing.T) {
+			ctx := t.Context()
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+			admitProviderCommand(t, store, owner, session.ID, "turn", false)
+			manager, peers := newFakeCodeModeManager(t)
+			manager.store, manager.journalFrames = store, frames
+			code, err := manager.OpenSession(ctx, session.ConversationID, owner, &executor.Executor{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer code.Detach(ctx)
+			if err := store.StampCodeHostInstance(ctx, owner, manager.InstanceID()); err != nil {
+				t.Fatal(err)
+			}
+			settings := fixtureSettings()
+			settings.Models[session.Model] = settings.Models["test-model"]
+			runtime := &Driver{store: store, settings: settings, codeHost: manager, slot: testSlot{}}
+			serveToolContinuation(t, runtime, true)
+			peer := peers()[0]
+			if _, err := advanceWithFakeOperation(t, runtime, &liveHost{code: code}, code, peer, "session/execute", func(id int64) {
+				completeFakeExecution(t, peer, id)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			boundaries := map[string]int{}
+			for after := uint64(0); ; {
+				entries, err := store.Events(ctx, session.ID, after, 256)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(entries) == 0 {
+					break
+				}
+				for _, entry := range entries {
+					if boundary := entry.GetEvent().GetBoundaryRecord(); boundary != nil {
+						boundaries[boundary.GetBoundary()]++
+					}
+					after = entry.GetCursor()
+				}
+			}
+			if (boundaries["javascript"] > 0) != frames || boundaries["cell"] == 0 {
+				t.Fatalf("frames=%t boundary records=%v", frames, boundaries)
+			}
+		})
 	}
 }
 

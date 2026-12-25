@@ -1,0 +1,16 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "state.mjs",
+    "units": [1, 2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["shared.mjs", "state.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "table.mjs",
+    "units": [3],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs"] }
+  }
+]

@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireDiff = __commonJS((exports, module) => {
-        AST_CONTAINS_BINDING(requireParse);
-        var ANYTHING = AST_CONTAINS_STRING("prerelease");
-        STMT_LIST;
-      });
-    bindings: [requireDiff]

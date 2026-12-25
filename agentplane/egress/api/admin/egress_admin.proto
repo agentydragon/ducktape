@@ -5,22 +5,23 @@ package agentplane.egress;
 
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/empty.proto";
-import "google/api/annotations.proto";
 import "agentplane/egress/api/rules/egress_rules.proto";
 import "agentplane/proto/identity.proto";
+import "agentplane/proto/browser_access.proto";
 
 service EgressAdmin {
   // The decisions the proxy retains for the filter, oldest first, bounded by its history window.
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
-  // The retained window on subscribing, then changes to that window; quiet streams send heartbeats.
-  // Ends if the history feed or caller authorization fails, or the service drains.
+  // The retained window on subscribing, then changes to that window; quiet streams repeat caught_up.
+  // Fails if the history feed or caller authorization fails; ends with reconnect_required on drain.
   rpc WatchDecisions(WatchDecisionsRequest) returns (stream WatchDecisionsResponse) {
-    option (google.api.http) = {get: "/v1/decisions:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The current redacted credential inventory, then upserts and UID-fenced removals.
-  // Ends if the credential cache becomes unavailable or authorization expires.
+  // Opens with one upsert per credential of the redacted inventory, then caught_up, then sends upserts and UID-fenced
+  // removals. Ends with reconnect_required when the service drains; fails if the credential cache becomes
+  // unavailable or authorization expires.
   rpc WatchCredentials(WatchCredentialsRequest) returns (stream WatchCredentialsResponse) {
-    option (google.api.http) = {get: "/v1/credentials:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The proxy's readiness with the facts it rests on.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse);
@@ -112,22 +113,21 @@ message WatchDecisionsRequest {
   DecisionFilter filter = 1;
 }
 
-// The whole retained window as `ListDecisions` returns it, not a change since the last response.
-message DecisionSnapshot {
-  repeated Decision decisions = 1;
-}
-// Changes relative to the preceding window. Decisions are immutable; removal also covers expiry
-// and eviction from the bounded window. Apply the whole delta before displaying it.
-message DecisionDelta {
-  repeated Decision added = 1;
-  repeated string removed_event_ids = 2;
+// A decision that left the retained window by expiry or eviction.
+message DecisionRemoval {
+  string event_id = 1;
 }
 message WatchDecisionsResponse {
+  reserved 1, 2, 3;
+  reserved "snapshot", "heartbeat", "delta";
   oneof frame {
-    DecisionSnapshot snapshot = 1;
-    // The history feed and read succeeded; this is not a claim that the writer lost no records.
-    google.protobuf.Empty heartbeat = 2;
-    DecisionDelta delta = 3;
+    // An upsert per retained decision, then caught_up, then changes, each followed by caught_up.
+    // Decisions are immutable, so a later upsert is a new decision. A repeated caught_up on a quiet
+    // stream says the history feed and read succeeded, not that the writer lost no records.
+    Decision upsert = 4;
+    DecisionRemoval removed = 5;
+    google.protobuf.Empty caught_up = 6;
+    google.protobuf.Empty reconnect_required = 7;
   }
 }
 
@@ -185,20 +185,19 @@ message DecisionHistoryHealth {
 
 message WatchCredentialsRequest {}
 
-message CredentialSnapshot {
-  repeated Credential credentials = 1;
-}
 message CredentialRemoval {
   string name = 1;
   string uid = 2;
 }
-// Snapshot chunks are committed on snapshot_complete, before any upserts or removals.
 // Frames contain no Secret reference or value; an impersonation credential names its ServiceAccount.
 message WatchCredentialsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    CredentialSnapshot snapshot = 1;
     Credential upsert = 2;
     CredentialRemoval removed = 3;
-    google.protobuf.Empty snapshot_complete = 4;
+    google.protobuf.Empty caught_up = 4;
+    // Planned renewal: the service is draining, and the client reconnects. A successful stream ends with it.
+    google.protobuf.Empty reconnect_required = 5;
   }
 }

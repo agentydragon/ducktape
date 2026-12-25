@@ -1,7 +1,7 @@
 # Spec layout and authoring fields
 
 Spec tree layout, declared imports and `comment:`/`note:` fields. Edit the YAML
-directly, then check it with [Operations](../lean/operations/README.md).
+directly, then check it with [Debundle](../cli/README.md).
 
 ## Tree spec configuration
 
@@ -29,15 +29,6 @@ import_order:
   cli: []
   print: []
   structuredIO: []
-
-chunk_renames:
-  print:
-    members:
-      - name: helper
-        selector:
-          binding:
-            name: a
-            kind: function_declaration
 ```
 
 - With no `module_roots`, every module file below `--tree-modules` belongs to
@@ -61,15 +52,17 @@ chunk_renames:
   modules. Update the [import priorities](../SPEC.md#import-priorities) as you
   add owners, following the [unassigned source policy](../SPEC.md#unassigned-source)
   for that chunk.
-- Entry renames live in config `chunk_renames`; module YAMLs hold member names.
-  The example assumes `print` has a top-level function named `a`. See the
-  [entry rename contract](../SPEC.md#entities); check a spec with
-  [Operations](../lean/operations/README.md).
+- To respell a moved binding, use its [readable name](../SPEC.md#readable-names-and-the-chunk-public-surface)
+  in the module YAML. For a binding that stays in the entry, the
+  [operation log](../cli/README.md#renaming-bindings) supports an explicit
+  `rename`. The [tree loader](../checker/Checker/Selector/Spec.lean) retains
+  `chunk_renames` as metadata. Adding it to this config alone leaves the
+  emitted entry unchanged.
 
 ## Declaring a module's imports
 
 `imports:` in a module YAML fixes that module's static imports for the
-operations CLI, in order ([SPEC.md](../SPEC.md#declared-module-imports)):
+debundle CLI, in order ([SPEC.md](../SPEC.md#declared-module-imports)):
 
 ```yaml
 imports:
@@ -80,13 +73,13 @@ imports:
 
 Declare a list only where the derived order is wrong, e.g. to order a lazy
 import cycle. A declared list is never extended: when the module starts
-reading another module, add it here or the operations CLI refuses the move.
+reading another module, add it here or the debundle CLI refuses the move.
 
 ## Comments and notes
 
 Module YAMLs, binding annotations, and `claim_statement` entries accept
 optional `comment:` and `note:` strings. Use `comment:` for intent, invariants and module
-relationships; keep debt rationale and provenance in `note:`. Operations prints
+relationships; keep debt rationale and provenance in `note:`. Debundle prints
 each `comment:` above what it describes; `note:` stays in the YAML
 (<../SPEC.md> § Comments).
 

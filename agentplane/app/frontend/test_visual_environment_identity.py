@@ -40,16 +40,19 @@ async def test_stopped_environment_can_change_identity(view: VisualPage, app: Ag
     await view.capture(target=panel, name="stopped_identity_changed")
 
 
-async def test_running_environment_patch_is_refused(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_running_environment_identity_change_is_refused(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes/ready-sandbox?tab=status")
-    response = await view.page.evaluate("""async () => {
-      const result = await fetch('/upstream/environments/v1/environment-uids/0f9c1d2e-0000-4000-8000-00000000a1b2:identity', {
-        method: 'PATCH', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({actingIdentityUid: 'unreferenced-uid'})
-      });
-      return {status: result.status, body: await result.json()};
+    error = await view.page.evaluate("""async () => {
+      try {
+        await window.agentplaneVisual.setEnvironmentIdentity(
+          {name: "ready-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+          {name: "unreferenced-identity", uid: "unreferenced-uid"}
+        );
+      } catch (error) {
+        return {code: error.code, message: error.rawMessage};
+      }
     }""")
-    assert response == {"status": 400, "body": {"code": 9, "message": "spec.identity changes only while nothing runs"}}
+    assert error == {"code": 9, "message": "spec.identity changes only while nothing runs"}
 
 
 async def test_stopped_environment_shows_session_refusal(view: VisualPage, app: AgentplaneFixture) -> None:

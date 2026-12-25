@@ -6,14 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -26,7 +25,7 @@ type Workload struct {
 	Sandbox  metav1.ObjectMeta
 	Identity auth.Identity
 	// Record is the Sandbox's registration as last written, issued and accepted for the Pod.
-	Record    *workloadapi.WorkloadCredential
+	Record    *registration.Registration
 	Principal auth.Principal
 	Subject   auth.IdentityPrincipal
 	URI       string
@@ -56,16 +55,10 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 		identity = &created
 	}
 	sandbox := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: name,
-			Labels: map[string]string{reference.SandboxLabel: sandbox.Name, reference.SandboxUIDLabel: string(sandbox.UID)},
-		},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},
-			Binding: &workloadapi.Binding{PodUID: pod.UID},
-			Pod:     &workloadapi.PodRef{Name: pod.Name, UID: pod.UID},
-		},
+	record := &registration.Registration{
+		Namespace: namespace, Name: name, Holder: registration.Environment{Name: sandbox.Name, UID: sandbox.UID},
+		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+		Binding: registration.Pod{Name: pod.Name, UID: pod.UID},
 	}
 	policy.RegisterWorkload(t, record)
 	workload := Workload{Policy: policy, Sandbox: sandbox, Identity: *identity, Record: record}
@@ -84,32 +77,28 @@ func (w Workload) Issue(t *testing.T, id string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := w.Policy.Workload(t, namespace, name)
-	status := workloadapi.WorkloadCredentialStatus{
-		CredentialID: id, URI: uri, SecretName: "svid-" + name + "-" + id, AcceptedBinding: current.Spec.Binding.DeepCopy(),
-	}
-	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
-		Type: workloadapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "Issued", Message: "test issued", ObservedGeneration: current.Generation,
+	w.Policy.ReportWorkload(t, namespace, name, registration.Status{
+		CredentialID: id, SecretName: "svid-" + name + "-" + id, Accepted: registration.IncarnationOf(w.Policy.Workload(t, namespace, name).Binding),
+		Ready: &registration.Condition{True: true, Reason: "Issued", Message: "test issued"},
 	})
-	w.Policy.ReportWorkload(t, namespace, name, status)
-	*w.Record = *w.Policy.Workload(t, namespace, name)
+	*w.Record = w.Policy.Workload(t, namespace, name)
 	return uri
 }
 
-// Update writes the spec of Record, as the Sandbox's requester would. Leaving an accepted binding clears the issued
-// credential.
+// Update writes Record's subject and binding, as the Sandbox's requester would. Leaving an accepted binding clears
+// the issued credential.
 func (w Workload) Update(t *testing.T) {
 	t.Helper()
-	w.Policy.UpdateWorkload(t, w.Record.Namespace, w.Record.Name, w.Record.Spec)
-	*w.Record = *w.Policy.Workload(t, w.Record.Namespace, w.Record.Name)
+	w.Policy.UpdateWorkload(t, w.Record.Namespace, w.Record.Name, w.Record.Subject, w.Record.Binding)
+	*w.Record = w.Policy.Workload(t, w.Record.Namespace, w.Record.Name)
 }
 
-// Reregister revokes the registration and registers Record in its place, unissued: a registration's labels and
-// subject change only that way.
+// Reregister revokes the registration and registers Record's holder, subject and binding in its place, unissued: a
+// registration's holder changes only that way. A nil holder registers a standing workload.
 func (w Workload) Reregister(t *testing.T) {
 	t.Helper()
 	w.Revoke(t)
-	w.Record.Status = workloadapi.WorkloadCredentialStatus{}
+	w.Record.Status = registration.Status{}
 	w.Policy.RegisterWorkload(t, w.Record)
 }
 

@@ -7,10 +7,12 @@ go_library(
     name = "inputs",
     srcs = [
         "doc.go",
+        "egress_credential_parameter_types.go",
         "environment_template_types.go",
         "identity_types.go",
         "kubernetes_intent_types.go",
         "policy_binding_types.go",
+        "policy_rule_types.go",
         "policy_set_types.go",
         "reference_policies.go",
         "register.go",
@@ -19,25 +21,12 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [
-        ":egress_api",
         ":environment_template_spec",
-        ":policy_api",
         "@agentplane_provider_controller_runtime//pkg/scheme",
         "@agentplane_provider_crossplane_apis//core/v2:core",
         "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@agentplane_provider_k8s_apimachinery//pkg/runtime/schema",
-    ],
-)
-
-go_library(
-    name = "policy_api",
-    srcs = ["//agentplane/policy/api/v1alpha1:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
-    visibility = ["//cluster/providers/agentplane:__subpackages__"],
-    deps = [
-        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@agentplane_provider_k8s_apimachinery//pkg/runtime",
-        "@agentplane_provider_k8s_apimachinery//pkg/types",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime/schema",
     ],
 )
 
@@ -120,40 +109,12 @@ go_library(
 )
 
 genrule(
-    name = "service_account_grant_crd",
-    srcs = [":crds"],
-    outs = ["serviceaccountgrants.agentplane.m.allegedly.works.yaml"],
-    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_serviceaccountgrants.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
-)
-
-genrule(
-    name = "kubernetes_role_set_crd",
-    srcs = [":crds"],
-    outs = ["kubernetesrolesets.agentplane.m.allegedly.works.yaml"],
-    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_kubernetesrolesets.yaml $@",
-    visibility = ["//cluster:__subpackages__"],
-)
-
-# The provider uses its own Kubernetes dependency versions, as it does for policy_api.
-go_library(
-    name = "egress_api",
-    srcs = ["//agentplane/egress/api/v1alpha1:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1",
-    visibility = ["//cluster/providers/agentplane:__subpackages__"],
-    deps = [
-        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
-    ],
-)
-
-genrule(
     name = "environment_template_crd",
     srcs = [":crds"],
     outs = ["environmenttemplates.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_environmenttemplates.yaml $@",
     visibility = [
-        "//agentplane/environments/templatespec:__pkg__",
+        "//agentplane/controlplane/environments/templatespec:__pkg__",
         "//cluster:__subpackages__",
     ],
 )
@@ -166,11 +127,11 @@ genrule(
     visibility = ["//cluster:__subpackages__"],
 )
 
-# The provider uses its own Kubernetes and KubeVirt dependency versions, as it does for policy_api.
+# The provider uses its own Kubernetes and KubeVirt dependency versions.
 go_library(
     name = "environment_template_spec",
-    srcs = ["//agentplane/environments/templatespec:provider_api_sources"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
+    srcs = ["//agentplane/controlplane/environments/templatespec:provider_api_sources"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
         "@agentplane_provider_k8s_api//core/v1:core",

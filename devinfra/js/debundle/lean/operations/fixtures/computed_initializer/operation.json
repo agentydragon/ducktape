@@ -1,4 +1,0 @@
-[
-  { "source": "entry.mjs", "target": "base.mjs", "units": [0] },
-  { "source": "entry.mjs", "target": "calc.mjs", "units": [1], "importOrder": ["base.mjs"] }
-]

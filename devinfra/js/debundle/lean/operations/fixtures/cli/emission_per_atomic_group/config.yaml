@@ -1,4 +1,0 @@
-inputs: { root: ., js_list_path: js-files.txt }
-main_chunk_id: main
-unassigned_mode: { main: { kind: per_atomic_group } }
-import_order: { main: [] }

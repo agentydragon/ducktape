@@ -1,9 +1,10 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["app/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/migrations",
     visibility = ["//agentplane/app:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
@@ -13,7 +14,6 @@ go_test(
     name = "migrations_test",
     size = "medium",
     srcs = [
-        "legacy_drafts_test.go",
         "migrations_test.go",
     ],
     embed = [":migrations"],
@@ -24,4 +24,11 @@ go_test(
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["app/*.sql"]),
+    probe_table = "thread_draft_replay",
+    visibility = ["//agentplane/app/internal/sqlcdb:__pkg__"],
 )

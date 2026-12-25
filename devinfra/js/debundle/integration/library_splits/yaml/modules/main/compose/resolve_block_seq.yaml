@@ -1,0 +1,12 @@
+imports:
+  - module: compose/resolve_block_map
+  - module: nodes/YAMLSeq
+  - module: compose/resolve_props
+  - module: compose/util_flow_indent_check
+source_matches:
+  - match: |
+      function resolveBlockSeq({ composeNode: node, composeEmptyNode: empty }, ctx, token, onError, tag) {
+        let Class = tag?.nodeClass ?? YAMLSeq, result = new Class(ctx.schema);
+        STMT_LIST;
+      }
+    bindings: [resolveBlockSeq]

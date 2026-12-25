@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function baseReduce(collection, iteratee, accumulator, init, each) {
+        return each(collection, function(value, key, array) {
+          accumulator = init ? EXPR : iteratee(accumulator, value, key, array);
+        }), accumulator;
+      }
+    bindings: [baseReduce]

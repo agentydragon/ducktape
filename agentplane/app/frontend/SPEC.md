@@ -1,5 +1,65 @@
 # Agentplane frontend
 
+## Authored Threads
+
+TODO: Rename the old “Threads” to “Sessions” in the UI and reserve “Threads” for authored
+conversations. Make Threads the primary objects for navigation and let them own their names
+instead of borrowing the attached Session’s name.
+
+When enabled, a central sampler launch offers an authored Thread option checked by default. The app
+pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
+and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+
+The Thread list, messenger and composer use the full pane width, like Sessions.
+The messenger at `/t/:id` reads authored messages directly. The topbar title links to `/t` and shows
+the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
+verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send
+icons. Scrolling up loads older messages automatically. Only the author
+can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
+until the draft changes. Session activity and Interrupt require a matching subscription.
+The messenger watches delivery subscriptions and applies message edits and revocation at
+Thread checkpoints. Reconnecting reloads the requested window before resuming changes.
+
+New messages use the same autosave and Drafts picker as Sessions. Drafts belong to the
+signed-in operator and authored Thread. Switching attached Sessions, leaving the Thread or
+reloading keeps this tab’s selection. Posting uses the selected revision as the retry key.
+The author can keep typing or switch drafts during a post. Success retires only the submitted
+revision; a failed post leaves the editor intact. Editing a published message stays separate
+from new-message drafts.
+
+Selecting a Session in the sidebar or on the home page opens its attached Thread by default.
+Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
+opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+The inspector hides direct message input while checking subscriptions. With a current or pending
+Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
+the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
+This choice lasts for the current visit and is never saved.
+The Session and Thread composers start at four rows.
+Enter sends the message or saves an edit; Shift+Enter inserts a newline. The messenger opens at
+the latest message and follows new messages until the reader scrolls up. Scrolling to the bottom
+or choosing Jump to latest resumes following.
+Disabling the launch option leaves these links available.
+
+## New versions
+
+An open tab offers a reload once the server holds a newer build; it never reloads by itself. It
+checks when the tab returns to the foreground and when a lazy chunk fails to load, never on a timer.
+The served `index.html` names its build in a meta tag. A page without one, such as a development
+server's, makes no check.
+
+The first load leaves out the code editor. Until it arrives, code shows as plain text with hidden
+characters marked, and inline code is uncoloured. If it cannot load, the text stays that way.
+
+It also leaves out every screen but Home, and the Settings dialog: each loads the first time it
+opens. If one cannot load, as when a tab from before a rollout asks for code the new build lacks,
+its place shows the error and a Reload button, and the sidebar and other routes keep working.
+
+The first load also leaves out the Action renderers, fetched when the first Action view opens:
+until they arrive, a pending queue shows its heading without rows. If they cannot load, every
+Action shows the generic view of an Action without a renderer, which offers no decision buttons on
+its compact card. A pending queue then says so above its rows and offers a reload; the full card
+keeps its buttons.
+
 ## Agent messages
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
@@ -40,6 +100,25 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
+## Changes in progress
+
+Approve and Deny show their own request's decision in progress, and its failure beside them, on
+every view of that request: the Actions pane, the attention strip, the Actions page and the details
+page. Deciding several requests at once keeps each one's progress and failure on its own request.
+
+A Sandbox's Suspend or Resume, Wake on message and Suspend when idle do the same per Sandbox. The
+control holds while its change is sent, and a refusal shows in the Sandbox's list row, under the
+Sandbox page's header, or under the input. What a Suspend or Resume starts shows in the Sandbox's
+watched status. The thread view's Resume Sandbox is the same change: it holds while sent, on every
+view of that Sandbox, and a refusal shows under the thread's header. Renaming the Thread reports
+there too; Attach and resume holds and reports beside its button.
+
+On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
+holds and reports in its own row, so revoking several bindings at once keeps each one's outcome.
+
+New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
+a refusal beside the button. The form keeps what was entered.
+
 ## Sandbox status
 
 Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
@@ -51,7 +130,7 @@ controller-reported stop stage is `Stopped` shows the identity selector and chan
 or clearing it warns that the next identity can read files earlier agents left in the same
 workspace. The app sends an exact namespace/name/UID target to EnvironmentService through its
 authenticated facade and displays its admission refusal message. The "Retained identity record"
-reads the current Sandbox-owned WorkloadCredential on demand and offers an explicit refresh. An
+watches the current Sandbox-owned WorkloadCredential while the panel is mounted. An
 empty record is not historical proof: older credentials are revoked, and the UI says this is not
 a complete history. The new-environment identity picker awaits the open creation-contract question.
 
@@ -59,7 +138,7 @@ a complete history. The new-environment identity picker awaits the open creation
 
 List membership, creation order, materialization and required Environment state come from the
 Dispatcher Session watch, including Sessions not yet recorded in History. The browser uses the
-operator-authenticated `/upstream/dispatcher/v1/sessions:watch` proxy and the generated
+operator-authenticated `SessionDispatcher.WatchSessions` Connect stream and the generated
 SessionDispatcher protobuf-es messages. Each browser stream has its own upstream watch. An empty
 token supplies the snapshot and `CaughtUp`; there is no ListSessions bootstrap. The browser retains
 its inventory and in-memory resume token across reconnects, advancing the token only after applying
@@ -76,13 +155,17 @@ reconnected watch must reach `CaughtUp` before its observations become current. 
 EnvironmentDown never imply idle. History supplies conversation content and the last completed
 turn's outcome. Materialization never establishes that a harness is running. A Session with no
 History summary appears with its materialization state. History-only records cannot add list
-members. The App metadata watch refreshes cached metadata; the scoped History watch supplies
+members. The browser reads App metadata from its binary Connect watch. Each connection opens with
+every Thread, then `CaughtUp`; the last titles stay shown through a reconnect until then.
+The scoped History watch supplies
 summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
 window without refetching App metadata. A replacement summary watch retains the previous view until
 its snapshot is ready. Between snapshots, the browser applies changed summary fields, including
 clears, while retaining unchanged metadata; it also accepts full summary updates. The sidebar watches
 status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
 Thread alone watches model activity and idle timestamps.
+The sidebar keeps Search threads and its filter menu above the scrolling list.
+The chevron to the right of Search threads expands the Show archived switch inline, above the results.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
@@ -100,8 +183,8 @@ finished commands. A pending History command shows its unresolved delivery statu
 row. The message gutter holds the progress dots, short state, and dismissal without changing the
 bubble's maximum width. The dots follow
 submission, Dispatcher delivery, runner admission, and the observed effect. Red identifies a
-confirmed error at its boundary. A recorded delivery-attempt error can be red while the outcome
-remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
+confirmed error at its boundary: a runner's refusal reads "Runner refused" and is red at runner
+admission. A recorded delivery-attempt error can be red while the outcome remains unknown. Unknown outcomes without such an error leave the first unverified stage dashed.
 The state opens its reason without resizing the message row. Admissions and cancellations outside
 the conversation are available in Delivery history.
 The browser reports stale delivery updates, clipped active work or issues, and expired receipt
@@ -133,7 +216,9 @@ In the conversation gutter, both kinds of Dismiss button sit right-aligned below
 The UI disables archive while it observes unfinished work or unknown activity. Archive calls
 Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
-readable. An archive response does not prove that in-flight execution has stopped.
+readable. An archive response does not prove that in-flight execution has stopped. Archive and
+Unarchive hold only their own Thread while they are sent, and a refusal shows in that Thread's row
+of the sidebar or the Sandbox page's Threads table.
 
 The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
 for retained History IDs that have no live Session. These rows appear by default, contribute to the
@@ -216,6 +301,10 @@ Check status and retain their original input.
 
 ## Composer drafts
 
+The composer watches changes to this operator's drafts for its attachment. Sidebar pencils
+watch Session draft changes across the account. Each watch triggers a fresh read on connection
+and after changes. Pending local writes retry even without a server notification.
+
 - Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
   chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
   never the text in an open editor. Tabs that have verified the same account share pending edits
@@ -237,6 +326,11 @@ Check status and retain their original input.
   ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
   Dispatcher owns delivery.
 
+The new Thread form and the composer group model choices by the catalog’s route groups.
+Show only routes offered by the selected harness and omit empty groups. The closed picker
+includes the group name. Group order never changes the default route or the active Session’s
+model or reasoning effort. A catalog without groups gives a flat picker.
+
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
 effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
 in that toolbar; Resume Sandbox replaces the two send controls when needed.
@@ -255,6 +349,12 @@ requests succeed.
 
 ## Command delivery updates
 
+The browser saves pending commands, input echoes and Dispatcher watch cursors in a dedicated
+IndexedDB database outside the evictable History cache. Command, admission and Dispatch fields
+are binary protobuf. Sending waits for the command and its attempt marker to commit. Tabs
+re-read the Session's records on notification. Receipt ownership and echo handoff are transactional.
+Older localStorage command records are ignored.
+
 When the Dispatch watch disconnects, the thread warns that queued and delivering states may
 be stale. Stream errors appear immediately. Each connection has one minute to reach its
 first checkpoint before the browser reports a timeout and retries. A clean closure gets a
@@ -264,6 +364,8 @@ saved receipts remain visible, and History continues to supply command outcomes.
 about expired deletion coverage remains after recovery.
 
 ## Sandbox resources
+
+The browser watches summaries in batches and opens a detail watch for the visible Status tab.
 
 The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
@@ -277,8 +379,9 @@ RAM or filesystem space inside a guest disk.
 
 ## Runtime diagnostics
 
-The Status tab reads the generated EnvironmentService diagnostics facade through the authenticated
-app. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
+The active Status tab watches Runtime diagnostics through the authenticated app.
+It stops observing when the tab closes or the Sandbox is suspended. During reconnect it
+labels the most recent observation for the same workload as last seen. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 
 The Status tab shows the Runtime's desired lifecycle mode and generation alongside the aggregate
@@ -287,10 +390,43 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
-The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
+The browser uses binary Connect to watch, create and delete retained volumes. Mutations never
+retry over JSON. Both launch pickers share a watch. An unavailable selection stays visible
+and blocks launch until it becomes available again or the operator changes it. During reconnect,
+the last choices stay visible but cannot be selected. Template defaults need no inventory.
+
+The Volumes page (/volumes) watches all retained volumes,
+including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
+offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
+deleted after confirming its full ID and storage details. The service rechecks attachment and claim
+ownership. The watch updates and removes individual rows, preserving search and expanded details.
+While reconnecting, the last complete inventory remains visible and deletion is disabled until
+the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
+including claims still terminating. It never retries a deletion automatically.
+
+**Delete unused** includes eligible volumes matching the current search, across the whole
+inventory when the search is empty. It skips attached volumes, deletions already in progress,
+claims with uncertain ownership and harness stores referenced by retained Sessions or whose
+Session inventory watch is not current. The confirmation lists the exact volumes and total
+capacity. A volume that becomes ineligible disables an open confirmation.
+Each deletion is checked independently. Failures identify the affected volumes.
+
+The Sandboxes list includes a Runtime assignments table from the EnvironmentService's watched
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
-URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment
-opens its Sandbox page. The table is a point-in-time read; Refresh requests a new inventory.
+URI, admission mode, and accepted boot ID. Selecting an Environment opens its Sandbox page. Each complete snapshot
+replaces the table. During reconnect the last seen rows stay visible with navigation disabled.
+
+## System status
+
+The System page watches health checks and journal samples independently. It lists every
+component's health check first. Each service with a journal then gets
+its own section, headed by its name and status, holding that service's tables. History's and
+Sampler's sections each show the service's journal storage (Session count, PostgreSQL's estimate of
+its blocks and the block table's size on disk), its Goose schema version, why
+background migrations pause, and each background migration's state, rows updated and cursor. The
+migration data comes from that service's own `MigrationService.WatchMigrations` through the App's
+operator-only plain proxy.
+A dropped watch keeps the last status dimmed as "Last seen" until a new watch sends one.
 
 ## Policy binding status
 
@@ -341,16 +477,17 @@ browser on desktop and phone.
   reveals earlier messages without stopping at an empty edge.
 - **Returning to a retained thread** shows its saved messages immediately. A status at the end of
   the history says it is checking for updates until the window catches up.
-- **Reloading or opening a second tab in the same login** resumes a saved window after History
-  confirms its scope. The browser stores the rows, page boundary and Electric resume position
-  together in IndexedDB. Complete payload revisions live separately and load as their rows are
-  displayed. Missing bodies are fetched individually or in batches.
+- **Reloading or opening a second tab in the same login** resumes a saved window once History has
+  listed the thread's newest turns. The browser stores a window's History Events, the cuts its
+  budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,
+  folds them into rows and follows on from that cursor. A body a budget cut is read whole when a
+  view shows it whole.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
-  account, thread and projection epoch. Opening a thread requires a successful scope read. Explicit sign-out removes
+  account and thread. Opening a thread requires History's turn listing. Explicit sign-out removes
   the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
-  named storage buckets keep history in memory. Storage pressure sheds cold bodies before windows.
-  Settings → Storage reports saved content bytes, window and body counts, and the browser’s
-  estimate of whole-site usage and quota. Refresh takes a new snapshot.
+  named storage buckets keep history in memory. Storage pressure sheds the least recently opened
+  threads. Settings → Storage reports saved bytes and threads, and the browser’s estimate of
+  whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
   tolerates a small amount of slack — a reader a few pixels off the exact bottom (scroll momentum,

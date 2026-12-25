@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	pb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/spf13/cobra"
 )
 

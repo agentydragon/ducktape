@@ -34,4 +34,6 @@ Then, by TLS client:
   `truststore` has no native trust-store API to call, so it falls back to OpenSSL's own
   default-verify-paths lookup — a system-trust client in disguise. It needs the `cacerts`
   layer and `SSL_CERT_FILE` exactly like the CLI case above; do not extend the
-  `requests`/`httpx` exemption to it.
+  `requests`/`httpx` exemption to it. A cluster workload gets the same effect by mounting
+  the trust-manager bundle instead:
+  <../cluster/cdk8s/AGENTS.md#outbound-tls-from-a-workload>.

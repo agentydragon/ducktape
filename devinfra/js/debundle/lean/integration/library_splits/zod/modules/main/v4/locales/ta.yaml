@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var taErrorMap = AST_CONTAINS_STRING("கடன் அட்டை எண்");
-      function localeTa() { return { localeError: taErrorMap() }; }
-    bindings: [taErrorMap, localeTa]

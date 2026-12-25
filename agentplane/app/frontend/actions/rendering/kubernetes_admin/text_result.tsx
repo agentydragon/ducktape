@@ -1,5 +1,5 @@
 import { Text } from "@mantine/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import { OutputBlock } from "../../../ui/shell_command_view";
 import { defineResultPreview, type ResultPreview } from "../result_entry";

@@ -52,7 +52,7 @@ d1c5be37-d469-495e-9386-7bfd0fb3a90b  runner InvalidArgument: invalid sampler re
 b5c02c8a-1a27-4cb2-98e1-c80ce51bff92  runner FailedPrecondition: executor incarnation is not available
 ```
 
-[EndSandbox](../session_dispatcher/internal/store/terminal.go) fences delivery to that UID
+[EndSandbox](../controlplane/session_dispatcher/internal/store/terminal.go) fences delivery to that UID
 and preserves existing failures. It leaves admission and archive timestamps alone. The app
 can therefore list an open Session whose executor can never return. Neither Session had a
 queued or in-flight dispatch. The second had one unknown outcome with

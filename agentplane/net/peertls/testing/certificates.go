@@ -2,9 +2,11 @@
 package peertlstesting
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -19,6 +21,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
 )
 
 // CA is a test certificate authority whose own certificate is written to RootFile.
@@ -132,6 +136,60 @@ func ClientTLSConfig(c *peertls.ClientTLS) *peertlsconfig.ClientTLS {
 		CaFile: optional(c.CAFile), ServerUri: optional(c.ServerURI), CertFile: optional(c.CertFile),
 		KeyFile: optional(c.KeyFile), ClientUri: optional(c.ClientURI),
 	}
+}
+
+// LoadCertificate loads a test certificate and parses its leaf for assertions
+// that need to inspect or customize the presented TLS certificate.
+func LoadCertificate(t testing.TB, files peertls.Config) tls.Certificate {
+	t.Helper()
+	pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
+	if err != nil {
+		t.Fatalf("load test certificate and key: %v", err)
+	}
+	if len(pair.Certificate) == 0 {
+		t.Fatal("test certificate has no leaf certificate")
+	}
+	if pair.Leaf == nil {
+		pair.Leaf, err = x509.ParseCertificate(pair.Certificate[0])
+		if err != nil {
+			t.Fatalf("parse test leaf certificate: %v", err)
+		}
+	}
+	return pair
+}
+
+// PeerContext creates a server-side peer context for a certificate that has
+// actually verified against files.CAFile for client authentication. Use real
+// TLS connections for tests of handshake and rejection behavior.
+func PeerContext(t testing.TB, ctx context.Context, files peertls.Config) context.Context {
+	t.Helper()
+	pair := LoadCertificate(t, files)
+	rootPEM, err := os.ReadFile(files.CAFile)
+	if err != nil {
+		t.Fatalf("read test certificate authority: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(rootPEM) {
+		t.Fatal("test certificate authority contained no certificates")
+	}
+	intermediates := x509.NewCertPool()
+	for _, der := range pair.Certificate[1:] {
+		certificate, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatalf("parse test intermediate certificate: %v", err)
+		}
+		intermediates.AddCert(certificate)
+	}
+	verifiedChains, err := pair.Leaf.Verify(x509.VerifyOptions{
+		Roots: roots, Intermediates: intermediates,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+	if err != nil {
+		t.Fatalf("verify test peer certificate: %v", err)
+	}
+	return peer.NewContext(ctx, &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{
+		PeerCertificates: []*x509.Certificate{pair.Leaf}, VerifiedChains: verifiedChains,
+	}}})
 }
 
 // Connect presents a fresh certificate for clientURI, pins the peer to serverURI,

@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "retry-limits.mjs",
+    "units": [0, 1, 2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["retry-limits.mjs"] }
+  }
+]

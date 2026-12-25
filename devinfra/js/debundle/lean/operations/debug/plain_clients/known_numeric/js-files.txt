@@ -1,4 +1,0 @@
-negative_zero.mjs
-string_assignment.mjs
-nan_argument.mjs
-string_argument.mjs

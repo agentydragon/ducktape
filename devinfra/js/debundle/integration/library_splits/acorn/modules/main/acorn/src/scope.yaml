@@ -1,0 +1,17 @@
+imports:
+  - module: acorn/src/scopeflags
+  - module: acorn/src/state
+source_matches:
+  - match: |
+      var scopeProto = Parser.prototype, Scope = function(flags) {
+        this.flags = flags, this.var = [], this.lexical = [], SEQ_EXPRS;
+      };
+    bindings: [scopeProto, Scope]
+  - { match: "scopeProto.enterScope = EXPR;", claim_statement: true }
+  - { match: "scopeProto.exitScope = EXPR;", claim_statement: true }
+  - { match: "scopeProto.treatFunctionsAsVarInScope = EXPR;", claim_statement: true }
+  - { match: "scopeProto.declareName = EXPR;", claim_statement: true }
+  - { match: "scopeProto.checkLocalExport = EXPR;", claim_statement: true }
+  - { match: "scopeProto.currentScope = EXPR;", claim_statement: true }
+  - { match: "scopeProto.currentVarScope = EXPR;", claim_statement: true }
+  - { match: "scopeProto.currentThisScope = EXPR;", claim_statement: true }

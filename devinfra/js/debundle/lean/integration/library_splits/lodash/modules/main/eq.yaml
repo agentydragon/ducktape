@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function eq(value, other) { return value === other || value !== value && other !== other; }
-    bindings: [eq]

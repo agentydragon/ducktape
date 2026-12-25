@@ -2,9 +2,7 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
 
-# Shared `augur_config` fixture for every augur test tree (api, product). pytest discovers it by
-# walking up from each test; the per-package conftests depend on this target so it lands in their
-# runfiles.
+# Gazelle adds this target to Augur tests so pytest finds the shared fixtures in runfiles.
 py_library(
     name = "conftest",
     testonly = True,
@@ -56,11 +54,10 @@ py_binary(
         "//finance/augur/api:public_fixture_config",
         "//finance/augur/api:public_fixture_properties",
         "//finance/augur/calibration:example_openai_catalog",
-        "//finance/augur/frontend:bundle_base",
-        "//finance/augur/frontend:bundle_index_html",
+        "//finance/augur/frontend:bundle",
     ],
     env = {
-        "AUGUR_BUNDLE_INDEX_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle_index_html)",
+        "AUGUR_BUNDLE_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle)",
         "AUGUR_CONFIG_PATH": "$(location //finance/augur/api:public_fixture_config)",
     },
     main_module = "finance.augur.dev_server",
@@ -76,10 +73,10 @@ py_test(
         "//finance/augur/api:public_fixture_config",
         "//finance/augur/api:public_fixture_properties",
         "//finance/augur/calibration:example_openai_catalog",
-        "//finance/augur/frontend:bundle_index_html",
+        "//finance/augur/frontend:bundle",
     ],
     env = {
-        "AUGUR_BUNDLE_INDEX_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle_index_html)",
+        "AUGUR_BUNDLE_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle)",
     },
     deps = [
         ":conftest",
@@ -110,11 +107,10 @@ py_test(
         "//finance/augur/api:public_fixture_config",
         "//finance/augur/api:public_fixture_properties",
         "//finance/augur/calibration:example_openai_catalog",
-        "//finance/augur/frontend:bundle_base",
-        "//finance/augur/frontend:bundle_index_html",
+        "//finance/augur/frontend:bundle",
     ],
     env = {
-        "AUGUR_BUNDLE_INDEX_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle_index_html)",
+        "AUGUR_BUNDLE_RUNFILE": "$(rlocationpath //finance/augur/frontend:bundle)",
     },
     tags = ["visual"],
     deps = [

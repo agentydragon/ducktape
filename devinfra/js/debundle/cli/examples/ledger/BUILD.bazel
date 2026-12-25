@@ -1,0 +1,29 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+package(default_testonly = True)
+
+js_test(
+    name = "ledger_test",
+    data = [
+        "deployment.json",
+        "entry.mjs",
+        "operations.json",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "ledger_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_library(
+    name = "lint_sources",
+    srcs = [
+        "entry.mjs",
+        "ledger_test.mjs",
+    ],
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

@@ -1,0 +1,32 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "publicrepo",
+    srcs = [
+        "server.go",
+        "visibility.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo",
+    deps = [
+        "//agentplane/github_observer/api:reads_go_proto",
+        "//agentplane/grpc/rpcerror",
+        "//agentplane/observability",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_x_sync//singleflight",
+        "@org_golang_x_text//cases",
+    ],
+)
+
+go_test(
+    name = "publicrepo_test",
+    srcs = ["visibility_test.go"],
+    embed = [":publicrepo"],
+    deps = [
+        "//agentplane/github_observer/api:reads_go_proto",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

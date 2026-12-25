@@ -2,11 +2,15 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 go_library(
     name = "resolution",
-    srcs = ["catalog.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/policy/resolution",
-    visibility = [
-        "//agentplane/policy/reader:__pkg__",
-        "//agentplane/policy_controller/internal/rpc:__pkg__",
+    srcs = [
+        "catalog.go",
+        "records.go",
     ],
-    deps = ["//agentplane/policy/api/v1alpha1"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/resolution",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
 )

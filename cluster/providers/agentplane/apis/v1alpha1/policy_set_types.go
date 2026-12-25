@@ -3,7 +3,6 @@
 package v1alpha1
 
 import (
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -15,7 +14,7 @@ type RecordObservation struct {
 
 type PolicySetSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              policyapi.PolicySetSpec     `json:"forProvider"`
+	ForProvider              PolicySetParameters         `json:"forProvider"`
 	ReferencePolicies        *PolicySetReferencePolicies `json:"referencePolicies,omitempty"`
 }
 

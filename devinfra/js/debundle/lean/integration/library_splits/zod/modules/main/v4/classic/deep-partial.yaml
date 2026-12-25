@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      register(external, { ANYTHING, deepPartial: () => deepPartial, ANYTHING });
-    bindings: [deepPartial]

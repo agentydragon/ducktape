@@ -1,0 +1,13 @@
+imports:
+  - module: schema/Schema
+  - module: nodes/identity
+  - module: stringify/stringifyComment
+  - module: stringify/stringify
+source_matches:
+  - match: |
+      function stringifyDocument(doc, options) {
+        STMT_LIST;
+        let ctx = createStringifyContext(doc, options), { commentString: commentString } = ctx.options;
+        STMT_LIST;
+      }
+    bindings: [stringifyDocument]

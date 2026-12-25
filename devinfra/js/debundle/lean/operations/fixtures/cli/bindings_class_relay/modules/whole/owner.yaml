@@ -1,5 +1,0 @@
-members:
-  - selector: { binding: { name: Current } }
-  - selector: { binding: { name: replace } }
-  - selector: { binding: { name: original } }
-  - selector: { binding: { name: read } }

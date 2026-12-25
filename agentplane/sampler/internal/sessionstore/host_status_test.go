@@ -70,8 +70,13 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			pendingID := "00000000-0000-4000-8000-000000000002"
 			if scenario == "pending" {
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id='00000000-0000-4000-8000-000000000002', pending_intent_kind='sampling' WHERE id=$1`, session.ConversationID); err != nil {
+				// Settled, so only the conversation's pending pointer can name it ahead of the unresolved tool intent.
+				if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,result_json) VALUES($1,$2,$3,'interrupt','{"kind":"interrupt"}','{}')`, pendingID, session.ConversationID, owner.Generation); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET pending_intent_id=$2, pending_intent_kind='interrupt' WHERE id=$1`, session.ConversationID, pendingID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -86,7 +91,7 @@ func TestHostSessionsUsesRecoveryCausePrecedence(t *testing.T) {
 			}
 			switch scenario {
 			case "pending":
-				if got := blocked.GetUnresolvedIntent(); got.GetIntentId() != "00000000-0000-4000-8000-000000000002" || got.GetKind() != "sampling" {
+				if got := blocked.GetUnresolvedIntent(); got.GetIntentId() != pendingID || got.GetKind() != "interrupt" {
 					t.Fatalf("cause=%v", blocked)
 				}
 			case "intent":

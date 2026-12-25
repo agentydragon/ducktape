@@ -19,13 +19,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func newSettings(mutate func(*samplerconfig.Settings)) (Settings, error) {
@@ -42,14 +41,6 @@ func validationError(t *testing.T, err error) (fields, rules []string) {
 		t.Fatalf("error %v (%T), want *ValidationError", err, err)
 	}
 	return strings.Split(invalid.Field(), ","), strings.Split(invalid.Rule(), ",")
-}
-
-func routes(names ...any) *structpb.ListValue {
-	list, err := structpb.NewList(names)
-	if err != nil {
-		panic(err)
-	}
-	return list
 }
 
 func svid(server string) *peertlsconfig.ClientTLS {
@@ -100,12 +91,19 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock")}}
 		},
 		"context group of one API shape": func(c *samplerconfig.Settings) {
-			other := responsesModel()
+			other := testsupport.ResponsesModel()
 			other.ProviderModel = proto.String("other-model")
 			c.Models["other"] = other
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": routes("test-model", "other")}
+			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{"test-model", "other"}}}
 		},
 		"automatic compaction on lite Responses": func(c *samplerconfig.Settings) { c.Models["test-model"].AutoCompactTokens = proto.Int32(250) },
+		"continuation over a WebSocket without store": func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+			c.Models["test-model"].Responses.Transport = samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET.Enum()
+		},
+		"lease that outlasts a renewal": func(c *samplerconfig.Settings) {
+			c.RpcTimeout, c.Lease = durationpb.New(10*time.Second), durationpb.New(16*time.Second)
+		},
 		"bounds": func(c *samplerconfig.Settings) {
 			c.ProviderBatchEvents, c.ProviderReadBufferBytes = proto.Int32(4096), proto.Int32(1048576)
 			c.ProviderAttemptBudget = proto.Int32(16)
@@ -117,20 +115,6 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-	}
-}
-
-// CLEANUP(added 2026-12-18): drop the listen_tls cases once listen_tls is reserved.
-func legacyListenTLS() *peertlsconfig.ServerTLSListener {
-	return &peertlsconfig.ServerTLSListener{
-		Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
-		ClientCaFile: proto.String("/fixture/ca.crt"),
-	}
-}
-
-func TestLegacyListenTLSStillReads(t *testing.T) {
-	if _, err := newSettings(func(c *samplerconfig.Settings) { c.Rpc, c.ListenTls = nil, legacyListenTLS() }); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -146,16 +130,8 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
-		// CLEANUP(added 2026-12-18): once listen_tls is reserved, a missing rpc is "required"; drop the legacy cases.
-		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "", "settings.rpc_one_form"},
-		{"both listener forms", func(c *samplerconfig.Settings) { c.ListenTls = legacyListenTLS() }, "", "settings.rpc_one_form"},
-		{"legacy callers without client CA", func(c *samplerconfig.Settings) {
-			c.Rpc, c.ListenTls = nil, legacyListenTLS()
-			c.ListenTls.ClientCaFile = nil
-			c.AdminServiceCallers = []string{peertls.ActionsURI}
-		}, "", "settings.service_callers_client_ca"},
+		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "rpc", "required"},
 		{"rpc without spiffe", func(c *samplerconfig.Settings) { c.Rpc.Spiffe = nil }, "rpc.spiffe", "required"},
-		{"rpc shares the health listener", func(c *samplerconfig.Settings) { c.Rpc.ListenAddress = proto.String(":8081") }, "", "settings.listeners"},
 		{"relative listener certificate", func(c *samplerconfig.Settings) { c.Rpc.Tls.CertFile = proto.String("relative.pem") }, "rpc.tls.cert_file", "string.prefix"},
 		{"unknown admin caller", func(c *samplerconfig.Settings) {
 			c.AdminServiceCallers = []string{"not-a-service"}
@@ -163,7 +139,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
 		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
-		{"short lease", func(c *samplerconfig.Settings) { c.Lease = durationpb.New(30 * time.Second) }, "lease", "duration.gt"},
+		{"zero lease", func(c *samplerconfig.Settings) { c.Lease = durationpb.New(0) }, "lease", "duration.gt"},
 		{"zero turn timeout", func(c *samplerconfig.Settings) { c.TurnTimeout = durationpb.New(0) }, "turn_timeout", "duration.gt"},
 		{"zero reconnect timeout", func(c *samplerconfig.Settings) { c.ExecutorReconnectTimeout = durationpb.New(0) }, "executor_reconnect_timeout", "duration.gt"},
 		{"negative retry window", func(c *samplerconfig.Settings) { c.ProviderRetryWindow = durationpb.New(-time.Second) }, "provider_retry_window", "duration.gte"},
@@ -182,8 +158,20 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "event_block_profile.compression", "enum.defined_only"},
 		{"model header timeout", func(c *samplerconfig.Settings) { c.Models["test-model"].ResponseHeaderTimeout = durationpb.New(0) }, "models.response_header_timeout", "duration.gt"},
 		{"unsupported api", func(c *samplerconfig.Settings) { c.Models["test-model"].Api = proto.String("unknown") }, "models.api", "string.in"},
-		{"unsupported dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.Dialect = proto.String("unknown") }, "models.responses.dialect", "string.in"},
-		{"unsupported exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecEncoding = proto.String("yaml") }, "models.exec_encoding", "string.in"},
+		{"missing dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.ApiDialect = nil }, "models.responses.api_dialect", "required"},
+		{"unspecified dialect", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED.Enum()
+		}, "models.responses.api_dialect", "enum.not_in"},
+		{"unsupported dialect", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect(99).Enum()
+		}, "models.responses.api_dialect", "enum.defined_only"},
+		{"missing exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecToolEncoding = nil }, "models.exec_tool_encoding", "required"},
+		{"unspecified exec encoding", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_UNSPECIFIED.Enum()
+		}, "models.exec_tool_encoding", "enum.not_in"},
+		{"unsupported exec encoding", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum()
+		}, "models.exec_tool_encoding", "enum.defined_only"},
 		{"no efforts", func(c *samplerconfig.Settings) { c.Models["test-model"].ReasoningEfforts = nil }, "models.reasoning_efforts", "repeated.min_items"},
 		{"missing provider model", func(c *samplerconfig.Settings) { c.Models["test-model"].ProviderModel = nil }, "models.provider_model", "required"},
 		{"missing base URL", func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = nil }, "connections.base_url", "required"},
@@ -219,8 +207,11 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.HistoryTls = svid(peertls.GatewayURI)
 		}, "", "settings.history_server"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) {
-			c.ProviderRetryInitialBackoff, c.ProviderRetryMaxBackoff = durationpb.New(1500*time.Millisecond), durationpb.New(time.Second)
-		}, "", "settings.provider_retry_backoff"},
+			c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: durationpb.New(1500 * time.Millisecond), Max: durationpb.New(time.Second)}
+		}, "", "exponential_backoff.bounds"},
+		{"lease expires during a renewal", func(c *samplerconfig.Settings) {
+			c.RpcTimeout, c.Lease = durationpb.New(10*time.Second), durationpb.New(15*time.Second)
+		}, "", "settings.lease_renewal"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) {
 			c.ShutdownDrain = durationpb.New(40500 * time.Millisecond)
 		}, "", "settings.shutdown_cleanup"},
@@ -252,7 +243,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "", "model.anthropic_messages_api"},
 		{"chat with freeform exec", func(c *samplerconfig.Settings) {
 			c.Models["chat"] = chatModel()
-			c.Models["chat"].ExecEncoding = proto.String("freeform")
+			c.Models["chat"].ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
 		}, "", "model.json_exec_encoding"},
 		{"Anthropic default effort", func(c *samplerconfig.Settings) {
 			c.Models["claude"] = anthropicModel()
@@ -262,7 +253,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Models["test-model"].Responses.Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 		}, "", "responses.continuation_store"},
 		{"automatic compaction on standard Responses", func(c *samplerconfig.Settings) {
-			c.Models["test-model"].Responses.Dialect = proto.String("standard")
+			c.Models["test-model"].Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
 			c.Models["test-model"].AutoCompactTokens = proto.Int32(250)
 		}, "", "model.auto_compact_tokens"},
 		{"empty chat sampling", func(c *samplerconfig.Settings) {
@@ -293,12 +284,6 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 	directTarget := func(target string) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) { c.GetInsecureLocaltestDirectExecutor().Target = proto.String(target) }
 	}
-	groups := func(members map[string]*structpb.ListValue) func(*samplerconfig.Settings) {
-		return func(c *samplerconfig.Settings) {
-			c.Models["chat"] = chatModel()
-			c.ContextCompatibilityGroups = members
-		}
-	}
 	type check struct {
 		mutate func(*samplerconfig.Settings)
 		field  string
@@ -326,22 +311,11 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 		"Actions socket with a query": {func(c *samplerconfig.Settings) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock?x=1")}}
 		}, "actions.tls"},
-		"group with unknown route": {groups(map[string]*structpb.ListValue{"a": routes("unknown")}), "context_compatibility_groups"},
-		"group repeats a route":    {groups(map[string]*structpb.ListValue{"a": routes("test-model", "test-model")}), "context_compatibility_groups"},
-		"route in two groups":      {groups(map[string]*structpb.ListValue{"a": routes("test-model"), "b": routes("test-model")}), "context_compatibility_groups"},
-		"group mixes APIs":         {groups(map[string]*structpb.ListValue{"a": routes("test-model", "chat")}), "context_compatibility_groups"},
-		"group lists a non-string": {groups(map[string]*structpb.ListValue{"a": routes(1.0)}), "context_compatibility_groups"},
-		"group name untrimmed":     {groups(map[string]*structpb.ListValue{" a": routes("test-model")}), "context_compatibility_groups"},
-		"group mixes Responses dialects": {func(c *samplerconfig.Settings) {
-			standard := responsesModel()
-			standard.Responses.Dialect = proto.String("standard")
-			c.Models["standard"] = standard
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("test-model", "standard")}
-		}, "context_compatibility_groups"},
 		"provider lease overflows time.Duration": {func(c *samplerconfig.Settings) {
 			c.ProviderResponseHeaderTimeout = durationpb.New(math.MaxInt32 * time.Second)
 			c.ProviderIdleTimeout = durationpb.New(math.MaxInt32 * time.Second)
 			c.RpcTimeout = durationpb.New(math.MaxInt32 * time.Second)
+			c.Lease = durationpb.New(2 * math.MaxInt32 * time.Second)
 		}, "provider_response_header_timeout,provider_idle_timeout,rpc_timeout,database_operation_timeout"},
 		"route header budget overflows time.Duration": {func(c *samplerconfig.Settings) {
 			c.Models["test-model"].ResponseHeaderTimeout = durationpb.New(math.MaxInt32 * time.Second)
@@ -389,7 +363,7 @@ func TestDurationDefaultsAndOverrides(t *testing.T) {
 			s.RPCTimeout(), s.Lease(), s.SetupTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
 			s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout(), s.CodeModeObservationTimeout(),
 			s.ExecutorInitializeTimeout(), s.ExecutorReconnectTimeout(), s.ProviderResponseHeaderTimeout(nil), s.ProviderIdleTimeout(),
-			s.ProviderProgressLeaseCoalescing(), s.ProviderRetryInitialBackoff(), s.ProviderRetryMaxBackoff(),
+			s.ProviderProgressLeaseCoalescing(), s.ProviderRetry().Initial, s.ProviderRetry().Max,
 			s.ShutdownDrainTimeout(), s.ShutdownBudgetTimeout(), s.ExportCoalesceWindow(),
 		}
 	}
@@ -410,7 +384,8 @@ func TestDurationDefaultsAndOverrides(t *testing.T) {
 	c.DatabaseOperationTimeout, c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout = seconds(14), seconds(15), seconds(16)
 	c.HistoryExportTimeout, c.CodeModeObservationTimeout, c.ExecutorInitializeTimeout = seconds(17), seconds(18), seconds(19)
 	c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout, c.ProviderIdleTimeout = seconds(20), seconds(21), seconds(22)
-	c.ProviderProgressLeaseCoalescing, c.ProviderRetryInitialBackoff, c.ProviderRetryMaxBackoff = seconds(23), seconds(2), seconds(24)
+	c.ProviderProgressLeaseCoalescing = seconds(23)
+	c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: seconds(2), Max: seconds(24)}
 	c.ShutdownDrain, c.ShutdownBudget, c.HistoryExportCoalesceWindow = seconds(25), seconds(40), durationpb.New(50*time.Millisecond)
 	want := []time.Duration{
 		11 * time.Second, 61 * time.Second, 12 * time.Second, 13 * time.Second, 14 * time.Second,
@@ -438,7 +413,7 @@ func TestProviderLeasesCoverPhasesAndTheLongerDatabaseSlack(t *testing.T) {
 	if got, want := s.ProviderAttemptLease(route), 1080*time.Second; got != want {
 		t.Fatalf("route attempt lease %s, want route header + idle + three database intervals %s", got, want)
 	}
-	if got, want := s.ProviderAttemptLease(responsesModel()), 840*time.Second; got != want {
+	if got, want := s.ProviderAttemptLease(testsupport.ResponsesModel()), 840*time.Second; got != want {
 		t.Fatalf("other route attempt lease %s, want %s", got, want)
 	}
 }
@@ -526,36 +501,25 @@ func TestExportPagingSettings(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once context_compatibility_groups is reserved.
 func TestContextCompatibleRoutes(t *testing.T) {
-	for form, set := range map[string]func(*samplerconfig.Settings){
-		"legacy": func(c *samplerconfig.Settings) {
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("left", "right"), "b": routes("other")}
-		},
-		"route groups": func(c *samplerconfig.Settings) {
-			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{
-				"a": {Routes: []string{"left", "right"}}, "b": {Routes: []string{"other"}},
-			}
-		},
-	} {
-		s := fixtureSettings()
-		set(s.Settings)
-		if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
-			t.Errorf("%s: routes %v", form, got)
-		}
-		if got := s.ContextCompatibleRoutes("absent"); got != nil {
-			t.Errorf("%s: ungrouped route has group %v", form, got)
-		}
+	s := fixtureSettings()
+	s.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{
+		"a": {Routes: []string{"left", "right"}}, "b": {Routes: []string{"other"}},
+	}
+	if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
+		t.Errorf("routes %v", got)
+	}
+	if got := s.ContextCompatibleRoutes("absent"); got != nil {
+		t.Errorf("ungrouped route has group %v", got)
 	}
 }
 
 func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 	groups := func(members map[string][]string) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) {
-			other, standard, enumLite := responsesModel(), responsesModel(), responsesModel()
-			standard.Responses.Dialect = proto.String("standard")
-			enumLite.Responses.Dialect, enumLite.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
-			c.Models["other"], c.Models["standard"], c.Models["enum-lite"], c.Models["chat"] = other, standard, enumLite, chatModel()
+			other, standard := testsupport.ResponsesModel(), testsupport.ResponsesModel()
+			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+			c.Models["other"], c.Models["standard"], c.Models["chat"] = other, standard, chatModel()
 			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{}
 			for name, routes := range members {
 				c.ContextCompatibilityRouteGroups[name] = &samplerconfig.RouteGroup{Routes: routes}
@@ -568,15 +532,10 @@ func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 		rule   string
 	}{
 		{"one API shape", groups(map[string][]string{"a": {"test-model", "other"}, "b": {"chat"}}), ""},
-		{"one dialect in both forms", groups(map[string][]string{"a": {"test-model", "enum-lite"}}), ""},
-		{"beside the legacy form", func(c *samplerconfig.Settings) {
-			groups(map[string][]string{"a": {"test-model"}})(c)
-			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"b": routes("other")}
-		}, "settings.context_groups_form"},
 		{"unknown route", groups(map[string][]string{"a": {"unknown"}}), "settings.context_group_routes"},
 		{"route in two groups", groups(map[string][]string{"a": {"test-model"}, "b": {"test-model"}}), "settings.context_group_membership"},
 		{"group mixes APIs", groups(map[string][]string{"a": {"test-model", "chat"}}), "settings.context_group_shape"},
-		{"group mixes Responses dialects", groups(map[string][]string{"a": {"enum-lite", "standard"}}), "settings.context_group_shape"},
+		{"group mixes Responses dialects", groups(map[string][]string{"a": {"test-model", "standard"}}), "settings.context_group_shape"},
 		{"group repeats a route", groups(map[string][]string{"a": {"test-model", "test-model"}}), "repeated.unique"},
 		{"empty group", groups(map[string][]string{"a": {}}), "repeated.min_items"},
 		{"group name untrimmed", groups(map[string][]string{" a": {"test-model"}}), "string.pattern"},
@@ -798,7 +757,7 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
+	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], testsupport.ResponsesModel()) {
 		t.Fatalf("loaded %v", got.Settings)
 	}
 }
@@ -822,105 +781,22 @@ func TestRequiredDurations(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy forms once the deprecated strings are reserved.
-func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
-	route := func(c *samplerconfig.Settings) *samplerconfig.Model { return c.Models["test-model"] }
-	chat := func(c *samplerconfig.Settings) *samplerconfig.ChatCompactionReplacement {
-		if c.Models["test-model"].GetChatCompaction() == nil {
-			c.Models["test-model"] = chatModel()
-		}
-		return c.Models["test-model"].GetChatCompaction().GetReplacement()
-	}
+func TestChatReplacementRoleRules(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		legacy, enum func(*samplerconfig.Settings)
-		clear        func(*samplerconfig.Settings)
-		undefined    func(*samplerconfig.Settings)
-		unspecified  func(*samplerconfig.Settings)
-		read         func(*samplerconfig.Model) string
-		want         string
+		role *samplerconfig.ChatRole
+		rule string
 	}{
-		{
-			name:   "exec_tool_encoding",
-			legacy: func(c *samplerconfig.Settings) { route(c).ExecEncoding = proto.String("json") },
-			enum: func(c *samplerconfig.Settings) {
-				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
-			},
-			clear:     func(c *samplerconfig.Settings) { route(c).ExecEncoding = nil },
-			undefined: func(c *samplerconfig.Settings) { route(c).ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum() },
-			unspecified: func(c *samplerconfig.Settings) {
-				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string { return string(ExecEncoding(m)) },
-			want: "json",
-		},
-		{
-			name:   "api_dialect",
-			legacy: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = proto.String("standard") },
-			enum: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-			},
-			clear: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = nil },
-			undefined: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect(99).Enum()
-			},
-			unspecified: func(c *samplerconfig.Settings) {
-				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string { return string(Dialect(m)) },
-			want: "standard",
-		},
-		{
-			name:   "message_role",
-			legacy: func(c *samplerconfig.Settings) { chat(c).Role = proto.String("assistant") },
-			enum: func(c *samplerconfig.Settings) {
-				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
-			},
-			clear:     func(c *samplerconfig.Settings) { chat(c).Role = nil },
-			undefined: func(c *samplerconfig.Settings) { chat(c).MessageRole = samplerconfig.ChatRole(99).Enum() },
-			unspecified: func(c *samplerconfig.Settings) {
-				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED.Enum()
-			},
-			read: func(m *samplerconfig.Model) string {
-				return string(chatcompletions.ReplacementRole(m.GetChatCompaction().GetReplacement()))
-			},
-			want: "assistant",
-		},
+		{nil, "required"},
+		{samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED.Enum(), "enum.not_in"},
+		{samplerconfig.ChatRole(99).Enum(), "enum.defined_only"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			then := func(steps ...func(*samplerconfig.Settings)) func(*samplerconfig.Settings) {
-				return func(c *samplerconfig.Settings) {
-					for _, step := range steps {
-						step(c)
-					}
-				}
-			}
-			for form, mutate := range map[string]func(*samplerconfig.Settings){
-				"legacy": tc.legacy, "enum": then(tc.clear, tc.enum),
-			} {
-				s, err := newSettings(mutate)
-				if err != nil {
-					t.Fatalf("%s form: %v", form, err)
-				}
-				if got := tc.read(s.Models["test-model"]); got != tc.want {
-					t.Errorf("%s form read as %q, want %q", form, got, tc.want)
-				}
-			}
-			for _, refused := range []struct {
-				mutate func(*samplerconfig.Settings)
-				rule   string
-			}{
-				{tc.enum, "message.oneof"},
-				{tc.clear, "message.oneof"},
-				{then(tc.clear, tc.undefined), "enum.defined_only"},
-				{then(tc.clear, tc.unspecified), "enum.not_in"},
-			} {
-				_, err := newSettings(refused.mutate)
-				if _, rules := validationError(t, err); !slices.Equal(rules, []string{refused.rule}) {
-					t.Errorf("violated rules %v, want [%s]", rules, refused.rule)
-				}
-			}
+		_, err := newSettings(func(c *samplerconfig.Settings) {
+			c.Models["test-model"] = chatModel()
+			c.Models["test-model"].GetChatCompaction().GetReplacement().MessageRole = tc.role
 		})
+		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
+			t.Errorf("message_role %v violated %v, want [%s]", tc.role, rules, tc.rule)
+		}
 	}
 }
 
@@ -966,42 +842,6 @@ func TestAnthropicThinkingModeRules(t *testing.T) {
 		}
 		if _, rules := validationError(t, err); !slices.Equal(rules, tc.rules) {
 			t.Errorf("%s: violated rules %v, want %v", tc.name, rules, tc.rules)
-		}
-	}
-}
-
-func TestModelRulesReadTheEnumForms(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(*samplerconfig.Model)
-		rule   string
-	}{
-		{"freeform Anthropic", func(m *samplerconfig.Model) {
-			*m = *anthropicModel()
-			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
-		}, "model.json_exec_encoding"},
-		{"JSON Anthropic", func(m *samplerconfig.Model) {
-			*m = *anthropicModel()
-			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
-		}, ""},
-		{"standard dialect compaction", func(m *samplerconfig.Model) {
-			m.AutoCompactTokens = proto.Int32(1000)
-			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
-		}, "model.auto_compact_tokens"},
-		{"lite dialect compaction", func(m *samplerconfig.Model) {
-			m.AutoCompactTokens = proto.Int32(1000)
-			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
-		}, ""},
-	} {
-		_, err := newSettings(func(c *samplerconfig.Settings) { tc.mutate(c.Models["test-model"]) })
-		if tc.rule == "" {
-			if err != nil {
-				t.Errorf("%s: %v", tc.name, err)
-			}
-			continue
-		}
-		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
-			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
 		}
 	}
 }

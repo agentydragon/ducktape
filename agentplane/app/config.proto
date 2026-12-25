@@ -9,7 +9,7 @@ import "agentplane/app/public_config.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/proto/log_level.proto";
-import "agentplane/sandboxes/runtimeconfig/catalog.proto";
+import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -94,7 +94,7 @@ message Settings {
   NewSandboxDefaults new_sandbox_defaults = 4;
   // The egress proxy's admin endpoint; its host and port serve gRPC.
   string egress_admin_url = 5 [(buf.validate.field).required = true];
-  // The Connection Service's generated HTTP/JSON facade; its host and port also serve gRPC health.
+  // The app uses this URL's host and port for ConnectionService gRPC calls and health checks.
   string connection_service_url = 6 [(buf.validate.field).required = true];
   // Optional verified TLS for MCP edge ConnectionService gRPC calls.
   agentplane.net.peertls.ClientTLS connection_service_tls = 7;
@@ -103,7 +103,7 @@ message Settings {
   FrontendConfig frontend_config = 9;
   agentplane.net.peertls.ClientTLS egress_admin_tls = 10;
   agentplane.net.peertls.ClientTLS session_dispatcher_tls = 11;
-  // The Central Sampler's journal statistics and health; omit when the environment runs none.
+  // The Central Sampler's journal statistics, health and migration status; omit when the environment runs none.
   SamplerStatsPeer sampler_stats = 12;
   agentplane.net.peertls.ClientTLS history_service_tls = 13;
   agentplane.net.peertls.ClientTLS actions_tls = 15;
@@ -120,6 +120,7 @@ message Settings {
     (buf.validate.field).string.pattern = "\\S"
   ];
   // Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  ThreadServicePeer thread_service = 49;
   EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
   string policy_service_target = 20 [
     (buf.validate.field).required = true,
@@ -155,8 +156,6 @@ message Settings {
   ];
   // Kubeconfig to use; omit for in-cluster.
   string kubeconfig = 34;
-  // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
-  string electric_url = 35;
   // How long to wait for the proxy's initial decision snapshot. Absent means 5s.
   google.protobuf.Duration egress_admin_request_timeout = 46 [(buf.validate.field).duration.gt = {}];
   // How long the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
@@ -184,6 +183,9 @@ message Settings {
   // Retired with the app's Notifications facade.
   reserved 14, 23, 25, 41;
   reserved notifications_tls, notifications_url, notifications_request_timeout_s, notifications_request_timeout;
+  // Retired with Electric thread sync; the browser reads History's Events.
+  reserved 35;
+  reserved electric_url;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.
@@ -227,11 +229,21 @@ message ActionFederation {
 }
 
 // The Sandbox Controller's EnvironmentService, reached with the app SVID.
+message ThreadServicePeer {
+  option (buf.validate.message).cel = {
+    id: "thread_service.peers"
+    message: "thread_service must present the App SVID to Threads"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/threads' && this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  string target = 1 [(buf.validate.field).required = true];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
 message EnvironmentServicePeer {
   option (buf.validate.message).cel = {
     id: "environment_service.server_uri"
-    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
-    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller or spiffe://agentplane/session-dispatcher"
+    expression: "this.tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher']"
   };
   option (buf.validate.message).cel = {
     id: "environment_service.caller_svid"
@@ -257,7 +269,7 @@ message EnvironmentServicePeer {
   reserved request_timeout_s;
 }
 
-// The Central Sampler's journal statistics and health, reached with the app SVID.
+// The Central Sampler's journal statistics, health and migration status, reached with the app SVID.
 message SamplerStatsPeer {
   option (buf.validate.message).cel = {
     id: "sampler_stats.server_uri"

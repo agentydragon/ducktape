@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function baseFindIndex(array, predicate, fromIndex, fromRight) {
-        for (var length = EXPR, index = EXPR; fromRight ? index-- : ++index < length;)
-          if (predicate(ARGS)) return index;
-        return -1;
-      }
-    bindings: [baseFindIndex]

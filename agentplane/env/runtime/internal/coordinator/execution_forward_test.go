@@ -47,7 +47,7 @@ func startDirectExecutionTestClient(t *testing.T, r *Runtime, incarnation string
 	bindTestIncarnation(t, runtimeClient, r.config.Launch.GetSandbox().GetUid(), incarnation)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watch, err := runtimeClient.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -92,7 +92,7 @@ func (h *directExecutionTestClient) replaceWatch(incarnation string) error {
 	}
 	watchCtx, stopWatch := context.WithCancel(h.ctx)
 	watch, err := h.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: h.identity.GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: h.identity.GetUid(), IncarnationUid: incarnation,
 	})
 	if err != nil {
 		stopWatch()
@@ -169,7 +169,7 @@ func TestOpenSessionSurvivesGatewayObserverLoss(t *testing.T) {
 	if err != nil || response.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("OpenSession before supersession = %v, err=%v", response, err)
 	}
-	waitSignal(t, opened, "local execution session did not initialize")
+	waitResult(t, opened, "local execution session did not initialize")
 	second, err := client.open(client.callCtx, "second-session", "second-open-before-supersession")
 	if err != nil {
 		t.Fatalf("second OpenSession RPC: %v", err)
@@ -178,7 +178,7 @@ func TestOpenSessionSurvivesGatewayObserverLoss(t *testing.T) {
 	if err != nil || secondResponse.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
 		t.Fatalf("second OpenSession before supersession = %v, err=%v", secondResponse, err)
 	}
-	waitSignal(t, opened, "second local execution session did not initialize")
+	waitResult(t, opened, "second local execution session did not initialize")
 
 	if err := client.stopWatch(); status.Code(err) != codes.Canceled {
 		t.Fatalf("Gateway observer cancellation = %v, want Canceled", err)
@@ -195,7 +195,7 @@ func TestOpenSessionSurvivesGatewayObserverLoss(t *testing.T) {
 	if _, err := client.open(client.callCtx, "third-session", "third-open-after-observer-loss"); err != nil {
 		t.Fatalf("OpenSession after Gateway observer loss: %v", err)
 	}
-	waitSignal(t, opened, "new local execution session did not initialize after observer loss")
+	waitResult(t, opened, "new local execution session did not initialize after observer loss")
 	r.mu.Lock()
 	activeCalls = len(r.execCalls)
 	r.mu.Unlock()
@@ -463,7 +463,7 @@ func TestPassiveWatchCancellationPreservesAdmittedExecution(t *testing.T) {
 	watchCtx, cancelWatch := context.WithCancel(client.ctx)
 	defer cancelWatch()
 	watch, err := client.runtime.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: client.identity.GetUid(), IncarnationUid: client.incarnation, ObserveOnly: true,
+		EnvironmentUid: client.identity.GetUid(), IncarnationUid: client.incarnation, ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)

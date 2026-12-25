@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function noop() {}
-      var fallback = noop;
-      var getData = EXPR ? function(key) { return data.get(key); } : fallback, getDataAlias = getData;
-    bindings: [noop]

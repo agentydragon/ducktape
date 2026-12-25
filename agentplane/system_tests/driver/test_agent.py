@@ -1,7 +1,7 @@
 """Offline system test driver startup and terminal-result checks, not deployed harness evidence."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -10,11 +10,11 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import command_pb2, event_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver import agent as agent_module
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, Agent, scripted_turn_with_admission_and_history
 from agentplane.system_tests.driver.history_fixtures import events_page
@@ -36,7 +36,11 @@ async def _create_agent(client: Client, *, sandbox_uid: str = "00000000-0000-400
 
 
 def _create_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "https://app.test.invalid/environment-uids/test-sandbox-uid/sessions")
+    request = httpx.Request(
+        "POST",
+        "https://app.test.invalid/upstream/app/agentplane.app.AppService/CreateSession",
+        headers={"Connect-Protocol-Version": "1"},
+    )
     return httpx.HTTPStatusError("open refused", request=request, response=httpx.Response(status, request=request))
 
 
@@ -66,7 +70,7 @@ async def test_agent_create_retries_unavailable_without_creating_another_session
     client.wait_for_thread_projection.assert_awaited_once_with(first.args[0], timeout_s=RUNNER_ANSWERS_SECONDS)
 
 
-@pytest.mark.parametrize("status", [409, 500, 502])
+@pytest.mark.parametrize("status", [400, 409, 500, 502])
 async def test_create_refusals_and_other_server_failures_are_not_retried(status: int) -> None:
     client = create_autospec(Client, instance=True)
     error = _create_error(status)
@@ -86,6 +90,13 @@ async def test_run_deadline_bounds_empty_history_pages(monkeypatch: pytest.Monke
     client = create_autospec(Client, instance=True)
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
+
+    async def quiet(_thread_id: UUID, *, after_cursor: int) -> AsyncIterator[history_service_pb2.FollowSessionResponse]:
+        del after_cursor
+        await asyncio.Event().wait()  # History commits nothing more
+        yield history_service_pb2.FollowSessionResponse()
+
+    client.follow_session.side_effect = quiet
     with pytest.raises(TimeoutError):
         await Agent(client, dispatcher, thread_id=uuid4(), cursor=0).run("test prompt")
     client.read_session_events.assert_awaited_once()

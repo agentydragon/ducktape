@@ -3,13 +3,11 @@ package v1alpha1
 import (
 	"fmt"
 	"slices"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 // projectSetReferences reconciles the equivalent Crossplane declaration forms. It preserves the
 // references' order and duplicates and rejects contradictory names or UID pins.
-func projectSetReferences(refs []policyapi.SetReference, names *[]string, pins *map[string]string) error {
+func projectSetReferences(refs []SetReference, names *[]string, pins *map[string]string) error {
 	if refs == nil {
 		for name := range *pins {
 			if !slices.Contains(*names, name) {
@@ -46,8 +44,4 @@ func projectSetReferences(refs []policyapi.SetReference, names *[]string, pins *
 // set names and explicit UID pins before the provider applies its per-reference resolution policy.
 func (s *PolicyBindingParameters) ProjectReferences() error {
 	return projectSetReferences(s.PolicySetRefs, &s.PolicySets, &s.PolicySetUIDs)
-}
-
-func (s *ServiceAccountGrantParameters) ProjectReferences() error {
-	return projectSetReferences(s.RoleSetRefs, &s.RoleSets, &s.RoleSetUIDs)
 }

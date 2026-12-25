@@ -1,6 +1,6 @@
 // The central Sampler's settings file (JSON). The database URL is not a setting: the Secret-backed
 // AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL supplies it.
-// URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
+// URL shapes, the direct executor address, extra headers, chat compaction
 // templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
@@ -11,9 +11,10 @@ import "agentplane/history_service/config.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
+import "agentplane/postgres/background/runner.proto";
+import "agentplane/proto/backoff.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
@@ -26,18 +27,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.listeners"
     message: "the RPC listener must differ from health_listen"
-    expression: "(has(this.rpc) ? this.rpc.listen_address : this.listen_tls.listen) != this.health_listen"
-  };
-  // CLEANUP(added 2026-12-18): drop with listen_tls.
-  option (buf.validate.message).cel = {
-    id: "settings.rpc_one_form"
-    message: "set exactly one of rpc and listen_tls"
-    expression: "has(this.rpc) != has(this.listen_tls)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.service_callers_client_ca"
-    message: "service_callers and admin_service_callers require listen_tls.client_ca_file"
-    expression: "size(this.service_callers) == 0 && size(this.admin_service_callers) == 0 || has(this.rpc) || has(this.listen_tls.client_ca_file)"
+    expression: "this.rpc.listen_address != this.health_listen"
   };
   option (buf.validate.message).cel = {
     id: "settings.model_connection"
@@ -48,11 +38,6 @@ message Settings {
     id: "settings.model_auth"
     message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
     expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) : has(auth.bearer) || has(auth.agentplane_ingress)))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.context_groups_form"
-    message: "set only one of context_compatibility_route_groups and the deprecated context_compatibility_groups"
-    expression: "size(this.context_compatibility_groups) == 0 || size(this.context_compatibility_route_groups) == 0"
   };
   option (buf.validate.message).cel = {
     id: "settings.context_group_routes"
@@ -66,12 +51,11 @@ message Settings {
   };
   // TODO: name enum constants instead of integer literals here and in model.json_exec_encoding and
   // model.auto_compact_tokens once protovalidate-py resolves them in CEL; 2.2.0 fails with "No value with name".
-  // api_dialect 1 = RESPONSES_DIALECT_LITE, 2 = RESPONSES_DIALECT_STANDARD; 0 (unset) falls back to dialect.
-  // CLEANUP(added 2026-12-17): drop the responses.dialect branch when Responses.dialect is reserved.
+  // api_dialect 1 = RESPONSES_DIALECT_LITE, 2 = RESPONSES_DIALECT_STANDARD; 0 is unset (another API).
   option (buf.validate.message).cel = {
     id: "settings.context_group_shape"
     message: "a context compatibility group's routes share one API and Responses dialect"
-    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (model.responses.api_dialect == 1 ? 'lite' : model.responses.api_dialect == 2 ? 'standard' : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
+    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (model.responses.api_dialect == 1 ? 'lite' : model.responses.api_dialect == 2 ? 'standard' : ''))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_target"
@@ -89,9 +73,9 @@ message Settings {
     expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
   };
   option (buf.validate.message).cel = {
-    id: "settings.provider_retry_backoff"
-    message: "the provider retry initial backoff must not exceed the maximum backoff"
-    expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration('1s')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration('30s'))"
+    id: "settings.lease_renewal"
+    message: "lease must outlast a renewal that starts a third of the way through it and takes the whole rpc_timeout"
+    expression: "!has(this.lease) || !has(this.rpc_timeout) || this.lease + this.lease > this.rpc_timeout + this.rpc_timeout + this.rpc_timeout"
   };
   option (buf.validate.message).cel = {
     id: "settings.shutdown_cleanup"
@@ -118,9 +102,9 @@ message Settings {
     (buf.validate.field).string.pattern = "\\S"
   ];
   // The TLS listener for HarnessHost and SamplerAdmin RPCs.
-  agentplane.identity.auth.listener.Listener rpc = 87;
-  // Deprecated: use rpc. CLEANUP(added 2026-12-18): reserve once producers write rpc.
-  agentplane.net.peertls.ServerTLSListener listen_tls = 7 [deprecated = true];
+  agentplane.identity.auth.listener.Listener rpc = 87 [(buf.validate.field).required = true];
+  reserved 7;
+  reserved listen_tls;
   map<string, Connection> connections = 8 [(buf.validate.field).map = {
     min_pairs: 1
     keys: {
@@ -137,10 +121,8 @@ message Settings {
   }];
   // Groups of model routes whose provider contexts are interchangeable, keyed by group name.
   map<string, RouteGroup> context_compatibility_route_groups = 82 [(buf.validate.field).map.keys.string.pattern = "^\\S(?:.*\\S)?$"];
-  // Deprecated: use context_compatibility_route_groups. Each value is a list of route names, checked in Go.
-  // CLEANUP(added 2026-12-17): reserve once the producers write context_compatibility_route_groups (step 2 of the
-  // roll) and step 2 is deployed; then drop the google/protobuf/struct.proto import.
-  map<string, google.protobuf.ListValue> context_compatibility_groups = 10 [deprecated = true];
+  reserved 10;
+  reserved context_compatibility_groups;
   string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
   // Exact service SPIFFE IDs admitted on the mTLS listener.
   repeated string service_callers = 12 [(buf.validate.field).repeated = {
@@ -190,6 +172,13 @@ message Settings {
   bool context_source_writes = 28;
   // Write APB v1 zstd blocks after all replicas can read them.
   bool event_block_v2_writes = 29;
+  // Journal every frame exchanged with the Code Mode host as a `javascript` boundary record.
+  // Off records none; cell, tool and executor evidence is unaffected. Each `session/execute`
+  // frame repeats the whole tool catalog (~0.8 MiB with staging's Actions), so turning this on
+  // makes these frames the largest item in both the Sampler and History journals.
+  bool journal_code_mode_frames = 89 [(buf.validate.field).required = true];
+  // Drives this database's background migrations (migrations.Background) on every replica.
+  agentplane.postgres.background.Runner background_migrations = 90 [(buf.validate.field).required = true];
   int32 history_export_page_entries = 30 [
     default = 16,
     (buf.validate.field).int32 = {
@@ -233,12 +222,11 @@ message Settings {
   // Round progress lease expiry up to this interval.
   // Defaults to 30s.
   google.protobuf.Duration provider_progress_lease_coalescing = 63 [(buf.validate.field).duration.gt = {}];
-  // Initial delay for a transient provider failure.
-  // Defaults to 1s.
-  google.protobuf.Duration provider_retry_initial_backoff = 64 [(buf.validate.field).duration.gt = {}];
-  // Maximum provider retry delay, including Retry-After.
-  // Defaults to 30s.
-  google.protobuf.Duration provider_retry_max_backoff = 65 [(buf.validate.field).duration.gt = {}];
+  // Delay before each transient provider retry; max also caps Retry-After. max_attempts, when set, limits the
+  // retries inside the retry window. Defaults to 1s doubling to 30s, without jitter.
+  agentplane.proto.ExponentialBackoff provider_retry = 88;
+  reserved 64, 65;
+  reserved provider_retry_initial_backoff, provider_retry_max_backoff;
   reserved 42;
   reserved provider_capacity_retry_window_seconds;
   // Retry transient provider failures for this long after the first failure; zero disables retries. Defaults to 600s
@@ -290,9 +278,11 @@ message Settings {
   // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
   // Defaults to 55s.
   google.protobuf.Duration shutdown_budget = 79 [(buf.validate.field).duration.gt = {}];
+  // How long a Session's ownership lasts unrenewed. The owner renews it every third of the lease, each
+  // renewal bounded by rpc_timeout; a dead owner's Sessions wait out the lease before another replica takes them.
   google.protobuf.Duration lease = 80 [
     (buf.validate.field).required = true,
-    (buf.validate.field).duration.gt = {seconds: 30}
+    (buf.validate.field).duration.gt = {}
   ];
   reserved 32, 35, 36, 39 to 41, 43, 45 to 58;
   reserved history_export_coalesce_window_ms, provider_response_header_timeout_seconds, provider_idle_timeout_seconds,
@@ -441,8 +431,8 @@ message Model {
   // exec_tool_encoding 2 = EXEC_ENCODING_JSON (integer literal: see the enum-name TODO on Settings).
   option (buf.validate.message).cel = {
     id: "model.json_exec_encoding"
-    message: "anthropic_messages and chat_completions require exec_encoding json"
-    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == 2 : this.exec_encoding == 'json')"
+    message: "anthropic_messages and chat_completions require exec_tool_encoding EXEC_ENCODING_JSON"
+    expression: "this.api == 'responses' || this.exec_tool_encoding == 2"
   };
   option (buf.validate.message).cel = {
     id: "model.anthropic_reasoning_efforts"
@@ -453,13 +443,8 @@ message Model {
   option (buf.validate.message).cel = {
     id: "model.auto_compact_tokens"
     message: "auto_compact_tokens requires compaction support"
-    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == 1 : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+    expression: "!has(this.auto_compact_tokens) || this.responses.api_dialect == 1 || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
   };
-  option (buf.validate.message).oneof = {
-    fields: ["exec_tool_encoding", "exec_encoding"]
-    required: true
-  };
-
   string connection = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -489,21 +474,15 @@ message Model {
   AnthropicMessages anthropic_messages = 8;
   ChatCompaction chat_compaction = 9;
   ChatSampling chat_sampling = 10;
-  ExecEncoding exec_tool_encoding = 14 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use exec_tool_encoding.
-  // CLEANUP(added 2026-12-17): reserve once the producers write exec_tool_encoding (step 2 of the enum roll).
-  string exec_encoding = 11 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "freeform",
-        "json"
-      ]
+  ExecEncoding exec_tool_encoding = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
+  reserved 11;
+  reserved exec_encoding;
   repeated string reasoning_efforts = 12 [(buf.validate.field).repeated = {
     min_items: 1
     unique: true
@@ -518,29 +497,20 @@ enum ExecEncoding {
 }
 
 message Responses {
-  option (buf.validate.message).oneof = {
-    fields: ["api_dialect", "dialect"]
-    required: true
-  };
   option (buf.validate.message).cel = {
     id: "responses.continuation_store"
-    message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE requires store, so the provider keeps the response"
-    expression: "this.continuation != 1 || this.store"
+    message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE over HTTP requires store, so the provider keeps the response"
+    expression: "this.continuation != 1 || this.store || this.transport == 1"
   };
 
-  ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use api_dialect.
-  // CLEANUP(added 2026-12-17): reserve once the producers write api_dialect (step 2 of the enum roll).
-  string dialect = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "lite",
-        "standard"
-      ]
+  reserved 1;
+  reserved dialect;
+
+  ResponsesDialect api_dialect = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
   // Sent as the Responses `store` field: whether the provider retains each response. Without `continuation`,
@@ -549,6 +519,11 @@ message Responses {
   // How a sampling request continues the provider's previous response. Absent: every request carries the full
   // context. Compaction requests always do.
   ResponsesContinuation continuation = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // How sampling requests reach the endpoint. Absent: one HTTP POST per request. Compaction requests always use HTTP.
+  ResponsesTransport transport = 5 [(buf.validate.field).enum = {
     defined_only: true
     not_in: [0]
   }];
@@ -566,6 +541,15 @@ enum ResponsesContinuation {
   // when the rest of the request is unchanged. The resident Session keeps the previous response in memory, so the
   // first request after a restart or lease move is full.
   RESPONSES_CONTINUATION_PREVIOUS_RESPONSE = 1;
+}
+
+enum ResponsesTransport {
+  RESPONSES_TRANSPORT_UNSPECIFIED = 0;
+  // Send each sampling request as a `response.create` frame on a WebSocket that the resident Session keeps open
+  // (the Responses WebSocket mode Codex uses). The socket holds its previous response, so continuing it needs no
+  // `store`, and a new socket starts with a full request. When the handshake fails, the request goes over HTTP in
+  // full.
+  RESPONSES_TRANSPORT_WEBSOCKET = 1;
 }
 
 message AnthropicMessages {
@@ -674,25 +658,15 @@ message ChatCompaction {
 }
 
 message ChatCompactionReplacement {
-  option (buf.validate.message).oneof = {
-    fields: ["message_role", "role"]
-    required: true
-  };
+  reserved 1;
+  reserved role;
 
   // The replacement message's role.
-  ChatRole message_role = 3 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use message_role.
-  // CLEANUP(added 2026-12-17): reserve once the producers write message_role (step 2 of the enum roll).
-  string role = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "assistant",
-        "user"
-      ]
+  ChatRole message_role = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
     }
   ];
   string template = 2 [

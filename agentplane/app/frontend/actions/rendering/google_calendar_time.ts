@@ -1,5 +1,5 @@
 import { rrulestr } from "rrule";
-import { z } from "zod";
+import * as z from "zod";
 
 const date = z.iso.date().nullish();
 const dateTime = z.iso.datetime({ offset: true, local: true }).nullish();

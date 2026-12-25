@@ -1,0 +1,135 @@
+main_chunk_id: main
+module_roots:
+  main: main
+inputs:
+  root: devinfra/js/debundle/integration/library_splits/real_bundles
+  js_list_path: devinfra/js/debundle/integration/library_splits/zod/js-files.txt
+unassigned_mode:
+  main: { kind: inline_in_entry }
+import_order:
+  main:
+    [
+      runtime,
+      index,
+      v4/classic/external,
+      v4/core/index,
+      v4/core/util,
+      v4/core/core,
+      v4/core/errors,
+      v4/core/parse,
+      v4/core/regexes,
+      v4/core/checks,
+      v4/core/doc,
+      v4/core/versions,
+      v4/core/schemas,
+      v4/core/memoizer,
+      v4/locales/ar,
+      v4/locales/az,
+      v4/locales/be,
+      v4/locales/bg,
+      v4/locales/bn,
+      v4/locales/ca,
+      v4/locales/ckb,
+      v4/locales/cs,
+      v4/locales/da,
+      v4/locales/de,
+      v4/locales/el,
+      v4/locales/en,
+      v4/locales/eo,
+      v4/locales/es,
+      v4/locales/fa,
+      v4/locales/fi,
+      v4/locales/fr,
+      v4/locales/fr-CA,
+      v4/locales/gu,
+      v4/locales/he,
+      v4/locales/hi,
+      v4/locales/hr,
+      v4/locales/hu,
+      v4/locales/hy,
+      v4/locales/id,
+      v4/locales/is,
+      v4/locales/it,
+      v4/locales/ja,
+      v4/locales/ka,
+      v4/locales/km,
+      v4/locales/kh,
+      v4/locales/kn,
+      v4/locales/ko,
+      v4/locales/lt,
+      v4/locales/mk,
+      v4/locales/ms,
+      v4/locales/ne,
+      v4/locales/nl,
+      v4/locales/nn,
+      v4/locales/no,
+      v4/locales/ota,
+      v4/locales/ps,
+      v4/locales/pl,
+      v4/locales/pt,
+      v4/locales/pt-BR,
+      v4/locales/ro,
+      v4/locales/ru,
+      v4/locales/sk,
+      v4/locales/sl,
+      v4/locales/sv,
+      v4/locales/ta,
+      v4/locales/tg,
+      v4/locales/th,
+      v4/locales/tk,
+      v4/locales/tr,
+      v4/locales/uk,
+      v4/locales/ua,
+      v4/locales/ur,
+      v4/locales/uz,
+      v4/locales/vi,
+      v4/locales/zh-CN,
+      v4/locales/zh-TW,
+      v4/locales/yo,
+      v4/locales/index,
+      v4/core/registries,
+      v4/core/compile,
+      v4/core/api,
+      v4/core/to-json-schema,
+      v4/core/json-schema-processors,
+      v4/core/json-schema-generator,
+      v4/core/json-schema,
+      v4/classic/schemas-namespace,
+      v4/classic/checks,
+      v4/classic/errors,
+      v4/classic/parse,
+      v4/classic/schemas,
+      v4/classic/compat,
+      v4/classic/iso,
+      v4/classic/from-json-schema,
+      v4/core/visit,
+      v4/classic/deep-partial,
+      v4/classic/in-out,
+      v4/classic/coerce,
+    ]
+# Request order of the certified entry; import_order above lists the owners.
+chunk_imports:
+  main:
+    - module: v4/classic/coerce
+    - module: index
+    - module: v4/core/index
+    - module: v4/core/util
+    - module: v4/core/core
+    - module: v4/core/errors
+    - module: v4/core/parse
+    - module: v4/core/regexes
+    - module: v4/core/schemas
+    - module: v4/core/memoizer
+    - module: v4/locales/index
+    - module: v4/core/registries
+    - module: v4/core/compile
+    - module: v4/core/api
+    - module: v4/core/json-schema-processors
+    - module: v4/classic/errors
+    - module: v4/classic/parse
+    - module: v4/classic/schemas
+    - module: v4/classic/compat
+    - module: v4/classic/iso
+    - module: v4/classic/from-json-schema
+    - module: v4/classic/deep-partial
+    - module: v4/classic/in-out

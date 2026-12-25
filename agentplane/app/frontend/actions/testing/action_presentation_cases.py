@@ -7,7 +7,7 @@ import pytest
 from playwright.async_api import Locator, expect
 
 from agentplane.app.frontend.testing.app import AgentplaneFixture
-from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE
+from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, action_presentation_contract
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import MOBILE, Viewport
@@ -56,7 +56,7 @@ COMPACT_SCOPED_READS = {
     "tana.list_tags": ("Product workspace and linked workspaces",),
     "sessions.get_session": (EXAMPLE_SESSION,),
     "sessions.list_sessions": ("Up to 20 Sessions",),
-    "history.read_turns": (EXAMPLE_SESSION, "Up to 5 turns from History · next page"),
+    "history.list_session_turns": (EXAMPLE_SESSION, "Up to 20 turns before turn turn-9"),
     "history.wait_for_turn": (EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"),
     "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),
     "orchestration_v1.list_sessions": ("Sandbox review-box",),
@@ -116,14 +116,10 @@ class ActionPresentationCases:
 
         page = view.page
         registered = await page.evaluate("window.agentplaneVisual.actionRendererKeys()")
-        family = {
-            "gmail": "gmail",
-            "grocy_sf": "grocy",
-            "github": "github",
-            "tana": "tana",
-            "google_calendar": "google_calendar",
-        }.get(example.group)
-        keys = [f"contract:{family}.{item.name}" if family else item.key for item in self.examples]
+        keys = [
+            f"contract:{contract}" if (contract := action_presentation_contract(item.group, item.name)) else item.key
+            for item in self.examples
+        ]
         assert len(keys) == len(set(keys)), "Duplicate Action visual example"
         assert set(keys) == set(registered), "Every registered Action renderer needs a named visual example"
 
@@ -169,7 +165,7 @@ class ActionPresentationCases:
                 "isError": False,
             }
         )
-        contract = f"{family}.{example.name}" if family else shell_contract
+        contract = action_presentation_contract(example.group, example.name) or shell_contract
         await app.show_action_receipt(
             example.group, example.name, example.arguments, result, presentation_contract=contract
         )
@@ -182,6 +178,10 @@ class ActionPresentationCases:
         detail_width = viewport.width - (0 if viewport == MOBILE else 240) - 32
         await app.mount_action_presentations(sidebar_width=sidebar_width, detail_width=detail_width, mcp=mcp)
         sidebar = page.locator("[data-action-visual=sidebar]")
+        approve = sidebar.get_by_role("button", name="Approve ", exact=False)
+        deny = sidebar.get_by_role("button", name="Deny ", exact=False)
+        disclosure = sidebar.get_by_role("button", name="Expand ", exact=False)
+        collapse = sidebar.get_by_role("button", name="Collapse ", exact=False)
         await sidebar.scroll_into_view_if_needed()
         await expect(sidebar.locator(".agentplane-actions-sidebar-name")).to_be_visible()
         await expect(sidebar.get_by_text("Details shown as recorded data", exact=True)).to_have_count(0)
@@ -197,7 +197,7 @@ class ActionPresentationCases:
             await expect(sidebar).to_contain_text(CALENDAR_NAME)
             await expect(sidebar).to_contain_text(CALENDAR_ID)
             await expect(sidebar).not_to_contain_text("Ending after")
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
+            await expect(approve).to_be_visible()
         elif example.key == "grocy_sf.shopping_list_item_edit":
             await expect(sidebar).to_contain_text("Kefir")
             await expect(sidebar).to_contain_text("Mark done · Clear note")
@@ -217,8 +217,8 @@ class ActionPresentationCases:
             await expect(tag).to_have_attribute("href", "https://app.tana.inc?nodeid=tag-1")
             await expect(sidebar).not_to_contain_text("Include inherited fields")
             await expect(sidebar).not_to_contain_text("Include edit instructions")
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
-            await expect(sidebar.get_by_role("button", name="Deny ", exact=False)).to_be_visible()
+            await expect(approve).to_be_visible()
+            await expect(deny).to_be_visible()
         elif example.key == "kubernetes_admin.pods_run":
             await expect(sidebar).to_contain_text("Expose TCP port 8080 through a ClusterIP Service.")
             await expect(sidebar).not_to_contain_text("OpenShift Route")
@@ -236,9 +236,9 @@ class ActionPresentationCases:
             issue = sidebar.get_by_role("link", name="example/service#7", exact=True)
             await expect(issue).to_have_attribute("href", "https://github.com/example/service/issues/7")
             await expect(sidebar).to_contain_text("Edit issue fields Priority")
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_have_count(0)
+            await expect(approve).to_have_count(0)
         if example.key in {"gmail.threads_modify_labels", "grocy_sf.products_edit"}:
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_have_count(0)
+            await expect(approve).to_have_count(0)
         if example.key in {
             "grocy_sf.locations_create",
             "grocy_sf.product_groups_create",
@@ -253,7 +253,7 @@ class ActionPresentationCases:
             "tana.tag",
             "tana.uncheck_node",
         }:
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
+            await expect(approve).to_be_visible()
         if example.key in COMPACT_SCOPED_READS:
             for field in COMPACT_SCOPED_READS[example.key]:
                 await expect(sidebar).to_contain_text(field)
@@ -261,8 +261,8 @@ class ActionPresentationCases:
             if example.arguments.get("session_id") == EXAMPLE_SESSION:
                 session = sidebar.get_by_role("link", name=EXAMPLE_SESSION, exact=True)
                 await expect(session).to_have_attribute("href", f"/threads/{EXAMPLE_SESSION}")
-            await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
-            await expect(sidebar.get_by_role("button", name="Deny ", exact=False)).to_be_visible()
+            await expect(approve).to_be_visible()
+            await expect(deny).to_be_visible()
         read_limit = TANA_READ_LIMITS.get(example.key)
         if read_limit is not None:
             await expect(sidebar).not_to_contain_text(read_limit)
@@ -277,7 +277,6 @@ class ActionPresentationCases:
             first_lines = "\n".join(lines.splitlines()[:3])
             await expect(sidebar.locator(".agentplane-actions-sidebar-summary code").last).to_have_text(first_lines)
         await capture("sidebar-collapsed", sidebar)
-        disclosure = sidebar.get_by_role("button", name="Expand ", exact=False)
         if example.compact_card_expands:
             if example.key == "gmail.threads_modify_labels":
                 thread = sidebar.get_by_role("link", name="Deployment review", exact=True)
@@ -297,10 +296,8 @@ class ActionPresentationCases:
                 await popup.close()
                 await expect(disclosure).to_have_attribute("aria-expanded", "false")
                 await disclosure.press("Enter")
-                await expect(sidebar.get_by_role("button", name="Collapse ", exact=False)).to_have_attribute(
-                    "aria-expanded", "true"
-                )
-                await sidebar.get_by_role("button", name="Collapse ", exact=False).press("Enter")
+                await expect(collapse).to_have_attribute("aria-expanded", "true")
+                await collapse.press("Enter")
             await sidebar.locator(".agentplane-actions-sidebar-summary").click(position={"x": 25, "y": 8})
             await _expect_live_preview(sidebar, example)
             if example.key == "google_calendar.update_event":
@@ -321,10 +318,10 @@ class ActionPresentationCases:
                 await expect(sidebar).to_contain_text("Entire recurring series")
                 await expect(sidebar).to_contain_text("Remove all attendees")
             if example.key in {"gmail.threads_modify_labels", "grocy_sf.products_edit"}:
-                await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
+                await expect(approve).to_be_visible()
             elif read_limit is not None:
                 await expect(sidebar).to_contain_text(read_limit)
-                await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
+                await expect(approve).to_be_visible()
             elif example.key == "google_calendar.list_events":
                 await expect(sidebar).to_contain_text("Ending after")
                 await expect(sidebar).to_contain_text("Starting before")
@@ -335,7 +332,7 @@ class ActionPresentationCases:
             elif example.key == "tana.get_tag_schema":
                 await expect(sidebar).to_contain_text("Include inherited fields")
                 await expect(sidebar).to_contain_text("Include edit instructions")
-                await expect(sidebar.get_by_role("button", name="Approve ", exact=False)).to_be_visible()
+                await expect(approve).to_be_visible()
             elif example.key == "github.issue_write":
                 await expect(sidebar).to_contain_text("Priority P1")
                 await expect(sidebar).to_contain_text("Decisions require full review.")

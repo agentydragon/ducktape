@@ -16,7 +16,6 @@ import pytest_bazel
 
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import NativeSandboxClients, native_sandbox_clients
 from agentplane.system_tests.driver.native_pod_pool import Borrow, shared_pod
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
@@ -102,21 +101,6 @@ async def test_a_command_box_presents_its_own_svid(cluster: Cluster, native_sand
     view = await native_sandbox(f"systest-egress-box-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     async with PolicyObjects(cluster=cluster) as policy_objects:
         await egress_native.a_command_box_presents_its_own_svid(cluster, view, policy_objects)
-
-
-async def test_a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(
-    cluster: Cluster, native_sandbox: Sandboxes
-) -> None:
-    view = await native_sandbox(f"systest-egress-standing-{uuid4().hex[:8]}", template=POD_TEMPLATE)
-    await egress_native.a_standing_workload_authenticates_by_its_svid_and_its_prune_revokes(cluster, view)
-
-
-async def test_two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
-    cluster: Cluster, native_sandbox: Sandboxes
-) -> None:
-    await egress_native.two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
-        cluster, native_sandbox, reader_svid_secret=NATIVE_CLIENT_SVID_SECRET
-    )
 
 
 if __name__ == "__main__":

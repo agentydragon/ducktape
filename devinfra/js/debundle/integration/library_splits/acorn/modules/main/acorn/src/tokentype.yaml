@@ -1,0 +1,20 @@
+imports: []
+source_matches:
+  - match: "function binop(name, prec) { return new EXPR(name, {beforeExpr: !0, binop: prec}); }"
+    bindings: [binop]
+  - match: "function kw(name, opts) { return SEQ_EXPRS, opts.keyword = name, EXPR[name] = new EXPR(name, opts); }"
+    bindings: [kw]
+  - match: |
+      var TokenType = function(label, conf) {
+        SEQ_EXPRS, this.label = label, this.keyword = conf.keyword, SEQ_EXPRS;
+      };
+    bindings: [TokenType]
+  - match: "var beforeExpr = {beforeExpr: !0}, startsExpr = {startsExpr: !0}, keywordTypes = {};"
+    bindings: [beforeExpr, startsExpr, keywordTypes]
+  - match: |
+      var tokTypes = {
+        num: new TokenType("num", startsExpr),
+        regexp: new TokenType("regexp", startsExpr),
+        ANYTHING
+      };
+    bindings: [tokTypes]

@@ -49,6 +49,27 @@ prometheus.operator.podmonitors "node" {
   forward_to = [prometheus.remote_write.mimir.receiver]
 }
 
+// --- Tetragon exec counter ---
+
+// `stage.metrics` in pod-logs.alloy exposes its counter on Alloy's own /metrics endpoint. Keep that
+// one series and drop the rest of Alloy's self-metrics.
+prometheus.exporter.self "alloy" {}
+
+prometheus.scrape "tetragon_exec" {
+  targets         = prometheus.exporter.self.alloy.targets
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.tetragon_exec.receiver]
+}
+
+prometheus.relabel "tetragon_exec" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "loki_process_custom_tetragon_exec_total"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}
+
 // --- kubelet ---
 
 // `job` and `metrics_path` are load-bearing: the kubernetes-mixin rules select on job="kubelet"

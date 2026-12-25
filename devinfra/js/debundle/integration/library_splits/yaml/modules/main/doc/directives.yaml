@@ -1,0 +1,19 @@
+imports: [{ module: visit }, { module: nodes/identity }]
+source_matches:
+  - match: 'var escapeChars = { "!": "%21", ",": "%2C", ANYTHING };'
+    bindings: [escapeChars]
+  - match: "var escapeTagName = name => name.replace(EXPR, ch => escapeChars[ch]);"
+    bindings: [escapeTagName]
+  - match: |
+      var Directives = class Self {
+        ANYTHING;
+        atDocument() { STMT_LIST; }
+        ANYTHING;
+        tagName(tag, onError) { STMT_LIST; }
+        ANYTHING;
+      };
+    bindings: [Directives]
+  - match: "Directives.defaultYaml = EXPR;"
+    claim_statement: true
+  - match: "Directives.defaultTags = EXPR;"
+    claim_statement: true

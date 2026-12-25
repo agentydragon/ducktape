@@ -1,0 +1,9 @@
+[
+  {
+    "source": "functions.mjs",
+    "target": "second.mjs",
+    "units": [1],
+    "importOrder": [],
+    "imports": { "functions.mjs": ["second.mjs"] }
+  }
+]

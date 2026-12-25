@@ -12,12 +12,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // golden.json contains the policy package's Go-owned parsing and evaluation contract vectors.
@@ -27,11 +30,11 @@ var goldenJSON []byte
 
 type golden struct {
 	Rules map[string]struct {
-		Rule    policyapi.Rule `json:"rule"`
-		Outcome string         `json:"outcome"`
+		Rule    wireRule `json:"rule"`
+		Outcome string   `json:"outcome"`
 	} `json:"rules"`
 	Evaluations map[string]struct {
-		Rule       policyapi.Rule       `json:"rule"`
+		Rule       wireRule             `json:"rule"`
 		Action     store.ActionIdentity `json:"action"`
 		Arguments  json.RawMessage      `json:"arguments"`
 		Visibility visibilityVector     `json:"visibility"`
@@ -43,9 +46,9 @@ type golden struct {
 			Name            string `json:"name"`
 			ResourceVersion string `json:"resource_version"`
 			PolicySets      []struct {
-				Name       string           `json:"name"`
-				Generation int64            `json:"generation"`
-				Rules      []policyapi.Rule `json:"rules"`
+				Name       string     `json:"name"`
+				Generation int64      `json:"generation"`
+				Rules      []wireRule `json:"rules"`
 			} `json:"policy_sets"`
 		} `json:"bindings"`
 		Action     store.ActionIdentity `json:"action"`
@@ -53,6 +56,14 @@ type golden struct {
 		Visibility visibilityVector     `json:"visibility"`
 		Outcome    decisionOutcome      `json:"outcome"`
 	} `json:"decisions"`
+}
+
+// wireRule is a rule as PolicyService serves it, in protobuf JSON.
+type wireRule struct{ *resourcepb.Rule }
+
+func (r *wireRule) UnmarshalJSON(written []byte) error {
+	r.Rule = &resourcepb.Rule{}
+	return protojson.Unmarshal(written, r.Rule)
 }
 
 type visibilityVector struct {
@@ -92,7 +103,7 @@ func TestRulesParseAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			got := "accepted"
-			if _, err := ParseRule(vector.Rule, time.Second); err != nil {
+			if _, err := ParseRule(vector.Rule.Rule, time.Second); err != nil {
 				got = "refused"
 			}
 			if got != vector.Outcome {
@@ -107,7 +118,7 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			var got evaluationOutcome
-			if policy, err := ParseRule(vector.Rule, time.Second); err != nil {
+			if policy, err := ParseRule(vector.Rule.Rule, time.Second); err != nil {
 				refused := "refused: " + err.Error()
 				got.Raised = &refused
 			} else {
@@ -138,7 +149,7 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 						if rule.Type != RuleType {
 							continue
 						}
-						policy, err := ParseRule(rule, time.Second)
+						policy, err := ParseRule(rule.Rule, time.Second)
 						if err != nil {
 							t.Fatalf("rules[%d]: %v", number, err)
 						}
@@ -210,7 +221,7 @@ func asJSON(t *testing.T, value any) string {
 }
 
 // fakeGitHub stands in for GitHub's unauthenticated repository endpoint, confirming only named fixture repositories.
-func fakeGitHub(t *testing.T, visibility visibilityVector) *Visibility {
+func fakeGitHub(t *testing.T, visibility visibilityVector) Visibility {
 	t.Helper()
 	confirmed := sets.New[[2]string]()
 	for _, pair := range visibility.Public {
@@ -237,7 +248,7 @@ func fakeGitHub(t *testing.T, visibility visibilityVector) *Visibility {
 		}
 	}))
 	t.Cleanup(server.Close)
-	visibilityService, err := NewVisibility(server.URL, VisibilityTTL)
+	visibilityService, err := publicrepo.NewVisibility(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

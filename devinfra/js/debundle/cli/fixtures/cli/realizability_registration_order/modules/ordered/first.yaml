@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      state.value = state.value * 10 + 1;
+    claim_statement: true
+imports: [{ module: state }]

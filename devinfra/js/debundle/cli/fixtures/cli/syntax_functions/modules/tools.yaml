@@ -1,0 +1,17 @@
+source_matches:
+  - match: |
+      function labels(items) {
+        return items.map(item => EXPR).filter(line => line !== "").map(line => line.toUpperCase());
+      }
+    bindings: [labels]
+  - match: 'function gather(fn, end) { return fn(ARGS_BEFORE, "marker", ARGS_AFTER, end); }'
+    bindings: [gather]
+  - match: "function levels(n) { return [0, ARRAY_ELEMENTS, 10]; }"
+    bindings: [levels]
+  - match: "function unpack(ANYTHING) { return ANYTHING + ANYTHING; }"
+    bindings: [unpack]
+  - match: "function bigger(a, b) { return Math.max(EXPR_VALUE, EXPR_VALUE); }"
+    bindings: [bigger]
+  - match: "function absolute(n) { return Math.max(EXPR, n); }"
+    bindings: [absolute]
+imports: []

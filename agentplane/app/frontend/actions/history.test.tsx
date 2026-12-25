@@ -3,12 +3,14 @@
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { ConnectError, Code } from "@connectrpc/connect";
+import { rpcRoute } from "../testing/connect_fetch";
 
 import { clone, create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { TimestampSchema, ValueSchema } from "@bufbuild/protobuf/wkt";
 import {
+  ActionService,
   ActionGroupSchema,
-  ActionIdentitySchema,
   ActionRequestSchema,
   ActionState,
   DecisionSchema,
@@ -28,14 +30,14 @@ import { TestIntersectionObserver } from "../../../../util/frontend/test_interse
 import { ActionHistory } from "./history";
 import { stateLabel } from "./requests";
 import {
-  ACTION_REQUEST_WATCH,
-  TestNdjsonWatch,
-  answerApi,
+  requestWatch,
   button,
   DECISION_NOTE,
+  installActionRpc,
+  actionRequest,
   renderLive,
   request,
-  send,
+  sendActionRequests,
   sshExec,
   unmountLast,
 } from "./testing/harness";
@@ -46,24 +48,26 @@ async function showNextPage(container: HTMLElement): Promise<void> {
   await act(async () => TestIntersectionObserver.intersect(sentinel, true));
 }
 
-/** The history view over one page of `rows`, reading `groups` (a failure, when a `Response`) as the
- * Action groups; resolves once the page has loaded. */
+/** The history view over one page of `rows` and its Action groups; resolves once the page has loaded. */
 async function renderHistory(
-  rows: ActionRequest[] | Response,
-  groups: ActionGroup[] | Response = []
+  rows: ActionRequest[] | Error,
+  groups: ActionGroup[] | Error = []
 ): Promise<HTMLDivElement> {
   // The page waits for the groups, so they have arrived by the time it shows.
   let resolve = (): void => {};
   const groupsAnswered = new Promise<void>((done) => (resolve = done));
-  answerApi(async ({ path }) => {
-    if (path === "/upstream/actions/v1/action-groups") {
+  installActionRpc([
+    rpcRoute(ActionService.method.listActionGroups, () => {
       resolve();
-      return groups instanceof Response ? groups.clone() : groups;
-    }
-    if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-    await groupsAnswered;
-    return rows instanceof Response ? rows.clone() : historyPage(rows);
-  });
+      if (groups instanceof Error) throw groups;
+      return { actionGroups: groups };
+    }),
+    rpcRoute(ActionService.method.listActionRequestHistory, async () => {
+      await groupsAnswered;
+      if (rows instanceof Error) throw rows;
+      return historyPage(rows);
+    }),
+  ]);
   const container = await renderLive(
     <MemoryRouter>
       <ActionHistory />
@@ -91,8 +95,7 @@ function group(key: string, executorKind: ExecutorKind): ActionGroup {
 }
 
 function succeeded(groupKey: string, result: JsonValue): ActionRequest {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: groupKey, name: "test_tool" });
+  const row = actionRequest(ActionState.SUCCEEDED, 1, groupKey, "test_tool");
   row.execution!.result = fromJson(ValueSchema, result);
   return row;
 }
@@ -109,16 +112,16 @@ function stateName(state: ActionState): string {
 }
 
 function gmailDraft(): ActionRequest {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: "mail-alias", name: "create_draft" });
-  row.presentationContract = "gmail.drafts_create";
-  row.arguments = {
-    to: ["reader@example.com"],
-    cc: ["copy@example.com"],
-    subject: "Release notes",
-    body: "The release is ready.\nPlease review it.",
-  };
-  row.title = "Prepare the release email";
+  const row = actionRequest(ActionState.SUCCEEDED, 1, "mail-alias", "create_draft", {
+    presentationContract: "gmail.drafts_create",
+    arguments: {
+      to: ["reader@example.com"],
+      cc: ["copy@example.com"],
+      subject: "Release notes",
+      body: "The release is ready.\nPlease review it.",
+    },
+    title: "Prepare the release email",
+  });
   row.execution!.result = fromJson(ValueSchema, {
     content: [],
     structuredContent: {
@@ -143,7 +146,7 @@ const IMAGE_RESULT: JsonValue = {
 describe("ActionHistory", () => {
   it("shows structured list errors without an empty-state claim", async () => {
     const failure = { detail: { code: "operator_federation_exchange_failed" } };
-    const container = await renderHistory(Response.json(failure, { status: 502 }));
+    const container = await renderHistory(new ConnectError(JSON.stringify(failure), Code.Unavailable));
     expect(container.textContent).toContain(JSON.stringify(failure));
     expect(container.textContent).not.toContain("[object Object]");
     expect(container.textContent).not.toContain("No decided requests");
@@ -260,66 +263,68 @@ describe("ActionHistory", () => {
   });
 
   it("loads a bounded history page, follows invalidations, and pages on demand", async () => {
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      return query.get("cursor") === "page2"
-        ? historyPage([request(ActionState.SUCCEEDED, 2)])
-        : historyPage([request(ActionState.DENIED, 1)], "page2");
-    });
+    const cursors: string[] = [];
+    installActionRpc([
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
+        cursors.push(cursor ?? "");
+        return cursor === "page2"
+          ? historyPage([request(ActionState.SUCCEEDED, 2)])
+          : historyPage([request(ActionState.DENIED, 1)], "page2");
+      }),
+    ]);
     const container = await renderLive(
       <MemoryRouter>
         <ActionHistory />
       </MemoryRouter>
     );
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
-    await send([]);
+    await sendActionRequests([]);
     expect(container.querySelector('[data-testid="action-history-sentinel"]')).not.toBeNull();
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
-    expect(sent.filter(({ query }) => query.get("cursor") === "page2")).toHaveLength(1);
+    expect(cursors.filter((cursor) => cursor === "page2")).toHaveLength(1);
     expect(container.textContent).toContain("End of action history.");
-    const stream = TestNdjsonWatch.opened.get(ACTION_REQUEST_WATCH);
-    expect(stream?.url).toBe(ACTION_REQUEST_WATCH);
+    const stream = requestWatch.current;
+    expect(stream?.signal.aborted).toBe(false);
     await unmountLast();
     expect(stream?.signal?.aborted).toBe(true);
   });
 
   it("defaults to excluding auto-allows and resets pagination when the filter changes", async () => {
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      const all = query.get("includeAutoAllowed") === "true";
-      return historyPage(
-        [
-          request(
-            all ? ActionState.SUCCEEDED : query.has("cursor") ? ActionState.CANCELLED : ActionState.DENIED,
-            all ? 3 : query.has("cursor") ? 2 : 1
-          ),
-        ],
-        query.has("cursor") ? undefined : "page2"
-      );
-    });
+    const requests: Array<{ cursor?: string; includeAutoAllowed?: boolean }> = [];
+    installActionRpc([
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
+        requests.push(input);
+        const all = input.includeAutoAllowed === true;
+        return historyPage(
+          [
+            request(
+              all ? ActionState.SUCCEEDED : input.cursor ? ActionState.CANCELLED : ActionState.DENIED,
+              all ? 3 : input.cursor ? 2 : 1
+            ),
+          ],
+          input.cursor ? undefined : "page2"
+        );
+      }),
+    ]);
     const container = await renderLive(
       <MemoryRouter>
         <ActionHistory />
       </MemoryRouter>
     );
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
-    expect(
-      sent
-        .filter(({ path }) => path === "/upstream/actions/v1/action-requests:history")
-        .every(({ query }) => query.get("includeAutoAllowed") === "false")
-    ).toBe(true);
+    expect(requests.every(({ includeAutoAllowed }) => includeAutoAllowed === false)).toBe(true);
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("cancelled"));
     const all = container.querySelector<HTMLInputElement>('input[value="all"]')!;
     await act(async () => all.click());
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
     expect(container.textContent).not.toContain("cancelled");
-    const latest = sent.filter(({ path }) => path === "/upstream/actions/v1/action-requests:history").at(-1)!;
-    expect(latest.query.get("includeAutoAllowed")).toBe("true");
-    expect(latest.query.get("cursor")).toBeNull();
+    const latest = requests.at(-1)!;
+    expect(latest.includeAutoAllowed).toBe(true);
+    expect(latest.cursor).toBeUndefined();
     const filtered = container.querySelector<HTMLInputElement>('input[value="not-auto-allowed"]')!;
     await act(async () => filtered.click());
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
@@ -328,18 +333,20 @@ describe("ActionHistory", () => {
 
   it("refreshes an unfinished receipt beyond the newest page on invalidation", async () => {
     const older = request(ActionState.RUNNING, 2);
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path === `/upstream/actions/v1/action-requests/${older.id}`) {
+    const fetched: string[] = [];
+    installActionRpc([
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.getActionRequest, ({ requestId }) => {
+        fetched.push(requestId);
         const update = clone(ActionRequestSchema, older);
         update.state = ActionState.SUCCEEDED;
         update.version = 3n;
-        return update;
-      }
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      if (query.has("cursor")) return historyPage([older]);
-      return historyPage([request(ActionState.DENIED, 1)], "page2");
-    });
+        return { actionRequest: update };
+      }),
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) =>
+        cursor ? historyPage([older]) : historyPage([request(ActionState.DENIED, 1)], "page2")
+      ),
+    ]);
     const container = await renderLive(
       <MemoryRouter>
         <ActionHistory />
@@ -348,21 +355,23 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("running"));
-    await send([]);
+    await sendActionRequests([]);
     await vi.waitFor(() => expect(container.textContent).toContain("succeeded"));
-    expect(sent.some(({ path }) => path === `/upstream/actions/v1/action-requests/${older.id}`)).toBe(true);
+    expect(fetched).toContain(older.id);
   });
 
   it("stops automatic pagination after a failure and retries the same cursor explicitly", async () => {
     let fail = true;
-    const sent = answerApi(({ path, query }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path !== "/upstream/actions/v1/action-requests:history") return undefined;
-      if (!query.has("cursor")) return historyPage([request(ActionState.DENIED, 1)], "page2");
-      return fail
-        ? Response.json({ detail: "try again" }, { status: 503 })
-        : historyPage([request(ActionState.SUCCEEDED, 2)]);
-    });
+    const cursors: string[] = [];
+    installActionRpc([
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, ({ cursor }) => {
+        cursors.push(cursor ?? "");
+        if (!cursor) return historyPage([request(ActionState.DENIED, 1)], "page2");
+        if (fail) throw new ConnectError("try again", Code.Unavailable);
+        return historyPage([request(ActionState.SUCCEEDED, 2)]);
+      }),
+    ]);
     const container = await renderLive(
       <MemoryRouter>
         <ActionHistory />
@@ -371,19 +380,22 @@ describe("ActionHistory", () => {
     await vi.waitFor(() => expect(container.textContent).toContain("Denied"));
     await showNextPage(container);
     await vi.waitFor(() => expect(container.textContent).toContain("Retry loading older actions"));
-    expect(sent.filter(({ query }) => query.has("cursor"))).toHaveLength(1);
+    expect(cursors.filter(Boolean)).toHaveLength(1);
     fail = false;
     await act(async () => button(container, "Retry loading older actions").click());
     await vi.waitFor(() => expect(container.textContent).toContain("End of action history."));
-    expect(sent.filter(({ query }) => query.get("cursor") === "page2")).toHaveLength(2);
+    expect(cursors.filter((cursor) => cursor === "page2")).toHaveLength(2);
   });
 
   it("restores the all-actions filter from its URL", async () => {
-    const sent = answerApi(({ path }) => {
-      if (path === "/upstream/actions/v1/action-groups") return [];
-      if (path === "/upstream/actions/v1/action-requests:history") return historyPage([]);
-      return undefined;
-    });
+    const requests: Array<{ includeAutoAllowed?: boolean }> = [];
+    installActionRpc([
+      rpcRoute(ActionService.method.listActionGroups, () => ({ actionGroups: [] })),
+      rpcRoute(ActionService.method.listActionRequestHistory, (input) => {
+        requests.push(input);
+        return historyPage([]);
+      }),
+    ]);
     const container = await renderLive(
       <MemoryRouter initialEntries={["/actions?history_filter=all"]}>
         <ActionHistory />
@@ -391,11 +403,7 @@ describe("ActionHistory", () => {
     );
     await vi.waitFor(() => expect(container.textContent).not.toContain("Loading actions"));
     expect(container.querySelector<HTMLInputElement>('input[value="all"]')?.checked).toBe(true);
-    expect(
-      sent
-        .filter(({ path }) => path === "/upstream/actions/v1/action-requests:history")
-        .every(({ query }) => query.get("includeAutoAllowed") === "true")
-    ).toBe(true);
+    expect(requests.every(({ includeAutoAllowed }) => includeAutoAllowed === true)).toBe(true);
   });
 
   it("draws an MCP group's result the way the tool answered it", async () => {
@@ -471,7 +479,7 @@ describe("ActionHistory", () => {
   it("shows results as their stored JSON, saying why, when the Action groups cannot be read", async () => {
     const container = await renderHistory(
       [succeeded("test_mcp", IMAGE_RESULT)],
-      Response.json({ detail: "test group listing outage" }, { status: 503 })
+      new ConnectError("test group listing outage", Code.Unavailable)
     );
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain('"mimeType": "image/png"');
@@ -480,9 +488,9 @@ describe("ActionHistory", () => {
 });
 
 it("renders native sandbox results and keeps the original payload available through Raw", async () => {
-  const row = request(ActionState.SUCCEEDED, 1);
-  row.action = create(ActionIdentitySchema, { group: "sandbox", name: "dispose" });
-  row.arguments = { name: "absent-sandbox" };
+  const row = actionRequest(ActionState.SUCCEEDED, 1, "sandbox", "dispose", {
+    arguments: { name: "absent-sandbox" },
+  });
   row.execution!.result = fromJson(ValueSchema, { name: "absent-sandbox", existed: false });
   const container = await renderHistory([row], [group("sandbox", ExecutorKind.POD)]);
   expect(container.textContent).toContain("already absent");

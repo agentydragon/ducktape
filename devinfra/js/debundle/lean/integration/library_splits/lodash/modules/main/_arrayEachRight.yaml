@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function arrayEachRight(array, iteratee) {
-        for (var length = EXPR; length-- && iteratee(array[length], length, array) !== EXPR;);
-        return array;
-      }
-    bindings: [arrayEachRight]

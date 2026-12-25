@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: mul, kind: function_declaration } }
+  - selector: { binding: { name: scale, kind: variable_declarator } }
+imports: []

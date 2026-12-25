@@ -53,10 +53,10 @@ func (NoOpinion) isDecision() {}
 // Provider allows a request the caller's bindings auto-approve and has no opinion on any other. An auto-approve rule is
 // the only form an Action policy takes; there is no deny form, so what does not match waits for a human.
 type Provider struct {
-	visibility *Visibility
+	visibility Visibility
 }
 
-func NewProvider(visibility *Visibility) *Provider {
+func NewProvider(visibility Visibility) *Provider {
 	return &Provider{visibility: visibility}
 }
 

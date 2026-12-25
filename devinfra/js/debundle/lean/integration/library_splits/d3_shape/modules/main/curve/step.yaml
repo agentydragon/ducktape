@@ -1,9 +1,0 @@
-members:
-  - selector: { export: curveStep }
-  - selector: { export: curveStepBefore }
-  - selector: { export: curveStepAfter }
-source_matches:
-  - match: "function Step(ctx,t) { this._context = ctx, this._t = t; }"
-    bindings: [Step]
-  - match: "Step.prototype = EXPR;"
-    claim_statement: true

@@ -1,0 +1,21 @@
+imports:
+  - module: acorn/src/identifier
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/locutil
+  - module: acorn/src/options
+  - module: acorn/src/state
+  - module: acorn/src/tokencontext
+  - module: acorn/src/node
+  - module: acorn/src/tokenize
+source_matches:
+  - match: "function parse(input, options) { return Parser.parse(input, options); }"
+    bindings: [parse]
+  - match: "function parseExpressionAt(input, pos, options) { return Parser.parseExpressionAt(input, pos, options); }"
+    bindings: [parseExpressionAt]
+  - match: "function tokenizer(input, options) { return Parser.tokenizer(input, options); }"
+    bindings: [tokenizer]
+  - match: "Parser.acorn = { ANYTHING, version: version, ANYTHING };"
+    bindings: [version]
+  - match: "Parser.acorn = EXPR;"
+    claim_statement: true

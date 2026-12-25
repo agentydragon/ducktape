@@ -1,0 +1,31 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+go_library(
+    name = "threads",
+    srcs = ["executor.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/threads",
+    deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/serviceexec",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/thread_service/api/threads:threads_go_proto",
+        "@com_github_google_uuid//:uuid",
+    ],
+)
+
+go_test(
+    name = "executor_test",
+    srcs = ["executor_test.go"],
+    embed = [":threads"],
+    deps = [
+        "//agentplane/action_service/executionprofile",
+        "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/serviceexec",
+        "//agentplane/thread_service/api/threads:threads_go_proto",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

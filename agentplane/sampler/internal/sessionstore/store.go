@@ -7,12 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -22,23 +21,20 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
+	// OutboxChannel is also named by the cursor publications in sqlcdb/journal.sql.
 	OutboxChannel = "central_sampler_outbox"
 	WorkChannel   = "central_sampler_work"
 	TurnChannel   = "central_sampler_turn"
 )
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
 
 // Store owns the central sampler's durable conversation, Session and evidence records.
 type Store struct {
@@ -63,8 +59,7 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
 		providerRetry: providerRetryPolicy{
-			initialBackoff: settings.ProviderRetryInitialBackoff(), maxBackoff: settings.ProviderRetryMaxBackoff(),
-			window: settings.ProviderRetryWindow(),
+			backoff: settings.ProviderRetry(), window: settings.ProviderRetryWindow(),
 		},
 		eventBlockV2Writes:  settings.GetEventBlockV2Writes(),
 		eventBlockProfile:   settings.PackingProfile(),
@@ -74,10 +69,6 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 }
 
 func (s *Store) DB() *sql.DB { return s.db }
-
-const sessionColumns = `id, conversation_id, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
-	source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
-	awaiting_native_recovery_turn`
 
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
 	return s.transactionWithTiming(ctx, operation, nil, nil, f)
@@ -193,13 +184,6 @@ func loadConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Con
 	return nil
 }
 
-func nullableString(value *string) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
 // ownership is a conversation's sampler lease. Its generation also keys the owner's interrupts and processes.
 var ownership = lease.Table{
 	Name: "sampler_conversation", Key: []string{"id"}, Holder: "owner", Until: "lease_until", Generation: "generation",
@@ -229,67 +213,78 @@ func fenceOwner(ctx context.Context, tx *sql.Tx, owner Owner) error {
 	return err
 }
 
-func scanConversation(row rowScanner) (*Conversation, error) {
-	var (
-		conversation      Conversation
-		owner             sql.NullString
-		pending           pendingIntentColumns
-		executor          sql.NullString
-		adoptionID        sql.NullString
-		transcriptID      sql.NullString
-		activeID          sql.NullString
-		transcriptControl []byte
-		activeControl     []byte
-		instructions      sql.NullString
-		contextTokens     sql.NullInt64
-		shell             sql.NullString
-		environment       []byte
-	)
-	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending.id, &pending.kind,
-		&conversation.Stopped, &executor, &transcriptID, &activeID, &transcriptControl, &activeControl, &instructions, &contextTokens, &shell, &environment, &conversation.API, &adoptionID); err != nil {
+// scanConversation reads conversationFields from the lease fence.
+func scanConversation(row *lease.FencedRow) (*Conversation, error) {
+	var r sqlcdb.GetConversationRow
+	if err := row.Scan(&r.ID, &r.Generation, &r.Owner, &r.PendingIntentID, &r.PendingIntentKind, &r.Stopped, &r.ExecutorSession,
+		&r.TranscriptContextID, &r.ActiveContextID, &r.TranscriptControl, &r.ActiveControl, &r.Instructions, &r.ContextTokens,
+		&r.ExecutorShell, &r.EnvironmentContext, &r.Api, &r.CurrentAdoptionID); err != nil {
 		return nil, err
 	}
-	if shell.Valid {
-		conversation.ExecutorShell = &shell.String
-	}
-	if len(environment) != 0 {
-		conversation.EnvironmentContext = &environmentcontext.Context{}
-		if err := json.Unmarshal(environment, conversation.EnvironmentContext); err != nil {
-			return nil, err
-		}
-	}
-	if owner.Valid {
-		conversation.Owner = &owner.String
-	}
-	if executor.Valid {
-		conversation.ExecutorSession = &executor.String
-	}
-	if instructions.Valid {
-		conversation.Instructions = &instructions.String
-	}
-	if contextTokens.Valid {
-		value := int(contextTokens.Int64)
-		conversation.ContextTokens = &value
-	}
-	var err error
-	if conversation.Pending, err = pending.value(); err != nil {
-		return nil, err
-	}
-	conversation.currentAdoptionID = adoptionID.String
-	conversation.transcriptContextID = transcriptID.String
-	conversation.activeContextID = activeID.String
-	conversation.transcriptControl = transcriptControl
-	conversation.activeControl = activeControl
-	return &conversation, nil
+	return conversationFrom(r)
 }
 
+// conversationFields are the columns of sqlcdb.GetConversationRow, in order.
 var conversationFields = []string{
 	"id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped",
 	"executor_session", "transcript_context_id", "active_context_id", "transcript_control", "active_control",
 	"instructions", "context_tokens", "executor_shell", "environment_context", "api", "current_adoption_id",
 }
 
-var conversationColumns = strings.Join(conversationFields, ", ")
+// conversationResult converts a row read with the columns of GetConversation.
+func conversationResult(row sqlcdb.GetConversationRow, err error) (*Conversation, error) {
+	if err != nil {
+		return nil, err
+	}
+	return conversationFrom(row)
+}
+
+func conversationFrom(row sqlcdb.GetConversationRow) (*Conversation, error) {
+	conversation := Conversation{
+		ID: row.ID, Generation: int(row.Generation), Owner: row.Owner, Stopped: row.Stopped,
+		ExecutorSession: optionalString(row.ExecutorSession), Instructions: row.Instructions,
+		ExecutorShell: optionalString(row.ExecutorShell), API: protocol.APIStyle(row.Api),
+		currentAdoptionID: deref(row.CurrentAdoptionID), transcriptContextID: deref(row.TranscriptContextID),
+		activeContextID: deref(row.ActiveContextID), transcriptControl: row.TranscriptControl, activeControl: row.ActiveControl,
+	}
+	if len(row.EnvironmentContext) != 0 {
+		conversation.EnvironmentContext = &environmentcontext.Context{}
+		if err := json.Unmarshal(row.EnvironmentContext, conversation.EnvironmentContext); err != nil {
+			return nil, err
+		}
+	}
+	if row.ContextTokens.Valid {
+		value := int(row.ContextTokens.Int32)
+		conversation.ContextTokens = &value
+	}
+	var err error
+	pending := pendingIntentColumns{id: nullString(row.PendingIntentID), kind: nullString(row.PendingIntentKind)}
+	if conversation.Pending, err = pending.value(); err != nil {
+		return nil, err
+	}
+	return &conversation, nil
+}
+
+func optionalString(value sql.NullString) *string {
+	if !value.Valid {
+		return nil
+	}
+	return &value.String
+}
+
+func nullString(value *string) sql.NullString {
+	if value == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *value, Valid: true}
+}
+
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
 
 func lockOwner(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
 	row, err := lockOwnerWithContextRefs(ctx, tx, owner)
@@ -376,18 +371,21 @@ func lockSessionHeader(ctx context.Context, tx *sql.Tx, sessionID string) (*Conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, nil, err
 	}
+	q := sqlcdb.New(tx)
 	started := time.Now()
-	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation
-		WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID))
+	locked, err := q.LockSessionConversation(ctx, sessionID)
 	recordTransactionPhase(ctx, conversationLock, started)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
+	conversation, err := conversationResult(sqlcdb.GetConversationRow(locked), err)
 	if err != nil {
 		return nil, nil, err
 	}
-	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+`
-		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID)
+	started = time.Now()
+	row, err := q.LockSession(ctx, sessionID)
+	recordTransactionPhase(ctx, sessionLock, started)
+	session, err := sessionResult(sqlcdb.GetSessionRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
@@ -398,8 +396,10 @@ func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, err
 	}
-	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+`
-		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID)
+	started := time.Now()
+	row, err := sqlcdb.New(tx).LockConversationSession(ctx, sessionID, conversationID)
+	recordTransactionPhase(ctx, sessionLock, started)
+	session, err := sessionResult(sqlcdb.GetSessionRow(row), err)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
@@ -414,29 +414,19 @@ func lockOwnedSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID st
 	return lockSessionForConversation(ctx, tx, sessionID, owner.ConversationID)
 }
 
-func scanSession(row rowScanner) (*Session, error) {
-	var session Session
-	var activeTurn, activeCommand, blockedReason sql.NullString
-	var cursor int64
-	var setupState int32
-	err := row.Scan(&session.ID, &session.ConversationID, &session.OwnerKey, &session.Configuration,
-		&session.Model, &session.Effort, &session.SourceID, &cursor, &activeTurn, &activeCommand,
-		&session.WorkspacePrepared, &setupState, &session.SetupStarted, &session.Blocked, &blockedReason, &session.awaitingNativeRecoveryTurn)
+// sessionResult converts a row read with the columns of GetSession.
+func sessionResult(row sqlcdb.GetSessionRow, err error) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	session.Cursor = uint64(cursor)
-	session.SetupState = sessionpb.SetupState(setupState)
-	if activeTurn.Valid {
-		session.ActiveTurn = &activeTurn.String
-	}
-	if activeCommand.Valid {
-		session.ActiveCommand = &activeCommand.String
-	}
-	if blockedReason.Valid {
-		session.BlockedReason = &blockedReason.String
-	}
-	return &session, nil
+	return &Session{
+		ID: row.ID, ConversationID: row.ConversationID, OwnerKey: row.OwnerKey, Configuration: row.Configuration,
+		Model: row.Model, Effort: row.Effort, SourceID: row.SourceID, Cursor: uint64(row.Cursor),
+		ActiveTurn: optionalString(row.ActiveTurn), ActiveCommand: optionalString(row.ActiveCommand),
+		WorkspacePrepared: row.WorkspacePrepared, SetupState: sessionpb.SetupState(row.SetupState),
+		SetupStarted: row.SetupStarted, Blocked: row.Blocked, BlockedReason: optionalString(row.BlockedReason),
+		awaitingNativeRecoveryTurn: row.AwaitingNativeRecoveryTurn,
+	}, nil
 }
 
 func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, event *eventpb.Event) (*eventlogpb.EventEntry, error) {
@@ -490,7 +480,9 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 			}
 		}
 		if written == session.Cursor {
-			if err := publishJournalCursor(ctx, tx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
+			if err := publishJournalCursor(ctx, func(notify bool) error {
+				return sqlcdb.New(tx).PublishJournalCursor(ctx, int32(session.Cursor), session.ID, notify)
+			}); err != nil {
 				return err
 			}
 		} else if err := insertJournalRows(ctx, tx, session, written, rows[written-through:]); err != nil {
@@ -516,30 +508,33 @@ func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, throug
 }
 
 func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
+	q := sqlcdb.New(tx)
 	// Avoid pq.ByteaArray's hexadecimal expansion for a single large row.
-	insert := `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2::bigint+1,$3)`
-	var entries any = rows[0]
-	if len(rows) > 1 {
-		insert = `INSERT INTO sampler_event(session_id,sequence,entry)
-			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`
-		entries = pq.ByteaArray(rows)
-	}
+	single := len(rows) == 1
 	if through+uint64(len(rows)) != session.Cursor {
-		_, err := tx.ExecContext(ctx, insert, session.ID, through, entries)
-		return err
+		if single {
+			return q.InsertJournalEvent(ctx, session.ID, int64(through), rows[0])
+		}
+		return q.InsertJournalEvents(ctx, session.ID, int64(through), rows)
 	}
-	query := `WITH appended AS (` + insert + `) UPDATE sampler_session SET cursor=$4 WHERE id=$1`
-	return publishJournalCursor(ctx, tx, query, session.ID, through, entries, session.Cursor)
+	// The final standalone insert shares the cursor update statement.
+	return publishJournalCursor(ctx, func(notify bool) error {
+		if single {
+			return q.AppendJournalEventAndPublish(ctx, sqlcdb.AppendJournalEventAndPublishParams{
+				Cursor: int32(session.Cursor), SessionID: session.ID, Notify: notify, Through: int64(through), Entry: rows[0],
+			})
+		}
+		return q.AppendJournalEventsAndPublish(ctx, sqlcdb.AppendJournalEventsAndPublishParams{
+			Cursor: int32(session.Cursor), SessionID: session.ID, Notify: notify, Through: int64(through), Entries: rows,
+		})
+	})
 }
 
-// The final standalone insert can share the cursor update statement.
-// PostgreSQL delivers the wakeup only when the entire transaction commits.
-func publishJournalCursor(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+// publish writes the cursor and, on a transaction's first cursor write, notifies OutboxChannel in the same
+// statement. PostgreSQL delivers the wakeup only when the entire transaction commits.
+func publishJournalCursor(ctx context.Context, publish func(notify bool) error) error {
 	batch := journalBatchFromContext(ctx)
-	if batch == nil || !batch.notified {
-		query += ` RETURNING pg_notify('` + OutboxChannel + `', '')`
-	}
-	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+	if err := publish(batch == nil || !batch.notified); err != nil {
 		return err
 	}
 	if batch != nil {

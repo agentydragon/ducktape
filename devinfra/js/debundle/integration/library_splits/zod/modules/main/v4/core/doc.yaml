@@ -1,0 +1,6 @@
+imports:
+  - module: v4/core/checks
+source_matches:
+  - match: |
+      register(core, {ANYTHING, Doc: () => Doc, ANYTHING});
+    bindings: [Doc]

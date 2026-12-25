@@ -68,7 +68,6 @@ _READONLY_ROLE = "study_casino_ro"
 _READONLY = SecretRef(namespace=_NAMESPACE, name="study-casino-db-ro")
 _SQL_CONFIG_MAP = "study-casino-db-readonly-sql"
 _REGION = "hil"
-_IMMUTABLE = "public, max-age=31536000, immutable"
 # The PINS_DIR Component overrides the tag and copies it into STUDY_CASINO_IMAGE_TAG.
 _PLACEHOLDER_TAG = "unset"
 
@@ -297,22 +296,8 @@ def _deployment(scope: Construct) -> None:
     )
 
 
-def _cache_rule(prefix: str, cache_control: str) -> HttpRouteSpecRules:
-    return HttpRouteSpecRules(
-        matches=[RouteMatch.path_prefix(prefix)],
-        filters=[
-            RouteFilter.response_header_modifier(
-                set=[HttpRouteSpecRulesFiltersResponseHeaderModifierSet(name="Cache-Control", value=cache_control)]
-            )
-        ],
-        backend_refs=[HttpRouteSpecRulesBackendRefs(name=_SERVICE.name, port=_SERVICE.port.number)],
-    )
-
-
 def _route(scope: Construct) -> None:
-    # Three independent rules, not one https_route() call: each prefix needs its own
-    # Cache-Control value, and https_route()'s one-rule-per-route shape has a single
-    # shared filter list.
+    backend_refs = [HttpRouteSpecRulesBackendRefs(name=_SERVICE.name, port=_SERVICE.port.number)]
     HttpRoute(
         scope,
         "route",
@@ -322,16 +307,22 @@ def _route(scope: Construct) -> None:
             hostnames=["casino.allegedly.works"],
             rules=[
                 # Hermetic font files — content-stable; cache forever.
-                _cache_rule("/fonts/", _IMMUTABLE),
-                # Vite's content-hashed bundle output (after frontend migrates to Vite):
-                # /assets/<name>-<hash>.{js,css,…}. URL changes whenever bytes change,
-                # so safe to cache forever.
-                _cache_rule("/assets/", _IMMUTABLE),
-                # Everything else (index.html, sw.js, manifest, icon, current /main.js,
-                # API endpoints): do not store. Bazel-normalized mtimes can make app-shell
-                # validators lie across deploys, while hashed /assets/ remain immutable
-                # above.
-                _cache_rule("/", "no-store"),
+                HttpRouteSpecRules(
+                    matches=[RouteMatch.path_prefix("/fonts/")],
+                    filters=[
+                        RouteFilter.response_header_modifier(
+                            set=[
+                                HttpRouteSpecRulesFiltersResponseHeaderModifierSet(
+                                    name="Cache-Control", value="public, max-age=31536000, immutable"
+                                )
+                            ]
+                        )
+                    ],
+                    backend_refs=backend_refs,
+                ),
+                # The app sets Cache-Control for the rest (util/vite_bundle_files.py). Don't mark its
+                # hashed /chunks/ immutable here: during a rollout, browsers would also keep a 404.
+                HttpRouteSpecRules(matches=[RouteMatch.path_prefix("/")], backend_refs=backend_refs),
             ],
         ),
     )

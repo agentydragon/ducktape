@@ -1,0 +1,14 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+source_matches:
+  - match: |
+      var requireInc = __commonJS((exports, module) => {
+        STMT_LIST;
+        var ANYTHING = (version, release, options, id, base) => {
+          STMT_LIST;
+          try { return EXPR.inc(release, ARGS).version; } catch { STMT_LIST; }
+        };
+        STMT_LIST;
+      });
+    bindings: [requireInc]

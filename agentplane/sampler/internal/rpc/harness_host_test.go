@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
+	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
@@ -345,6 +346,34 @@ func TestHarnessHostRejectsUnadmittedService(t *testing.T) {
 	}
 }
 
+func TestHarnessHostIdleWatchEndsOnShutdown(t *testing.T) {
+	h, _ := newHostFixture(t)
+	shutdown := make(chan struct{})
+	h.WatchStop = shutdown
+
+	ctx, cancel := context.WithCancel(serviceContext(t, peertls.SessionsURI))
+	defer cancel()
+	stream := &hostWatchStream{ctx: ctx, messages: make(chan *harnesshostpb.WatchSessionsResponse, 32)}
+	done := make(chan error, 1)
+	go func() { done <- h.WatchSessions(&harnesshostpb.WatchSessionsRequest{}, stream) }()
+	if batch := hostWatchBatch(t, stream); len(batch) != 0 {
+		t.Fatalf("initial snapshot=%v", batch)
+	}
+
+	close(shutdown)
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.Unavailable {
+			t.Fatalf("shutdown watch=%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle watch held shutdown")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("watch ended by canceling the caller: %v", ctx.Err())
+	}
+}
+
 func TestHarnessHostWatchEndsOnWakeupConnectionLoss(t *testing.T) {
 	h, dsn := newHostFixture(t)
 	ctx, cancel := context.WithCancel(serviceContext(t, peertls.SessionsURI))
@@ -486,13 +515,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err := submit("initial", "Remember the fixture's earlier request."); err != nil {
 				t.Fatal(err)
 			}
-			if err := switchTo("queued", newModel); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "unfinished work") {
-				t.Fatalf("change with earlier queued input: %v", err)
-			}
 			next("initial")
-			if err := switchTo("active", newModel); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "unfinished work") {
-				t.Fatalf("change during an active turn: %v", err)
-			}
 			source := cloneModel(old)
 			if scenario == "foreign-history" || scenario == "group-foreign-history" {
 				source.ProviderModel = otherProvider.ProviderModel
@@ -631,6 +654,88 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				at = index
 			}
 		})
+	}
+}
+
+// A compatible change behind a running turn or queued commands waits in the queue for them. Until it
+// applies, the Session can still sample on its applied model and earlier queued models, so the target
+// must accept their history too.
+func TestModelChangeBehindWorkWaitsForIt(t *testing.T) {
+	h, _ := newHostFixture(t)
+	settings, store := &h.Settings, h.Store
+	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+	settings.Connections["fixture-ingress"] = &samplerconfig.Connection{
+		BaseUrl: proto.String("https://ingress.example.test"),
+		Auth:    testsupport.AgentplaneIngressAuth(),
+	}
+	route := func(providerModel string) *samplerconfig.Model {
+		model := cloneModel(settings.Models["test-model"])
+		model.Connection, model.ProviderModel = proto.String("fixture-ingress"), proto.String(providerModel)
+		return model
+	}
+	const (
+		grouped       = "fixture-grouped"
+		subscriptionA = "chatgpt-sub/oai-responses/fixture-a"
+		subscriptionB = "chatgpt-sub/oai-responses/fixture-b"
+		ungrouped     = "fixture-ungrouped"
+	)
+	settings.Models[grouped] = route("fixture-grouped-provider")
+	settings.Models[subscriptionA] = route(subscriptionA)
+	settings.Models[subscriptionB] = route(subscriptionB)
+	settings.Models[ungrouped] = route("fixture-ungrouped-provider")
+	settings.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{grouped, subscriptionA}}}
+	request := hostCreateRequest()
+	request.Spec.Model = grouped
+	if _, err := h.CreateSession(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	session, err := store.GetSession(ctx, request.SessionId, peertls.SessionsURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := store.Claim(ctx, session.ConversationID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchTo := func(id, model string) error {
+		_, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: session.ID, CommandId: id, Model: model})
+		return err
+	}
+	next := func(id string, outcome samplerpb.CommandOutcome) {
+		t.Helper()
+		command, err := store.NextCommand(ctx, owner, session.ID)
+		if err != nil || command == nil || command.ID != id || command.Outcome != outcome {
+			t.Fatalf("next command=%+v err=%v, want %s %v", command, err, id, outcome)
+		}
+	}
+	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: session.ID, CommandId: "turn", Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchTo("to-a", subscriptionA); err != nil {
+		t.Fatalf("group change behind queued input: %v", err)
+	}
+	// The subscription policy covers subscription A's history, but not the grouped route's that the
+	// queued input samples on first.
+	if err := switchTo("to-b", subscriptionB); status.Code(err) != codes.FailedPrecondition || !strings.Contains(status.Convert(err).Message(), "sampler policy") {
+		t.Fatalf("change past an interim model the target does not accept: %v", err)
+	}
+	if err := switchTo("to-ungrouped", ungrouped); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("incompatible change behind queued input: %v", err)
+	}
+	next("turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)
+	if err := switchTo("during-turn", grouped); err != nil {
+		t.Fatalf("group change during a turn: %v", err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", sessionstore.TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	next("to-a", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	if changed, err := store.GetSession(ctx, session.ID, peertls.SessionsURI); err != nil || changed.Model != subscriptionA {
+		t.Fatalf("session after the first change=%+v err=%v", changed, err)
+	}
+	next("during-turn", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
+	if changed, err := store.GetSession(ctx, session.ID, peertls.SessionsURI); err != nil || changed.Model != grouped {
+		t.Fatalf("session after the second change=%+v err=%v", changed, err)
 	}
 }
 

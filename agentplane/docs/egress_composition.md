@@ -22,7 +22,7 @@ PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.pr
   `SubjectNotServiceAccount` ([the Identity cutover](sandbox_identity_cutover_2026_11_12/README.md)).
 
 A set grants access only through a live binding. The shared policy reader enforces the binding's
-expiry even while the Policy Controller is down. [Expiry](../policy_controller/SPEC.md#expiry)
+expiry even while the Policy Controller is down. [Expiry](../policy/SPEC.md#expiry)
 
 ## Worked examples
 
@@ -56,7 +56,7 @@ which matching rules can authorize its use.
 ## Opt-in public Internet access
 
 `hosts: ["*"]` admits any destination host, subject to the existing public-address guard.
-The generated `public-internet` set is available in both environments, but is absent from
+The generated `public-internet` set is available in staging, but is absent from
 all defaults, presets and standing bindings. An operator must grant it explicitly via a
 `PolicyBinding`; merely creating the set grants nothing. No client is opted in automatically.
 
@@ -127,7 +127,7 @@ subject is the Sandbox's current Identity. Other Sandboxes using that Identity s
 PolicyService generates a binding name for each request, so a later grant can expire or be
 revoked independently of the launch-time sets. PolicyService checks that the requested sets
 exist. A subsequent deletion can leave a missing set, which PolicyService's binding diagnostics
-show. [Grant and revoke contract](../policy_controller/SPEC.md#grants)
+show. [Grant and revoke contract](../policy/SPEC.md#grants)
 
 ## Where a binding came from, and what ends it
 
@@ -136,7 +136,7 @@ Identity at launch has the `identity-uid` label and is deleted with that Identit
 These lifetimes matter when several Sandboxes share an Identity. The Sandbox revoke operation also
 checks the binding's UID and refuses Flux-managed bindings, which GitOps would restore.
 Authorization continues independently of the app's availability.
-[Revocation timing](../policy_controller/SPEC.md#revocation-timing)
+[Revocation timing](../policy/SPEC.md#revocation-timing)
 
 ### Rejected: the app renewing a grant like a lease
 

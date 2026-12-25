@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 // NumberedRule is one of a set's rules of the reader's type, numbered by its position among all of
@@ -26,18 +27,15 @@ type PolicySet[R any] struct {
 // Catalog caches parsed sets for one rule type. The owner synchronizes access.
 type Catalog[R any] struct {
 	ruleTypes []string
-	parse     func(policyapi.Rule) (R, error)
-	byName    map[string]policyapi.SetReference
-	sets      map[policyapi.SetReference]PolicySet[R]
-	refused   map[policyapi.SetReference]Refusal
+	parse     func(*resourcepb.Rule) (R, error)
+	byUID     map[string]*ParsedSet[R]
+	byName    map[string]*ParsedSet[R]
 }
 
-func New[R any](ruleType string, parse func(policyapi.Rule) (R, error), extraTypes ...string) *Catalog[R] {
+func New[R any](ruleType string, parse func(*resourcepb.Rule) (R, error), extraTypes ...string) *Catalog[R] {
 	return &Catalog[R]{
 		ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse,
-		byName:  map[string]policyapi.SetReference{},
-		sets:    map[policyapi.SetReference]PolicySet[R]{},
-		refused: map[policyapi.SetReference]Refusal{},
+		byUID: make(map[string]*ParsedSet[R]), byName: make(map[string]*ParsedSet[R]),
 	}
 }
 
@@ -48,10 +46,10 @@ type ParsedSet[R any] struct {
 }
 
 // Parse examines rules of this catalog's type. It does not mutate the catalog.
-func (c *Catalog[R]) Parse(set *policyapi.PolicySet) ParsedSet[R] {
-	parsed := PolicySet[R]{Name: set.Name, UID: string(set.UID), Generation: set.Generation}
-	for number, raw := range set.Spec.Rules {
-		if !slices.Contains(c.ruleTypes, raw.Type) {
+func (c *Catalog[R]) Parse(set *policypb.PolicySet) ParsedSet[R] {
+	parsed := PolicySet[R]{Name: set.GetIdentity().GetName(), UID: set.GetIdentity().GetUid(), Generation: set.GetGeneration()}
+	for number, raw := range set.GetSpec().GetRules() {
+		if !slices.Contains(c.ruleTypes, raw.GetType()) {
 			continue
 		}
 		rule, err := c.parse(raw)
@@ -68,27 +66,26 @@ func (c *Catalog[R]) Parse(set *policyapi.PolicySet) ParsedSet[R] {
 func (c *Catalog[R]) Replace(parsed ParsedSet[R]) error {
 	set := parsed.set
 	c.Delete(set.Name)
-	ref := policyapi.SetReference{Name: set.Name, UID: set.UID}
-	c.byName[set.Name] = ref
-	if parsed.err != nil {
-		c.refused[ref] = Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()}
-		return parsed.err
+	c.byName[set.Name] = &parsed
+	if set.UID != "" && set.UID != UnresolvedCredentialUID {
+		c.byUID[set.UID] = &parsed
 	}
-	c.sets[ref] = set
-	return nil
+	return parsed.err
 }
 
 func (c *Catalog[R]) Delete(name string) {
-	ref := c.byName[name]
-	delete(c.sets, ref)
-	delete(c.refused, ref)
-	delete(c.byName, name)
+	if parsed := c.byName[name]; parsed != nil {
+		delete(c.byUID, parsed.set.UID)
+		delete(c.byName, name)
+	}
 }
 
 // Get returns a set only when it exists and parses.
 func (c *Catalog[R]) Get(name string) (PolicySet[R], bool) {
-	set, ok := c.sets[c.byName[name]]
-	return set, ok
+	if parsed := c.byName[name]; parsed != nil && parsed.err == nil {
+		return parsed.set, true
+	}
+	return PolicySet[R]{}, false
 }
 
 // Refusal is a set with a rule of this type that does not parse, and why.
@@ -126,30 +123,34 @@ func (c *Catalog[R]) Resolve(names []string) Resolution[R] {
 			result.Missing = append(result.Missing, name)
 			continue
 		}
-		c.classify(ref, &result)
+		result.add(ref)
 	}
 	return result
 }
 
-// ResolvePinned performs exact lookups. It never consults the name index.
-func (c *Catalog[R]) ResolvePinned(refs []policyapi.SetReference) Resolution[R] {
+// ResolvePinned uses only the UID index. Named references are invalid in storage.
+func (c *Catalog[R]) ResolvePinned(refs []*resourcepb.SetReference) Resolution[R] {
 	var result Resolution[R]
 	for _, ref := range refs {
-		if ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
-			result.Missing = append(result.Missing, ref.Name)
+		parsed := c.byUID[ref.GetUid()]
+		if parsed == nil || ref.GetName() != "" {
+			label := ref.GetUid()
+			if ref.GetName() != "" {
+				label = ref.GetName()
+			}
+			result.Missing = append(result.Missing, label)
 			continue
 		}
-		c.classify(ref, &result)
+		result.add(parsed)
 	}
 	return result
 }
 
-func (c *Catalog[R]) classify(ref policyapi.SetReference, result *Resolution[R]) {
-	if set, ok := c.sets[ref]; ok {
-		result.Sets = append(result.Sets, set)
-	} else if refusal, ok := c.refused[ref]; ok {
-		result.Refused = append(result.Refused, refusal)
-	} else {
-		result.Missing = append(result.Missing, ref.Name)
+func (r *Resolution[R]) add(parsed *ParsedSet[R]) {
+	set := parsed.set
+	if parsed.err != nil {
+		r.Refused = append(r.Refused, Refusal{Set: set.Name, UID: set.UID, Generation: set.Generation, Reason: parsed.err.Error()})
+		return
 	}
+	r.Sets = append(r.Sets, set)
 }

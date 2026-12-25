@@ -28,7 +28,11 @@ it at the last check; after rollout, verify the scrape and timeline, then
 reproduce the Loki timeouts independently and choose a practical default range
 or query. Do not present missing carrier data as an inactive interface.
 
-The separate active investigations cover [Node Exporter Full](https://github.com/agentydragon/ducktape/pull/17014),
-[Authentik worker metrics](authentik_worker_telemetry.md), and
-[CI workflow PR associations](https://github.com/agentydragon/ducktape/pull/17013).
-Remove this note when these remaining selector and interface issues are fixed.
+Remove this note once the selector and interface issues are fixed.
+
+## Related work from the audit
+
+- [Node Exporter Full](https://github.com/agentydragon/ducktape/pull/17014)
+- [CI workflow PR associations](https://github.com/agentydragon/ducktape/pull/17013)
+- [Authentik worker scrape fix](https://github.com/agentydragon/ducktape/pull/17003)
+  and [original panel diagnostics](https://github.com/agentydragon/ducktape/blob/60109d1895/cluster/debug/authentik_worker_telemetry.md)

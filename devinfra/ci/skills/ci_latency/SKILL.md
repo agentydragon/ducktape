@@ -170,6 +170,11 @@ repository's normal validation tools. Keep production workflows and deployed
 settings unchanged unless their modification is authorized; an analysis request
 can still include reversible local experiments and remote test execution.
 
+For a hosted script experiment, use `bb remote --disable_retry=true --script "$script"`.
+Otherwise the CLI can repeat the entire experiment after an observation error or
+cancellation, changing the cache state and consuming additional workers. Track the
+outer runner ID and each child Bazel ID so you can account for actual executions.
+
 Record the hypothesis, source revision, experiment/command, observed result and
 what it does and does not establish in the report or linked supporting evidence.
 A rejected optimization is a useful result. Passing a narrow spike establishes
@@ -227,19 +232,25 @@ bash scripts/evidence.sh "$OUT" > "$OUT/evidence.json"
 ```
 
 To compare required-gate feedback for exact PR heads and completed runner occupancy
-in the same snapshot, name the required job contexts explicitly:
+in the same snapshot, name the required job contexts explicitly. Verify the
+example against `gh api repos/agentydragon/ducktape/rules/branches/devel` for
+current heads. Check the [stored policy](references/cdviz.md) for historical
+windows and split the sample if the requirements changed.
 
 ```bash
 python3 scripts/snapshot_analysis.py "$OUT/snapshot.json" \
   --since "$SINCE" --until "$UNTIL" \
   --gate "bazel-ci / Test & Build" --gate "Lint and syntax checks" \
+  --gate "Build artifacts + imports check" \
   --output "$OUT/snapshot-analysis.json"
 ```
 
 The feedback clock is a labeled proxy from the first observed PR workflow creation
 to the latest visible successful required-gate completion for that repository and
 head SHA. Each gate retains its own run and job clocks; missing, canceled, fork and
-unknown states are surfaced instead of counted as green. Occupancy includes only
+unknown states are surfaced instead of counted as green. This script groups
+`pull_request` runs only. Reconcile trusted-fork `pull_request_target` jobs
+separately before using its fork counts. Occupancy includes only
 completed jobs assigned to a runner, clipped to the requested half-open window.
 GitHub job timestamps are used directly; BuildBuddy cached durations are not a
 freshness or occupancy signal.

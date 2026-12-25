@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/nl
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var nnErrorMap = AST_CONTAINS_STRING("teikn");
+      function localeNn() { return { localeError: nnErrorMap() }; }
+    bindings: [nnErrorMap, localeNn]

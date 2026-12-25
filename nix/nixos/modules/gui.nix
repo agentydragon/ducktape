@@ -16,6 +16,17 @@
 
   # GNOME settings
   services.gnome.gnome-keyring.enable = true;
+  # gnome-keyring 50.0 aborts in OpenSession when the caller's client entry is
+  # missing; D-Bus then starts a second daemon that PAM never unlocks.
+  # CLEANUP(added 2026-12-21): drop once nixpkgs' gnome-keyring carries an
+  #   upstream fix (GNOME/gnome-keyring!112 or !119; issues #196, #211).
+  nixpkgs.overlays = [
+    (_final: prev: {
+      gnome-keyring = prev.gnome-keyring.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./gnome-keyring-open-session-missing-client.patch ];
+      });
+    })
+  ];
   programs.dconf.enable = true;
 
   # Show the machine name on the GDM greeter before login, so it's always

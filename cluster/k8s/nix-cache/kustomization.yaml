@@ -7,10 +7,10 @@ resources:
 components:
   - ./image-pins
 configMapGenerator:
-  - name: attic-local-config
+  - name: attic-config
     namespace: nix-cache
     files:
-      - server.toml=server-local.toml
+      - server.toml
   - name: attic-rotators-config
     namespace: nix-cache
     literals:

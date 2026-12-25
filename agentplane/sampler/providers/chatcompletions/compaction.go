@@ -45,7 +45,7 @@ func replacementMessage(config *samplerconfig.ChatCompaction, summary string) (m
 	return message{Role: ReplacementRole(config.GetReplacement()), Content: text, CompactionGenerated: true}, nil
 }
 
-// ReplacementRole is the compaction replacement message's role: message_role, else the deprecated role.
+// ReplacementRole is the compaction replacement message's role, or "" when message_role is unset.
 func ReplacementRole(replacement *samplerconfig.ChatCompactionReplacement) Role {
 	switch replacement.GetMessageRole() {
 	case samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT:
@@ -53,7 +53,7 @@ func ReplacementRole(replacement *samplerconfig.ChatCompactionReplacement) Role 
 	case samplerconfig.ChatRole_CHAT_ROLE_USER:
 		return RoleUser
 	default:
-		return Role(replacement.GetRole())
+		return ""
 	}
 }
 

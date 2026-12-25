@@ -1,4 +1,0 @@
-members:
-  - selector: { binding: { name: state } }
-  - selector: { binding: { name: read } }
-  - selector: { binding: { name: readMiddle } }

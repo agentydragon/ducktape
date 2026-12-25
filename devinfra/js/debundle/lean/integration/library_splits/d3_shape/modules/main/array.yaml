@@ -1,3 +1,0 @@
-source_matches:
-  - match: "var arraySlice = Array.prototype.slice;"
-    bindings: [arraySlice]

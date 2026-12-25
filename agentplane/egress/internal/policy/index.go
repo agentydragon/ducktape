@@ -10,8 +10,9 @@ import (
 	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
 
@@ -64,12 +65,9 @@ func NewIndex() *Index {
 
 // credentialFor requires the caller to hold mu. A reference without a resolved UID never follows
 // the current credential with the same name.
-func (i *Index) credentialFor(ref *policyapi.CredentialRef) (resources.Credential, bool) {
-	if ref == nil || ref.Name == "" || ref.UID == "" || ref.UID == policyapi.UnresolvedCredentialUID {
-		return resources.Credential{}, false
-	}
-	credential, found := i.credentials[ref.Name]
-	return credential, found && credential.UID != "" && credential.UID != policyapi.UnresolvedCredentialUID && ref.UID == credential.UID
+func (i *Index) credentialFor(ref *resourcepb.CredentialRef) (resources.Credential, bool) {
+	credential, found := i.credentials[ref.GetName()]
+	return credential, found && resolution.MatchesUID(ref.GetUid(), credential.UID)
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {

@@ -60,10 +60,7 @@ class Rbac:
         self.bindings: list[dict[str, Any]] = []
         # Agentplane's catalog, by name; staging renders each in its policy namespace.
         self.policy_sets: dict[str, list[dict[str, Any]]] = {}
-        self.role_sets: dict[str, list[dict[str, Any]]] = {}
         self.credentials: dict[str, dict[str, Any]] = {}
-        # ServiceAccountGrant specs.
-        self.grants: list[dict[str, Any]] = []
         for resource in resources:
             kind = resource["kind"]
             metadata = resource["metadata"]
@@ -74,12 +71,8 @@ class Rbac:
                 self.roles[key] = resource
             elif kind in {"RoleBinding", "ClusterRoleBinding"}:
                 self.bindings.append(resource)
-            elif kind == "ServiceAccountGrant":
-                self.grants.append(resource["spec"]["forProvider"])
             elif kind == "PolicySet":
                 _add_unique(self.policy_sets, metadata["name"], resource["spec"]["forProvider"]["rules"])
-            elif kind == "KubernetesRoleSet":
-                _add_unique(self.role_sets, metadata["name"], resource["spec"]["forProvider"]["rules"])
             elif kind == "EgressCredential":
                 _add_unique(self.credentials, metadata["name"], resource["spec"]["forProvider"]["source"])
 
@@ -146,9 +139,6 @@ class Rbac:
     def bound(self, roles: Iterable[BoundRole]) -> set[Permission]:
         return {permission for role in roles for permission in self.rules(role.kind, role.name, role.namespace)}
 
-    def set_roles(self, name: str) -> set[BoundRole]:
-        return _bound_roles(self.role_sets[name])
-
     def accounts(self, sets: Iterable[str]) -> set[tuple[str, str]]:
         """(namespace, name) of each ServiceAccount a holder of `sets` acts as through the egress proxy."""
         return {
@@ -162,13 +152,11 @@ class Rbac:
         }
 
     def account_roles(self, namespace: str, name: str) -> set[BoundRole]:
-        """The roles the Policy Controller binds for an account: what its grants' role sets expand to."""
         return {
-            role
-            for grant in self.grants
-            if (grant["serviceAccount"]["namespace"], grant["serviceAccount"]["name"]) == (namespace, name)
-            for role_set in grant["roleSets"]
-            for role in _bound_roles(self.role_sets[role_set])
+            BoundRole(binding["roleRef"]["kind"], binding["roleRef"]["name"], binding["metadata"].get("namespace"))
+            for binding in self.bindings
+            for subject in binding.get("subjects", [])
+            if (subject["kind"], subject.get("namespace"), subject["name"]) == ("ServiceAccount", namespace, name)
         }
 
     def held_roles(self, sets: Iterable[str]) -> set[BoundRole]:
@@ -209,16 +197,3 @@ class BoundRole:
 def _add_unique[T](by_name: dict[str, T], name: str, value: T) -> None:
     assert name not in by_name, name
     by_name[name] = value
-
-
-def _bound_roles(rules: Iterable[dict[str, Any]]) -> set[BoundRole]:
-    """Roles bound by KubernetesRoleSet rules."""
-    roles: set[BoundRole] = set()
-    for rule in rules:
-        kind = rule["type"]
-        if kind == "cluster_role_binding":
-            roles.add(BoundRole("ClusterRole", rule["clusterRole"], None))
-        else:
-            assert kind == "role_binding", rule
-            roles |= {BoundRole(rule["role"]["kind"], rule["role"]["name"], ns) for ns in rule["namespaces"]}
-    return roles

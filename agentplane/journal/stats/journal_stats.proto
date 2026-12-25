@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package agentplane.journalstats;
+
+import "google/protobuf/timestamp.proto";
+
+// Read-only aggregate over the receiving service's own journal.
+service JournalStatsService {
+  rpc Measure(MeasureRequest) returns (JournalStats);
+}
+
+message MeasureRequest {}
+
+message JournalStats {
+  google.protobuf.Timestamp measured_at = 1;
+  uint64 sessions = 2;
+  // PostgreSQL's live-row estimate for the block table (`pg_stat_user_tables.n_live_tup`); it trails recent writes.
+  uint64 estimated_blocks = 13;
+  // The block table's size on disk, with its TOAST and indexes (`pg_total_relation_size`).
+  uint64 disk_bytes = 14;
+  reserved 3, 4, 5, 6, 7, 8, 9, 10, 11, 12;
+  reserved "blocks", "stored_bytes", "legacy_sessions", "legacy_blocks", "legacy_bytes", "classified_blocks",
+      "apb_blocks", "apb_bytes", "apb_uncompressed_bytes", "legacy_uncompressed_bytes";
+}

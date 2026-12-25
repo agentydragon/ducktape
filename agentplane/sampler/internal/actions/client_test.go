@@ -14,6 +14,7 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -300,11 +301,7 @@ func TestAwaitRetriesWatchAndDoesNotApplyUnaryTimeout(t *testing.T) {
 		request, err := session.Await(context.Background(), "018f4e32-6632-7e7f-83dd-7f90ccf84f69")
 		awaited <- awaitResult{request: request, err: err}
 	}()
-	select {
-	case <-service.watchStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watch did not reconnect after the transient failure")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "watch reconnect after transient failure")
 	// The stream remains open after rpcTimeout while unary Recover calls still complete on the connection.
 	time.Sleep(2 * 150 * time.Millisecond)
 	if _, err := session.Recover(context.Background(), "key"); err != nil {
@@ -340,11 +337,7 @@ func TestAwaitReleasesWatchStreamAfterTerminalReceipt(t *testing.T) {
 	if err != nil || request.GetState() != action_servicepb.ActionState_ACTION_STATE_SUCCEEDED {
 		t.Fatalf("Await() = %v, %v", request, err)
 	}
-	select {
-	case <-service.streamReleased:
-	case <-time.After(3 * time.Second):
-		t.Fatal("watch stream stayed open after Await returned")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, service.streamReleased, "watch release after Await")
 }
 
 func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
@@ -361,11 +354,7 @@ func TestUnaryRPCUsesConfiguredTimeout(t *testing.T) {
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("Recover error = %v, want DeadlineExceeded", err)
 	}
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("Recover did not reach the service")
-	}
+	channeltest.ReceiveWithin(t, time.Second, entered, "Recover RPC")
 	close(release)
 }
 
@@ -447,11 +436,11 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 		t.Fatal("unexpected cold snapshot")
 	}
 	action := &action_servicepb.Action{Name: "tool", AllowedProfileIds: []string{"caller"}}
-	chunk := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Snapshot{Snapshot: &action_servicepb.ActionGroupChunk{
-		ActionGroups: []*action_servicepb.ActionGroup{{Key: "builtin", Actions: []*action_servicepb.Action{action}}},
-	}}}
-	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
-	publish(t, stream, chunk)
+	opening := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{
+		Upsert: &action_servicepb.ActionGroup{Key: "builtin", Actions: []*action_servicepb.Action{action}},
+	}}
+	complete := &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
+	publish(t, stream, opening)
 	publish(t, stream, complete)
 	wait(func(c Catalog) bool {
 		return c.Groups["builtin"] != nil && !c.Ready(action) && c.Ready(&action_servicepb.Action{})
@@ -462,11 +451,11 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	wait(func(c Catalog) bool { return c.Groups["builtin"] != nil && len(c.Groups["builtin"].Actions) == 0 })
 	close(stream)
 	stream = nextStream(t, service.streams)
-	publish(t, stream, chunk)
+	publish(t, stream, opening)
 	close(stream)
 	stream = nextStream(t, service.streams)
 	if group := second.Catalog().Groups["builtin"]; group == nil || len(group.Actions) != 0 {
-		t.Fatal("incomplete snapshot replaced last complete catalog")
+		t.Fatal("incomplete opening replaced last complete catalog")
 	}
 	close(profiles)
 	profiles = nextStream(t, service.profileStreams)
@@ -475,6 +464,8 @@ func TestReplicaCatalogSurvivesReconnectAndReplacesWithdrawnTools(t *testing.T) 
 	}
 	publish(t, profiles, &action_servicepb.WatchExecutionProfilesResponse{Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: &action_servicepb.ListExecutionProfilesResponse{}}})
 	wait(func(c Catalog) bool { return !c.Ready(action) })
+	// A new stream's opening replaces the catalog at caught_up.
+	publish(t, stream, &action_servicepb.WatchActionGroupsResponse{Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: &action_servicepb.ActionGroup{Key: "replacement"}}})
 	publish(t, stream, complete)
-	wait(func(c Catalog) bool { return c.Groups != nil && len(c.Groups) == 0 })
+	wait(func(c Catalog) bool { return len(c.Groups) == 1 && c.Groups["replacement"] != nil })
 }

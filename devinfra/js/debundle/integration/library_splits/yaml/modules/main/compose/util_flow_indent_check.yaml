@@ -1,0 +1,7 @@
+imports: [{ module: compose/util_contains_newline }]
+source_matches:
+  - match: |
+      function flowIndentCheck(indent, fc, onError) {
+        if (fc?.type === "flow-collection") { STMT_LIST; }
+      }
+    bindings: [flowIndentCheck]

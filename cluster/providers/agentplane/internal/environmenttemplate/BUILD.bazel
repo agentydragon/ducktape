@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/environmenttemplate",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
-        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/internal/records",
@@ -21,7 +21,7 @@ go_test(
     srcs = ["environment_template_test.go"],
     embed = [":environmenttemplate"],
     deps = [
-        "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/controlplane/environments/v1:environment_service_go_proto",
         "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/apis/v1alpha1:environment_template_spec",

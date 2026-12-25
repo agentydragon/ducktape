@@ -117,6 +117,7 @@ def run_pr_with_probe(tmp_path: Path, run_ci: RunCI) -> RunCI:
         ("pyproject.toml", True),
         ("devinfra/ci/bazel_ci.py", True),
         ("devinfra/ci/example.bzl", True),
+        ("src/naïve\nfile.bzl", True),
     ],
 )
 def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, graph_wide: bool) -> None:
@@ -160,6 +161,38 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
     build_args = (tmp_path / "build-args.log").read_text().splitlines()
     assert "--invocation_id=22222222-2222-2222-2222-222222222222" in build_args
     assert "--@io_bazel_rules_go//go/config:race" not in build_args
+
+
+@pytest.mark.parametrize(
+    ("change", "derive"),
+    [
+        ({"CHANGED_FILE": "module.py"}, True),
+        ({"CHANGED_FILE": "Example.lean"}, True),
+        ({"CHANGED_FILE": "module.py", "CHANGE_STATUS": "A"}, False),
+        ({"CHANGED_FILE": "module.py", "CHANGE_STATUS": "D"}, False),
+        ({"CHANGED_FILE": "module.py", "REMOVED_FILE": "old.py", "CHANGE_STATUS": "A"}, False),
+        ({"CHANGED_FILE": "BUILD.bazel"}, False),
+    ],
+)
+def test_only_derive_hashes_for_existing_sources(
+    tmp_path: Path, run_ci: RunCI, change: dict[str, str], derive: bool
+) -> None:
+    result = run_ci({"PR_HEAD_SHA": "pr-head", **change})
+    assert result.returncode == 0, result.stderr + result.stdout
+    base = json.loads((tmp_path / "base.json").read_text())
+    head = json.loads((tmp_path / "head.json").read_text())
+    assert ("--partialGraph" in base) == derive
+    assert "--baseHashes" not in base
+    assert head[:-1] == base[:-1] + (["--baseHashes", base[-1]] if derive else [])
+
+
+def test_renamed_manifest_still_forces_sweep(tmp_path: Path, run_ci: RunCI) -> None:
+    result = run_ci(
+        {"PR_HEAD_SHA": "pr-head", "REMOVED_FILE": "package.json", "CHANGED_FILE": "notes.md", "CHANGE_STATUS": "A"}
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "graph-wide change: package.json" in result.stdout
+    assert not (tmp_path / "base.json").exists()
 
 
 @pytest.mark.parametrize(

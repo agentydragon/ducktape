@@ -1,6 +1,6 @@
 import { Anchor, Badge, Group, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { homeAssistantTitles, type HomeAssistantAction } from "../schemas/home_assistant_titles";
 import { defineCallPreview, definePreview, type ArgumentsPreview } from "./entry";

@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.workload_registrations import live_registration
@@ -27,16 +27,17 @@ async def assert_certificate_issued(cluster: Cluster, sandbox_name: str, credent
     """The Sandbox registration issued `credential_id`, signed for exactly its SPIFFE URI."""
     with tracer.start_as_current_span("system_test.pki.runner_certificate"):
         record = await live_registration(cluster, sandbox_name)
-        status = record["status"]
-        assert status["credentialID"] == credential_id, status
-        assert status["uri"] == f"spiffe://agentplane/{namespace}/{sandbox_name}/{credential_id}", status
-        assert status["acceptedBinding"] == record["spec"]["binding"], record
-        assert any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]), status
-        name = status["secretName"]
+        assert record.credential_id == credential_id, record
+        assert record.uri == f"spiffe://agentplane/{namespace}/{sandbox_name}/{credential_id}", record
+        assert record.bound_incarnation is not None, record
+        assert record.accepted_incarnation == record.bound_incarnation, record
+        assert record.ready, record
+        name = record.secret_name
+        assert name, record
         certificate = json.loads(await cluster.kubectl("get", "certificate", name, "-o", "json"))
         spec = certificate["spec"]
         assert spec["secretName"] == name
-        assert spec["uris"] == [status["uri"]]
+        assert spec["uris"] == [record.uri]
         assert set(spec["usages"]) == {"digital signature", "server auth", "client auth"}
         assert any(
             condition["type"] == "Ready" and condition["status"] == "True"
@@ -44,7 +45,7 @@ async def assert_certificate_issued(cluster: Cluster, sandbox_name: str, credent
         )
         secret = json.loads(await cluster.kubectl("get", "secret", name, "-o", "json"))
         assert secret["metadata"]["annotations"]["cert-manager.io/certificate-name"] == name
-        assert secret["metadata"]["labels"][_RECORD_UID_LABEL] == record["metadata"]["uid"]
+        assert secret["metadata"]["labels"][_RECORD_UID_LABEL] == record.uid
         assert secret["metadata"]["labels"][_CREDENTIAL_ID_LABEL] == credential_id
         requests = json.loads(await cluster.kubectl("get", "certificaterequests", "-o", "json"))["items"]
         issued = [

@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -154,7 +155,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 			cleanupErr := p.poisoned[r.GetResumeSessionId()]
 			p.mu.Unlock()
 			if cleanupErr != nil {
-				return status.Error(codes.Unavailable, "previous session handle cleanup failed")
+				return rpcerror.Fail(stream.Context(), codes.Unavailable, "previous session handle cleanup failed", cleanupErr)
 			}
 		case <-c.Done():
 			return status.FromContextError(c.Err()).Err()

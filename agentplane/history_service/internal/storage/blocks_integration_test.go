@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
@@ -84,12 +84,6 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 		}
 	}
 	assertEntries(t, filtered.Entries, native[:FollowEntriesLimit]...)
-	start, err := reader.ResolveFollowStart(t.Context(), sessionID, &historypb.FollowSessionRequest{
-		Start: &historypb.FollowSessionRequest_Back{Back: &historypb.StartBack{Kind: historypb.EventKind_EVENT_KIND_NATIVE, Count: 3}},
-	})
-	if err != nil || start != native[len(native)-3].Cursor-1 {
-		t.Fatalf("back start: %d, %v", start, err)
-	}
 	for _, reverse := range []bool{false, true} {
 		var before, after *uint64
 		want := prefix[37:54]
@@ -246,7 +240,7 @@ func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 			batch = append(batch, nativeEntry(cursor, "frame"))
 		}
 		appendEntries(t, store, id, batch...)
-		if _, err := store.db.ExecContext(t.Context(), corrupt, id, []byte("invalid gzip")); err != nil {
+		if _, err := store.db.ExecContext(t.Context(), corrupt, id, []byte("APB\x01\x00\x00\x00\x09invalid")); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.ReadPage(t.Context(), id, 0, 128); err == nil {
@@ -304,7 +298,7 @@ func TestReadVersionedSparseBlockOfPreviouslyUnpackedKind(t *testing.T) {
 	if err != nil || len(refs) != 2 || refs[0].cursor != 2 || refs[1].cursor != 1 {
 		t.Fatalf("reverse: %+v, %v", refs, err)
 	}
-	if err := deleteEventRanges(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}); err != nil {
+	if err := deleteEventRangesObserved(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	surviving, err := ReadEntry(t.Context(), tx, id, 3)

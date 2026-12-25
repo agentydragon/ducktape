@@ -52,8 +52,7 @@ func (s *Server) client(ctx context.Context, id string) (*client, error) {
 	if strings.HasPrefix(id, "https://") {
 		return s.documentClient(ctx, id)
 	}
-	var document []byte
-	err := s.db.QueryRowContext(ctx, `SELECT metadata FROM oauth_registered_client WHERE client_id = $1`, id).Scan(&document)
+	document, err := s.queries.ClientMetadata(ctx, id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, oidc.ErrInvalidClient().WithDescription("unknown client_id")
@@ -223,8 +222,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := rand.Text()
-	if _, err := s.db.ExecContext(r.Context(),
-		`INSERT INTO oauth_registered_client (client_id, metadata) VALUES ($1, $2)`, id, document); err != nil {
+	if err := s.queries.RegisterClient(r.Context(), id, document); err != nil {
 		op.WriteError(w, r, unavailable(err), nil)
 		return
 	}

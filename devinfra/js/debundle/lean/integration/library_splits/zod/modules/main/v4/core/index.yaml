@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      register(core, { $ZodAny: () => EXPR, $ZodArray: () => EXPR, $ZodAsyncError: () => EXPR, ANYTHING });
-    bindings: [core]
-  - match: |
-      register(core, EXPR);
-    claim_statement: true

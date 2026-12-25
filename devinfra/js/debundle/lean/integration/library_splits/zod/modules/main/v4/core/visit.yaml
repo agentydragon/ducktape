@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var RESOLVING = Symbol("z.visit/resolving");
-    bindings: [RESOLVING]
-  - match: |
-      function deepPartial(schema) {
-        return visit(schema, { object: (s) => s.partial(), union: EXPR });
-      }
-    bindings: [visit]

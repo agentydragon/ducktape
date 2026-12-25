@@ -1,10 +1,18 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "history_migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["history/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/history/migrations",
     visibility = ["//agentplane/egress:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["history/*.sql"]),
+    probe_table = "egress_decision",
+    visibility = ["//agentplane/egress/internal/history:__subpackages__"],
 )

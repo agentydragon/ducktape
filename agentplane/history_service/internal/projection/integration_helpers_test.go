@@ -3,7 +3,6 @@ package projection
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
@@ -11,7 +10,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -68,7 +67,7 @@ type storedEntity struct {
 	cursor, revision uint64
 	index            uint64
 	textRef          *historypb.ThreadPayloadReference
-	state            json.RawMessage
+	state            []byte
 }
 
 func entities(t *testing.T, db *sql.DB, threadID uuid.UUID) map[string]storedEntity {
@@ -89,7 +88,7 @@ func entities(t *testing.T, db *sql.DB, threadID uuid.UUID) map[string]storedEnt
 		entity.state = state
 		if entity.kind == "item" {
 			item := &historypb.ThreadItem{}
-			if err := protojson.Unmarshal(state, item); err != nil {
+			if err := proto.Unmarshal(state, item); err != nil {
 				t.Fatal(err)
 			}
 			entity.textRef = item.TextRef

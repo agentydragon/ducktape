@@ -8,14 +8,13 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/history/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 // decisionsChannel is notified with every committed batch, to every replica listening.
@@ -24,20 +23,15 @@ const decisionsChannel = "agentplane_egress_decisions"
 const (
 	// MaxCapacity is the most decisions a read returns.
 	MaxCapacity = 1000
-	// appendChunk keeps a statement under PostgreSQL's 65535 parameter limit.
+	// appendChunk bounds the memory used for parallel arrays.
 	appendChunk  = 1000
 	cleanupBatch = 1000
 )
 
-const columns = "event_id, decided_at, producer_id, subject_namespace, subject_name, source_pod_uid, connection_id, " +
-	"phase, method, host, port, outcome, reason, binding, policy, rule, substituted, address, " +
-	"impersonated_namespace, impersonated_name, subject_identity, subject_identity_uid"
-
-const columnCount = 22
-
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
 type Store struct {
+	queries   *sqlcdb.Queries
 	db        *sql.DB
 	retention time.Duration
 	capacity  int
@@ -54,7 +48,7 @@ func NewStore(db *sql.DB, retention time.Duration, capacity int) (*Store, error)
 	if retention <= 0 || capacity < 1 || capacity > MaxCapacity {
 		return nil, fmt.Errorf("positive retention and capacity between 1 and %d required: %v, %d", MaxCapacity, retention, capacity)
 	}
-	return &Store{db: db, retention: retention, capacity: capacity}, nil
+	return &Store{db: db, queries: sqlcdb.New(db), retention: retention, capacity: capacity}, nil
 }
 
 // Window reports the retention and capacity the store applies to every subject read.
@@ -65,10 +59,9 @@ func (s *Store) Append(ctx context.Context, records []decision.Record) error {
 	if len(records) == 0 {
 		return nil
 	}
-	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries) error {
 		for chunk := range slices.Chunk(records, appendChunk) {
-			query, args := insertStatement(chunk)
-			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			if err := appendRecords(ctx, q, chunk); err != nil {
 				return err
 			}
 		}
@@ -88,17 +81,15 @@ func (s *Store) ProbeWrite(ctx context.Context) error {
 		EventID: uuid.New(), At: time.Now(), Phase: decision.HTTPRequest,
 		Method: "GET", Host: "history-probe.invalid", Port: 80, Outcome: decision.Allow,
 	}
-	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		query, args := insertStatement([]decision.Record{record})
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries) error {
+		if err := appendRecords(ctx, q, []decision.Record{record}); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM egress_decision WHERE event_id = $1", record.EventID)
-		return err
+		return q.DeleteProbe(ctx, record.EventID)
 	})
 }
 
-func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) error) error {
+func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx, *sqlcdb.Queries) error) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -108,10 +99,11 @@ func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) 
 	defer tx.Rollback()
 	// Require PostgreSQL to flush WAL before acknowledging the commit, even with a session
 	// default of synchronous_commit=off. Replication durability follows the server configuration.
-	if _, err := tx.ExecContext(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
+	q := s.queries.WithTx(tx)
+	if err := q.SyncCommit(ctx); err != nil {
 		return err
 	}
-	if err := write(ctx, tx); err != nil {
+	if err := write(ctx, tx, q); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -120,34 +112,25 @@ func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) 
 	return ctx.Err()
 }
 
-func insertStatement(records []decision.Record) (string, []any) {
-	var query strings.Builder
-	query.WriteString("INSERT INTO egress_decision (" + columns + ") VALUES ")
-	args := make([]any, 0, len(records)*columnCount)
-	for i, record := range records {
-		if i > 0 {
-			query.WriteByte(',')
-		}
-		query.WriteByte('(')
-		for column := range columnCount {
-			if column > 0 {
-				query.WriteByte(',')
-			}
-			fmt.Fprintf(&query, "$%d", i*columnCount+column+1)
-		}
-		query.WriteByte(')')
-		namespace, name, identity, uid := subjectColumns(record.Subject)
-		var impersonatedNamespace, impersonatedName *string
-		if account := record.Impersonated; account != nil {
-			impersonatedNamespace, impersonatedName = &account.Namespace, &account.Name
-		}
-		args = append(args, record.EventID, record.At, record.ProducerID, namespace, name, record.SourcePodUID,
-			record.ConnectionID, record.Phase, record.Method, record.Host, record.Port, record.Outcome,
-			record.Reason, record.Binding, record.Policy, record.Rule, record.Substituted, record.Address,
-			impersonatedNamespace, impersonatedName, identity, uid)
+func appendRecords(ctx context.Context, q *sqlcdb.Queries, records []decision.Record) error {
+	if len(records) != 1 {
+		return q.AppendDecisions(ctx, batchParams(records))
 	}
-	query.WriteString(" ON CONFLICT (event_id) DO NOTHING")
-	return query.String(), args
+	return q.AppendDecision(ctx, decisionParams(records[0]))
+}
+
+func decisionParams(r decision.Record) sqlcdb.AppendDecisionParams {
+	namespace, name, identity, uid := subjectColumns(r.Subject)
+	row := sqlcdb.AppendDecisionParams{
+		EventID: r.EventID, DecidedAt: r.At, ProducerID: r.ProducerID, SubjectNamespace: namespace, SubjectName: name,
+		SourcePodUID: r.SourcePodUID, ConnectionID: r.ConnectionID, Phase: r.Phase, Method: r.Method, Host: r.Host,
+		Port: r.Port, Outcome: r.Outcome, Reason: r.Reason, Binding: r.Binding, Policy: r.Policy,
+		Rule: r.Rule, Substituted: r.Substituted, Address: r.Address, SubjectIdentity: identity, SubjectIdentityUID: uid,
+	}
+	if a := r.Impersonated; a != nil {
+		row.ImpersonatedNamespace, row.ImpersonatedName = &a.Namespace, &a.Name
+	}
+	return row
 }
 
 // subjectColumns is a subject as its row stores it: a ServiceAccount's namespace and name, or an
@@ -159,36 +142,36 @@ func subjectColumns(subject decision.Subject) (namespace, name, identity, uid *s
 	case decision.ServiceAccount:
 		return &subject.Namespace, &subject.Name, nil, nil
 	case decision.Identity:
-		if subject.UID != "" {
-			uid = &subject.UID
-		}
-		return nil, nil, &subject.Name, uid
+		return nil, nil, &subject.Name, &subject.UID
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
 }
 
-// scanRecord reads one row selected as `columns`.
-func scanRecord(rows *sql.Rows) (decision.Record, error) {
-	var record decision.Record
-	var namespace, name, impersonatedNamespace, impersonatedName, identity, uid sql.NullString
-	if err := rows.Scan(&record.EventID, &record.At, &record.ProducerID, &namespace, &name, &record.SourcePodUID,
-		&record.ConnectionID, &record.Phase, &record.Method, &record.Host, &record.Port, &record.Outcome,
-		&record.Reason, &record.Binding, &record.Policy, &record.Rule, &record.Substituted, &record.Address,
-		&impersonatedNamespace, &impersonatedName, &identity, &uid); err != nil {
-		return decision.Record{}, err
+func decisions(rows []sqlcdb.EgressDecision) ([]decision.Record, error) {
+	records := make([]decision.Record, len(rows))
+	for i, r := range rows {
+		record := decision.Record{
+			EventID: r.EventID, At: r.DecidedAt, ProducerID: r.ProducerID, SourcePodUID: r.SourcePodUID,
+			ConnectionID: r.ConnectionID, Phase: r.Phase, Method: r.Method, Host: r.Host, Port: r.Port,
+			Outcome: r.Outcome, Reason: r.Reason, Binding: r.Binding, Policy: r.Policy,
+			Rule: r.Rule, Substituted: r.Substituted, Address: r.Address,
+		}
+		switch {
+		case r.SubjectNamespace != nil && r.SubjectName != nil:
+			record.Subject = decision.ServiceAccount{Namespace: *r.SubjectNamespace, Name: *r.SubjectName}
+		case r.SubjectIdentity != nil:
+			if r.SubjectIdentityUID == nil {
+				return nil, fmt.Errorf("decision %s names Identity %q without a UID", r.EventID, *r.SubjectIdentity)
+			}
+			record.Subject = decision.Identity{Name: *r.SubjectIdentity, UID: *r.SubjectIdentityUID}
+		}
+		if r.ImpersonatedNamespace != nil && r.ImpersonatedName != nil {
+			record.Impersonated = &decision.ServiceAccount{Namespace: *r.ImpersonatedNamespace, Name: *r.ImpersonatedName}
+		}
+		records[i] = record
 	}
-	// The table's constraints admit at most one subject kind per row.
-	switch {
-	case namespace.Valid && name.Valid:
-		record.Subject = decision.ServiceAccount{Namespace: namespace.String, Name: name.String}
-	case identity.Valid:
-		record.Subject = decision.Identity{Name: identity.String, UID: uid.String}
-	}
-	if impersonatedNamespace.Valid && impersonatedName.Valid {
-		record.Impersonated = &decision.ServiceAccount{Namespace: impersonatedNamespace.String, Name: impersonatedName.String}
-	}
-	return record, nil
+	return records, nil
 }
 
 // Recent is one subject's retained decisions, oldest first and at most the store's capacity of the
@@ -197,40 +180,25 @@ func scanRecord(rows *sql.Rows) (decision.Record, error) {
 func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decision.Record, error) {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	var where string
-	var args []any
+	q := s.queries
+	since, capacity := time.Now().Add(-s.retention), int32(s.capacity)
+	var rows []sqlcdb.EgressDecision
+	var err error
 	switch subject := subject.(type) {
 	case nil:
-		where = "subject_namespace IS NULL AND subject_name IS NULL AND subject_identity IS NULL"
+		rows, err = q.RecentAnonymous(ctx, since, capacity)
 	case decision.ServiceAccount:
-		where, args = "subject_namespace = $1 AND subject_name = $2", []any{subject.Namespace, subject.Name}
+		rows, err = q.RecentAccount(ctx, sqlcdb.RecentAccountParams{SubjectNamespace: &subject.Namespace, SubjectName: &subject.Name, Since: since, Capacity: capacity})
 	case decision.Identity:
-		where, args = "subject_identity_uid = $1", []any{subject.UID}
-		if subject.Name != "" {
-			where += " AND subject_identity = $2"
-			args = append(args, subject.Name)
-		}
+		rows, err = q.RecentIdentity(ctx, sqlcdb.RecentIdentityParams{SubjectIdentityUID: &subject.UID, Name: subject.Name, Since: since, Capacity: capacity})
 	default:
 		panic(fmt.Sprintf("unknown decision subject %T", subject))
 	}
-	args = append(args, time.Now().Add(-s.retention), s.capacity)
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
-		"SELECT %s FROM egress_decision WHERE %s AND decided_at >= $%d ORDER BY decided_at DESC, event_id DESC LIMIT $%d",
-		columns, where, len(args)-1, len(args),
-	), args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	records := []decision.Record{}
-	for rows.Next() {
-		record, err := scanRecord(rows)
-		if err != nil {
-			return nil, err
-		}
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
+	records, err := decisions(rows)
+	if err != nil {
 		return nil, err
 	}
 	slices.Reverse(records)
@@ -245,23 +213,11 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	}
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM egress_decision WHERE event_id = ANY($1::uuid[])", pq.Array(eventIDs))
+	rows, err := s.queries.DecisionsByID(ctx, eventIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	records := make([]decision.Record, 0, len(eventIDs))
-	for rows.Next() {
-		record, err := scanRecord(rows)
-		if err != nil {
-			return nil, err
-		}
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return records, nil
+	return decisions(rows)
 }
 
 // Readable checks that the history table can be queried without loading a subject window. Watch
@@ -269,12 +225,8 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 func (s *Store) Readable(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	var exists bool
-	return s.db.QueryRowContext(
-		ctx,
-		"SELECT EXISTS (SELECT 1 FROM egress_decision WHERE decided_at >= $1 LIMIT 1)",
-		time.Now().Add(-s.retention),
-	).Scan(&exists)
+	_, err := s.queries.Readable(ctx, time.Now().Add(-s.retention))
+	return err
 }
 
 // Cleanup deletes one batch of expired decisions. Fixed-size, SKIP LOCKED batches keep concurrent
@@ -282,10 +234,44 @@ func (s *Store) Readable(ctx context.Context) error {
 func (s *Store) Cleanup(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
 	defer cancel()
-	_, err := s.db.ExecContext(ctx, `
-DELETE FROM egress_decision WHERE event_id IN (
-    SELECT event_id FROM egress_decision WHERE decided_at < $1
-    ORDER BY decided_at, event_id LIMIT $2 FOR UPDATE SKIP LOCKED)`,
-		time.Now().Add(-s.retention), cleanupBatch)
-	return err
+	return s.queries.Cleanup(ctx, time.Now().Add(-s.retention), cleanupBatch)
+}
+
+func batchParams(records []decision.Record) sqlcdb.AppendDecisionsParams {
+	b := sqlcdb.AppendDecisionsParams{
+		EventID:               make([]uuid.UUID, len(records)),
+		DecidedAt:             make([]time.Time, len(records)),
+		ProducerID:            make([]uuid.UUID, len(records)),
+		SubjectNamespace:      make([]*string, len(records)),
+		SubjectName:           make([]*string, len(records)),
+		SourcePodUID:          make([]*string, len(records)),
+		ConnectionID:          make([]string, len(records)),
+		Phase:                 make([]string, len(records)),
+		Method:                make([]string, len(records)),
+		Host:                  make([]string, len(records)),
+		Port:                  make([]int32, len(records)),
+		Outcome:               make([]string, len(records)),
+		Reason:                make([]*string, len(records)),
+		Binding:               make([]*string, len(records)),
+		Policy:                make([]*string, len(records)),
+		Rule:                  make([]*int, len(records)),
+		Substituted:           make([]bool, len(records)),
+		Address:               make([]*string, len(records)),
+		ImpersonatedNamespace: make([]*string, len(records)),
+		ImpersonatedName:      make([]*string, len(records)),
+		SubjectIdentity:       make([]*string, len(records)),
+		SubjectIdentityUID:    make([]*string, len(records)),
+	}
+	for i := range records {
+		r := decisionParams(records[i])
+		b.EventID[i], b.DecidedAt[i], b.ProducerID[i] = r.EventID, r.DecidedAt, r.ProducerID
+		b.SubjectNamespace[i], b.SubjectName[i], b.SubjectIdentity[i], b.SubjectIdentityUID[i] = r.SubjectNamespace, r.SubjectName, r.SubjectIdentity, r.SubjectIdentityUID
+		b.SourcePodUID[i], b.ConnectionID[i] = r.SourcePodUID, r.ConnectionID
+		b.Phase[i], b.Method[i], b.Host[i], b.Port[i] = string(r.Phase), r.Method, r.Host, int32(r.Port)
+		b.Outcome[i], b.Reason[i] = string(r.Outcome), (*string)(r.Reason)
+		b.Binding[i], b.Policy[i], b.Rule[i] = r.Binding, r.Policy, r.Rule
+		b.Substituted[i], b.Address[i] = r.Substituted, r.Address
+		b.ImpersonatedNamespace[i], b.ImpersonatedName[i] = r.ImpersonatedNamespace, r.ImpersonatedName
+	}
+	return b
 }

@@ -28,7 +28,7 @@
 - [ ] Evaluate reusing go-github response types for stack and PR lookups if they simplify decoding
       without weakening fail-closed checks. Keep the proxy's route allowlist, strict write-body
       validation, and bounded lookup transport that does not follow redirects. Share response
-      fixtures or schema helpers with [Notifications](../notification_service/docs/architecture.md)
+      fixtures or schema helpers with [Notifications](../github_observer/docs/architecture.md)
       where the tests overlap; keep GitHub App authentication and egress credential substitution
       separate.
 - [ ] Consider a shared read-side GitHub mirror if consumers duplicate polling or encounter rate

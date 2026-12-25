@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function isInteger(value) { return typeof value == "number" && value == EXPR(value); }
+    bindings: [isInteger]

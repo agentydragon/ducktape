@@ -9,7 +9,8 @@ import (
 
 	serviceexec "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -18,7 +19,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -51,6 +51,7 @@ type RecordingBackend struct {
 	// test ServiceAccount.
 	Identity       *identitypb.Identity
 	GotOpen        *dispatcherpb.CreateSessionRequest
+	GotAttach      *dispatcherpb.AttachSessionRequest
 	OpenErr        error
 	OpenCalls      int
 	GotSubmit      *dispatcherpb.SubmitInputRequest
@@ -62,6 +63,7 @@ type RecordingBackend struct {
 	ResumeResponse *environmentpb.ResumeEnvironmentResponse
 	ResumeErr      error
 	ResumeCalls    int
+	Subscription   *dispatcherpb.MailboxSubscription
 	Lookup         *dispatcherpb.Dispatch
 	LookupErr      error
 	Cancels        int
@@ -71,6 +73,8 @@ type RecordingBackend struct {
 	ReadEvents     func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error)
 	GotSummary     *historypb.GetSessionSummaryRequest
 	GotReadEvents  *historypb.ReadSessionEventsRequest
+	Turns          *historypb.ListSessionTurnsResponse
+	GotListTurns   *historypb.ListSessionTurnsRequest
 	Follow         func(*historypb.FollowSessionRequest, historypb.HistoryService_FollowSessionServer) error
 }
 
@@ -159,6 +163,15 @@ func (b *RecordingBackend) ReadSessionEvents(ctx context.Context, request *histo
 	return b.ReadEvents(request)
 }
 
+func (b *RecordingBackend) ListSessionTurns(ctx context.Context, request *historypb.ListSessionTurnsRequest) (*historypb.ListSessionTurnsResponse, error) {
+	b.assertCaller(ctx)
+	b.GotListTurns = proto.CloneOf(request)
+	if b.Turns == nil {
+		return nil, status.Error(codes.NotFound, "history not found")
+	}
+	return proto.CloneOf(b.Turns), nil
+}
+
 func (b *RecordingBackend) assertCaller(ctx context.Context) {
 	b.T.Helper()
 	metadata, ok := metadata.FromIncomingContext(ctx)
@@ -199,6 +212,12 @@ func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatche
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
 		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}}, nil
+}
+
+func (b *RecordingBackend) AttachSession(ctx context.Context, request *dispatcherpb.AttachSessionRequest) (*dispatcherpb.AttachSessionResponse, error) {
+	b.assertCaller(ctx)
+	b.GotAttach = proto.CloneOf(request)
+	return &dispatcherpb.AttachSessionResponse{Session: &dispatcherpb.Session{SessionId: request.GetSessionId()}}, nil
 }
 
 func (b *RecordingBackend) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
@@ -320,4 +339,12 @@ func RequestForGroup(group, action string, args any) store.ExecutionRequest {
 		Action: store.ActionIdentity{Group: group, Name: action}, Arguments: encoded,
 		Caller: store.IdentityCaller{Identity: store.Identity{Name: "test-identity", UID: "test-identity-uid"}},
 	}
+}
+
+func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+	b.assertCaller(ctx)
+	if b.Subscription == nil || r.GetSessionId() != b.Subscription.SessionId || r.GetSubscriptionId() != b.Subscription.SubscriptionId {
+		return nil, status.Error(codes.NotFound, "not owned")
+	}
+	return b.Subscription, nil
 }

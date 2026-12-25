@@ -37,7 +37,11 @@ def _reclaim_file_cache() -> int | None:
         raise RuntimeError("cache reclamation requires this Docker runner's private cgroup")
     # The pinned executor counts v2 file cache against its retention cap. Reclaim only
     # this cgroup, leaving the kernel's anonymous-memory policy and the pool cap unchanged.
-    amount = max(0, int((_CGROUP / "memory.current").read_text()) - 1_500_000_000)
+    # Both suites share a 2 GiB paused-runner budget. Keep the running Firecracker
+    # baseline's allowance, but leave only 512 MiB for a stopped KubeVirt fixture.
+    # The latter needs its on-disk image store, not a second copy in page cache.
+    target = 1_500_000_000 if baseline.retain_running_baseline() else 512 * 1024**2
+    amount = max(0, int((_CGROUP / "memory.current").read_text()) - target)
     if amount:
         try:
             (_CGROUP / "memory.reclaim").write_text(f"{amount} swappiness=0")

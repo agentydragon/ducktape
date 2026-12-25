@@ -1,0 +1,17 @@
+imports: [{ module: nodes/Scalar }, { module: nodes/identity }, { module: nodes/Alias }]
+source_matches:
+  - match: 'var defaultTagPrefix = "tag:yaml.org,2002:";'
+    bindings: [defaultTagPrefix]
+  - match: |
+      function findTagObject(value, tagName, tags) {
+        STMT_LIST;
+        return tags.find(tag => tag.identify?.(value) && !tag.format);
+      }
+    bindings: [findTagObject]
+  - match: |
+      function createNode(value, tagName, ctx) {
+        STMT_LIST;
+        let tag = findTagObject(value, tagName, schema.tags);
+        STMT_LIST;
+      }
+    bindings: [createNode]

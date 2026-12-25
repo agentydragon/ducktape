@@ -11,11 +11,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -32,12 +32,11 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 			want := workload.Subject
 			if binding == "VMI" {
 				// A VMI's caller Pod is its virt-launcher Pod, which the owner names in spec.pod.
-				record := workload.Record
-				record.Spec.Binding = &workloadapi.Binding{VMIUID: types.UID(uuid.NewString())}
-				record.Spec.Pod = &workloadapi.PodRef{Name: "test-launcher", UID: types.UID(uuid.NewString())}
+				launcher := registration.Pod{Name: "test-launcher", UID: types.UID(uuid.NewString())}
+				workload.Record.Binding = registration.VMI{UID: types.UID(uuid.NewString()), Launcher: &launcher}
 				workload.Update(t)
 				leaf.URIs[0] = mustURL(t, workload.Issue(t, "cccccccccccccccccccccccccccccccc"))
-				want.PodName, want.PodUID = record.Spec.Pod.Name, string(record.Spec.Pod.UID)
+				want.PodName, want.PodUID = launcher.Name, string(launcher.UID)
 			}
 			resolver := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
 			got, err := resolver.ResolveVerifiedLeaf(t.Context(), leaf)
@@ -55,8 +54,7 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 // direct workload boundary admits it without one.
 func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 	policy, workload, leaf := svidWorkload(t)
-	record := workload.Record
-	record.Labels, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
+	workload.Record.Holder, workload.Record.Binding = nil, nil
 	workload.Reregister(t)
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "dddddddddddddddddddddddddddddddd"))
 	svids := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace}, policy.View())
@@ -90,8 +88,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 		t.Fatalf("subject = %#v, %v; want %#v", got, err, workload.Subject)
 	}
 	// A standing workload's record has no owner to pin it to.
-	record := workload.Record
-	record.Labels, record.Spec.Binding, record.Spec.Pod = nil, nil, nil
+	workload.Record.Holder, workload.Record.Binding = nil, nil
 	workload.Reregister(t)
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
 	standing := auth.IdentityPrincipal{Identity: workload.Subject.Identity, Workload: workload.Subject.Workload}
@@ -120,7 +117,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 			c.URIs[0].Path = "/environment-runtime/" + w.Record.Namespace + "/" + string(w.Sandbox.UID) + "/" + w.Record.Status.CredentialID
 		}},
 		{"cleared binding", func(t *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
-			w.Record.Spec.Binding, w.Record.Spec.Pod = nil, nil
+			w.Record.Binding = nil
 			w.Update(t)
 		}},
 		{"revoked record", func(t *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {

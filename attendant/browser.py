@@ -1,0 +1,165 @@
+"""One independent, supervised Chromium and X display per persistent profile."""
+
+import asyncio
+import logging
+import os
+import re
+import signal
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+import psutil
+from filelock import FileLock
+from playwright.async_api import Browser, Error as PlaywrightError, Playwright
+
+from attendant.config import Preferences
+from attendant.connection import Connection
+from attendant.metrics import Metrics, Usage
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _process(*args: str, display: str | None = None) -> AsyncIterator[asyncio.subprocess.Process]:
+    env = os.environ.copy()
+    if display is not None:
+        env["DISPLAY"] = display
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        env=env,
+        start_new_session=True,
+        stdout=asyncio.subprocess.PIPE if display is None else asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        yield process
+    finally:
+        # Let Chrome flush the profile first. Reap stragglers even if the parent crashed.
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.terminate()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 5)
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        await process.wait()
+
+
+async def _endpoint(port_file: Path, chrome: asyncio.subprocess.Process) -> str:
+    while chrome.returncode is None:
+        with suppress(FileNotFoundError):
+            match = re.fullmatch(
+                rb"(\d+)\n(/devtools/browser/[a-f0-9-]+)\s*", await asyncio.to_thread(port_file.read_bytes)
+            )
+            if match:
+                return f"ws://127.0.0.1:{int(match[1])}{match[2].decode('ascii')}"
+        await asyncio.sleep(0.05)
+    raise RuntimeError(f"Chromium exited before CDP startup ({chrome.returncode})")
+
+
+class Profile:
+    def __init__(self, name: str, directory: Path, metrics: Metrics) -> None:
+        self.name = name
+        self.directory = directory
+        self.metrics = metrics
+        self.endpoint: str | None = None
+        self.attached = False
+        self.viewing = False
+        self.ticket: tuple[str, float] | None = None
+        self.busy = False
+        self.preference_path = directory / ".attendant.json"
+        self.preferences = Preferences.load(self.preference_path)
+        self.connections: dict[str, Connection] = {}
+        self.browser: Browser | None = None
+        self.display: str | None = None
+        metrics.active.labels(name)
+        metrics.restarts.labels(name)
+        metrics.up.labels(name)
+
+    async def window(self, url: str) -> None:
+        if self.browser is None:
+            raise RuntimeError("Unavailable browser")
+        session = await self.browser.new_browser_cdp_session()
+        try:
+            await session.send("Target.createTarget", {"url": url, "newWindow": True})
+        finally:
+            await session.detach()
+
+    def claim(self) -> FileLock:
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return FileLock(self.directory / ".attendant.lock", timeout=0)
+
+    async def supervise(self, playwright: Playwright, *, sandbox: bool) -> None:
+        while True:
+            try:
+                await self._run(playwright, sandbox=sandbox)
+            except (OSError, RuntimeError, PlaywrightError, psutil.Error) as exc:
+                # Playwright exceptions can include the private websocket URL.
+                reason = type(exc).__name__ if isinstance(exc, PlaywrightError) else repr(exc)
+                logger.warning("profile=%s browser failure=%s", self.name, reason)
+            await asyncio.sleep(2)
+            self.metrics.restarts.labels(self.name).inc()
+
+    async def _run(self, playwright: Playwright, *, sandbox: bool) -> None:
+        started = time.monotonic()
+        port_file = self.directory / "DevToolsActivePort"
+        await asyncio.to_thread(port_file.unlink, missing_ok=True)
+        async with _process("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "1280x800x24") as x:
+            assert x.stdout is not None
+            number = (await asyncio.wait_for(x.stdout.readline(), 10)).strip()
+            if not number.isdigit():
+                raise RuntimeError("Xvfb failed to allocate a display")
+            async with _process(
+                playwright.chromium.executable_path,
+                f"--user-data-dir={self.directory}",
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "--window-size=1260,760",
+                "--no-default-browser-check",
+                "--disable-dev-shm-usage",
+                *([] if sandbox else ["--no-sandbox"]),
+                "about:blank",
+                display=f":{number.decode('ascii')}",
+            ) as chrome:
+                endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20)
+                async with await playwright.chromium.connect_over_cdp(
+                    endpoint, no_defaults=True, timeout=10000
+                ) as browser:
+                    context = browser.contexts[0]
+                    usage = Usage(chrome.pid)
+                    ready = time.monotonic()
+                    self.metrics.startup.labels(self.name).observe(ready - started)
+                    self.metrics.up.labels(self.name).set(1)
+                    self.endpoint = endpoint
+                    self.browser = browser
+                    self.display = f":{number.decode('ascii')}"
+                    try:
+                        for connection in self.connections.values():
+                            await connection.bind(context)
+                        while browser.is_connected() and chrome.returncode is None and x.returncode is None:
+                            self.metrics.tabs.labels(self.name).set(len(context.pages))
+                            self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
+                            rss, cpu = await asyncio.to_thread(usage.sample)
+                            self.metrics.memory.labels(self.name).set(rss)
+                            self.metrics.cpu.labels(self.name).inc(cpu)
+                            await asyncio.sleep(1)
+                    finally:
+                        self.endpoint = None
+                        self.display = None
+                        self.ticket = None
+                        self.browser = None
+                        for connection in self.connections.values():
+                            await connection.bind(None)
+                        for gauge in (self.metrics.up, self.metrics.tabs, self.metrics.uptime, self.metrics.memory):
+                            gauge.labels(self.name).set(0)
+                        # Close via CDP so Chromium can flush its profile and release
+                        # its singleton before falling back to process termination.
+                        if browser.is_connected() and chrome.returncode is None:
+                            with suppress(PlaywrightError, TimeoutError):
+                                async with asyncio.timeout(4):
+                                    session = await browser.new_browser_cdp_session()
+                                    await session.send("Browser.close")
+                                    await chrome.wait()

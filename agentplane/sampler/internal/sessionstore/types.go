@@ -63,6 +63,12 @@ func (c *Conversation) TurnComplete() bool {
 	return c.Transcript.TurnComplete()
 }
 
+// SettledForModelChange reports whether a model change can apply: no unresolved intent, and every tool
+// call in the loaded transcript and model-visible context has its result.
+func (c *Conversation) SettledForModelChange() bool {
+	return c.Pending == nil && c.Transcript.CheckSettled() == nil && c.Context().CheckSettled() == nil
+}
+
 func (c *Conversation) Context() protocol.Context {
 	if c.ActiveContext == nil {
 		return c.Transcript
@@ -185,6 +191,7 @@ func (c *Conversation) stageToolOutput(call protocol.ToolInvocation, firstOutput
 }
 
 // IntentKind is the kind of any recorded intent: a pending one or a nested effect inside it.
+// sampler_intent_effect_kind_check lists these values; a new kind needs a migration first.
 type IntentKind string
 
 const (

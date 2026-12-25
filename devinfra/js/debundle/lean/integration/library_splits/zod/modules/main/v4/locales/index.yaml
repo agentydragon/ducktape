@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      register(locales, {ar: () => EXPR, az: () => EXPR, be: () => EXPR, ANYTHING});
-    bindings: [locales]
-  - match: |
-      register(locales, EXPR);
-    claim_statement: true

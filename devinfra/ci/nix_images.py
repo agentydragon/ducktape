@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import logging
 import os
 import subprocess
 import time
@@ -25,9 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from devinfra.ci.image_registry import Registry, registry_digest, repo_for
 from devinfra.ci.push_image import pinned_tag
-
-logger = logging.getLogger(__name__)
+from devinfra.oci.crane import Crane
 
 CONFIG = Path(__file__).with_name("nix_images.json")
 WORKFLOW = "nix-images.yml"
@@ -51,14 +50,20 @@ class Image:
 def load_images() -> dict[str, Image]:
     config = json.loads(CONFIG.read_text())
     common = tuple(config["common_paths"])
+    guest = common + tuple(config["nixos_guest_paths"])
     return {
-        attr: Image(attr=attr, repository=spec["repository"], paths=common + tuple(spec["paths"]), smoke=spec["smoke"])
+        attr: Image(
+            attr=attr,
+            repository=repo_for(spec["name"], Registry.GITLAB),
+            paths=(guest if spec.get("nixos_guest") else common) + tuple(spec["paths"]),
+            smoke=spec["smoke"],
+        )
         for attr, spec in config["images"].items()
     }
 
 
 def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.check_output(["git", *args], text=True)
 
 
 def changed_images(images: dict[str, Image], base: str | None, head: str) -> list[str]:
@@ -72,18 +77,21 @@ def changed_images(images: dict[str, Image], base: str | None, head: str) -> lis
     )
 
 
-def _gh_api(path: str) -> dict[str, Any]:
-    result: dict[str, Any] = json.loads(
-        subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
-    )
+def _json_output(*args: str) -> dict[str, Any]:
+    """Read stdout as JSON and leave diagnostics on the CI runner's stderr."""
+    result: dict[str, Any] = json.loads(subprocess.check_output(args))
     return result
+
+
+def _gh_api(path: str) -> dict[str, Any]:
+    return _json_output("gh", "api", path)
 
 
 def last_published_commit(repository: str) -> str | None:
     """Head commit of this workflow's newest successful devel push run, or None if none succeeded.
 
-    A devel run diffs against this rather than the push's `before`: a run cancelled by a newer push
-    (or one that failed) published nothing, and its changes must stay in the next run's diff.
+    Diff from the last successful push so the next run retries changes from cancelled
+    runs and partial publishes. Each image already at its target version skips the push.
     """
     runs = _gh_api(
         f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?branch=devel&event=push&status=success&per_page=1"
@@ -121,7 +129,7 @@ def wait_for_build(repository: str, sha: str, max_wait: datetime.timedelta) -> N
 
 def marker_path(attr: str, out_path: str, *, write: bool = False) -> str:
     """Only materialize the marker after verification. Attic uploads new store paths."""
-    return subprocess.run(
+    return subprocess.check_output(
         [
             "nix-instantiate",
             "--eval",
@@ -133,10 +141,8 @@ def marker_path(attr: str, out_path: str, *, write: bool = False) -> str:
             "content",
             f"verified {attr} {out_path}\n",
         ],
-        check=True,
-        capture_output=True,
         text=True,
-    ).stdout
+    )
 
 
 def in_cache(store_path: str) -> bool:
@@ -155,15 +161,7 @@ def in_cache(store_path: str) -> bool:
 
 def out_paths(attrs: list[str]) -> dict[str, str]:
     apply = "p: { " + " ".join(f'"{a}" = p."{a}".outPath;' for a in attrs) + " }"
-    result: dict[str, str] = json.loads(
-        subprocess.run(
-            ["nix", "eval", "--json", f".#packages.{_SYSTEM}", "--apply", apply],
-            check=True,
-            stdout=subprocess.PIPE,
-            text=True,
-        ).stdout
-    )
-    return result
+    return _json_output("nix", "eval", "--json", f".#packages.{_SYSTEM}", "--apply", apply)
 
 
 def _store_has(path: str) -> bool:
@@ -201,13 +199,6 @@ def build(images: dict[str, Image], attrs: list[str]) -> None:
         raise RuntimeError("; ".join(failed))
 
 
-def _skopeo_json(*args: str) -> dict[str, Any]:
-    result: dict[str, Any] = json.loads(
-        subprocess.run(["skopeo", *args], check=True, capture_output=True, text=True).stdout
-    )
-    return result
-
-
 def _identity(ref: str) -> tuple[str | None, str]:
     """(source label, config digest) of an image reference.
 
@@ -215,21 +206,19 @@ def _identity(ref: str) -> tuple[str | None, str]:
     verbatim from the archive, while the manifest depends on how skopeo compressed the layers.
     """
     return (
-        _skopeo_json("inspect", "--config", ref)["config"].get("Labels", {}).get(SOURCE_LABEL),
-        _skopeo_json("inspect", "--raw", ref)["config"]["digest"],
+        _json_output("skopeo", "inspect", "--config", ref)["config"].get("Labels", {}).get(SOURCE_LABEL),
+        _json_output("skopeo", "inspect", "--raw", ref)["config"]["digest"],
     )
 
 
-def already_published(local: tuple[str | None, str], repository: str) -> bool:
-    """Whether `repository:latest` holds the same image: same source label if it has one, else same config.
-
-    `latest` is moved only by `publish`, onto what it just pushed (as devinfra/ci/image_registry.py
-    does for Bazel images), so this needs no knowledge of how Flux orders pinned tags.
-    """
-    if "latest" not in _skopeo_json("list-tags", f"docker://{repository}")["Tags"]:
+def already_published(crane: Crane, archive: str, repository: str) -> bool:
+    """Compare the archive with the manifest that latest named at lookup time."""
+    manifest = registry_digest(crane, repository)
+    if manifest is None:
         return False
-    label, digest = _identity(f"docker://{repository}:latest")
-    return (local[0] is not None and local[0] == label) or local[1] == digest
+    local_label, local_config = _identity(archive)
+    remote_label, remote_config = _identity(f"docker://{repository}@{manifest}")
+    return local_config == remote_config or (local_label is not None and local_label == remote_label)
 
 
 def publish(image: Image, sha: str) -> None:
@@ -240,7 +229,7 @@ def publish(image: Image, sha: str) -> None:
     subprocess.run(["nix", "build", f".#{image.attr}", "--out-link", "result"], check=True)
     archive = f"docker-archive:{Path('result').resolve()}"
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-    if already_published(_identity(archive), image.repository):
+    if already_published(Crane(), archive, image.repository):
         with summary.open("a") as f:
             f.write(f"{image.repository}:latest already holds {out}; not pushing\n")
         return
@@ -258,7 +247,6 @@ def _write_output(name: str, value: object) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     select = sub.add_parser("select", help="write the images whose inputs changed to $GITHUB_OUTPUT `images`")

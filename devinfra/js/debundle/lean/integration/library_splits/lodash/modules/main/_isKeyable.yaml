@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function isKeyable(value) {
-        STMT_LIST;
-        return EXPR ? value !== "__proto__" : value === null;
-      }
-    bindings: [isKeyable]

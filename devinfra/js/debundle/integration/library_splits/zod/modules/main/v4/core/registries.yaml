@@ -1,0 +1,17 @@
+imports:
+  - module: v4/locales/yo
+members:
+  - selector: { export: $output }
+  - selector: { export: $input }
+  - selector: { export: registry }
+  - selector: { export: globalRegistry }
+source_matches:
+  - match: |
+      register(core, {ANYTHING, $ZodRegistry: () => $ZodRegistry, ANYTHING});
+    bindings: [$ZodRegistry]
+  - match: |
+      (registryTarget = globalThis).__zod_globalRegistry ?? (registryTarget.__zod_globalRegistry = registry());
+    bindings: [registryTarget]
+  - match: |
+      (registryTarget = globalThis).__zod_globalRegistry ?? (registryTarget.__zod_globalRegistry = registry());
+    claim_statement: true

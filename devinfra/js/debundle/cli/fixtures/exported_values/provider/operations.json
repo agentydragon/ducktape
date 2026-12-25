@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "helper.mjs",
+    "units": [1],
+    "importOrder": ["collect.mjs"],
+    "imports": { "entry.mjs": ["collect.mjs", "helper.mjs"] }
+  }
+]

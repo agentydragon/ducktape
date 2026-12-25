@@ -1,0 +1,22 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    # database/sql scans SQL NULL into []byte but not json.RawMessage.
+    column_types = {
+        "action_request.history_at": "*time.Time",
+        "action_execution.started_at": "*time.Time",
+        "action_execution.lease_expires_at": "*time.Time",
+        "action_execution.completed_at": "*time.Time",
+        "action_execution.reconciled_at": "*time.Time",
+        "mcp_linkage_flow.consumed_at": "*time.Time",
+        "mcp_oauth_token_state.expires_at": "*time.Time",
+        "mcp_oauth_token_state.refresh_retry_at": "*time.Time",
+        "mcp_oauth_token_state.refresh_claim_expires_at": "*time.Time",
+        "action_execution.error": "[]byte",
+        "action_execution.result": "[]byte",
+        "action_request.execution_profile": "[]byte",
+    },
+    schema = "//agentplane/action_service/migrations:sql",
+)

@@ -7,13 +7,12 @@
 # gazelle:resolve py external_secrets_crds //cluster/cdk8s/providers/external_secrets:externalsecret
 # gazelle:resolve py flux_kustomize //cluster/cdk8s/providers/flux:kustomization
 # gazelle:resolve py source_watcher_crds //cluster/cdk8s/providers/source_watcher:artifactgenerator
+# gazelle:resolve py attic_providerconfig_crds //cluster/cdk8s/providers/crossplane:attic_providerconfig
 # gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
-# gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
 # gazelle:resolve py agentplane_m_egresscredential_crds //cluster/cdk8s/providers/crossplane:egress_credential
 # gazelle:resolve py agentplane_m_environmenttemplate_crds //cluster/cdk8s/providers/crossplane:environment_template
-# gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
 # gazelle:resolve py agentplane_m_standingworkloadregistration_crds //cluster/cdk8s/providers/crossplane:standing_workload_registration
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
@@ -71,6 +70,20 @@ py_library(
 )
 
 py_library(
+    name = "attic_provider",
+    srcs = ["attic_provider.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":crossplane",
+        ":manifest_roots",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
     name = "buildbuddy_provider",
     srcs = ["buildbuddy_provider.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
@@ -97,9 +110,9 @@ py_library(
         ":settings_file",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//cluster/cdk8s/agentplane:environment_service",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:policy_controller",
+        "//cluster/cdk8s/agentplane:runner_gateway",
         "//cluster/cdk8s/agentplane:workload_tls",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/gitlab:image_automation",
@@ -648,6 +661,7 @@ py_library(
         ":node_scheduling",
         ":pod_policy",
         ":probes",
+        ":public_web_pki",
         ":secret_ref",
         ":service_ref",
         ":session_backup",
@@ -666,6 +680,7 @@ py_library(
     name = "attendant",
     srcs = ["attendant.py"],
     deps = [
+        ":container_resources",
         ":flux",
         ":gateway",
         ":manifest_roots",
@@ -673,6 +688,7 @@ py_library(
         ":node_scheduling",
         ":piraeus_storage",
         ":pod_policy",
+        ":public_web_pki",
         ":secret_ref",
         ":service_ref",
         "//cluster/cdk8s/external_secrets:minted_secret",
@@ -1703,6 +1719,7 @@ py_library(
         ":alloy_otlp_bearer",
         ":artifact_generators",
         ":attendant",
+        ":attic_provider",
         ":budget_namespace",
         ":buildbuddy_executor",
         ":buildbuddy_kvm_worker",
@@ -1769,7 +1786,6 @@ py_library(
         "//cluster/cdk8s:ducktape_flux",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s/activitywatch:app",
-        "//cluster/cdk8s/agentplane:binding_delegation",
         "//cluster/cdk8s/agentplane:gaffer_archive",
         "//cluster/cdk8s/agentplane:generation",
         "//cluster/cdk8s/agentplane:staging",
@@ -1870,6 +1886,7 @@ py_library(
         "//cluster/cdk8s/monitoring:stack",
         "//cluster/cdk8s/monitoring:tempo",
         "//cluster/cdk8s/nix_cache:attic",
+        "//cluster/cdk8s/nix_cache:attic_crossplane",
         "//cluster/cdk8s/oci_cache:flux_kustomizations",
         "//cluster/cdk8s/oci_cache:zot",
         "//cluster/cdk8s/ollama:app",
@@ -1916,6 +1933,7 @@ py_library(
         ":node_scheduling",
         ":piraeus_storage",
         ":pod_policy",
+        ":public_web_pki",
         ":secret_ref",
         ":service_ref",
         ":vpa_policy",
@@ -2313,20 +2331,21 @@ py_test(
     srcs = ["test_buildbuddy_scaling.py"],
     data = [
         "testdata/buildbuddy_scaling_rules.yaml",
-        "//cluster:generated/buildbuddy-kvm-worker-autoscaler/buildbuddy-kvm-worker-autoscaler.k8s.yaml",
-        "//cluster/k8s:buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml",
         "@multitool//tools/promtool",
+        "@nodejs_linux_amd64//:bin/node",
     ],
     env = {
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
         "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
     },
     deps = [
+        ":buildbuddy_kvm_worker",
+        ":conftest",
         "//:conftest",
         "//cluster/cdk8s/testing:manifests",
         "//cluster/cdk8s/testing:promtool",
+        "@pypi//cdk8s",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -2352,19 +2371,21 @@ py_test(
     srcs = ["test_piraeus_metrics_rules.py"],
     data = [
         "testdata/piraeus_roaming_rules.yaml",
-        "//cluster:generated/piraeus/cluster/cluster.k8s.yaml",
         "@multitool//tools/promtool",
+        "@nodejs_linux_amd64//:bin/node",
     ],
     env = {
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
         "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
     },
     deps = [
+        ":conftest",
+        ":piraeus",
         "//:conftest",
         "//cluster/cdk8s/testing:manifests",
         "//cluster/cdk8s/testing:promtool",
+        "@pypi//cdk8s",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -2376,9 +2397,7 @@ py_library(
         ":namespace_access",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
         "//cluster/cdk8s/plaid_mcp:spend",
-        "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",
-        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/seaweedfs:cluster",
         "//cluster/cdk8s/seaweedfs:endpoints",

@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function toJS(value, arg, ctx) {
-        STMT_LIST;
-        return typeof value == "bigint" && !ctx?.keep ? Number(value) : value;
-      }
-    bindings: [toJS]

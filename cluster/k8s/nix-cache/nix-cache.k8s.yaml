@@ -26,7 +26,7 @@ spec:
     topologyKey: kubernetes.io/hostname
   bootstrap:
     initdb:
-      database: attic
+      database: attic_s3
       owner: attic
   instances: 2
   monitoring:
@@ -342,43 +342,6 @@ spec:
     name: attic-s3-credentials
     secretKeyField: AWS_SECRET_ACCESS_KEY
 ---
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: attic-local-database
-  namespace: nix-cache
-spec:
-  cluster:
-    name: attic-db
-  databaseReclaimPolicy: retain
-  name: attic_local
-  owner: attic
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: attic-s3-database
-  namespace: nix-cache
-spec:
-  cluster:
-    name: attic-db
-  databaseReclaimPolicy: retain
-  name: attic_s3
-  owner: attic
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: attic-local-storage
-  namespace: nix-cache
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 100Gi
-  storageClassName: piraeus-hdd-2
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -488,7 +451,7 @@ spec:
           operator: Exists
       volumes:
         - configMap:
-            name: attic-local-config
+            name: attic-config
           name: config
         - emptyDir: {}
           name: tmp
@@ -532,6 +495,7 @@ spec:
             - --cache=gaffer
             - --public-cache=public
             - --keypair-dir=/secrets/cache-keys
+            - --upstream-cache-key-name=cache.nixos.org-1
           env:
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt

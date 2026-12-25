@@ -1,0 +1,19 @@
+imports:
+  - module: v4/classic/deep-partial
+  - module: v4/core/util
+  - module: v4/classic/schemas
+  - module: v4/core/visit
+source_matches:
+  - match: |
+      register(external, { ANYTHING, input: () => input, ANYTHING, output: () => output, ANYTHING });
+    bindings: [input, output]
+  - match: |
+      function inSide(def) {
+        return def.in._zod.traits.has("$ZodTransform") ? outSide(def) : def.in;
+      }
+    bindings: [inSide, outSide]
+  - match: |
+      function outSide(def) {
+        return withChecks(def.out, def.checks);
+      }
+    bindings: [withChecks]

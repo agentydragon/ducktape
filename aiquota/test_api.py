@@ -11,6 +11,7 @@ import httpx
 import pytest
 import pytest_asyncio
 import pytest_bazel
+from pydantic import ValidationError
 
 from aiquota import api
 from aiquota.api import (
@@ -23,6 +24,7 @@ from aiquota.api import (
     _next_view_transition,
     create_app,
 )
+from aiquota.cache import _instantiate, poll_quotas
 from aiquota.config import Config, load
 from aiquota.models import (
     AllQuotas,
@@ -83,6 +85,75 @@ class FakeFetcher:
     async def fetch(self, force_refresh: bool = False) -> QuotaSnapshot:
         self.calls += 1
         return self.snapshot
+
+
+async def test_openai_platform_accounts_keep_balances_and_raw_responses_separate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AIQUOTA_OPENAI_PLATFORM_TOKEN", "read-token")
+    config = Config.model_validate(
+        {
+            "claude": {"enabled": False},
+            "codex": {"enabled": False},
+            "zai": {"enabled": False},
+            "openai_platform": {
+                "enabled": True,
+                "accounts": {
+                    "main": {"url": "https://proxy.example/proxy/main", "label": "Main"},
+                    "alt": {"url": "https://proxy.example/proxy/alt", "label": "Alt"},
+                },
+            },
+        }
+    )
+    fail_alt = False
+
+    def response(request: httpx.Request) -> httpx.Response:
+        alt = "/alt/" in request.url.path
+        if alt and fail_alt:
+            return httpx.Response(503)
+        amount = 20 if alt else 10
+        return httpx.Response(
+            200, json={"total_available": amount, "total_paid_available": amount, "grants": {"data": []}}
+        )
+
+    factory = _CapturingClientFactory(transport=httpx.MockTransport(response))
+    providers = _instantiate(config, factory)
+    first = await poll_quotas(providers, None)
+    assert [(p.account_id, p.account_label) for p in first.providers] == [("main", "Main"), ("alt", "Alt")]
+    assert [
+        p.last_output.result.openai_platform_credits.total_available_usd
+        for p in first.providers
+        if isinstance(p.last_output.result, FetchSuccess) and p.last_output.result.openai_platform_credits
+    ] == [10, 20]
+    assert factory.responses["openai_platform:main"].body == {
+        "total_available": 10,
+        "total_paid_available": 10,
+        "grants": {"data": []},
+    }
+    assert factory.responses["openai_platform:alt"].body == {
+        "total_available": 20,
+        "total_paid_available": 20,
+        "grants": {"data": []},
+    }
+
+    fail_alt = True
+    second = await poll_quotas(providers, first)
+    assert isinstance(second.providers[0].last_output.result, FetchSuccess)
+    assert isinstance(second.providers[1].last_output.result, FetchError)
+    assert second.providers[1].last_success == first.providers[1].last_success
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"url": "https://proxy.example/main", "accounts": {"alt": {"url": "https://proxy.example/alt"}}},
+        {"accounts": {"": {"url": "https://proxy.example/alt"}}},
+        {"accounts": {"a": {"url": "https://proxy.example/a"}, "b": {"url": "https://proxy.example/a/"}}},
+    ],
+)
+def test_openai_platform_account_config_rejects_ambiguous_bindings(settings: dict) -> None:
+    with pytest.raises(ValidationError):
+        Config.model_validate({"openai_platform": settings})
 
 
 def test_reset_grant_expiry_schedules_view_refresh() -> None:

@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function iteratorToArray(iterator) {
+        for (var step, result = []; !(step = iterator.next()).done;) result.push(step.value);
+        return result;
+      }
+    bindings: [iteratorToArray]

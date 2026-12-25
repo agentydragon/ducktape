@@ -1,4 +1,0 @@
-members:
-  - name: taken_name
-    selector: { binding: { name: source_value } }
-  - selector: { binding: { name: read } }

@@ -11,11 +11,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy",
     visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto/resourceproto",
         "//cluster/providers/agentplane/apis/v1alpha1",
-        "//cluster/providers/agentplane/apis/v1alpha1:policy_api",
         "//cluster/providers/agentplane/internal/records",
         "@agentplane_provider_controller_runtime//:controller-runtime",
         "@agentplane_provider_crossplane_apis//core/v2:core",
@@ -25,6 +24,7 @@ go_library(
         "@agentplane_provider_grpc//:grpc",
         "@agentplane_provider_grpc//codes",
         "@agentplane_provider_grpc//status",
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
     ],
 )
 
@@ -37,10 +37,9 @@ go_test(
     ],
     embed = [":policy"],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
-        "//cluster/providers/agentplane/apis/v1alpha1:policy_api",
         "//cluster/providers/agentplane/internal/records",
         "//cluster/providers/agentplane/internal/records/recordstest",
         "@agentplane_provider_grpc//:grpc",

@@ -9,9 +9,9 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.system_tests.scenarios import suspend_resume
+from agentplane.system_tests.driver.suspension import wait_until_suspended_without_pod
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -33,7 +33,7 @@ async def test_idle_suspend_waits_for_stopped_stage(intermediate_stage: str) -> 
     get_environment = cast(AsyncMock, client.get_environment)
     get_environment.side_effect = [descriptor(intermediate_stage), descriptor("Stopped")]
 
-    stopped = await suspend_resume._wait_until_idle_suspended_without_pod(client, target)
+    stopped = await wait_until_suspended_without_pod(client, target, idle=True)
 
     assert stopped.observed_state.stop_stage == "Stopped"
     assert get_environment.await_count == 2

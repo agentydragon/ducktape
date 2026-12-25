@@ -1,0 +1,66 @@
+imports:
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var NEVER = Object.freeze({ status: "aborted" });
+    bindings: [NEVER]
+  - match: |
+      var _E = "captureStackTrace" in Error ? Error : null;
+    bindings: [_E]
+  - match: |
+      function newError(Definition) {
+        let E = _E;
+        if (E) {
+          let saved = E.stackTraceLimit;
+          if (typeof saved == "number") {
+            STMT_LIST;
+          }
+        }
+        return new Definition();
+      }
+    bindings: [newError]
+  - match: |
+      function $constructor(name, initializer3, proto, params) {
+        let zodProto = {};
+        function Internals(def) { STMT_LIST; }
+        Internals.prototype = zodProto;
+        let protoMembers = proto, initialized = protoMembers && EXPR;
+        function init(inst, def) {
+          if (inst._zod) {
+            STMT_LIST;
+          } else {
+            _zodDesc.value = EXPR;
+            STMT_LIST;
+          }
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [$constructor, _zodDesc]
+  - match: |
+      var $brand = Symbol("zod_brand");
+    bindings: [$brand]
+  - match: |
+      var $ZodAsyncError = class extends Error {
+        constructor() { super(EXPR); }
+      };
+    bindings: [$ZodAsyncError]
+  - match: |
+      var $ZodEncodeError = class extends Error {
+        constructor(name) { STMT_LIST; }
+      };
+    bindings: [$ZodEncodeError]
+  - match: |
+      (configTarget = globalThis).__zod_globalConfig ?? (configTarget.__zod_globalConfig = EXPR);
+    bindings: [configTarget]
+  - match: |
+      (configTarget = globalThis).__zod_globalConfig ?? (configTarget.__zod_globalConfig = EXPR);
+    claim_statement: true
+  - match: |
+      var globalConfig = globalThis.__zod_globalConfig;
+    bindings: [globalConfig]
+  - match: |
+      function config(newConfig) {
+        return newConfig && Object.assign(globalConfig, newConfig), globalConfig;
+      }
+    bindings: [config]

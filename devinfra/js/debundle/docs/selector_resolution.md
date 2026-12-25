@@ -3,91 +3,7 @@
 How the spec's selectors become one outcome per entity. What the outcomes
 guarantee is <../SPEC.md>; this is how they are computed.
 
-## One resolve
-
-`selector_resolve::resolve` (<../selectors/resolution/selector_resolve/lib.rs>) takes parsed chunks,
-each with the spec entities scoped to it, and returns one `SelectorOutcome`
-per entity. Every command that resolves selectors calls it, directly or as
-`Chunk::resolve` of one chunk:
-
-| Caller                                                                 | Chunks and entities                                                  |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| resolver (`resolver/spec_resolution.rs`, `debundle_resolve_placement`) | every configured chunk, with every module of every tree scoped to it |
-
-## Exporting resolved ownership
-
-`//devinfra/js/debundle/resolver:debundle_resolve_placement --chunk CHUNK --out resolved.json`
-with the ordinary `--spec` or tree inputs feeds an independent split checker.
-The Bazel rule `debundle_resolve_placement` (<../resolver/placement.bzl>)
-invokes it. It resolves the canonical selectors of all configured chunks in one pass.
-An optional `--ownership-subset FILE` retains named modules, readable members,
-and authored anonymous statement indices **after** resolution. Unknown,
-ambiguous and conflicting claims fail the command even if the subset omits
-them. This command accepts canonical owners only; fresh subset placements are
-a different resolver scope.
-
-The JSON object contains:
-
-- `chunk_id` and `source_sha256`: the chunk ID and lowercase SHA-256 of the exact input bytes.
-- `units`: one row per source unit in order, with a zero-based `ordinal` and
-  `owner` (a canonical chunk-local module path, or `null` for entry). Each
-  top-level variable declarator is one unit, including a whole destructuring
-  pattern. Named claims carry `members`, a map from source binding to readable
-  member; anonymous claims have an owner but no member map.
-- `import_order`: the authored priority restricted to owners with retained
-  units, in authored order. It is not a computed evaluation schedule.
-- `module_imports` (omitted when empty): the [declared import lists](../SPEC.md#declared-module-imports)
-  of owners in `import_order`, keyed by owner. The consumer derives imports
-  for owners without a declared list.
-- `chunk_imports` contains the requests declared for the original chunk.
-
-In a subset export, both lists retain bare requests for original chunks and
-requests for generated modules with selected units, in their declared order.
-`--canonical-out` writes the complete lists from the same resolution.
-
-Success establishes which units the selectors identify. A consumer must check
-the fingerprint, assignment and its own execution and emission semantics.
-This path does not build a dependency graph, apply vendor swaps, compute
-residual groups, schedule the modules or emit JavaScript.
-
-The selector census records source-unit kinds and declarations. Placement
-resolution collects binding references only for chunks with newly proposed
-owners or a requested spec-gap report. Both use the same source-unit
-ordinals.
-
-## Placement-only resolution
-
-`Chunk::resolve_placement` is a separate resolver scope for a new ownership
-overlay. Its caller must first resolve the complete base assignment with the
-ordinary `Chunk::resolve`, freeze that canonical `Resolution`, and supply the
-source units already occupied after applying the caller's whole-unit closure.
-The ordinary base resolve is unchanged.
-
-Frozen base exports are read-only anchors, not overlay targets: their binding
-identities constrain `source_match` references. Named-import anchors are added
-explicitly after the complete import requests have passed ordinary validation
-and retain the imported binding identity for `source_match` references.
-Unresolved base outcomes cannot be frozen. Duplicate `(module, export)`
-identities and overlay paths that reuse a frozen module path are rejected.
-Global export-name collisions remain ambiguous even when entries happen to
-share a binding or source unit; the resolver counts module entries.
-
-The supplied occupied set is the caller's post-closure ownership result as
-`SourceUnitOrdinal`s, not report-row `SourceUnitId`s or a raw selector-hit set.
-Every overlay target excludes those units from its candidate domain, and
-grouped or anonymous placements exclude a row if any claimed unit is occupied.
-Overlay targets that resolve to one source unit collide (§ Collisions). The resolver validates that occupied ordinals belong to the chunk,
-but does not compute ownership closure or decide which selectors should move.
-
-This API proves selector placement only. It does not validate the full spec,
-the dependency graph, edit-gate policy, or emitted JavaScript. Callers still
-need the normal whole-assignment check and materialization/runtime acceptance;
-placement resolution cannot replace them.
-
 ## Inside the resolve
-
-The resolve is two halves, so a caller can do the first per chunk in parallel:
-`Chunk::project` (steps 1–3, one chunk) and `solve` (step 4, every chunk).
 
 1. **Entities.** A member carries a name pin or a `source_match` template.
    `source_matches[].bindings[]` entries sharing one
@@ -95,21 +11,21 @@ The resolve is two halves, so a caller can do the first per chunk in parallel:
    anonymous statement is an entity of its own. Each entity is scoped to its
    chunk, and a module is scoped to the chunk its tree names; several trees
    may name one chunk.
-2. **Candidates.** The shape matcher (`ChunkResolver`) lists every place a
+2. **Candidates.** The shape matcher lists every place a
    template matches, and each place maps to its source unit (a post-split top-level
    statement) and binding through the chunk's structural analysis. A template
-   with no place is `no_match`, one with over `MAX_CANDIDATES_PER_SELECTOR`
-   (100, `selectors/resolution/selector_outcome.rs`) is `too_broad`, and a matcher error or a place
+   with no place is `no_match`, one with over the candidate cap
+   is `too_broad`, and a matcher error or a place
    with no source unit (an import specifier declares none) is `invalid` — all before
    any decision. A name pin's place is the first top-level declaration of its
    name (when one is of its kind); a pin with none is `no_match`. A `bindings[]` local the
    template uses without declaring (pinning by use site) is placed at each
    non-import top-level declaration of the identifier it bound in that match;
    a match where it bound none, or two identifiers, yields no row.
-   An anonymous `source_match` context matches a fixed contiguous statement
-   window. Its row projects only the final statement's source unit; context source units
-   add no claims and never collide. Free-identifier bindings are
-   threaded through the whole window.
+   An anonymous `source_match` can use `STMT_LIST` gaps before its final
+   statement. Its row projects only that statement's source unit. Context
+   and skipped statements add no claims and never collide. Free-identifier
+   bindings are threaded through the matched statements across gaps.
 3. **References.** Each entity's rows are narrowed by the entities its
    template names until nothing changes (§ Template references).
 4. **Decision.** Each target is decided on its own rows: one distinct place
@@ -137,17 +53,8 @@ order, then each chunk's resolution outcomes.
 
 ## Outcomes
 
-The kinds and their severities are <../SPEC.md> § Outcomes; the record and
-its constants live in `selectors/resolution/selector_outcome.rs`. An `ambiguous`
-entity lists at most `MAX_LISTED_CANDIDATES` of its places.
-
-Invalid causes travel from selector parsing, fact extraction, shape matching and
-source-unit mapping as native typed errors. `Rejection` distinguishes semantic
-invalidity from matcher invariant failures, which propagate operationally.
-`SelectorOutcome::to_report` and the corresponding report/synthesis projections
-are the explicit serialization boundary: they preserve typed context and project
-foreign parser diagnostics to messages and optional byte ranges. Reading a saved
-report never reconstructs native parser errors from text.
+The kinds and their severities are <../SPEC.md> § Outcomes. An `ambiguous`
+entity lists a bounded number of its places.
 
 ## Template references
 
@@ -197,17 +104,19 @@ differentiators annotate failures and never resolve an entity.
 
 ## Differentiators
 
-Each `ambiguous` entity whose places are all listed then gets, per listed
-place, the best-ranked anchor that sets its statement apart
-(`add_differentiators`): a `ShapeIndex` built over just the listed places'
-statements reads off, by `ShapeIndex::distinguishing_feature`, a feature no
-other of them has — a literal, object key, class member, member-path call,
-declaration kind or arity; never a shape skeleton, which names no token, nor a
-volatile literal. A place with none is retried against the statements just
-before the other places, then just after. Places that share a statement never
-get one. The index covers at most `MAX_LISTED_CANDIDATES` statements per side,
-so the pass stays within the interactive budget; with `truncated`, an unlisted
-place might share the anchor, so none is given.
+For each untruncated `ambiguous` outcome, `Selector.Diagnostics.differentiators`
+compares the candidate statements, then their immediate predecessors, then
+their immediate successors. At each offset, count each feature once per
+statement across all candidate sites, including sites that already have a hint.
+For each site still missing a hint, take the best stable feature with count
+one. All eligible features have the same selectivity, so a single pass in
+encounter order suffices.
+
+A hint can name a literal, object key, class member, member-path call,
+declaration kind or arity. Volatile literals and bare callee names are
+ineligible. Places sharing a statement never receive a hint. With more than
+five distinct candidates, the outcome is truncated and omits hints because
+an unlisted place could share the anchor.
 
 ## Collisions
 
@@ -233,25 +142,6 @@ had a use-site or `AST_CONTAINS_BINDING` anchor instead. Dropping the solver
 also dropped the OR-Tools build.
 
 ## The shape matcher
-
-`selectors/matching/source_match/chunk_resolver.rs` builds one per-chunk model and resolves many
-selectors against it, so a chunk with thousands of selectors pays setup once.
-`selector_match` is the homomorphism itself: hole-skipping, alpha-equivalence
-bijections, and run-hole subsequence alignment, with
-<../selectors/matching/selector_match_test.rs> pinning the exact semantics.
-
-Two properties make it near-linear rather than quadratic in selector count:
-needle-only validation is hoisted out of the candidate loop, and exact-mode
-identifier spellings are indexed so an identifier-only needle prunes through
-postings instead of scanning every top-level statement. Scaling on a synthetic
-corpus of the same shape class measures an exponent of ≈1.30 (synthetic
-10k/40k-statement corpus, 2026-06-21).
-
-`STR_LITERAL_MATCHING_RE` predicates are compiled once per needle; compiling per
-candidate was the hot path.
-
-`chunk_facts` extraction is fail-closed: a construct it cannot project
-faithfully is `Unsupported` rather than approximated.
 
 ### Rejected: tree matching as solver constraints
 

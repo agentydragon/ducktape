@@ -1,26 +1,17 @@
-/** Browser adapters for ConnectionService's generated HTTP/JSON facade. */
-import { create, fromJson, fromJsonString, toJson, type JsonValue } from "@bufbuild/protobuf";
+import { connections } from "../transport/connections_client";
+/** Browser adapters for ConnectionService's generated Connect service. */
+import { create } from "@bufbuild/protobuf";
 
-import { fetchText } from "../transport/client";
 import { required } from "../transport/response_fields";
 import {
   DecideConnectionEnrollmentRequestSchema,
-  DecideConnectionEnrollmentResponseSchema,
   EnrollmentAllowSchema,
   GrantStatus,
-  ListConnectionIdentitiesResponseSchema,
-  ListConnectionsResponseSchema,
   NewConnectionSchema,
-  PreviewConnectionEnrollmentRequestSchema,
-  PreviewConnectionEnrollmentResponseSchema,
   RebindConnectionRequestSchema,
-  RebindConnectionResponseSchema,
   ReconnectConnectionSchema,
   UnbindConnectionRequestSchema,
-  UnbindConnectionResponseSchema,
   UpdateConnectionRequestSchema,
-  UpdateConnectionResponseSchema,
-  WatchConnectionsResponseSchema,
   type Connection,
   type WatchConnectionsResponse,
   type DecideConnectionEnrollmentResponse,
@@ -29,7 +20,6 @@ import {
 import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 
-const OPERATOR = "/upstream/connections/v1/operator";
 const MAX_INT64 = 9_223_372_036_854_775_807n;
 
 export type ConsentPreview = {
@@ -50,18 +40,6 @@ export type ConsentDecision =
       identity: Identity;
       connection: ConsentConnectionChoice;
     };
-
-type FacadeMethod = "GET" | "POST" | "PATCH";
-
-async function callFacade(method: FacadeMethod, path: string, body?: JsonValue): Promise<string> {
-  const headers = new Headers({ Accept: "application/json" });
-  const init: RequestInit = { method, headers };
-  if (body !== undefined) {
-    headers.set("Content-Type", "application/json");
-    init.body = JSON.stringify(body);
-  }
-  return fetchText(path, init);
-}
 
 function expectedVersion(value: bigint): bigint {
   if (value < 1n) throw new Error("Connection version must be a positive integer");
@@ -95,12 +73,8 @@ function responseConnection(connection: Connection | undefined): Connection {
   return validateConnection(required(connection, "Connection"));
 }
 
-export function readConnectionWatchFrame(value: JsonValue): WatchConnectionsResponse {
-  const frame = fromJson(WatchConnectionsResponseSchema, value);
+export function validateConnectionWatchFrame(frame: WatchConnectionsResponse): WatchConnectionsResponse {
   switch (frame.frame.case) {
-    case "snapshot":
-      frame.frame.value.connections.forEach(validateConnection);
-      break;
     case "upsert":
       validateConnection(frame.frame.value);
       break;
@@ -111,72 +85,55 @@ export function readConnectionWatchFrame(value: JsonValue): WatchConnectionsResp
 }
 
 export async function listConnections(): Promise<Connection[]> {
-  const response = fromJsonString(ListConnectionsResponseSchema, await callFacade("GET", `${OPERATOR}/connections`));
+  const response = await connections.listConnections({});
   return validateConnections(response.connections);
 }
 
 export async function connectionIdentities(): Promise<Identity[]> {
-  const response = fromJsonString(
-    ListConnectionIdentitiesResponseSchema,
-    await callFacade("GET", `${OPERATOR}/connection-identities`)
-  );
+  const response = await connections.listConnectionIdentities({});
   return response.identities;
 }
 
 export async function renameConnection(connection: Connection, displayName: string): Promise<Connection> {
   const request = create(UpdateConnectionRequestSchema, {
+    connectionId: connection.id,
     expectedVersion: expectedVersion(connection.version),
     displayName,
   });
-  const body = toJson(UpdateConnectionRequestSchema, request);
-  const response = fromJsonString(
-    UpdateConnectionResponseSchema,
-    await callFacade("PATCH", `${OPERATOR}/connections/${encodeURIComponent(connection.id)}`, body)
-  );
+  const response = await connections.updateConnection(request);
   return responseConnection(response.connection);
 }
 
 export async function rebindConnection(connection: Connection, identity: Identity): Promise<Connection> {
   const request = create(RebindConnectionRequestSchema, {
+    connectionId: connection.id,
     expectedVersion: expectedVersion(connection.version),
     identityUid: identity.uid,
   });
-  const body = toJson(RebindConnectionRequestSchema, request);
-  const response = fromJsonString(
-    RebindConnectionResponseSchema,
-    await callFacade("POST", `${OPERATOR}/connections/${encodeURIComponent(connection.id)}/rebind`, body)
-  );
+  const response = await connections.rebindConnection(request);
   return responseConnection(response.connection);
 }
 
 export async function unbindConnection(connection: Connection): Promise<Connection> {
   const request = create(UnbindConnectionRequestSchema, {
+    connectionId: connection.id,
     expectedVersion: expectedVersion(connection.version),
   });
-  const body = toJson(UnbindConnectionRequestSchema, request);
-  const response = fromJsonString(
-    UnbindConnectionResponseSchema,
-    await callFacade("POST", `${OPERATOR}/connections/${encodeURIComponent(connection.id)}/unbind`, body)
-  );
+  const response = await connections.unbindConnection(request);
   return responseConnection(response.connection);
 }
 
 export async function previewConsent(handle: string): Promise<ConsentPreview> {
-  const request = create(PreviewConnectionEnrollmentRequestSchema);
-  const body = toJson(PreviewConnectionEnrollmentRequestSchema, request);
-  const [previewValue, identitiesValue, connectionsValue] = await Promise.all([
-    callFacade("POST", `${OPERATOR}/connection-enrollments/${encodeURIComponent(handle)}/preview`, body),
-    callFacade("GET", `${OPERATOR}/connection-identities`),
-    callFacade("GET", `${OPERATOR}/connections`),
+  const [enrollment, identities, connectionRows] = await Promise.all([
+    connections.previewConnectionEnrollment({ handle }),
+    connections.listConnectionIdentities({}),
+    connections.listConnections({}),
   ]);
-  const enrollment = fromJsonString(PreviewConnectionEnrollmentResponseSchema, previewValue);
   required(enrollment.expiresAt, "enrollment expiry");
-  const identities = fromJsonString(ListConnectionIdentitiesResponseSchema, identitiesValue);
-  const connections = fromJsonString(ListConnectionsResponseSchema, connectionsValue);
   return {
     enrollment,
     identities: identities.identities,
-    connections: validateConnections(connections.connections),
+    connections: validateConnections(connectionRows.connections),
   };
 }
 
@@ -187,10 +144,12 @@ export async function decideConsent(
   const request =
     decision.verdict === "deny"
       ? create(DecideConnectionEnrollmentRequestSchema, {
+          handle,
           expectedVersion: expectedVersion(decision.expectedVersion),
           decision: { case: "deny", value: {} },
         })
       : create(DecideConnectionEnrollmentRequestSchema, {
+          handle,
           expectedVersion: expectedVersion(decision.expectedVersion),
           decision: {
             case: "allow",
@@ -213,11 +172,7 @@ export async function decideConsent(
             }),
           },
         });
-  const body = toJson(DecideConnectionEnrollmentRequestSchema, request);
-  const response = fromJsonString(
-    DecideConnectionEnrollmentResponseSchema,
-    await callFacade("POST", `${OPERATOR}/connection-enrollments/${encodeURIComponent(handle)}/decision`, body)
-  );
+  const response = await connections.decideConnectionEnrollment(request);
   switch (response.verdict) {
     case Verdict.ALLOW:
     case Verdict.DENY:

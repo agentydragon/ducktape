@@ -12,6 +12,8 @@ from model_catalog.catalog import (
     ANTIGRAVITY_OPUS,
     ANTIGRAVITY_SONNET,
     BASALT_QWEN4,
+    BASALT_ROUTES,
+    GPT6_2_ASTRA_RESPONSES,
     GPT6_RESPONSES_ROUTES,
     OPENAI_API_ROUTES,
     QWEN4_35B_A3B,
@@ -55,6 +57,7 @@ def chat_completions_id(route: Route, responses_routes: tuple[Route, ...]) -> st
     return f"{route.id}-chat-completions" if route in responses_routes else route.id
 
 
+CHATGPT_SUB_ROUTES = tuple(route for route in GPT6_RESPONSES_ROUTES if route != GPT6_2_ASTRA_RESPONSES)
 TABBY_FLASH_NEXT_CHAT_ROUTES = (TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
 # These routes share the 1M Qwen Chat Completions policy. Only the selected backend's route is
 # exposed for Wyrm2.
@@ -63,10 +66,10 @@ QWEN4_CHAT_ROUTES = (QWEN4_35B_A3B, BASALT_QWEN4)
 
 def staging_app_models_for_backend(backend: Backend) -> HarnessRoutes:
     """Select routes for the configured Wyrm2 backend without exposing its retired peer."""
-    common_routes = (*GPT6_RESPONSES_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
+    common_routes = (*CHATGPT_SUB_ROUTES, *OPENAI_API_ROUTES, *_AGENTPLANE_ANTIGRAVITY_ROUTES)
     if backend is Backend.BASALT:
         return HarnessRoutes(
-            central_sampler_chat=(BASALT_QWEN4,),
+            central_sampler_chat=BASALT_ROUTES,
             claude=_AGENTPLANE_ANTIGRAVITY_ROUTES,
             codex=common_routes,
             central_sampler=(*common_routes, *ANTHROPIC_API_ROUTES),

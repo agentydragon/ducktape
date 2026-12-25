@@ -5,7 +5,7 @@
 > Other lifecycle decisions remain open. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
-> [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+> [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 The operator, 2026-12-05 00:56 UTC: "I guess we should walk through the session state machine too -
 there are more states to think about. For example "stopped but can be restarted, e.g. it's sandbox
@@ -21,7 +21,7 @@ model for stopped Sessions, and lists the open questions, each with a suggested 
 **Since then:** close cancels subscriptions, and a deleted Sandbox detaches its native Sessions
 instead of ending them: queued input stays in position, owners can submit or cancel input while
 detached, and a detached Session keeps its Identity claim until closed or archived
-([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)). Recheck the tables
+([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)). Recheck the tables
 below, [A deleted Sandbox stops its Sessions](#a-deleted-sandbox-stops-its-sessions) and
 [question 5](#5-deleting-a-sandbox-with-open-sessions) against that.
 
@@ -31,14 +31,14 @@ below, [A deleted Sandbox stops its Sessions](#a-deleted-sandbox-stops-its-sessi
 
 A Session has no single lifecycle field. Six independent facts describe it:
 
-| Fact                 | Values                                                                                                              | Owner and field                               | Changes when                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Materialization      | `WAITING`, `IN_PROGRESS`, `ACCEPTED`, `FAILED`, `UNKNOWN`                                                           | Dispatcher, `session.state_value`             | The placement owner admits or rejects the opening. Sandbox deletion turns `WAITING` into `FAILED` and `IN_PROGRESS` into `UNKNOWN`.                                                                         |
-| Required environment | `AVAILABLE`, `DELETED`                                                                                              | Dispatcher, `session.environment_deleted_at`  | `EndSandbox`, after the delivery reconcile confirms the exact Sandbox UID is gone. Permanent.                                                                                                               |
-| Admission            | `OPEN`, `CLOSED`                                                                                                    | Dispatcher, `session.closed_at`               | [Dispatcher admission rules](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).                                                                                                             |
-| Activity             | Observed HarnessHost Session; Unknown (`NOT_YET_OBSERVED`, `STREAM_LOST`); EnvironmentDown (`SUSPENDED`, `DELETED`) | Dispatcher, observed from HarnessHost watches | Observation, not intent. Central Sessions never read EnvironmentDown.                                                                                                                                       |
-| Identity claim       | held or released                                                                                                    | PolicyService claim keyed by Session ID       | Registered by `CreateSession`; released after `EndSandbox`. The claim sync treats a Session as open while `environment_deleted_at IS NULL` ([`claims.go`](../session_dispatcher/internal/store/claims.go)). |
-| Archived             | true or false                                                                                                       | Dispatcher Session archive state              | `ArchiveSession` closes admission; `UnarchiveSession` does not reopen.                                                                                                                                      |
+| Fact                 | Values                                                                                                              | Owner and field                               | Changes when                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Materialization      | `WAITING`, `IN_PROGRESS`, `ACCEPTED`, `FAILED`, `UNKNOWN`                                                           | Dispatcher, `session.state_value`             | The placement owner admits or rejects the opening. Sandbox deletion turns `WAITING` into `FAILED` and `IN_PROGRESS` into `UNKNOWN`.                                                                                      |
+| Required environment | `AVAILABLE`, `DELETED`                                                                                              | Dispatcher, `session.environment_deleted_at`  | `EndSandbox`, after the delivery reconcile confirms the exact Sandbox UID is gone. Permanent.                                                                                                                            |
+| Admission            | `OPEN`, `CLOSED`                                                                                                    | Dispatcher, `session.closed_at`               | [Dispatcher admission rules](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).                                                                                                             |
+| Activity             | Observed HarnessHost Session; Unknown (`NOT_YET_OBSERVED`, `STREAM_LOST`); EnvironmentDown (`SUSPENDED`, `DELETED`) | Dispatcher, observed from HarnessHost watches | Observation, not intent. Central Sessions never read EnvironmentDown.                                                                                                                                                    |
+| Identity claim       | held or released                                                                                                    | PolicyService claim keyed by Session ID       | Registered by `CreateSession`; released after `EndSandbox`. The claim sync treats a Session as open while `environment_deleted_at IS NULL` ([`claims.go`](../controlplane/session_dispatcher/internal/store/claims.go)). |
+| Archived             | true or false                                                                                                       | Dispatcher Session archive state              | `ArchiveSession` closes admission; `UnarchiveSession` does not reopen.                                                                                                                                                   |
 
 Outside the Session row: the Sandbox (`operatingMode` Running or Suspended, `stopStage`, deletion),
 the Runtime's per-incarnation seal (suspending a Sandbox seals its Sessions' journals; the next
@@ -86,11 +86,11 @@ Three findings:
    announce. The notice worker looped on them (the "mailbox notices unavailable; retrying" log) until a
    band-aid made the scan skip such Sessions
    ([`MAILBOX_NOTICE_DELETED_ENVIRONMENT`](task_dag.md#mailbox_notice_deleted_environment--remove-the-notice-scan-band-aid-at-the-root-fix)). Nothing closes a Session when its
-   Sandbox is deleted ([`terminal.go`](../session_dispatcher/internal/store/terminal.go)).
+   Sandbox is deleted ([`terminal.go`](../controlplane/session_dispatcher/internal/store/terminal.go)).
 2. **Close keeps the Identity claim.** Identity ownership
    [decision 4](identity_ownership.md#settled-operator-2026-11-30) says "Stopping a Session drops its
    claim on its Identity". The claim sync still counts every Session whose environment exists, and
-   the SPEC's [Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims) section
+   the SPEC's [Identity claims](../controlplane/session_dispatcher/dispatcher/SPEC.md#identity-claims) section
    predates `CloseSession` ("The Dispatcher has no stop, close, delete or rebind operation").
 3. **Reopen cannot restart anything new.** It clears `closed_at` and releases held commands. It does
    not check that the Session can continue, re-register a claim, or attach a new environment. Reopening
@@ -209,11 +209,11 @@ List each source, target and any event filters. The message could read
 > for changes you missed. Create new subscriptions for anything you still want to follow.
 
 Reopening leaves these subscriptions cancelled. The agent uses the existing
-[GitHub](../notification_service/docs/agents/github.md) or [Action](../notification_service/docs/agents/subscriptions.md)
+[GitHub](../subscriptions/docs/agents/github.md) or [Action](../subscriptions/docs/agents/subscriptions.md)
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 
-**Implemented** ([#24743](https://github.com/agentydragon/ducktape/pull/24743); [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state)).
+**Implemented** ([#24743](https://github.com/agentydragon/ducktape/pull/24743); [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state)).
 Concurrency coverage remains in
 [`SESSION_CLOSE_SUBSCRIPTIONS`](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 

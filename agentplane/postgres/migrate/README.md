@@ -41,26 +41,38 @@ migration provider used in production.
   skipped. If the baseline also upgrades an older version, check that predecessor explicitly
   before changing it. Reject unknown or partial predecessors with an actionable error. Keep the
   check in the migration. `CREATE TABLE IF NOT EXISTS` does not validate a table's shape.
-- Use transactional changes where possible. A Go backfill with several transactions must make
-  interrupted progress safe to resume; store any required progress durably. Completed transforms
-  are skipped by Goose history on later startups.
+- A startup migration's run time must not grow with the row count of a table that grows, such as
+  journals, Thread projections and receipts. Row loops, `VALIDATE CONSTRAINT` and rewrites of such
+  tables are [background migrations](../background/README.md).
+- Use transactional changes where possible. Completed transforms are skipped by Goose history on
+  later startups.
 - Reverting a service binary does not imply downgrading its database. Use a compatible older
   binary or an explicitly reviewed forward repair/restore procedure; do not claim a comment-only
   `Down` block reverses retained state.
 
-### Sampler and History baselines
+### PostgreSQL baselines
 
-| Service | Bootstrap SQL                                                              | Goose history                   |
-| ------- | -------------------------------------------------------------------------- | ------------------------------- |
-| Sampler | [47](../../sampler/migrations/schema/0047_baseline.sql)                    | `central_sampler_goose_version` |
-| History | [28](../../history_service/internal/migrations/history/00028_baseline.sql) | `history_service_goose_version` |
+For older installations, first apply the [previous migration chains](https://github.com/agentydragon/ducktape/tree/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane)
+through these versions. Check the service's writer cutovers before upgrading.
+
+| Service            | Bootstrap SQL                                                                            | Goose history                             |
+| ------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
+| action_service     | [25](../../action_service/migrations/actions/00025_baseline.sql)                         | `action_service_goose_version`            |
+| app                | [12](../../app/internal/migrations/app/00012_baseline.sql)                               | `agentplane_app_goose_version`            |
+| environments       | [17](../../controlplane/environments/internal/recordstore/migrations/00017_baseline.sql) | `environments_goose_version`              |
+| github_observer    | [63](../../github_observer/migrations/notifications/00063_baseline.sql)                  | `notification_service_goose_version`      |
+| history_service    | [37](../../history_service/internal/migrations/history/00037_baseline.sql)               | `history_service_goose_version`           |
+| policy_controller  | [31](../../policy/internal/identitystore/migrations/00031_baseline.sql)                  | `policy_controller_goose_version`         |
+| sampler            | [71](../../sampler/migrations/schema/00071_baseline.sql)                                 | `central_sampler_goose_version`           |
+| session_dispatcher | [56](../../controlplane/session_dispatcher/migrations/dispatcher/00056_baseline.sql)     | `runner_gateway_dispatcher_goose_version` |
+| thread_service     | [2](../../thread_service/migrations/threads/00002_baseline.sql)                          | `thread_service_goose_version`            |
 
 Each baseline keeps the service's advisory lock and uses the version already deployed at
 the squash. On an empty database Goose creates the schema and records that version. When
 the version is already applied, Goose skips the bootstrap and leaves the earlier ledger,
 schema and evidence intact. Later migrations still run.
 
-Neither bootstrap upgrades an older populated database. If startup reports that it expected
+No bootstrap upgrades an older populated database. If startup reports that it expected
 an empty database, check the configured database URL, Goose history and schema before retrying.
 For an older installation, locate the migration chain that covers its recorded version through
 the baseline. Preserve backups and follow that chain's writer cutovers, including the

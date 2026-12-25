@@ -10,25 +10,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
-	"google.golang.org/protobuf/proto"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
@@ -82,11 +83,7 @@ func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 		cancelCache()
 		<-cacheDone
 	})
-	select {
-	case <-watchStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Identity watch did not start")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, watchStarted, "Identity watch startup")
 
 	resolver := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identities)
 	service := &countedModelConfigService{delegate: &modelConfigService{

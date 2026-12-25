@@ -1,0 +1,26 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+py_library(
+    name = "reader",
+    testonly = True,
+    srcs = ["reader.py"],
+    deps = [
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",  # keep: generated EventEntry stubs use protobuf's stub chain
+    ],
+)
+
+py_test(
+    name = "reader_test",
+    srcs = ["reader_test.py"],
+    deps = [
+        ":reader",
+        "//:conftest",
+        "//agentplane/proto:event_log_pb2",
+        "@pypi//protobuf",  # keep: generated EventEntry stubs use protobuf's stub chain
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

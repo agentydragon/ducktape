@@ -12,10 +12,10 @@ from cdk8s import App, Chart
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s.agentplane import environment_firecracker, guest_contract, runner_gateway, staging
 from cluster.cdk8s.agentplane.app_settings import sandbox_preset_named
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG

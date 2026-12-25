@@ -9,14 +9,15 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 var fixtures atomic.Int32
@@ -80,36 +81,40 @@ func (f *fixture) eventually(what string, condition func() bool, lastSeen ...fun
 
 func (f *fixture) available() bool { return f.index.Health.Available() }
 
-func (f *fixture) policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: name},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
+func (f *fixture) policySet(name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+	return &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: name},
+		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
 	}
 }
 
-func (f *fixture) policyBinding(namespace, name string, subject reader.ServiceAccount, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyapi.RequestedSets(sets)},
+func (f *fixture) policyBinding(namespace, name string, subject reader.ServiceAccount, sets ...string) *policypb.PolicyBinding {
+	return &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyspec.RequestedSets(sets...)},
 	}
 }
 
 // seed writes policy to the fixture for the given namespace; each has its own database.
-func (f *fixture) seed(object client.Object) {
+func (f *fixture) seed(object interface {
+	proto.Message
+	GetIdentity() *policypb.PolicyResourceIdentity
+},
+) {
 	f.t.Helper()
 	service := f.identities
-	if object.GetNamespace() == f.elsewhere {
+	if object.GetIdentity().GetNamespace() == f.elsewhere {
 		service = f.otherPolicies
 	}
 	service.SeedPolicies(f.t, object)
 }
 
-func (f *fixture) set(name string) *policyapi.PolicySet {
+func (f *fixture) set(name string) *policypb.PolicySet {
 	f.t.Helper()
 	return f.identities.DatabasePolicySet(f.t, name)
 }
 
-func (f *fixture) binding(namespace, name string) *policyapi.PolicyBinding {
+func (f *fixture) binding(namespace, name string) *policypb.PolicyBinding {
 	f.t.Helper()
 	service := f.identities
 	if namespace == f.elsewhere {

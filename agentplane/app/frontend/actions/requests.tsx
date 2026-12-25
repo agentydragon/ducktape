@@ -1,5 +1,5 @@
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
-import { type QueryClient, QueryClientProvider, queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCheck, IconX } from "../ui/icons";
 import {
   createContext,
@@ -13,7 +13,6 @@ import {
   useState,
 } from "react";
 
-import { displayableError } from "../transport/client";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import {
   useWatchCollection,
@@ -21,23 +20,33 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
-import { createAppQueryClient } from "../transport/query";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { ActionCall } from "./call";
 import {
   ActionState,
   Verdict,
   type ActionGroup,
   type ActionRequest,
-  type ActionRequestChunk,
 } from "../../../action_service/api/contracts/action_service_pb";
 import { timestampText } from "../transport/response_fields";
 import { decideActionById, followActionRequests, getAction, listActionGroups } from "./client";
 import { executionPrincipal } from "./presentation";
 
+/** The held request unless `incoming` is newer: HTTP reads, decision answers and watch frames all write one. */
+function pickNewerRequest(held: ActionRequest | undefined, incoming: ActionRequest): ActionRequest {
+  return held !== undefined &&
+    (held.version > incoming.version || (held.version === incoming.version && held.state === incoming.state))
+    ? held
+    : incoming;
+}
+
 export function actionRequestQuery(requestId: string): ReturnType<typeof queryOptions<ActionRequest>> {
   return queryOptions<ActionRequest>({
     queryKey: ["action-request", requestId],
     queryFn: () => getAction(requestId),
+    structuralSharing: (held, incoming) =>
+      pickNewerRequest(held as ActionRequest | undefined, incoming as ActionRequest),
   });
 }
 
@@ -88,7 +97,6 @@ export function ActionDecisionButtons({
   title?: string;
   approveDisabled?: boolean;
 }): JSX.Element {
-  const iconSize = size === "sm" ? 15 : 13;
   return (
     <Group gap={6} wrap="nowrap">
       <Button
@@ -97,7 +105,7 @@ export function ActionDecisionButtons({
         size={size}
         variant="light"
         color="red"
-        leftSection={<IconX size={iconSize} aria-hidden="true" />}
+        leftSection={<IconX aria-hidden="true" />}
         loading={deciding}
         onClick={() => onDecide(Verdict.DENY)}
       >
@@ -109,7 +117,7 @@ export function ActionDecisionButtons({
         size={size}
         variant="filled"
         color="green"
-        leftSection={<IconCheck size={iconSize} aria-hidden="true" />}
+        leftSection={<IconCheck aria-hidden="true" />}
         loading={deciding}
         disabled={approveDisabled}
         onClick={() => onDecide(Verdict.ALLOW)}
@@ -129,52 +137,30 @@ const PENDING: CollectionConfig<ActionRequest, ActionRequest> = {
   supersedes: (held, incoming) => incoming.version >= held.version,
 };
 
-const pendingChunk = (chunk: ActionRequestChunk): ActionRequest[] => chunk.actionRequests;
-
 function newestFirst(left: ActionRequest, right: ActionRequest): number {
   return Date.parse(timestampText(right.createdAt) ?? "") - Date.parse(timestampText(left.createdAt) ?? "");
 }
 
-/** Shared fetch/decide plumbing for the pending and history views, over Action Service watches. */
+/** Shared fetch plumbing for the pending and history views, over Action Service watches. */
 export function useActionRequests(enabled = true): {
   requests: ActionRequest[];
-  error: string | null;
   loading: boolean;
-  deciding: string | null;
-  decide: (request: ActionRequest, verdict: Verdict) => void;
-  queryClient: QueryClient;
+  /** Show a decision's answer before the watch delivers it. */
+  applyDecision: (updated: ActionRequest) => void;
 } {
-  const [error, setError] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<string | null>(null);
-  const [queryClient] = useState(() => {
-    const client = createAppQueryClient();
-    client.setQueryDefaults(["action-request"], {
-      // Fence both HTTP and watch writes; other resources have no ActionRequest version.
-      structuralSharing: (previous, incoming) => {
-        const current = previous as ActionRequest | undefined;
-        const next = incoming as ActionRequest;
-        return current !== undefined &&
-          (current.version > next.version || (current.version === next.version && current.state === next.state))
-          ? current
-          : next;
-      },
-    });
-    return client;
-  });
-
-  useEffect(() => () => queryClient.clear(), [queryClient]);
+  const queryClient: QueryClient = useQueryClient();
 
   const rememberRequests = useCallback(
     (rows: readonly ActionRequest[]): void => {
       for (const request of rows) {
-        queryClient.setQueryData(actionRequestQuery(request.id).queryKey, request);
+        queryClient.setQueryData(actionRequestQuery(request.id).queryKey, (held) => pickNewerRequest(held, request));
       }
     },
     [queryClient]
   );
 
   const follow = useCallback(
-    (handlers: CollectionWatchHandlers<CollectionFrame<ActionRequest, ActionRequestChunk, ActionRequest>>) =>
+    (handlers: CollectionWatchHandlers<CollectionFrame<ActionRequest, ActionRequest>>) =>
       followActionRequests({
         ...handlers,
         onFrame: ({ frame }) => {
@@ -184,12 +170,11 @@ export function useActionRequests(enabled = true): {
               : frame
           );
           if (frame.case === "upsert") rememberRequests([frame.value]);
-          if (frame.case === "snapshotComplete" || frame.case === "upsert") setError(null);
         },
       }),
     [rememberRequests]
   );
-  const watch = useWatchCollection(PENDING, enabled ? follow : null, pendingChunk);
+  const watch = useWatchCollection(PENDING, enabled ? follow : null);
   useOptionalStreamStatus("Actions", enabled ? watch.connection : null);
   const requests = useMemo(() => [...(watch.items ?? [])].sort(newestFirst), [watch.items]);
 
@@ -211,28 +196,16 @@ export function useActionRequests(enabled = true): {
     rememberRequests(requests);
   }, [queryClient, rememberRequests, requests]);
 
-  async function decideRequest(request: ActionRequest, verdict: Verdict): Promise<void> {
-    setDeciding(request.id);
-    try {
-      const updated = await decideActionById(request.id, request.version, verdict);
-      watch.replace(updated);
+  const { replace } = watch;
+  const applyDecision = useCallback(
+    (updated: ActionRequest): void => {
+      replace(updated);
       rememberRequests([updated]);
-      setError(null);
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setDeciding(null);
-    }
-  }
+    },
+    [replace, rememberRequests]
+  );
 
-  return {
-    requests,
-    error,
-    loading: watch.items === null,
-    deciding,
-    decide: (request, verdict) => void decideRequest(request, verdict),
-    queryClient,
-  };
+  return { requests, loading: watch.items === null, applyDecision };
 }
 
 export const ActionRequestsContext: ReturnType<typeof createContext<ReturnType<typeof useActionRequests> | null>> =
@@ -241,27 +214,63 @@ export const ActionRequestsContext: ReturnType<typeof createContext<ReturnType<t
 /** Own one live Action store for the whole app shell, including route transitions. */
 export function ActionRequestsProvider({ children }: { children: ReactNode }): JSX.Element {
   const actions = useActionRequests();
+  return <ActionRequestsContext.Provider value={actions}>{children}</ActionRequestsContext.Provider>;
+}
+
+/** One request's decision. Its progress and failure belong to that request alone and show in every view of it
+ * (sidebar card, Actions list, detail page), however many other requests are being decided at the same time. */
+export function useActionDecision(request: ActionRequest): {
+  deciding: boolean;
+  error: string | null;
+  decide: (verdict: Verdict) => void;
+} {
+  const actions = useContext(ActionRequestsContext);
+  if (actions === null) throw new Error("Action decisions require an ActionRequestsProvider.");
+  const change = itemMutation("action-request", request.id, "decide");
+  const { mutate } = useMutation({
+    ...change,
+    mutationFn: ({ version, verdict }: { version: bigint; verdict: Verdict }) =>
+      decideActionById(request.id, version, verdict),
+    onSuccess: actions.applyDecision,
+  });
+  const { pending, error } = useMutationProgress(change.mutationKey);
+  return { deciding: pending, error, decide: (verdict) => mutate({ version: request.version, verdict }) };
+}
+
+/** `ActionDecisionButtons` for `request`, with its own decision's progress, and its failure beneath them. */
+export function RequestDecisionButtons({
+  request,
+  size,
+  title,
+}: {
+  request: ActionRequest;
+  size: "xs" | "sm";
+  title?: string;
+}): JSX.Element {
+  const { deciding, error, decide } = useActionDecision(request);
   return (
-    <QueryClientProvider client={actions.queryClient}>
-      <ActionRequestsContext.Provider value={actions}>{children}</ActionRequestsContext.Provider>
-    </QueryClientProvider>
+    <Stack gap={4}>
+      <ActionDecisionButtons size={size} title={title} deciding={deciding} onDecide={decide} />
+      <ChangeFailure error={error} size="xs" />
+    </Stack>
   );
 }
 
 export function PendingActionCard({
   request,
-  deciding,
-  onDecide,
+  onDecisionStarted,
 }: {
   request: ActionRequest;
-  deciding: boolean;
-  onDecide: (request: ActionRequest, verdict: Verdict) => void;
+  /** Called as a decision is sent, before its answer. */
+  onDecisionStarted?: () => void;
 }): JSX.Element {
   const [raw, setRaw] = useState(false);
   const principal = executionPrincipal(request);
+  const { deciding, error, decide } = useActionDecision(request);
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
+        <ChangeFailure error={error} size="md" />
         <ActionCall
           request={request}
           headerActions={
@@ -269,7 +278,10 @@ export function PendingActionCard({
               size="sm"
               deciding={deciding}
               approveDisabled={principal?.canApprove === false}
-              onDecide={(verdict) => onDecide(request, verdict)}
+              onDecide={(verdict) => {
+                onDecisionStarted?.();
+                decide(verdict);
+              }}
             />
           }
           raw={raw}
@@ -286,18 +298,20 @@ export function PendingActionCard({
 export function ActionRequests(): JSX.Element {
   const shared = useContext(ActionRequestsContext);
   const local = useActionRequests(shared === null);
-  const { requests, error, loading, deciding, decide } = shared ?? local;
+  const actions = shared ?? local;
+  const { requests, loading } = actions;
   const pending = requests.filter((request) => request.state === ActionState.DECISION_PENDING);
 
   return (
-    <Stack>
-      {error && <Text c="red">{error}</Text>}
-      {loading && <Text role="status">Loading actions…</Text>}
-      <Title order={3}>{loading || error ? "Pending" : `Pending (${pending.length})`}</Title>
-      {!loading && !error && pending.length === 0 && <Text c="dimmed">No requests are waiting for a decision.</Text>}
-      {pending.map((request) => (
-        <PendingActionCard key={request.id} request={request} deciding={deciding === request.id} onDecide={decide} />
-      ))}
-    </Stack>
+    <ActionRequestsContext.Provider value={actions}>
+      <Stack>
+        {loading && <Text role="status">Loading actions…</Text>}
+        <Title order={3}>{loading ? "Pending" : `Pending (${pending.length})`}</Title>
+        {!loading && pending.length === 0 && <Text c="dimmed">No requests are waiting for a decision.</Text>}
+        {pending.map((request) => (
+          <PendingActionCard key={request.id} request={request} />
+        ))}
+      </Stack>
+    </ActionRequestsContext.Provider>
   );
 }

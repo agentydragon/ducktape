@@ -102,7 +102,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   namespaced ServiceAccount, or `identity: {name}` -- and `PolicySet` names, and grants the sets'
   `egress` rules while the binding is live. A missing set leaves other sets on the binding
   effective. The shared policy reader checks expiry even while the Policy Controller is down.
-  [Binding expiry](../policy_controller/SPEC.md#expiry)
+  [Binding expiry](../policy/SPEC.md#expiry)
   The forward listener resolves a Sandbox workload to its Identity. Sandboxes that share an
   Identity share its egress grants. A namespaced ServiceAccount is a distinct policy subject. An
   Identity binding answers only while the live Identity of its name is the one the caller's record
@@ -147,8 +147,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   for the account. What the proxy may impersonate is its RBAC: `impersonate` on `serviceaccounts`
   in one accounts namespace. Which subjects act as an account is which subjects hold a use rule:
   a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
-  hold one, each by a binding of its own, and nothing else ties a subject to an account; the
-  account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
+  hold one, each by a binding of its own, and nothing else ties a subject to an account; static
+  Kubernetes bindings decide what the account may do, not who acts as it. Revocation
   of a subject's use rule also ends that subject's active requests that depend on it. Other holders
   continue acting as the account. The account's own roles are revoked when their RoleBindings go.
   The decision records the impersonated account beside the subject, and the API server's audit log
@@ -296,20 +296,21 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
   remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
-  unauthenticated requests, or `identity_uid` with the authenticated UID. Exact queries
-  exclude decisions without a recorded UID; legacy attribution stays unknown and is never inferred
-  from a same-named Identity. `at` is decision time.
-- `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
-  IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
-  removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
-  with `UNAVAILABLE`. A reconnect starts with a fresh snapshot, not a replay cursor.
+  unauthenticated requests, or `identity_uid` with the authenticated UID; another incarnation of a
+  same-named Identity never matches. `at` is decision time.
+- `WatchDecisions` opens with an `upsert` of each decision in the window, then `caught_up`; as the
+  bounded window changes it sends added decisions as `upsert` and dropped ones as `removed`, each
+  change followed by `caught_up`. Records are immutable and ordered by decision time and event ID;
+  removals include expiry and capacity eviction. A quiet, healthy history feed repeats `caught_up`;
+  a lost feed or failed history read ends the stream with `UNAVAILABLE`, and a drain ends it with
+  `reconnect_required`. A reconnect starts with a fresh window, not a replay cursor.
 - The `EgressAdmin` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions`,
   `WatchCredentials`, and `GetHealth`. A nonempty `admin_grpc_service_callers` enables the API and
   admits only those exact service SPIFFE IDs over mTLS. It requires the forward listener's TLS and
   SPIFFE client CA. Service callers gain no Rules, Identity or ServiceAccount authority. Bearers
   are rejected, including when combined with a certificate. Decision and credential watches
-  revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches send an initial snapshot followed by upserts and UID-fenced removals,
-  and end when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
+  revalidate the admitted certificate without a forced lease and end on expiry or proxy drain. Credential watches open with one upsert per credential and `caught_up`, then send upserts and
+  UID-fenced removals; they end with `reconnect_required` on proxy drain, and fail when informer health is unavailable. Their protobuf contains only public descriptions, placeholders and presentation targets;
   it never exposes sources or Secret values. The standard gRPC health service beside it reports
   readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event

@@ -187,6 +187,7 @@ py_library(
         ":store",
         ":web_support",
         "//util:oidc_login",
+        "//util:vite_bundle_files",
         "@pypi//fastapi",
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
@@ -338,7 +339,6 @@ py_test(
     deps = [
         ":app",
         ":app_fixtures",
-        ":config",
         ":conftest",
         "//:conftest",
         "@pypi//fastapi",

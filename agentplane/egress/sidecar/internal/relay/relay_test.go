@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -215,14 +216,7 @@ func (p *testCentralProxy) close() {
 }
 
 func (p *testCentralProxy) nextRequest(t *testing.T) testProxyRequest {
-	t.Helper()
-	select {
-	case request := <-p.requests:
-		return request
-	case <-time.After(5 * time.Second):
-		t.Fatal("central proxy did not receive a request")
-		return testProxyRequest{}
-	}
+	return channeltest.ReceiveWithin(t, 5*time.Second, p.requests, "central proxy request")
 }
 
 func readTestHead(reader *bufio.Reader) ([]byte, error) {
@@ -285,7 +279,7 @@ func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler)
 	}
 	s.proxyServer = s.newProxyServer(handler)
 	finished := make(chan error, 1)
-	go func() { finished <- s.proxyServer.Serve(&trackingListener{Listener: listener, sidecar: s}) }()
+	go func() { finished <- s.proxyServer.Serve(&trackingListener{Listener: listener, sidecar: s.connections}) }()
 	t.Cleanup(func() {
 		s.stopProxy()
 		select {
@@ -497,13 +491,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 	}
 	_ = client.Close()
 
-	var proxyBytes [][]byte
-	select {
-	case data := <-accepted:
-		proxyBytes = append(proxyBytes, data)
-	case <-time.After(5 * time.Second):
-		t.Fatal("proxy did not observe an mTLS handshake")
-	}
+	proxyBytes := [][]byte{channeltest.ReceiveWithin(t, 5*time.Second, accepted, "an mTLS handshake at the proxy")}
 	for {
 		select {
 		case data := <-accepted:
@@ -733,11 +721,7 @@ func TestSidecarConnectHandshakeEndsWhenTheWorkloadHangsUp(t *testing.T) {
 	}
 	central.nextRequest(t)
 	_ = conn.Close()
-	select {
-	case <-central.stallEnded:
-	case <-time.After(5 * time.Second):
-		t.Fatal("sidecar kept the hop open after the workload hung up")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, central.stallEnded, "hop closure after the workload hung up")
 }
 
 func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
@@ -802,11 +786,7 @@ func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
 						t.Fatalf("central CONNECT target = %q, want %q", request.target, target)
 					}
 					if tc.stall {
-						select {
-						case <-central.stallEnded:
-						case <-time.After(5 * time.Second):
-							t.Fatal("sidecar kept the hop open after the configured timeout")
-						}
+						channeltest.ReceiveWithin(t, 5*time.Second, central.stallEnded, "hop closure after the configured timeout")
 					}
 				})
 			}

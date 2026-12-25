@@ -1,0 +1,11 @@
+imports:
+  - module: v4/core/json-schema
+  - module: runtime
+  - module: v4/classic/schemas
+source_matches:
+  - match: |
+      register(classicSchemas, {ZodAny: EXPR, ZodArray: EXPR, ANYTHING});
+    bindings: [classicSchemas]
+  - match: |
+      register(classicSchemas, EXPR);
+    claim_statement: true

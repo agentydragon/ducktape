@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -1642,8 +1643,8 @@ func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testi
 // generation; the successor abandons the partial stream without committing output and samples
 // again, which is not an external effect.
 func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T) {
-	// "blocked": an earlier release of this service failed the turn on the pending intent and
-	// blocked the Session; the host marker is NULL because no cell ever ran.
+	// "blocked": a failure around the request, such as a database stall, failed the turn on the
+	// pending intent and blocked the Session; the host marker is NULL because no cell ever ran.
 	for _, blocked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("blocked=%v", blocked), func(t *testing.T) {
 			store, session, owner := claimedSession(t)
@@ -1666,22 +1667,13 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			}
 			instance := uuid.NewString()
 			recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, instance)
-			if err != nil || blocked != (len(recoverable) == 0) {
+			if err != nil || !slices.Equal(recoverable, []string{session.ID}) {
 				t.Fatalf("work scan selection: blocked=%v recoverable=%v err=%v", blocked, recoverable, err)
 			}
 			successor := claim(t, store, session)
 			changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform)
-			if err != nil || changed == blocked {
+			if err != nil || !changed {
 				t.Fatalf("stale pending sampling settlement: blocked=%v changed=%v err=%v", blocked, changed, err)
-			}
-			if blocked {
-				// The block was recorded on the host still serving the Session: a reviewed
-				// decision that only an operator, or losing that host, settles.
-				still, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-				if err != nil || !still.Blocked {
-					t.Fatalf("same-host block was cleared: blocked=%v err=%v", still.Blocked, err)
-				}
-				return
 			}
 			var retainedRequest, retainedResult []byte
 			if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json, result_json FROM sampler_intent WHERE id=$1`, intentID).
@@ -1706,12 +1698,67 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if err != nil || settled.Blocked {
 				t.Fatalf("Session still blocked after settlement: blocked=%v err=%v", settled.Blocked, err)
 			}
+			// The failure settled the cut command as unknown; the unblocked Session takes new input.
+			next := "cut"
+			if blocked {
+				next = "after-block"
+				admitInput(t, store, session.ID, next, "Continue")
+			}
 			command, err := store.NextCommand(t.Context(), successor, session.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if command == nil || command.ID != "cut" {
-				t.Fatalf("successor cannot resume the command to resample: command=%+v", command)
+			if command == nil || command.ID != next {
+				t.Fatalf("successor cannot continue the Session: command=%+v, want %s", command, next)
+			}
+		})
+	}
+}
+
+// A block that nothing outside the Sampler can still change settles at the next claim, even with
+// no work left to select the Session; one that executor work or a failed setup keeps waits for its
+// host to be lost or for operator recovery.
+func TestStoreBlockSettlesAtNextClaimOnlyWithoutOutsideEffects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seed    func(*testing.T, *Store, *Session, Owner)
+		settles bool
+	}{
+		{name: "no unresolved work", settles: true, seed: func(*testing.T, *Store, *Session, Owner) {}},
+		{name: "live process", seed: func(t *testing.T, store *Store, _ *Session, owner Owner) {
+			if err := store.RegisterProcess(t.Context(), owner, "fixture-live-process", false); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "unresolved tool intent", seed: func(t *testing.T, store *Store, _ *Session, owner Owner) {
+			if _, err := store.RecordNested(t.Context(), owner, IntentTool, map[string]any{"tool": "exec"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "failed setup", seed: func(t *testing.T, store *Store, session *Session, _ Owner) {
+			postgres.Exec(t, store.DB(), `UPDATE sampler_session SET setup_state=$2 WHERE id=$1`, session.ID, int32(sessionpb.SetupState_SETUP_STATE_FAILED))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, session, owner := claimedSession(t)
+			tc.seed(t, store, session, owner)
+			seedLegacyBlock(t, store, session)
+			if err := store.Release(t.Context(), owner); err != nil {
+				t.Fatal(err)
+			}
+			instance := uuid.NewString()
+			recoverable, err := store.RecoverableSessions(t.Context(), nil, 10, instance)
+			if err != nil || slices.Contains(recoverable, session.ID) != tc.settles {
+				t.Fatalf("work scan selected=%v, want %v (err=%v)", recoverable, tc.settles, err)
+			}
+			successor := claim(t, store, session)
+			changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform)
+			if err != nil || changed != tc.settles {
+				t.Fatalf("reconcile changed=%v err=%v, want changed=%v", changed, err, tc.settles)
+			}
+			got, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			if err != nil || got.Blocked == tc.settles {
+				t.Fatalf("blocked=%v err=%v, want blocked=%v", got.Blocked, err, !tc.settles)
 			}
 		})
 	}
@@ -2488,16 +2535,11 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
+	if err != nil {
 		return nil, err
 	}
-	var request map[string]any
-	var err error
-	if request, err = decodeMap(raw); err != nil {
-		return nil, err
-	}
-	return request, nil
+	return decodeMap(intent.Request)
 }
 
 func TestDescribeRejectsMissingStoredSpec(t *testing.T) {
@@ -2736,13 +2778,6 @@ func TestCommandPollingAndCompletionSkipRetainedContext(t *testing.T) {
 	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd != nil {
 		t.Fatalf("empty queue returned command=%v err=%v", cmd, err)
 	}
-	model := &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}
-	if _, err := store.Admit(ctx, session.ID, model, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	if cmd, err := store.NextCommand(ctx, owner, session.ID); err != nil || cmd == nil || cmd.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
-		t.Fatalf("model change=%v err=%v", cmd, err)
-	}
 	admitInput(t, store, session.ID, "new-turn", "continue")
 	if _, err := store.NextCommand(ctx, owner, session.ID); err == nil {
 		t.Fatal("new input must load the retained transcript")
@@ -2794,44 +2829,67 @@ func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
 	}
 }
 
-func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
+func admitEffortChange(t *testing.T, store *Store, sessionID, commandID, effort string) {
+	t.Helper()
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func admitModelChange(t *testing.T, store *Store, sessionID, commandID, model string) {
+	t.Helper()
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
-	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
-	for _, input := range steering {
-		admitInput(t, store, session.ID, input.commandID, input.text)
-	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "fixture-model-2"}}}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	admitInput(t, store, session.ID, "after-model", "next turn text")
 	// A running cell's unresolved intent still reports the input, so its observation can yield, but
-	// the input only joins once the intent has an outcome.
+	// the commands only join once the intent has an outcome.
 	intent, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentCell}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
-		t.Fatalf("steering input during a running cell found=%v err=%v", found, err)
+	admitModelChange(t, store, session.ID, "model", "fixture-model-2")
+	// A model change alone gives the model nothing new to read.
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("model change alone found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	steering := []userInput{{"steer-a", "steering text"}, {"steer-b", "another message"}}
+	admitInput(t, store, session.ID, steering[0].commandID, steering[0].text)
+	admitEffortChange(t, store, session.ID, "effort", "high")
+	admitInput(t, store, session.ID, steering[1].commandID, steering[1].text)
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
+		t.Fatalf("input behind a model change during a running cell found=%v err=%v", found, err)
+	}
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, "fixture-account", nil); err != nil {
+		t.Fatal(err)
+	}
+	admitInput(t, store, session.ID, "after-compact", "next turn text")
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during a running cell=%v err=%v", drained, err)
 	}
 	if err := store.Finish(t.Context(), owner, intent, map[string]any{"output": "fixture"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || !drained {
 		t.Fatalf("first drain=%v err=%v", drained, err)
 	}
-	// Input admitted behind a model change waits for a later turn, and nothing drains twice.
+	// Input admitted behind another kind of command waits for a later turn, and nothing drains twice.
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
-		t.Fatalf("input behind a model change found=%v err=%v", found, err)
+		t.Fatalf("input behind a compaction found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("second drain=%v err=%v", drained, err)
+	}
+	if changed, err := store.GetSession(t.Context(), session.ID, ""); err != nil || changed.Model != "fixture-model-2" ||
+		changed.Effort != "high" || changed.ActiveTurn == nil || *changed.ActiveTurn != "turn-1" {
+		t.Fatalf("session after steering=%+v err=%v", changed, err)
 	}
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
@@ -2855,9 +2913,12 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
-		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"steer-b":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
-		"after-model": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"model":         samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-a":       samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"effort":        samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"steer-b":       samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
+		"compact":       samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
+		"after-compact": samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED,
 	} {
 		response, err := store.GetCommand(t.Context(), session.ID, id)
 		if err != nil || response.Outcome != want {
@@ -2868,29 +2929,112 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed []userInput
+	var applied []string
 	for _, entry := range entries {
 		if message := entry.GetEvent().GetHarnessUserMessageConfirmed(); message != nil {
 			if message.GetTurnId() != "turn-1" || !slices.Equal(message.GetOriginCommandIds(), []string{message.GetHarnessMessageId()}) {
 				t.Fatalf("wrong turn or command for confirmed input: %v", message)
 			}
-			confirmed = append(confirmed, userInput{message.GetHarnessMessageId(), message.GetText()})
+			applied = append(applied, message.GetHarnessMessageId())
+		}
+		if changed := entry.GetEvent().GetModelChanged(); changed != nil {
+			if changed.GetPreviousModel() != session.Model || changed.GetModel() != "fixture-model-2" {
+				t.Fatalf("model change event=%v", changed)
+			}
+			applied = append(applied, changed.GetCommandId())
+		}
+		if changed := entry.GetEvent().GetReasoningEffortChanged(); changed != nil {
+			if changed.GetPreviousEffort() != session.Effort || changed.GetEffort() != "high" {
+				t.Fatalf("effort change event=%v", changed)
+			}
+			applied = append(applied, changed.GetCommandId())
 		}
 		if turn := entry.GetEvent().GetTurnStarted(); turn != nil && turn.GetTurnId() != "turn-1" {
-			t.Fatalf("steering input started its own turn: %v", turn)
+			t.Fatalf("steering started its own turn: %v", turn)
 		}
 	}
-	if want := append([]userInput{{"turn-1", "start"}}, steering...); !slices.Equal(confirmed, want) {
-		t.Fatalf("confirmed inputs=%v, want %v", confirmed, want)
+	if want := []string{"turn-1", "model", "steer-a", "effort", "steer-b"}; !slices.Equal(applied, want) {
+		t.Fatalf("applied commands=%v, want %v", applied, want)
 	}
 	if err := store.FinishCommand(t.Context(), owner, session.ID, "turn-1", "done"); err != nil {
 		t.Fatal(err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "model" {
-		t.Fatalf("next command=%v err=%v, want model", command, err)
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "compact" {
+		t.Fatalf("next command=%v err=%v, want compact", command, err)
 	}
-	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-model" {
-		t.Fatalf("next command=%v err=%v, want after-model as a new turn", command, err)
+	if err := store.FinishCommand(t.Context(), owner, session.ID, "compact", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "after-compact" {
+		t.Fatalf("next command=%v err=%v, want after-compact as a new turn", command, err)
+	}
+}
+
+// A turn that ends at this step has no next request for an effort change to join: it applies after the turn,
+// and holds the input behind it for a later turn.
+func TestEffortChangeWaitsForTheTurnToEndWhenNoStepFollows(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "turn" {
+		t.Fatalf("turn command=%v err=%v", command, err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := responses.Message("assistant", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, answer), nil); err != nil {
+		t.Fatal(err)
+	}
+	admitEffortChange(t, store, session.ID, "effort", "high")
+	admitInput(t, store, session.ID, "after", "next turn text")
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || drained {
+		t.Fatalf("drain at the end of a turn=%v err=%v", drained, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "effort" || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+		t.Fatalf("next command=%v err=%v, want the applied effort change", command, err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "after" {
+		t.Fatalf("next command=%v err=%v, want after as a new turn", command, err)
+	}
+}
+
+// The replacement model must see every tool call answered: a model change waits through a step whose
+// call has no result, and fails if the call is still unanswered when the queue reaches it.
+func TestModelChangeAppliesOnlyToSettledToolCalls(t *testing.T) {
+	ctx := t.Context()
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn", "start")
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "turn" {
+		t.Fatalf("turn command=%v err=%v", command, err)
+	}
+	sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := responses.Item{Type: responses.ItemCustomToolCall, CallID: "unanswered-call", Name: "exec", Input: "text(1)", ID: "unanswered-item"}
+	if err := store.Finish(ctx, owner, sampling, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
+		t.Fatal(err)
+	}
+	admitModelChange(t, store, session.ID, "model", "fixture-model-2")
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || drained {
+		t.Fatalf("drain over an unanswered call=%v err=%v", drained, err)
+	}
+	if err := store.FinishCommand(ctx, owner, session.ID, "turn", TurnDone); err != nil {
+		t.Fatal(err)
+	}
+	if command, err := store.NextCommand(ctx, owner, session.ID); err != nil || command.ID != "model" || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatalf("model change over an unanswered call=%+v err=%v", command, err)
+	}
+	if unchanged, err := store.GetSession(ctx, session.ID, ""); err != nil || unchanged.Model != session.Model {
+		t.Fatalf("session after a refused model change=%+v err=%v", unchanged, err)
 	}
 }
 
@@ -2907,7 +3051,7 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
 		t.Fatalf("steering input during pending interrupt found=%v err=%v", found, err)
 	}
-	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
+	if drained, err := store.DrainSteeringCommands(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during pending interrupt=%v err=%v", drained, err)
 	}
 }

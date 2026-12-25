@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/resource/typed"
 	"github.com/cosi-project/runtime/pkg/safe"
@@ -166,11 +167,7 @@ func TestSessionPreFenceWaitsForInspectionJournalCommit(t *testing.T) {
 		s.mu.Unlock()
 		s.wake()
 	})
-	select {
-	case <-inspection.started:
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("inspection operation did not start")
-	}
+	channeltest.ClosedWithin(t, lifecycleTestTimeout, inspection.started, "inspection start")
 	if err := lifecycle.PublishEnvironmentDesired(t.Context(), manager.state, lifecycle.EnvironmentDesired{Mode: lifecycle.Quiescing, Generation: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -440,11 +437,7 @@ func TestPreparationCompletionSchedulesSessionController(t *testing.T) {
 				); err != nil {
 					t.Fatal(err)
 				}
-				select {
-				case <-op.Done():
-				case <-time.After(lifecycleTestTimeout):
-					t.Fatal("preparation operation did not finish")
-				}
+				channeltest.ClosedWithin(t, lifecycleTestTimeout, op.Done(), "preparation completion")
 			})
 			waitSession(t, s, func(current LifecycleStatus) bool { return current.Phase == Ready && current.ProcessID == p.ID() }, "preparation ready after completion signal")
 		})

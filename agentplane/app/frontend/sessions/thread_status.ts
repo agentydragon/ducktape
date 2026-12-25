@@ -4,13 +4,14 @@ import {
   SessionStatus_Admission as Admission,
   SessionStatus_Materialization as Materialization,
   SessionStatus_RequiredEnvironment as RequiredEnvironment,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State, type Session } from "../../../harness_host/harness_host_pb";
 import { SetupState } from "../../../proto/session_pb";
 import type { Live } from "../transport/live";
 import type { ThreadTabStatus } from "../shell/tab_metadata";
 import type { ThreadView } from "./client";
 import { turnErrorLabel } from "./history_rows";
+import { itemMutation } from "../transport/query";
 
 /** Activity is current only after Dispatcher's checkpoint, and becomes unknown as soon as its watch drops. */
 export function sessionActivityFresh(live: Live<{ activity_current: boolean }>): boolean {
@@ -41,6 +42,11 @@ export function observedSession(thread: ThreadView | undefined, fresh: boolean):
   )
     return undefined;
   return session;
+}
+
+/** The `useMutation` key and scope of archiving or unarchiving one Thread, from whichever view shows it. */
+export function threadArchiveChange(threadId: string): ReturnType<typeof itemMutation> {
+  return itemMutation("thread", threadId, "archive");
 }
 
 export function archiveBlockReason(thread: ThreadView, fresh: boolean): string | null {

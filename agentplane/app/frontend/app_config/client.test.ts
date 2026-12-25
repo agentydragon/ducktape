@@ -3,30 +3,36 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { getFrontendConfig, getSandboxForm, listModels, listSandboxPresets } from "./client";
 import { Harness } from "../../../proto/session_pb";
+import { create } from "@bufbuild/protobuf";
+import { WireType } from "@bufbuild/protobuf/wire";
+import { AppService } from "../../app_service_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-it("decodes the generated AppService ProtoJSON responses", async () => {
-  const paths: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(input instanceof Request ? input.url : String(input), "http://agentplane.test").pathname;
-      paths.push(path);
-      if (path.endsWith("/models")) {
-        return Response.json({
+it("reads AppService replies with unknown binary fields", async () => {
+  const methods = AppService.method;
+  const fetch = vi.fn(
+    rpcFetch([
+      rpcRoute(methods.listModels, () => {
+        const catalog = create(methods.listModels.output, {
+          grouping: { groups: [{ id: "local", displayName: "Local", models: ["model-a"] }] },
           models: [{ model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }],
           harnesses: [
-            { harness: "HARNESS_CODEX", models: ["model-a"] },
-            { harness: "HARNESS_CLAUDE", models: [] },
+            { harness: Harness.CODEX, models: ["model-a"] },
+            { harness: Harness.CLAUDE, models: [] },
           ],
         });
-      }
-      if (path.endsWith("/frontend-config")) {
-        return Response.json({
+        const extra = { no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) };
+        catalog.$unknown = [extra];
+        catalog.models[0]!.$unknown = [extra];
+        return catalog;
+      }),
+      rpcRoute(methods.getFrontendConfig, () =>
+        create(methods.getFrontendConfig.output, {
           frontendConfig: {
             traceSearch: {
               grafanaBaseUrl: "https://grafana.example.test/",
@@ -40,42 +46,45 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
               sandboxIdentityUidMetadataKey: "identity_uid",
             },
           },
-        });
-      }
-      if (path.endsWith("/sandbox-form")) {
-        return Response.json({
+        })
+      ),
+      rpcRoute(methods.getSandboxForm, () =>
+        create(methods.getSandboxForm.output, {
           policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: "900s" },
-        });
-      }
-      return Response.json({
-        presets: [
-          {
-            name: "work",
-            title: "Work",
-            template: "linux",
-            policySets: ["baseline"],
-            inboxTags: [],
-            threadPreset: "default",
-            bootstrap: "mkdir -p /workspace",
+          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: { seconds: 900n } },
+        })
+      ),
+      rpcRoute(methods.listSandboxPresets, () =>
+        create(methods.listSandboxPresets.output, {
+          presets: [
+            {
+              name: "work",
+              title: "Work",
+              template: "linux",
+              policySets: ["baseline"],
+              inboxTags: [],
+              threadPreset: "default",
+              bootstrap: "mkdir -p /workspace",
+            },
+          ],
+          threadPresets: {
+            default: {
+              title: "Default",
+              harness: Harness.CODEX,
+              model: "model-a",
+              cwd: "/workspace",
+              reasoningEffort: "medium",
+              instructions: "",
+              setupScript: "echo ready",
+            },
           },
-        ],
-        threadPresets: {
-          default: {
-            title: "Default",
-            harness: "HARNESS_CODEX",
-            model: "model-a",
-            cwd: "/workspace",
-            reasoningEffort: "medium",
-            instructions: "",
-            setupScript: "echo ready",
-          },
-        },
-      });
-    })
+        })
+      ),
+    ])
   );
-
+  vi.stubGlobal("fetch", fetch);
   const catalog = await listModels();
+  expect(catalog.grouping?.groups[0]).toMatchObject({ id: "local", displayName: "Local", models: ["model-a"] });
   expect(
     catalog.models.map(({ model, displayName, reasoningEfforts }) => ({ model, displayName, reasoningEfforts }))
   ).toEqual([{ model: "model-a", displayName: "Model A", reasoningEfforts: ["low", "high"] }]);
@@ -98,18 +107,27 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   const form = await getSandboxForm();
   expect(form.policySets).toEqual(["alpha", "zeta"]);
   expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
-  expect(paths).toEqual([
-    "/upstream/app-config/v1/models",
-    "/upstream/app-config/v1/frontend-config",
-    "/upstream/app-config/v1/presets",
-    "/upstream/app-config/v1/sandbox-form",
+  expect(
+    fetch.mock.calls.map(([input]) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
+      return url.pathname + url.search;
+    })
+  ).toEqual([
+    "/upstream/app/agentplane.app.AppService/ListModels",
+    "/upstream/app/agentplane.app.AppService/GetFrontendConfig",
+    "/upstream/app/agentplane.app.AppService/ListSandboxPresets",
+    "/upstream/app/agentplane.app.AppService/GetSandboxForm",
   ]);
 });
 
-it("maps unset ProtoJSON message fields to absent optional links", async () => {
+it("maps unset message fields to absent optional links", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json({ frontendConfig: { traceSearch: null, langfuseSearch: null } }))
+    rpcFetch([
+      rpcRoute(AppService.method.getFrontendConfig, () =>
+        create(AppService.method.getFrontendConfig.output, { frontendConfig: {} })
+      ),
+    ])
   );
   const config = await getFrontendConfig();
   expect(config.traceSearch).toBeUndefined();
@@ -117,24 +135,36 @@ it("maps unset ProtoJSON message fields to absent optional links", async () => {
 });
 
 it.each([
-  { label: "models", read: listModels, wire: '{"harnesses":[{"harness":"HARNESS_UNSPECIFIED"}]}' },
+  {
+    label: "models",
+    read: listModels,
+    route: rpcRoute(AppService.method.listModels, () =>
+      create(AppService.method.listModels.output, { harnesses: [{ harness: Harness.UNSPECIFIED }] })
+    ),
+  },
   {
     label: "preset ThreadPresets",
     read: listSandboxPresets,
-    wire: '{"presets":[{"name":"no-harness","threadPreset":"empty"}],"threadPresets":{"empty":{}}}',
+    route: rpcRoute(AppService.method.listSandboxPresets, () =>
+      create(AppService.method.listSandboxPresets.output, {
+        presets: [{ name: "no-harness", threadPreset: "empty" }],
+        threadPresets: { empty: {} },
+      })
+    ),
   },
-])("rejects $label that name no known harness", async ({ read, wire }) => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(wire))
-  );
+])("rejects $label that name no known harness", async ({ read, route }) => {
+  vi.stubGlobal("fetch", rpcFetch([route]));
   await expect(read()).rejects.toThrow("unknown harness");
 });
 
 it("rejects a preset naming a ThreadPreset the response lacks", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response('{"presets":[{"name":"orphan","threadPreset":"missing"}]}'))
+    rpcFetch([
+      rpcRoute(AppService.method.listSandboxPresets, () =>
+        create(AppService.method.listSandboxPresets.output, { presets: [{ name: "orphan", threadPreset: "missing" }] })
+      ),
+    ])
   );
   await expect(listSandboxPresets()).rejects.toThrow("unknown ThreadPreset");
 });

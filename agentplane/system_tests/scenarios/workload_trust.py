@@ -23,8 +23,8 @@ from uuid import uuid4
 
 from google.protobuf.json_format import MessageToDict
 
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.environment_transport import is_ready
@@ -132,7 +132,8 @@ async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
 ) -> None:
     # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
     record = await live_registration(cluster, view.name)
-    credential, uri = record["status"]["secretName"], record["status"]["uri"]
+    credential, uri = record.secret_name, record.uri
+    assert credential, record
 
     impostor = await _cluster_ca_leaf(cluster, uri)
     own = await _secret_pem(cluster, cluster.namespace, credential)
@@ -252,9 +253,9 @@ async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -
 
 
 async def _proxy_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]:
-    """The errors of the Environments proxy's failed attempts to observe `sandbox`'s runner."""
+    """The errors of the control plane's failed attempts to observe `sandbox`'s runner."""
     logs = await cluster.kubectl(
-        "logs", "-l", "app.kubernetes.io/name=environments", "--tail=-1", "--since=10m", "--prefix=false"
+        "logs", "-l", "app.kubernetes.io/name=sessions", "--tail=-1", "--since=10m", "--prefix=false"
     )
     failures = []
     for line in logs.splitlines():
@@ -321,11 +322,12 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         async with asyncio.timeout(READY_SECONDS):
             while True:
                 with contextlib.suppress(LookupError):
-                    status = (await live_registration(cluster, name)).get("status", {})
-                    if status.get("uri") and status.get("secretName"):
+                    record = await live_registration(cluster, name)
+                    if record.credential_id and record.secret_name:
                         break
                 await asyncio.sleep(1)
-        uri, own_secret = status["uri"], status["secretName"]
+        uri, own_secret = record.uri, record.secret_name
+        assert own_secret, record
         impostor = await _cluster_ca_leaf(cluster, uri, ("digital signature", "server auth", "client auth"))
         await _put_tls_secret(cluster, name, *impostor)
         # Restore a trusted leaf before deletion even when a trust assertion fails.

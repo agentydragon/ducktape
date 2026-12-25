@@ -17,12 +17,12 @@ ts_library(
     srcs = ["mcp_linkage_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app/frontend/transport:actions_client",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_reader",
-        "//agentplane/app/frontend/transport:watch_stream",
     ],
 )
 
@@ -35,7 +35,8 @@ agentplane_vitest_test(
         "//:node_modules/@types/react",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:connect_fetch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/app/frontend/transport:stream_reader",
     ],
 )
@@ -48,6 +49,7 @@ ts_library(
         ":mcp_linkage_client",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
@@ -55,8 +57,9 @@ ts_library(
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions:presentation",
-        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:time_ago",
     ],
 )
@@ -67,6 +70,7 @@ agentplane_vitest_test(
     deps = [
         ":mcp_servers",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/vitest",
@@ -74,7 +78,7 @@ agentplane_vitest_test(
         "//agentplane/action_service/api/contracts:executor_kind_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions/testing:harness",
-        "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/app/frontend/testing:connect_fetch",
     ],
 )
 

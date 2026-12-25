@@ -1,34 +1,36 @@
 import { ActionIcon, Button, Group, Indicator, Menu, Notification, Text, Textarea } from "@mantine/core";
 import { type JSX, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
-import { IconFiles, IconPlayerStop, IconSend } from "../ui/icons";
+import { IconPencil, IconPlayerStop, IconSend } from "../ui/icons";
 
 import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
 
+export const COMPOSER_MIN_ROWS = 4;
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";
 
 export interface ThreadComposerProps {
+  showInput: boolean;
   drafts: ComposerDraftState;
   canSend: boolean;
   running: boolean;
   activeTurn: string | null;
-  canResumeSandbox: boolean;
+  /** Offered in place of Send while commands wait for the Sandbox to be resumed by hand. */
+  resumeControl: JSX.Element | null;
   composerPlaceholder: string;
-  onResumeSandbox: () => void;
-  onSubmit: (text: string, commandId?: string) => boolean;
+  onSubmit: (text: string, commandId?: string) => boolean | Promise<boolean>;
   onInterrupt: (turnId: string) => void;
   children?: ReactNode;
   activity?: ReactNode;
 }
 
 export function ThreadComposer({
+  showInput,
   drafts,
   canSend,
   running,
   activeTurn,
-  canResumeSandbox,
+  resumeControl,
   composerPlaceholder,
-  onResumeSandbox,
   onSubmit,
   onInterrupt,
   children,
@@ -45,8 +47,11 @@ export function ThreadComposer({
   function submit(): void {
     if (!draft.trim() || !canSend || submitting.current) return;
     submitting.current = true;
-    if (onSubmit(draft, drafts.editor?.revisionId)) drafts.sent();
-    else submitting.current = false;
+    const revision = drafts.editor?.revisionId;
+    void Promise.resolve(onSubmit(draft, revision)).then((saved) => {
+      if (saved) drafts.sent(revision);
+      else submitting.current = false;
+    });
   }
 
   function composerKey(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -65,6 +70,43 @@ export function ThreadComposer({
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
+  return (
+    <>
+      {showInput && (
+        <Textarea
+          value={draft}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          aria-label="Message"
+          placeholder={
+            !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
+          }
+          autosize
+          minRows={COMPOSER_MIN_ROWS}
+          maxRows={12}
+          onKeyDown={composerKey}
+        />
+      )}
+      <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
+        {children}
+        {showInput && <DraftPicker drafts={drafts} />}
+        {activity}
+        <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
+          {resumeControl ?? (
+            <ComposerActions
+              activeTurn={running ? activeTurn : null}
+              onInterrupt={onInterrupt}
+              canSend={canSend && !!draft.trim()}
+              showSend={showInput}
+              onSend={submit}
+            />
+          )}
+        </Group>
+      </Group>
+    </>
+  );
+}
+
+export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Element {
   const otherDraftCount = countUnsentDrafts(drafts.drafts, drafts.editor);
   const draftLabel = otherDraftCount > 0 ? `Drafts (${otherDraftCount})` : "Drafts";
   const syncHint =
@@ -76,7 +118,7 @@ export function ThreadComposer({
   const syncStatus = [drafts.problem, drafts.pendingSync === "unconfirmed-local" && drafts.problem ? null : syncHint]
     .filter(Boolean)
     .join(" · ");
-  const draftPicker = (
+  return (
     <div className="agentplane-drafts-control">
       <Menu
         opened={drafts.pickerOpen}
@@ -135,7 +177,7 @@ export function ThreadComposer({
                     },
                   }}
                 >
-                  <IconFiles className="agentplane-drafts-icon" size={18} />
+                  <IconPencil className="agentplane-drafts-icon" />
                 </Indicator>
               </Indicator>
             </span>
@@ -183,73 +225,60 @@ export function ThreadComposer({
       )}
     </div>
   );
-
-  return (
-    <>
-      <Textarea
-        value={draft}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        aria-label="Message"
-        placeholder={
-          !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
-        }
-        autosize
-        minRows={
-          composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER
-            ? 2
-            : composerPlaceholder.endsWith(DEFAULT_COMPOSER_PLACEHOLDER)
-              ? 4
-              : 3
-        }
-        maxRows={12}
-        onKeyDown={composerKey}
-      />
-      <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
-        {children}
-        {draftPicker}
-        {activity}
-        <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
-          {canResumeSandbox ? (
-            <Button size="xs" variant="light" onClick={onResumeSandbox}>
-              Resume Sandbox
-            </Button>
-          ) : (
-            <>
-              {/* TODO: Add explanatory hover titles to the icon-only Drafts, Interrupt, and Send controls. */}
-              <ActionIcon
-                size="lg"
-                variant="light"
-                color="red"
-                aria-label="Interrupt"
-                disabled={!running || !activeTurn}
-                onClick={() => activeTurn && onInterrupt(activeTurn)}
-              >
-                <IconPlayerStop size={16} />
-              </ActionIcon>
-              <ActionIcon size="lg" aria-label="Send" disabled={!canSend || !draft.trim()} onClick={submit}>
-                <IconSend size={16} />
-              </ActionIcon>
-            </>
-          )}
-        </Group>
-      </Group>
-    </>
-  );
 }
 
 /** Keep the draft editor available when thread metadata or the History window cannot open. */
 export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts">): JSX.Element {
   return (
     <ThreadComposer
+      showInput
       drafts={drafts}
       canSend={false}
       running={false}
       activeTurn={null}
-      canResumeSandbox={false}
+      resumeControl={null}
       composerPlaceholder={DEFAULT_COMPOSER_PLACEHOLDER}
-      onResumeSandbox={() => {}}
       onSubmit={() => false}
       onInterrupt={() => {}}
     />
+  );
+}
+
+export function ComposerActions({
+  activeTurn,
+  onInterrupt,
+  canSend,
+  onSend,
+  sending,
+  label = "Send",
+  showSend = true,
+}: {
+  activeTurn: string | null;
+  onInterrupt: (turn: string) => void;
+  canSend: boolean;
+  onSend: () => void;
+  sending?: boolean;
+  label?: string;
+  showSend?: boolean;
+}): JSX.Element {
+  return (
+    <>
+      <ActionIcon
+        size="lg"
+        variant="light"
+        color="red"
+        aria-label="Interrupt"
+        title="Interrupt"
+        disabled={!activeTurn}
+        onClick={() => activeTurn && onInterrupt(activeTurn)}
+      >
+        <IconPlayerStop />
+      </ActionIcon>
+      {showSend && (
+        <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
+          <IconSend />
+        </ActionIcon>
+      )}
+    </>
   );
 }

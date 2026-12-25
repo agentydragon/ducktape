@@ -63,9 +63,7 @@ retains the Namespace lifecycle. If the Namespace is absent during bootstrap, th
 rejects the bindings and Flux retries after one minute. Readers can reconcile in existing
 namespaces while their applications are unhealthy and while other namespaces are unavailable.
 
-The Policy Controller reconciles the [managed bindings](#agentplane-managed-sandbox-grants).
-Its external binding-delegation Kustomizations follow the target owners' dependencies, with
-separate handling for bootstrap namespaces.
+Flux also reconciles the [Agentplane account bindings](#agentplane-managed-sandbox-grants).
 
 ## Permissions Granted
 
@@ -180,7 +178,7 @@ return only metrics; every other `kubernetes_admin` Action stays manual.
 
 Agentplane-managed Haku launches use an Identity with their own preset selections, which an
 operator may replace. Their Kubernetes access uses the Haku account granted by that preset.
-This is distinct from Forgejo credentials, egress policies, and Actions approvals; this profile
+This is distinct from GitLab credentials, egress policies, and Actions approvals; this profile
 does not change those authorities.
 
 ### Agentplane-managed Sandbox grants
@@ -189,49 +187,10 @@ Launch callers create a Sandbox Identity and grant the PolicySets explicitly sel
 its launch through Identity-owned `PolicyBinding`s
 ([model](../../agentplane/docs/adr_policy_sets.md)). Staging presets select Identity-compatible
 action/egress sets and the shared and per-preset account use sets; the preset account's
-`ServiceAccountGrant` supplies its Kubernetes roles. The sets are Flux-rendered from the grant
-catalog in `cluster/cdk8s/agentplane/staging_config.py` and `cluster/cdk8s/agent_access_profiles.py`;
-the operator can replace preset selections, including with none. The Policy Controller reconciles
-native RoleBindings and ClusterRoleBindings for the accounts' granted role sets
-([contract](../../agentplane/policy_controller/SPEC.md)). Deleting a Sandbox leaves its separate
-Identity and launch grants intact; deleting the Identity deletes those grants.
-
-Each environment chart separately materializes the Policy Controller workload, its assignable
-PolicySets, and the controller's RBAC. The same assignable grant references produce both the
-KubernetesRoleSet rules and the controller's exact `resourceNames`-scoped `bind` permissions;
-the controller workload construct itself has no Role or binding wiring. The controller cannot
-edit the referenced roles' rules. Its own Flux Kustomization owns delegation in `agentplane-staging`
-and at cluster scope. Each external target namespace has a separate, GitRepository-sourced Flux
-Kustomization for the Policy Controller's RoleBinding management Role and RoleBinding
-(`cluster/cdk8s/agentplane/binding_delegation.py`). The `haku-sandbox` delegation depends on
-`haku-rbac`, which depends on the namespace owner. A failure in this delegation Kustomization
-does not block the Agentplane app Kustomization. Keep an external delegation while its
-namespace is in the retained cleanup scopes, even if its catalog entry is removed.
-
-The Policy Controller's exact-name `bind` rules limit which assignable ClusterRoles it can grant,
-but not their subjects. Kubernetes RBAC cannot scope top-level ClusterRoleBinding creation by
-`resourceNames`; the controller's ClusterRoleBinding `create`, `patch`, and `delete` permissions
-are unscoped. A compromised controller identity could therefore bind an assignable ClusterRole to
-any subject and delete any ClusterRoleBinding. Generated names and labels guide normal
-reconciliation; they do not limit this ServiceAccount's authority. This cluster-wide binding
-authority is part of the current trusted-controller boundary.
-
-Putting ClusterRoleBinding writes in a separate controller would isolate the Policy Controller's
-credential, but would not contain compromise of the new writer: it would need the same unscoped
-cluster-wide ClusterRoleBinding `create`, `patch`, and `delete` permissions and the same `bind`
-authority for assignable ClusterRoles. Without an admission guard, a compromised writer could still
-grant those roles to any subject and delete any ClusterRoleBinding. Static bindings avoid a runtime
-writer but give up PolicyBindings' runtime ServiceAccount subjects.
-
-Containment after writer compromise would require admission to check each ClusterRoleBinding's
-subject and role against its PolicyBinding and PolicySets. Expiry deletes the PolicyBinding first;
-the subsequent NotFound reconciliation deletes its native bindings. The cleanup check must therefore
-authorize deletion from ownership data on the old ClusterRoleBinding after its source PolicyBinding
-has disappeared. A `ValidatingAdmissionPolicy` evaluates the admission object and its old object, plus
-an explicitly selected parameter resource; it does not fetch arbitrary related objects. This dynamic
-cross-object check needs a validating webhook or another authoritative server-side source. See
-Kubernetes' [RBAC resource-name and bind rules](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
-and [ValidatingAdmissionPolicy CEL inputs](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
+static bindings supply its Kubernetes roles. Flux renders these bindings from
+[deployment profiles](../cdk8s/agent_access_profiles.py). The Policy Controller has no authority
+to bind roles or write native bindings. Expiring or revoking a use grant removes the Identity's
+access through the proxy while preserving the account's bindings for other authorized callers.
 
 ### Kubernetes accounts
 
@@ -240,25 +199,22 @@ ServiceAccounts nothing runs as. The egress proxy acts as one by impersonation, 
 `egress-impersonator` Role there, `impersonate` on `serviceaccounts`, is the whole of that right
 (<../cdk8s/agentplane/kubernetes_accounts.py>; [egress SPEC](../../agentplane/egress/SPEC.md#decision)).
 An agent reaches an account only through an `egress` rule naming the account's
-`kubernetesServiceAccount` `EgressCredential`. The account's roles come from `ServiceAccountGrant`s
-of `KubernetesRoleSet`s
-([Policy Controller SPEC](../../agentplane/policy_controller/SPEC.md#kubernetes-account-intent)).
+`kubernetesServiceAccount` `EgressCredential`. GitOps owns the account's roles.
 
 **The staging chart always renders shared, per-preset, and standing caller accounts.** The new
 Sandbox Identity launch config selects the shared diagnostics use set and the preset's own
-`k8s-account-<preset>` use set; that preset account's `ServiceAccountGrant` holds the Kubernetes
+`k8s-account-<preset>` use set; that preset account's bindings hold the Kubernetes
 roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
 rules. The `claude-ai` standing Identity and its `k8s-account-claude-ai` grant
-also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use pure-egress
+also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use
 a pure-egress `coinbase` PolicySet plus the account use set; the exact
 role sets remain `coinbase` and `plaid-diagnostics`. The single baseline is `basic`; the older mixed
 policy and projected workload-token route are retired. The rendered contract does not by itself
 prove that the launch change has rolled out.
 
-Every Flux `PolicyBinding` names an `Identity`. Each assignable set's Kubernetes rules live in
-a same-named `KubernetesRoleSet`; the same-named `PolicySet` holds its egress rules.
+Every Flux `PolicyBinding` names an `Identity`. The chart renders account permissions directly as native RBAC.
 
-The chart renders a ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
+The chart renders a ServiceAccount, static RBAC, credential and one-rule use set `k8s-account-<name>` for each:
 
 - `shared-diagnostics`, with the `shared-diagnostics` role set. Its use set joins each launch's
   defaults; it gives every Sandbox Identity shared read-only Kubernetes access.
@@ -281,7 +237,7 @@ previous Kubernetes permissions.
 
 ### Shared deployment definitions and parity contract
 
-Each managed preset selects KubernetesRoleSets in `PRESET_ROLE_SETS`. The same selection
+Each managed preset selects static access profiles in `PRESET_ROLE_SETS`. The same selection
 supplies its account's RBAC and determines which sets also grant egress to its Identity.
 Static identities select individual grants. Both use the [deployment grant definitions](../cdk8s/agent_access_profiles.py).
 
@@ -367,7 +323,6 @@ cluster reader is an explicit `cluster-diagnostics` PolicySet selection. Metadat
 and log readers retain their separate namespaced RoleBindings; service-specific
 Roles retain their existing rules and ownership.
 Haku composes the shared reads with its existing additional authority below.
-The testing environment's public-coder preset does not select these staging grants.
 
 Preset changes affect **new Sandboxes only**. After deployment, launch a new Sandbox
 (or explicitly migrate through the operator workflow), then check its effective
@@ -379,8 +334,7 @@ their explicit permissions. Namespace diagnostic reads in staging are distinct f
 a configured catalog or preset as proof that existing Sandboxes received bindings.
 
 The initial `sandbox-tool-config` catalog entry separately proves narrow ConfigMap
-read selection. The `flux-system` and `ducktape-flux` delegation Kustomizations have no `dependsOn`
-because they are bootstrap roots without generated owner Kustomizations.
+read selection.
 
 ### Managed Haku additional authority
 
@@ -394,11 +348,8 @@ shared while its static RoleBinding (legacy `claude-ai` plus all three Haku iden
 Flux-owned. The static `claude-ai` and `haku-agent` Identity bindings use the same pure-egress set
 and their own account grant.
 The preset also selects the existing Haku Console metadata and ClickHouse
-diagnostics Roles in their respective namespaces. Their managed binding
-delegation lives in separate Flux Kustomizations dependent on those services.
-It also selects the `ducktape-flux` reader Role. That namespace and Role are owned by the
-bootstrap Flux source, so its independent delegation Kustomization has no generated
-predecessor. Managed Haku's broader cluster reader already covers public coder's two narrow
+diagnostics Roles in their respective namespaces. It also selects the bootstrap-owned
+`ducktape-flux` reader Role. Managed Haku's broader cluster reader already covers public coder's two narrow
 cluster readers.
 
 ### Staging acceptance for managed Haku grants

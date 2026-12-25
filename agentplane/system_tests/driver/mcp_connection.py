@@ -7,13 +7,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
 import httpx2
 from fastmcp.client.auth.oauth import TokenStorageAdapter
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import ParseDict
 from key_value.aio.stores.memory import MemoryStore
 from mcp.client.auth.oauth2 import OAuthClientProvider
 from mcp.client.auth.utils import extract_resource_metadata_from_www_auth
@@ -22,11 +21,19 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 from pydantic import AnyUrl
 
+from agentplane.app.testing.connect import rpc
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.proto import identity_pb2
-from agentplane.system_tests.driver.operator_login import LoginBlockedError, url_origin
 
 REDIRECT_URI = "http://127.0.0.1:49152/test-mcp-callback"
+
+
+class LoginBlockedError(Exception):
+    """Only non-sensitive prerequisite failures cross this boundary; never response contents."""
+
+
+def url_origin(url: httpx.URL) -> httpx.URL:
+    return url.copy_with(path="/", query=None, fragment=None)
 
 
 class ExternalMCPSession:
@@ -94,8 +101,12 @@ async def _authorize(
     )
     handle = consent.fragment.removeprefix("/connection-enrollments/")
     _require(bool(handle) and "/" not in handle, "MCP consent omitted its enrollment handle")
-    route = f"/upstream/connections/v1/operator/connection-enrollments/{quote(handle, safe='')}"
-    response = await operator.post(route + "/preview", json={"handle": handle})
+    response = await rpc(
+        operator,
+        "connections",
+        "PreviewConnectionEnrollment",
+        connection_service_pb2.PreviewConnectionEnrollmentRequest(handle=handle),
+    )
     _require(response.status_code == 200, "MCP consent preview was refused")
     preview = ParseDict(response.json(), connection_service_pb2.PreviewConnectionEnrollmentResponse())
     decision = connection_service_pb2.DecideConnectionEnrollmentRequest(
@@ -106,7 +117,7 @@ async def _authorize(
             new_connection=connection_service_pb2.NewConnection(display_name="Test external Session coordinator"),
         ),
     )
-    response = await operator.post(route + "/decision", json=MessageToDict(decision))
+    response = await rpc(operator, "connections", "DecideConnectionEnrollment", decision)
     _require(response.status_code == 200, "MCP consent decision was refused")
     decided = ParseDict(response.json(), connection_service_pb2.DecideConnectionEnrollmentResponse())
     _require(decided.HasField("redirect_url"), "MCP consent did not return an authorization URL")

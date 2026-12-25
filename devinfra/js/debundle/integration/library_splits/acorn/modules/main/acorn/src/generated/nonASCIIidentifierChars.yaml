@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: |
+      var DECLARATORS, nonASCIIidentifierChars = EXPR, starts = EXPR, DECLARATORS,
+          chars = new RegExp("[" + starts + nonASCIIidentifierChars + "]");
+    bindings: [nonASCIIidentifierChars]

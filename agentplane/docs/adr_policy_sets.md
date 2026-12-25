@@ -3,7 +3,7 @@
 A `PolicySet` is a named, subject-free list of typed rules. A `PolicyBinding` assigns sets to
 one Identity or namespaced ServiceAccount. PolicyService stores both. Egress, Action, Session
 mailbox and Kubernetes readers each enforce the rule types they understand. Native Kubernetes RBAC
-binds ServiceAccounts. The [Policy Controller contract](../policy_controller/SPEC.md#grants) covers
+binds ServiceAccounts. The [Policy Controller contract](../policy/SPEC.md#grants) covers
 subjects, grants and reconciliation.
 
 A person picks a set such as `shared-diagnostics` for a preset or a launch, instead of hundreds of
@@ -46,7 +46,7 @@ Policy Controller keeps. Deployed scope and the static grants around it:
   what another grants. Names and annotations identify the controller's objects, so it never adopts
   or deletes on name alone. A `roleRef` cannot be patched, so a changed role replaces the binding.
 - **Expiry.** The shared reader stops applying an expired binding at read time. Native Kubernetes
-  grants end when the controller removes the native bindings. [Revocation timing](../policy_controller/SPEC.md#revocation-timing)
+  grants end when the controller removes the native bindings. [Revocation timing](../policy/SPEC.md#revocation-timing)
 
 ## Rejected alternatives
 

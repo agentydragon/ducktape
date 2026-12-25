@@ -54,6 +54,8 @@ fields. Migrate services individually as their configuration contracts change.
 
 ## Database migrations
 
+In services using [sqlc](../devinfra/go/sqlc.md), put application queries in named statements in the sqlcdb package's SQL files.
+
 PostgreSQL services embed Goose migrations in their serving binary and run the shared
 `postgres/migrate.Run` lifecycle during normal startup, before workers or request handling.
 Use a stable per-database Goose history table and advisory lock. Use versioned SQL or registered
@@ -63,6 +65,19 @@ Deploy with rolling updates and a startup probe covering initialization; schema 
 support overlapping old/new writers or have an explicitly reviewed writer cutover.
 See the [migration contract](postgres/migrate/README.md) for timeouts, baseline adoption and
 the Runner's SQLite journal.
+
+A data change whose run time grows with a table's row count is a
+[background migration](postgres/background/README.md), never a startup one. Startup migrations
+change schema and small tables only. Changing every row of a table over about 1 GiB takes two
+releases: expand and enqueue, then `RequireFinished` and contract.
+
+### Persisted data
+
+Prefer typed columns for fields SQL uses. When storing a protobuf message, use binary protobuf
+(`bytea` in PostgreSQL). ProtoJSON makes field names part of the storage schema: renaming a field
+can break reads even if its number stays the same. Reserve retired numbers and names. Compare
+messages with `proto.Equal`, not byte equality. Apply the same rule to checkpoints and browser
+caches. Keep JSON conversion at JSON interfaces and in versioned migrations of old data.
 
 ### PostgreSQL payloads
 
@@ -97,9 +112,10 @@ Policy Controller's PostgreSQL store. Do not add Kubernetes Identity types, read
 
 ## Tests
 
-Pick the tier per [test tiers](docs/test_tiers.md). Before writing a new fake, fixture or launcher, check the
-[shared helper index](testing/README.md) and extend it; shared helpers go in `agentplane/testing/` or the owning
-service's `testing/`.
+Pick the tier per [test tiers](docs/test_tiers.md). Never make a test sit out a production timer; cause the expiry
+or make the duration a setting ([timers and leases](docs/test_tiers.md#timers-and-leases)). Before writing a new
+fake, fixture or launcher, check the [shared helper index](testing/README.md) and extend it; shared helpers go in
+`agentplane/testing/` or the owning service's `testing/`.
 
 ## System overview diagram
 
@@ -114,9 +130,18 @@ Agentplane has only a staging tier, so its deployed state is disposable (agentpl
 only; another component's is not unless its own `AGENTS.md` says so). A schema, CRD or wire change
 need not keep existing rows, custom resources or messages readable: change the shape and
 delete/recreate whatever no longer parses. No migration, tolerant reader or compatibility field to
-carry old data, and no staged rollout to avoid a disagreement window. The schema change itself is
-still a new migration; the migrate step fails the rollout when schema and models differ. Root
+carry old data, and no staged rollout to avoid a disagreement window. **Exception:** to keep the rows
+of a table over about 1 GiB through a shape change, follow the background migration
+[release sequence](postgres/background/README.md#release-sequence); its first release reads both
+shapes. The schema change itself is still a new migration; the migrate step fails the rollout when
+schema and models differ. Root
 `AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
+
+Staging is the only Agentplane instance. Check the actual stored data and live readers and
+writers, including running sandboxes. Once no legacy data remains and no live process needs
+or produces the old format, delete its readers, writers, compatibility fields and obsolete
+columns. Use a new migration for schema changes. Do not retain compatibility for hypothetical
+deployments or rollback images. If the inventory is unclear, ask before discarding data.
 
 ## Preserve staging data during service extractions
 

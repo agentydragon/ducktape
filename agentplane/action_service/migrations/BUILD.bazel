@@ -1,24 +1,56 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
-    srcs = ["migrations.go"],
-    embedsrcs = glob(["actions/*.sql"]),
+    srcs = [
+        "background.go",
+        "errors.go",
+        "migrations.go",
+        "thread_results.go",
+    ],
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/migrations",
     visibility = [
         "//agentplane/action_service:__subpackages__",
         "//agentplane/mcp_edge:__subpackages__",
     ],
-    deps = ["//agentplane/postgres/migrate"],
+    deps = [
+        "//agentplane/action_service/actionresult",
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/postgres/background",
+        "//agentplane/postgres/migrate",
+        "//agentplane/proto:environment_lifecycle_go_proto",
+        "//agentplane/thread_service/api/threads:threads_go_proto",
+        "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_genproto_googleapis_rpc//code",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
+    ],
 )
 
 go_test(
     name = "baseline_integration_test",
     size = "medium",
-    srcs = ["baseline_integration_test.go"],
+    srcs = [
+        "baseline_integration_test.go",
+        "errors_test.go",
+    ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/testing/postgres",
+        "@org_golang_google_genproto_googleapis_rpc//code",
+        "@org_golang_google_protobuf//proto",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["actions/*.sql"]),
+    probe_table = "action_decision",
+    visibility = ["//agentplane/action_service/internal/sqlcdb:__pkg__"],
 )

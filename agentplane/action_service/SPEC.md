@@ -269,8 +269,8 @@ An admitted workload can read its own effective policy by omitting the selector 
 Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
 Identity incarnation in the policy namespace by UID (`identity_uid`). The UID is a canonical UUID. An operator
 must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
-Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
-or `identityUid`.
+Service readers receive `PERMISSION_DENIED`. The typed request selects a ServiceAccount with `subject`
+or an Identity incarnation with `identity_uid`.
 
 The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
 entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name
@@ -323,13 +323,12 @@ notification content or decision buttons, and owns their presentation.
 
 `ActionService.GetActionRequest` reads the current receipt once. `WatchActionRequest` streams that
 receipt immediately and then on committed changes until `WatchUntil` holds or the client deadline
-ends; the last received receipt is current state. The app's generated HTTP/JSON facade exposes the stream.
-The receipt read has no `wait_seconds` or `wait_until` query
-parameters.
+ends; the last received receipt is current state. The integration app forwards the generated RPC
+over Connect. The receipt read has no wait options.
 
 Every Action Service watch bounds waiting for a stream write to clear transport backpressure at five
 seconds; an exceeded bound ends the stream with `DEADLINE_EXCEEDED`. That bound does not guarantee
-when the peer receives a frame: a facade may have queued it before the flush. Idle drain
+when the peer receives a frame: an HTTP transport may have queued it before the flush. Idle drain
 behavior keeps each watch's protocol: watches with a `reconnect_required` frame send it when no write
 is outstanding, while a drain that ends an outstanding write ends the stream without another frame.
 
@@ -439,16 +438,11 @@ so the earlier box's SVID never resolves against it.
 
 ## Orchestration Actions (v1)
 
-A stopgap that lets agents start and drive other agents now; it is not the intended long-term
-design. An `orchestration_v1` group launches Session Sandboxes and opens, drives and reads their
-Sessions with this service's own authority, on each request's Decision, and the Session Dispatcher
-and the History Service trust it as a caller. A launch writes the grants it names for its caller, the request's authenticated
-subject and never an argument: the Notification Service's `send_message` on the new Sandbox's
-inboxes, and an `argument_schema` auto-approval of this group's Actions on it. Both are pinned to
-the Sandbox's UID and deleted with it. Every Action on a Sandbox names its UID, is refused for any
-other incarnation and reads only that incarnation's Sessions. A repeated launch by the same caller with the same arguments adopts its
-Sandbox; any other launch of a taken name is refused, and a launch may not bind a PolicySet a
-Sandbox owns.
+The `orchestration_v1` group lists launch presets and provisions an Environment and Identity
+under service authority after an Action decision. The authenticated caller can request
+[launcher grants](orchestration_v1/README.md#the-contract). The Environment owns the binding.
+The same caller can retry the same launch; competing launches cannot adopt it. A launch cannot
+bind a Sandbox-owned PolicySet. Use `sessions` and `history` for Session operations.
 
 ## Session delegation Actions
 

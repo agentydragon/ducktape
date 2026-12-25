@@ -1,5 +1,5 @@
 """The runner's boxes, behind the egress path every agentplane box shares (sandbox_pod.py): the
-runner template (agentplane/environments), which adds the harness runner and a state
+runner template (agentplane/controlplane/environments), which adds the harness runner and a state
 volume, and the fence its Pods share. Each deployment names and images its own Pod execution
 environments: a `EnvironmentSandboxTemplate` takes the template name it offers and the image it runs, and
 a deployment adds as many as it offers (staging one, on the ducktape tools image; the k3s fixture one,
@@ -31,6 +31,7 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
 from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
@@ -40,12 +41,10 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 # Aliased: the Environment Runtime's schema module is also `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, piraeus_storage
 from cluster.cdk8s.agentplane import (
     egress,
-    environment_service,
     environment_vm,
     history_service,
     llm_ingress,
@@ -467,10 +466,3 @@ class EnvironmentSandboxTemplate(Construct):
             egress=proxy_egress,
         )
         platform_routes.PlatformRouteFences(scope, "platform-routes", namespace=namespace, clients=pods(namespace))
-        NetworkPolicy(
-            scope,
-            "environment-runtime-listener",
-            metadata=ApiObjectMetadata(name=f"{NAME}-listener", namespace=namespace),
-            endpoint_selector=pods(namespace).selector,
-            ingress=[environment_service.environments_service(namespace).pods.admit(ENVIRONMENT_RUNTIME_SERVICE_PORT)],
-        )

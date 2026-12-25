@@ -12,9 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 func renderProviderRequest(store *contentdb.Reader, request ProviderRequest) ([]byte, error) {
@@ -57,15 +57,9 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		}
 		// Rendering can take time for long contexts. Check the attempt and owner again from
 		// the current committed state before returning the bytes for dispatch.
-		var ready bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(
-			SELECT 1 FROM sampler_conversation c
-			JOIN sampler_intent i ON i.conversation_id=c.id AND i.generation=c.generation
-			JOIN sampler_provider_attempt a ON a.intent_id=i.id
-			WHERE c.id=$1 AND c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp()
-				AND c.pending_intent_id=i.id AND c.pending_intent_kind=i.effect_kind
-				AND i.id=$4 AND i.result_json IS NULL AND a.lease_until>clock_timestamp()
-		)`, owner.ConversationID, owner.Token, owner.Generation, id).Scan(&ready)
+		ready, err := sqlcdb.New(tx).ProviderRequestReady(ctx, sqlcdb.ProviderRequestReadyParams{
+			ConversationID: owner.ConversationID, Holder: owner.Token, Generation: int32(owner.Generation), IntentID: id,
+		})
 		if err != nil {
 			return err
 		}
@@ -92,21 +86,26 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	return id, body, nil
 }
 
-func nullableContextID(id string) any {
+// optionalID stores an empty ID as SQL NULL.
+func optionalID(id string) *string {
 	if id == "" {
 		return nil
 	}
-	return id
+	return &id
 }
 
 type StoredProviderRequest struct {
-	RequestID string
-	ContextID string
-	ProfileID content.ContentID
-	Method    string
-	URL       string
-	Headers   map[string]string
-	Body      []byte
+	Kind          PendingIntentKind
+	API           protocol.APIStyle
+	Connection    string
+	ProviderModel string
+	RequestID     string
+	ContextID     string
+	ProfileID     content.ContentID
+	Method        string
+	URL           string
+	Headers       map[string]string
+	Body          []byte
 }
 
 // Authorization is rooted in Session ownership; content hashes are never public read handles.
@@ -115,14 +114,11 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		return nil, protocol.ErrMissing
 	}
 	var result *StoredProviderRequest
-	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
-		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT `+intentInput+` FROM sampler_provider_attempt a
-			JOIN sampler_intent i ON i.id=a.intent_id
-			JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
-			JOIN sampler_model_step step ON step.step_id=a.step_id
-			JOIN sampler_session s ON s.conversation_id=step.conversation_id
-			WHERE s.id=$1 AND COALESCE(s.service_spiffe_id,s.account_uid)=$2 AND a.intent_id=$3`, sessionID, ownerKey, requestID).Scan(&raw); err != nil {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	err := postgres.ReadTransaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
+		raw, err := sqlcdb.New(tx).OwnedProviderRequest(ctx, sessionID, ownerKey, requestID)
+		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrMissing
 			}
@@ -139,14 +135,18 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		if err != nil {
 			return err
 		}
-		result = &StoredProviderRequest{RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID, Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body}
+		result = &StoredProviderRequest{
+			Kind: intent.Kind, API: intent.API, Connection: intent.Connection, ProviderModel: intent.ProviderModel,
+			RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID,
+			Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body,
+		}
 		return nil
 	})
 	return result, err
 }
 
-func contentIDArray(ids []content.ContentID) pq.StringArray {
-	values := make(pq.StringArray, 0, len(ids))
+func contentIDArray(ids []content.ContentID) []string {
+	values := make([]string, 0, len(ids))
 	for _, id := range ids {
 		values = append(values, string(id))
 	}

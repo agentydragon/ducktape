@@ -1,0 +1,14 @@
+load("//cluster/providers:crossplane_provider.bzl", "crossplane_provider_image")
+
+exports_files([
+    "go.mod",
+    "go.sum",
+])
+
+crossplane_provider_image(
+    name = "image",
+    binary = "//cluster/providers/attic/cmd/provider",
+    crds = "//cluster/providers/attic/apis/v1alpha1:crds",
+    license_dir = "provider-attic",
+    visibility = ["//visibility:public"],
+)

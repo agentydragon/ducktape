@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
@@ -49,7 +50,7 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 		ConnectionServiceTls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, peertls.MCPEdgeURI)),
 		EgressAdminUrl:       plain,
 	}}
-	checker, connections, err := newSystemStatus(config, &http.Client{}, nil)
+	checker, connections, err := newSystemStatus(config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,21 +102,14 @@ func TestHTTPServerHealthAndReadiness(t *testing.T) {
 
 func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 	server := newHTTPServer(nil)
-	if err := (&sessionhttp.Handler{}).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	(&sessionhttp.Handler{}).RegisterRoutes(server)
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{})
-	server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Fatal("non-UUID sync route reached its handler")
-	}), false)
 	handler := server.Handler(nil)
 	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/threads/form/sync/v1/shape"},
+		{http.MethodGet, "/upstream/dispatcher/v1/sessions/example/subscriptions:watch"},
+		{http.MethodPost, "/environment-uids/uid/sessions"},
 		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
 		{http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch"},
-		// uuid.Parse accepts this compact spelling; route converters do not.
-		{http.MethodGet, "/threads/9b6d568a225343d7a7d4190e98359594/sync/v1/shape"},
-		{http.MethodGet, "/threads/urn:uuid:9b6d568a-2253-43d7-a7d4-190e98359594/sync/v1/shape"},
 	} {
 		t.Run(request.method+" "+request.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
@@ -125,13 +119,9 @@ func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 			}
 		})
 	}
-	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/upstream/dispatcher/v1/sessions/example/subscriptions:watch"},
-	} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))
-		if response.Code != http.StatusUnauthorized {
-			t.Errorf("%s %s status = %d, want authentication boundary", request.method, request.path, response.Code)
-		}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_CreateSession_FullMethodName, nil))
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("CreateSession status = %d, want authentication boundary", response.Code)
 	}
 }

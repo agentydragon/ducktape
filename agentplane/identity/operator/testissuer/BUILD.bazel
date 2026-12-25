@@ -10,6 +10,7 @@ go_library(
         "//agentplane/action_service/internal/rpc:__pkg__",
         "//agentplane/identity/operator:__pkg__",
         "//agentplane/mcp_edge/internal/admission:__pkg__",
+        "//agentplane/mcp_edge/internal/connections:__pkg__",
     ],
     deps = [
         "//agentplane/identity/operator",

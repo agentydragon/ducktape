@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from agentplane.system_tests.x.shared_cluster import operator_releases
+from agentplane.system_tests.k3s import operator_releases
 
 
 def _load(path: Path) -> list[dict[str, Any]]:
@@ -26,7 +26,7 @@ def main() -> None:
         "trust-manager": _load(args.trust_manager),
         "kubevirt-operator": operator_releases.kubevirt_operator(_load(args.kubevirt_operator)),
         "kyverno": operator_releases.kyverno(_load(args.kyverno), cleanup=True),
-        "kubevirt": [operator_releases.kubevirt(use_emulation=False)],
+        "kubevirt": [operator_releases.kubevirt(use_emulation=False, host_disk=False)],
         # Server dry-runs exercise the webhooks without persisting probe resources.
         "cert-manager-probe": [
             {

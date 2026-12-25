@@ -1,0 +1,24 @@
+imports: [{ module: log }, { module: nodes/identity }, { module: nodes/Scalar }]
+source_matches:
+  - match: |
+      var MERGE_KEY = "<<",
+          merge = { identify: EXPR, default: "key", tag: "tag:yaml.org,2002:merge", ANYTHING },
+          isMergeKey = (ctx, key) => EXPR && ctx?.doc.schema.tags.some(ARGS);
+    bindings: [MERGE_KEY, merge, isMergeKey]
+  - match: |
+      function addMergeToJSMap(ctx, target, value) {
+        let source = resolveAliasValue(ctx, value);
+        if (isSeq(source)) for (let item of source.items) mergeValue(ctx, target, item);
+        else STMT;
+      }
+    bindings: [addMergeToJSMap]
+  - match: |
+      function mergeValue(ctx, target, value) {
+        STMT_LIST;
+        let items = source.toJSON(null, ctx, Map);
+        STMT_LIST;
+        return target;
+      }
+    bindings: [mergeValue]
+  - match: "function resolveAliasValue(ctx, value) { return ctx && isAlias(value) ? value.resolve(ctx.doc, ctx) : value; }"
+    bindings: [resolveAliasValue]

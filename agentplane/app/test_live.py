@@ -1,10 +1,10 @@
 """Live views through a real Go HTTP server, Kubernetes watches and PostgreSQL LISTEN."""
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import grpc
@@ -17,21 +17,27 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
+from agentplane.controlplane.environments.v1.environment_service_pb2 import SetEnvironmentIdentityRequest
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
+    DispatcherProcess,
+    run_dispatcher_with_environment,
+)
 from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher_with_environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -44,11 +50,13 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
     # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
     runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
     shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
-    await namespace.runner("runner-1", identity=runner.identity.name, identity_uid=runner.identity.uid)
+    await namespace.site.run_pod(await namespace.site.create("runner-1", runner.identity.uid))
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name="runner-1"))
     )
-    await namespace.sandbox("shelved", identity=shelved.identity.name, identity_uid=shelved.identity.uid, running=False)
+    parked = await namespace.site.create("shelved", shelved.identity.uid)
+    await namespace.site.run_pod(parked)
+    await namespace.site.suspend(parked.uid)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
             "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
@@ -94,79 +102,73 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    dispatcher_database_url: str,
+    namespace: SandboxNamespace, api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[DispatcherProcess]:
     async with run_dispatcher_with_environment(
-        api_server.kubeconfig,
-        database_url=dispatcher_database_url,
-        policy_controller=await policy_controllers.serving(namespace.name),
+        api_server.kubeconfig, policy_controller=await policy_controllers.serving(namespace.name)
     ) as service:
         yield service
 
 
-async def _watch_results(response: httpx.Response) -> AsyncIterator[dict[str, object]]:
-    response.raise_for_status()
-    async for line in response.aiter_lines():
-        if line:
-            envelope = json.loads(line)
-            result = envelope.get("result") if isinstance(envelope, dict) else None
-            if not isinstance(result, dict):
-                raise AssertionError(f"watch returned an invalid result envelope: {envelope!r}")
-            yield result
-
-
-async def _wait_updates_connected(stream: AsyncIterator[dict[str, object]], *, connected: bool) -> dict[str, object]:
-    async for result in stream:
-        if result["updatesConnected"] is connected:
-            return result
+async def _upserts_until_updates_connected(stream: AsyncIterator[dict[str, Any]], *, connected: bool) -> list[str]:
+    """The Thread IDs upserted until a caught_up reports `connected`."""
+    upserted: list[str] = []
+    async for frame in stream:
+        if "upsert" in frame:
+            upserted.append(frame["upsert"]["threadId"])
+        elif frame.get("updatesConnected", False) is connected:
+            return upserted
     raise AssertionError(f"watch ended before updatesConnected became {connected}")
+
+
+async def _next_change(stream: AsyncIterator[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The next nonempty batch of upserts; a caught_up alone is a checkpoint without changes."""
+    upserts: list[dict[str, Any]] = []
+    async for frame in stream:
+        if "caughtUp" not in frame:
+            upserts.append(frame["upsert"])
+        elif upserts:
+            return upserts
+    raise AssertionError("watch ended before a change")
 
 
 async def test_the_streams_need_a_caller(app: AppProcess) -> None:
     async with httpx.AsyncClient(base_url=app.url) as unauthenticated:
-        for route in (
-            "/upstream/environments/v1/environments:watch",
-            "/upstream/egress/v1/decisions:watch",
-            "/upstream/policy/v1/policy-bindings:watch",
-            "/upstream/policy/v1/policy-sets:watch",
-            "/upstream/app/v1/threads",
-            "/upstream/app/v1/threads:watch",
-            "/upstream/history/v1/session-summaries:watch",
+        for service, method in (
+            ("environments", "WatchEnvironments"),
+            ("egress", "WatchDecisions"),
+            ("policy", "WatchPolicyBindings"),
+            ("policy", "WatchPolicySets"),
+            ("app", "WatchThreadMetadata"),
+            ("history", "WatchSessionSummaries"),
         ):
-            assert (await unauthenticated.get(route)).status_code == 401
+            async with rpc_stream(unauthenticated, service, method) as response:
+                assert response.status_code == 401
 
 
 async def test_history_summary_watch_does_not_create_app_thread_metadata(
     http: httpx.AsyncClient, event_logs: SessionHistory
 ) -> None:
-    async with (
-        asyncio.timeout(10),
-        http.stream(
-            "GET", "/upstream/history/v1/session-summaries:watch", headers={"Accept": "application/x-ndjson"}
-        ) as response,
-    ):
-        stream = _watch_results(response)
-        assert await anext(stream) == {"changed": {}}
-        thread_id = uuid4()
+    thread_id = uuid4()
+    request = {"selected": {"sessionIds": [str(thread_id)], "fieldMask": "committedCursor"}}
+    async with asyncio.timeout(10), rpc_stream(http, "history", "WatchSessionSummaries", request) as response:
+        stream = results(response)
+        assert await anext(stream) == {"caughtUp": {}}
         await event_logs.seed("runner-1", str(thread_id))
-        assert await anext(stream) == {"changed": {}}
+        assert (await anext(stream))["upsert"]["sessionId"] == str(thread_id)
 
-        summary = await http.get(f"/upstream/history/v1/sessions/{thread_id}/summary")
+        summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
         assert summary.status_code == 200, summary.text
-        metadata = await http.get(f"/upstream/app/v1/threads/{thread_id}")
+        metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
         assert metadata.status_code == 404
-        page = (await http.get("/upstream/app/v1/threads")).json()
-        assert page["threads"] == []
+        store = ThreadHTTP(http)
+        assert await store.metadata() == []
 
-        await ThreadHTTP(http).rename(thread_id, "Explicit App metadata")
-        page = (await http.get("/upstream/app/v1/threads")).json()
-        assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+        await store.rename(thread_id, "Explicit App metadata")
+        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
 
 
-async def test_thread_metadata_list_does_not_depend_on_history(
+async def test_thread_metadata_watch_does_not_depend_on_history(
     db_url: str,
     history_service: GoHistoryService,
     namespace: SandboxNamespace,
@@ -187,10 +189,9 @@ async def test_thread_metadata_list_does_not_depend_on_history(
         asyncio.timeout(10),
     ):
         thread_id = uuid4()
-        await ThreadHTTP(http).rename(thread_id, "Metadata without History")
-        response = await http.get("/upstream/app/v1/threads")
-        assert response.status_code == 200, response.text
-        assert [thread["threadId"] for thread in response.json()["threads"]] == [str(thread_id)]
+        store = ThreadHTTP(http)
+        await store.rename(thread_id, "Metadata without History")
+        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
 
 
 async def test_thread_metadata_watch_follows_replica_commits(
@@ -216,22 +217,17 @@ async def test_thread_metadata_watch_follows_replica_commits(
         httpx.AsyncClient(base_url=replica.url, cookies=replica.cookies, headers={"Origin": replica.url}) as other,
     ):
         store = ThreadHTTP(other)
-        async with (
-            asyncio.timeout(15),
-            http.stream(
-                "GET", "/upstream/app/v1/threads:watch", headers={"Accept": "application/x-ndjson"}
-            ) as response,
-        ):
-            stream = _watch_results(response)
-            initial = await anext(stream)
-            assert initial["changed"] == {}
-            assert initial["updatesConnected"] is True
+        async with asyncio.timeout(15), rpc_stream(http, "app", "WatchThreadMetadata") as response:
+            stream = results(response)
+            assert await anext(stream) == {"caughtUp": {}, "updatesConnected": True}
             thread_id = await event_logs.seed("shelved", "test-global-thread")
             controller = await policy_controllers.serving(namespace.name)
             identity = await controller.create_identity("test-archive-identity", "Test archive execution Identity")
-            sandbox = await namespace.patch_sandbox_status("shelved", {"stopStage": "Stopped"})
-            await namespace.patch_sandbox_spec(
-                "shelved", {"identity": {"name": identity.identity.name}}, identity_uid=identity.identity.uid
+            sandbox = await namespace.site.find("shelved")
+            assert sandbox is not None
+            await namespace.site.service.SetEnvironmentIdentity(
+                SetEnvironmentIdentityRequest(environment_uid=sandbox.uid, acting_identity_uid=identity.identity.uid),
+                timeout=10,
             )
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
@@ -241,9 +237,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                                environment=session_pb2.ExactEnvironment(
-                                    name="shelved", uid=sandbox["metadata"]["uid"]
-                                ),
+                                environment=session_pb2.ExactEnvironment(name="shelved", uid=sandbox.uid),
                                 harness=session_pb2.HARNESS_CODEX,
                             )
                         ),
@@ -268,41 +262,32 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     raise AssertionError("Dispatcher activity watch ended before confirming suspension")
             finally:
                 activity_watch.cancel()
-            page = (await http.get("/upstream/app/v1/threads")).json()
-            assert page["threads"] == []
             await store.rename(thread_id, "Added in another app replica")
-            assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads")).json()
-            assert page["threads"][0]["threadId"] == str(thread_id)
+            (added,) = await _next_change(stream)
+            assert (added["threadId"], added["name"]) == (str(thread_id), "Added in another app replica")
             await store.rename(thread_id, "Renamed in another app replica")
-            assert (await anext(stream))["changed"] == {}
-            page = (await http.get("/upstream/app/v1/threads")).json()
-            assert page["threads"][0]["name"] == "Renamed in another app replica"
+            (renamed,) = await _next_change(stream)
+            assert (renamed["threadId"], renamed["name"]) == (str(thread_id), "Renamed in another app replica")
             await store.archive(thread_id)
-            session = (await http.get(f"/upstream/dispatcher/v1/sessions/{thread_id}")).json()["session"]
+            session = (await rpc(http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})).json()["session"]
             assert session["status"]["archived"] is True
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
-            reopened = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:reopen", json={})
+            reopened = await rpc(http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)})
             assert reopened.status_code == 400, reopened.text
-            unarchived = await http.post(f"/upstream/dispatcher/v1/sessions/{thread_id}:unarchive", json={})
+            unarchived = await rpc(http, "dispatcher", "UnarchiveSession", {"sessionId": str(thread_id)})
             assert unarchived.status_code == 200, unarchived.text
             session = unarchived.json()["session"]
             assert not session["status"].get("archived", False)
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_list_returns_newest_page(http: httpx.AsyncClient, store: ThreadHTTP) -> None:
+async def test_thread_metadata_watch_opens_newest_first(store: ThreadHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
     ):
         await store.rename(thread_id, name)
-    page = (await http.get("/upstream/app/v1/threads", params={"limit": 1})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(newest)], True)
-    page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], bool(page["nextPageToken"])) == ([str(middle)], True)
-    page = (await http.get("/upstream/app/v1/threads", params={"limit": 1, "page_token": page["nextPageToken"]})).json()
-    assert ([thread["threadId"] for thread in page["threads"]], page.get("nextPageToken", "")) == ([str(oldest)], "")
+    assert [thread.thread_id for thread in await store.metadata()] == [newest, middle, oldest]
 
 
 async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
@@ -324,9 +309,9 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
         asyncio.timeout(10),
-        http.stream("GET", "/upstream/app/v1/threads:watch", headers={"Accept": "application/x-ndjson"}) as response,
+        rpc_stream(http, "app", "WatchThreadMetadata") as response,
     ):
-        stream = _watch_results(response)
+        stream = results(response)
         assert (await anext(stream))["updatesConnected"] is True
         # Keep the established pool connections alive, but hold the listener's replacement
         # connection until the browser has observed the outage.
@@ -341,13 +326,12 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
             assert terminated.scalars().all() == [True]
         # A healthy metadata invalidation may already be buffered before the listener loss.
         # The watch reports current state on each wakeup, not only connection transitions.
-        await _wait_updates_connected(stream, connected=False)
+        await _upserts_until_updates_connected(stream, connected=False)
         thread_id = uuid4()
         await ThreadHTTP(http).rename(thread_id, "Metadata during listener gap")
         reconnect.set()
-        await _wait_updates_connected(stream, connected=True)
-        page = (await http.get("/upstream/app/v1/threads")).json()
-        assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
+        # The lost notification is made up by the reread the listener's return wakes.
+        assert await _upserts_until_updates_connected(stream, connected=True) == [str(thread_id)]
 
 
 @pytest.fixture
@@ -411,24 +395,21 @@ async def test_generated_egress_watch_streams_decisions_with_the_app_svid(
 ) -> None:
     subject = (namespace.name, "runner-1")
     egress_admin.decisions[subject] = [decision("2026-09-02T10:00:01Z", "GET", "api.github.com", "allow")]
-    path = "/upstream/egress/v1/decisions:watch"
-    params = {"filter.subject.namespace": subject[0], "filter.subject.name": subject[1]}
-    async with asyncio.timeout(10), http.stream("GET", path, params=params) as response:
-        stream = _watch_results(response)
+    params = {"filter": {"subject": {"namespace": subject[0], "name": subject[1]}}}
+    async with asyncio.timeout(10), rpc_stream(http, "egress", "WatchDecisions", params) as response:
+        stream = results(response)
         first = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse())
-        assert first.WhichOneof("frame") == "snapshot"
-        (admitted,) = first.snapshot.decisions
+        admitted = first.upsert
         assert (admitted.method, admitted.host) == ("GET", "api.github.com")
         assert admitted.at.ToDatetime(tzinfo=UTC) == datetime(2026, 9, 2, 10, 0, 1, tzinfo=UTC)
         assert admitted.outcome == egress_admin_pb2.Decision.OUTCOME_ALLOW
         assert admitted.HasField("rule")
         assert admitted.rule == 0
         assert not admitted.HasField("reason")
+        assert await anext(stream) == {"caughtUp": {}}
         egress_admin.decisions[subject].append(decision("2026-09-02T10:00:02Z", "POST", "pypi.org", "deny"))
         egress_admin.notify()
-        second = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse())
-        assert second.WhichOneof("frame") == "delta"
-        (refused,) = second.delta.added
+        refused = ParseDict(await anext(stream), egress_admin_pb2.WatchDecisionsResponse()).upsert
         assert refused.host == "pypi.org"
         assert refused.outcome == egress_admin_pb2.Decision.OUTCOME_DENY
     assert egress_admin.tokens == [None]

@@ -67,6 +67,10 @@ type ingressHandler struct {
 	strippedHeaders metric.Int64Counter
 	pool            chan struct{}
 	poolWaitTimeout time.Duration
+	// sockets bounds open Responses WebSockets, nil when the relay is off. Each socket's upgraded
+	// connection comes from socketTransport, so it counts against neither pool nor transport's limit.
+	sockets         chan struct{}
+	socketTransport *http.Transport
 }
 
 // newIngressHandler serves inference for the subjects resolver authenticates. identities, required
@@ -111,6 +115,15 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 			return nil, err
 		}
 	}
+	var sockets chan struct{}
+	var socketTransport *http.Transport
+	if relay := settings.GetWebsockets(); relay != nil {
+		sockets = make(chan struct{}, relay.GetMaxConnections())
+		socketTransport = transport.Clone()
+		// sockets bounds the connections; a refused handshake's connection is not kept for reuse.
+		socketTransport.MaxConnsPerHost = 0
+		socketTransport.DisableKeepAlives = true
+	}
 	strippedHeaders, err := otel.Meter("agentplane/llm_ingress").Int64Counter(
 		"agentplane_llm_ingress_caller_attribution_headers_stripped_total",
 		metric.WithDescription("Caller-sent copies of a configured attribution header, removed before forwarding."),
@@ -131,6 +144,8 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		strippedHeaders: strippedHeaders,
 		pool:            make(chan struct{}, 100),
 		poolWaitTimeout: 5 * time.Second,
+		sockets:         sockets,
+		socketTransport: socketTransport,
 	}, nil
 }
 
@@ -246,14 +261,19 @@ func admittedCaller(ctx context.Context) (verifiedCaller, error) {
 
 func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Request, caller verifiedCaller) {
 	requestID := rand.Text()
+	socket := h.sockets != nil && caller.sessionID != "" && responsesWebSocket(incoming)
+	slots, transport := h.pool, h.roundTripper
+	if socket {
+		slots, transport = h.sockets, h.socketTransport
+	}
 	select {
-	case h.pool <- struct{}{}:
-		defer func() { <-h.pool }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	case <-incoming.Context().Done():
 		return
 	case <-time.After(h.poolWaitTimeout):
 		attrs := requestLogAttrs(requestID, incoming, caller)
-		attrs = append(attrs, "timeout", h.poolWaitTimeout.String())
+		attrs = append(attrs, "timeout", h.poolWaitTimeout.String(), "websocket", socket)
 		h.logger.Warn("llm forwarding slot acquisition timed out", attrs...)
 		writeJSONError(writer, http.StatusBadGateway, "LiteLLM backend unavailable")
 		return
@@ -264,15 +284,22 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		writeJSONError(writer, refusal.status, refusal.detail)
 		return
 	}
+	if socket && namesProviderCall(delegated) {
+		// The handshake's attribution applies to every call on the socket, so it cannot name one.
+		writeJSONError(writer, http.StatusBadRequest, "a WebSocket carries many provider calls; its handshake names none")
+		return
+	}
 	verified, err := verifiedRequestHeaders(caller.claims, h.key, h.attribution, delegated)
 	if err != nil {
 		writeJSONError(writer, http.StatusInternalServerError, "Could not attach verified attribution")
 		return
 	}
 
-	// The contract is plain HTTP request/response streaming: without an Upgrade value,
-	// ReverseProxy forwards no protocol switch to LiteLLM.
-	incoming.Header.Del("Upgrade")
+	// Only a relayed socket switches protocols: without an Upgrade value, ReverseProxy forwards no
+	// protocol switch to LiteLLM. A switched socket's frames pass unchanged in both directions.
+	if !socket {
+		incoming.Header.Del("Upgrade")
+	}
 
 	// On HTTP/1 the server closes the unread request body once response headers are written, but
 	// the outbound Transport is still finishing its read of that body, and fails the backend
@@ -299,7 +326,7 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 				out.Out.Body = requestBody
 			}
 		},
-		Transport:     h.roundTripper,
+		Transport:     transport,
 		FlushInterval: -1,
 		ModifyResponse: func(response *http.Response) error {
 			for name := range credentialHeaders {
@@ -311,7 +338,11 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 			if h.logBody {
 				h.logger.Info("llm response start", "id", requestID, "status", response.StatusCode,
 					"content_type", response.Header.Get("Content-Type"))
-				response.Body = &loggedResponseBody{ReadCloser: response.Body, logger: h.logger, id: requestID, status: response.StatusCode}
+				// A switched protocol's body is the socket itself, which ReverseProxy needs writable;
+				// its frames are not logged.
+				if response.StatusCode != http.StatusSwitchingProtocols {
+					response.Body = &loggedResponseBody{ReadCloser: response.Body, logger: h.logger, id: requestID, status: response.StatusCode}
+				}
 			}
 			return nil
 		},
@@ -341,6 +372,12 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		}()
 	}
 	proxy.ServeHTTP(writer, incoming)
+}
+
+// responsesWebSocket is a Responses WebSocket handshake (OpenAI's WebSocket mode).
+func responsesWebSocket(request *http.Request) bool {
+	return request.Method == http.MethodGet && request.URL.Path == "/v1/responses" &&
+		strings.EqualFold(request.Header.Get("Upgrade"), "websocket")
 }
 
 func requestLogAttrs(requestID string, incoming *http.Request, caller verifiedCaller) []any {
@@ -511,6 +548,15 @@ func delegatedClaims(header http.Header, caller verifiedCaller) (map[verifiedCla
 		claims[claim] = values[0]
 	}
 	return claims, nil
+}
+
+func namesProviderCall(delegated map[verifiedClaim]string) bool {
+	for _, claim := range providerCallHeaders {
+		if _, ok := delegated[claim]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // validProviderCallValue accepts a canonical UUID for an ID and a positive integer that fits the

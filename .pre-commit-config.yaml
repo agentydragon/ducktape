@@ -32,6 +32,12 @@ repos:
   # Keep upstream pre-commit-hooks metadata when changing their local definitions.
   - repo: local
     hooks:
+      - id: agentplane-storage-proto
+        name: Use binary protobuf in Agentplane stores
+        language: pygrep
+        entry: 'google\.golang\.org/protobuf/encoding/protojson'
+        files: '^agentplane/(.*/)?(store|sessionstore|recordstore|storage|projection|threadfold|reads|journal)/[^/]+\.go$'
+        exclude: '(_test\.go$|^agentplane/(action_service/internal/store/execution_error|history_service/internal/(projection/(lifecycle|recording)|reads/summaries|threadfold/entity_proto)|controlplane/session_dispatcher/internal/store/subscription)\.go$)'
       # Safety guard: block direct commits on protected branches. Listing
       # --branch replaces the default (main, master), so name each one;
       # devel is the default branch and is server-side protected by the
@@ -254,7 +260,9 @@ repos:
         name: checkov (terraform)
         language: system
         entry: checkov
-        args: ["--framework", "terraform", "--skip-check", "CKV_TF_1,CKV2_AWS_23", "-f"]
+        # CKV_GLB_1/3/4 (required approvals, secret-file push rules, signed commits)
+        # need GitLab Premium, which none of our gitlab_project resources have.
+        args: ["--framework", "terraform", "--skip-check", "CKV_TF_1,CKV2_AWS_23,CKV_GLB_1,CKV_GLB_3,CKV_GLB_4", "-f"]
         files: "^(cluster/terraform|tf)/.*\\.tf$"
         require_serial: true
 

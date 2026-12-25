@@ -1,0 +1,3 @@
+imports: [{ module: ascending }]
+members:
+  - selector: { export: least }

@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function safeGet(object, key) {
-        if (!(key === "constructor" && EXPR) && key != "__proto__") return object[key];
-      }
-    bindings: [safeGet]

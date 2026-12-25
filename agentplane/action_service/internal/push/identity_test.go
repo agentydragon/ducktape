@@ -1,49 +1,20 @@
 package push
 
 import (
-	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 )
 
-// testSubject is the VAPID contact the tests' settings name.
-const testSubject = "mailto:test-vapid@agentplane.test"
-
-// vapidKey is a VAPID key pair: the PKCS #8 PEM a deployment configures, and the key a browser subscribes with.
-func vapidKey(t *testing.T) (pemDocument, applicationServerKey string) {
-	t.Helper()
-	private, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
-		base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
-}
-
-// testSettings are web_push settings, their private key and the key a browser subscribes with.
-func testSettings(t *testing.T) (*actionconfig.WebPush, string, string) {
-	t.Helper()
-	key, applicationServerKey := vapidKey(t)
-	return &actionconfig.WebPush{
-		Subject: new(testSubject), PublicBaseUrl: new("https://app.test/"), AllowedPushHosts: []string{"push.test"},
-	}, key, applicationServerKey
-}
-
 func TestTheIdentityReadsAP256KeyInEitherPEMForm(t *testing.T) {
-	settings, key, applicationServerKey := testSettings(t)
+	settings, key, applicationServerKey := settingstest.WebPush(t)
 	block, _ := pem.Decode([]byte(key))
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
@@ -93,7 +64,7 @@ func TestKeysWebPushCannotRunOnAreRefused(t *testing.T) {
 		"a key of bytes": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("test")})),
 	} {
 		t.Run(name, func(t *testing.T) {
-			settings, _, _ := testSettings(t)
+			settings, _, _ := settingstest.WebPush(t)
 			if _, err := NewIdentity(settings, key); err == nil {
 				t.Error("accepted")
 			}
@@ -102,7 +73,7 @@ func TestKeysWebPushCannotRunOnAreRefused(t *testing.T) {
 }
 
 func TestTheIdentitySendsOnlyToReviewedPushServices(t *testing.T) {
-	settings, key, _ := testSettings(t)
+	settings, key, _ := settingstest.WebPush(t)
 	identity, err := NewIdentity(settings, key)
 	if err != nil {
 		t.Fatal(err)

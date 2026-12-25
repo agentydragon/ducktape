@@ -1,0 +1,14 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+  - module: functions/gt
+  - module: functions/lt
+  - module: functions/gte
+  - module: functions/lte
+  - module: classes/range
+  - module: classes/comparator
+  - module: functions/satisfies
+source_matches:
+  - match: |
+      var requireOutside = __commonJS(AST_CONTAINS_STRING('Must provide a hilo val of "<" or ">"'));
+    bindings: [requireOutside]

@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: initial, kind: variable_declarator } }
+imports: [{ chunk: main }]

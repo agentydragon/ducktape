@@ -1,0 +1,8 @@
+imports:
+  - module: d3_path/path
+  - module: constant
+  - module: curve/linear
+  - module: point
+  - module: line
+members:
+  - selector: { export: area }

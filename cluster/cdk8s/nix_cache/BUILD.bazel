@@ -25,11 +25,9 @@ py_library(
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:public_web_pki",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s:volume_claim",
         "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/github_secrets_sync:workspace",
@@ -43,5 +41,18 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+    ],
+)
+
+py_library(
+    name = "attic_crossplane",
+    srcs = ["attic_crossplane.py"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":attic",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s/providers/crossplane:attic_providerconfig",
+        "@pypi//cdk8s",
     ],
 )

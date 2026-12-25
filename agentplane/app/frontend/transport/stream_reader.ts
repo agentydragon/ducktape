@@ -1,13 +1,12 @@
 /**
- * A streamed HTTP response, followed for as long as a page needs it: the one reader under the app's
- * event streams (`live_stream.ts`) and service watches (`watch_stream.ts`), which differ only in how
- * the body splits into frames.
+ * Event streams and Connect streams share one retry loop. Each transport
+ * delivers decoded frames and receives a fresh abort signal for each attempt.
  *
  * The request goes through `fetchWithLogin`, so a 401 sends the browser to log in and nothing is
  * retried. A connection that ends for any other reason -- a refusal, a dropped network, a malformed
  * frame, the server closing the body -- is replaced by a new one after a backoff, sooner once the
  * browser is back online or the page is back in view. Callers with resumable protocols can provide
- * a URL factory to choose a position for each connection.
+ * a request factory to choose a position for each connection.
  */
 import { displayableError, fetchWithLogin, HttpError } from "./client";
 
@@ -29,21 +28,24 @@ export function backoff(retries: number): number {
   return ceiling / 2 + (Math.random() * ceiling) / 2;
 }
 
-export interface ReaderHandlers<F> {
+export interface ReaderHandlers<F> extends FrameHandlers<F> {
   /** The `Accept` header of each request. */
   accept: string;
   /** Splits the decoded body into frames; erroring it ends the connection. */
   frames: (body: ReadableStream<string>) => ReadableStream<F>;
   /** A response was accepted and frame delivery is starting. */
   onOpen?: () => void;
+}
+
+export interface FrameHandlers<F> {
   /** Abort and retry if the initial frame does not arrive within this many milliseconds. */
   initialFrameTimeoutMs?: number;
   /** Which applied frame ends the initial timeout. By default, the first frame ends it. */
   initialFrameReady?: (frame: F) => boolean;
   /** Abort and retry if an established stream stops delivering frames. */
   idleTimeoutMs?: number;
-  /** One frame, which makes the stream live. Throwing ends the connection. */
-  onFrame: (frame: F) => void;
+  /** Await each handler before reading another frame. Throwing or rejecting ends the connection. */
+  onFrame: (frame: F) => unknown;
   /** Called with the opening `connecting` at once, then on every change. */
   onConnection: (connection: StreamConnection) => void;
   /** Called for a failed connection before it is retried. */
@@ -53,17 +55,29 @@ export interface ReaderHandlers<F> {
 /** Follows `url` until the returned function is called. */
 export function followResponse<F>(
   url: string | (() => string),
-  {
-    accept,
-    frames,
-    onOpen,
-    initialFrameTimeoutMs,
-    initialFrameReady,
-    idleTimeoutMs,
-    onFrame,
-    onConnection,
-    onError,
-  }: ReaderHandlers<F>
+  { accept, frames, onOpen, ...handlers }: ReaderHandlers<F>
+): () => void {
+  return followFrames<F>(async (signal, deliver) => {
+    const response = await fetchWithLogin(typeof url === "string" ? url : url(), {
+      signal,
+      headers: { Accept: accept },
+    });
+    if (!response.ok) throw await HttpError.fromResponse(response);
+    if (response.body === null) throw new Error("the response has no body");
+    onOpen?.();
+    const reader = frames(response.body.pipeThrough(new TextDecoderStream())).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      await deliver(value);
+    }
+  }, handlers);
+}
+
+/** Share cancellation, connection state and retry policy across HTTP and Connect streams. */
+export function followFrames<F>(
+  readFrames: (signal: AbortSignal, deliver: (frame: F) => Promise<void>) => Promise<void>,
+  { initialFrameTimeoutMs, initialFrameReady, idleTimeoutMs, onFrame, onConnection, onError }: FrameHandlers<F>
 ): () => void {
   const initialTimeoutMessage = initialFrameReady
     ? "stream did not reach its initial checkpoint"
@@ -87,22 +101,12 @@ export function followResponse<F>(
         : window.setTimeout(() => attempt.abort(new Error(initialTimeoutMessage)), initialFrameTimeoutMs);
     let idleTimeout: number | undefined;
     try {
-      const response = await fetchWithLogin(typeof url === "string" ? url : url(), {
-        signal: attempt.signal,
-        headers: { Accept: accept },
-      });
-      if (!response.ok) throw await HttpError.fromResponse(response);
-      if (response.body === null) throw new Error("the response has no body");
-      onOpen?.();
-      const reader = frames(response.body.pipeThrough(new TextDecoderStream())).getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
+      await readFrames(attempt.signal, async (value) => {
         if (connection.phase !== "live") {
           retries = 0;
           report({ phase: "live", since: Date.now() });
         }
-        onFrame(value);
+        await onFrame(value);
         if (initialTimeout !== undefined && (initialFrameReady?.(value) ?? true)) {
           window.clearTimeout(initialTimeout);
           initialTimeout = undefined;
@@ -113,7 +117,7 @@ export function followResponse<F>(
             () => attempt.abort(new Error("stream stopped sending frames")),
             idleTimeoutMs
           );
-      }
+      });
     } finally {
       window.clearTimeout(initialTimeout);
       window.clearTimeout(idleTimeout);

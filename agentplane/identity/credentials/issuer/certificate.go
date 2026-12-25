@@ -3,8 +3,9 @@ package issuer
 import (
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -35,9 +36,9 @@ func NewCertificate() *unstructured.Unstructured {
 // certificateObject is the Certificate issuing record's credential id into Secret name. Its labels,
 // and through secretTemplate its Secret's, carry the record's UID: cert-manager sets no owner on a
 // Secret, so the label is how a superseded generation's Secret is found.
-func certificateObject(record *workloadapi.WorkloadCredential, issuer, name, uri, id string) *unstructured.Unstructured {
+func certificateObject(record registration.Registration, issuer, name, uri, id string) *unstructured.Unstructured {
 	labels := func() map[string]interface{} {
-		return map[string]interface{}{RecordUIDLabel: string(record.UID), CredentialIDLabel: id}
+		return map[string]interface{}{RecordUIDLabel: record.UID.String(), CredentialIDLabel: id}
 	}
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": certificateGVK.GroupVersion().String(),
@@ -46,7 +47,7 @@ func certificateObject(record *workloadapi.WorkloadCredential, issuer, name, uri
 			"name":        name,
 			"namespace":   record.Namespace,
 			"labels":      labels(),
-			"annotations": map[string]interface{}{RegistrationOwnerAnnotation: string(record.UID)},
+			"annotations": map[string]interface{}{RegistrationOwnerAnnotation: record.UID.String()},
 		},
 		"spec": map[string]interface{}{
 			"secretName":     name,
@@ -119,9 +120,9 @@ func certificateSpecMatches(actual, expected map[string]interface{}) bool {
 
 // ownsCertificate accepts a Certificate that still describes this registration. The owner mark
 // alone is not enough, even when it has the expected UID.
-func (r *Reconciler) ownsCertificate(certificate *unstructured.Unstructured, record *workloadapi.WorkloadCredential) bool {
-	uid := string(record.UID)
-	if uid == "" || len(certificate.GetOwnerReferences()) != 0 ||
+func (r *Reconciler) ownsCertificate(certificate *unstructured.Unstructured, record registration.Registration) bool {
+	uid := record.UID.String()
+	if record.UID == uuid.Nil || len(certificate.GetOwnerReferences()) != 0 ||
 		certificate.GetNamespace() != record.Namespace || certificate.GetAnnotations()[RegistrationOwnerAnnotation] != uid ||
 		certificate.GetLabels()[RecordUIDLabel] != uid {
 		return false

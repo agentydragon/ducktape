@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var jaErrorMap = AST_CONTAINS_STRING("クレジットカード番号");
-      function localeJa() { return { localeError: jaErrorMap() }; }
-    bindings: [jaErrorMap, localeJa]

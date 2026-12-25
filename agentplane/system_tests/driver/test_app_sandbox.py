@@ -1,8 +1,8 @@
 """Sandbox lifecycle helpers wait for authoritative state and bound cleanup."""
 
 import asyncio
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import cast
 from unittest.mock import AsyncMock, call, create_autospec
 from uuid import uuid4
@@ -13,13 +13,14 @@ import pytest_bazel
 from opentelemetry import trace
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.system_tests.driver import app_sandbox
 from agentplane.system_tests.driver.app_sandbox import SandboxNotReadyError, suspend_and_delete
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
 
 
@@ -196,7 +197,22 @@ async def test_readiness_reports_last_view_when_inventory_ends_before_ready() ->
     assert raised.value.last_view is view
 
 
-async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluster: Cluster) -> None:
+@pytest.fixture
+def find_environment(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    environment = create_autospec(EnvironmentServiceClient, instance=True)
+    environment.find_environment.return_value = None
+
+    @asynccontextmanager
+    async def connect(cluster: Cluster) -> AsyncIterator[EnvironmentServiceClient]:
+        yield environment
+
+    monkeypatch.setattr(app_sandbox, "native_environment_client", connect)
+    return cast(AsyncMock, environment.find_environment)
+
+
+async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
+    cluster: Cluster, find_environment: AsyncMock
+) -> None:
     client = create_autospec(Client, instance=True)
     uid = str(uuid4())
     closed = False
@@ -221,13 +237,10 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
 
     client.sandbox_snapshots.return_value = snapshots()
     # The caller-scoped Environment watch can remove an item before the controller removes its record.
-    cast(AsyncMock, cluster.kubectl).side_effect = [
-        json.dumps([{"object": {"metadata": {"uid": uid}}, "resourceVersion": "1"}]),
-        "[]",
-    ]
+    find_environment.side_effect = [_environment("owned-test-sandbox", uid, ready=False), None]
 
     await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    assert cast(AsyncMock, cluster.kubectl).await_count == 2
+    assert find_environment.await_args_list == [call("owned-test-sandbox")] * 2
 
     assert client.mock_calls == [
         call.suspend_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
@@ -238,16 +251,48 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
     assert deletion_observed
 
 
-async def test_cleanup_fences_replacement_after_inventory_removal(cluster: Cluster) -> None:
+async def test_cleanup_repeats_uid_scoped_suspend_after_unavailable(
+    cluster: Cluster, find_environment: AsyncMock
+) -> None:
+    client = create_autospec(Client, instance=True)
+    target = _target("owned-test-sandbox", str(uuid4()))
+    request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
+    unavailable = httpx.HTTPStatusError("unavailable", request=request, response=httpx.Response(503, request=request))
+    client.suspend_sandbox.side_effect = [unavailable, None]
+    client.sandbox_snapshots.return_value = _inventory(
+        [_environment(target.name, target.uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
+    )
+
+    await suspend_and_delete(cluster, client, target.name, target.uid)
+    assert client.suspend_sandbox.await_args_list == [call(target), call(target)]
+    client.delete_sandbox.assert_awaited_once_with(target)
+
+
+async def test_cleanup_propagates_suspend_refusal(cluster: Cluster) -> None:
+    client = create_autospec(Client, instance=True)
+    target = _target("owned-test-sandbox", str(uuid4()))
+    request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
+    client.suspend_sandbox.side_effect = httpx.HTTPStatusError(
+        "forbidden", request=request, response=httpx.Response(403, request=request)
+    )
+
+    with pytest.raises(httpx.HTTPStatusError, match="forbidden"):
+        await suspend_and_delete(cluster, client, target.name, target.uid)
+    client.suspend_sandbox.assert_awaited_once_with(target)
+    client.sandbox_snapshots.assert_not_called()
+    client.delete_sandbox.assert_not_awaited()
+
+
+async def test_cleanup_fences_replacement_after_inventory_removal(
+    cluster: Cluster, find_environment: AsyncMock
+) -> None:
     client = create_autospec(Client, instance=True)
     uid = str(uuid4())
 
     client.sandbox_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
-    cast(AsyncMock, cluster.kubectl).side_effect = [
-        json.dumps([{"object": {"metadata": {"uid": str(uuid4())}}, "resourceVersion": "1"}])
-    ]
+    find_environment.return_value = _environment("owned-test-sandbox", str(uuid4()), ready=False)
     with pytest.raises(SandboxNotReadyError, match="has been replaced"):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
     client.delete_sandbox.assert_awaited_once_with(_target("owned-test-sandbox", uid))

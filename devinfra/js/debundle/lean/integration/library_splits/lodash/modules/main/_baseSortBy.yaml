@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function baseSortBy(array, compare) {
-        STMT_LIST;
-        for (array.sort(compare); index--;) array[index] = array[index].value;
-        return array;
-      }
-    bindings: [baseSortBy]

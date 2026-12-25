@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import type * as z from "zod";
 import type { resourcesListArguments } from "./arguments";
 
 type ListArgs = z.infer<typeof resourcesListArguments>;

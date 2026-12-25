@@ -1,4 +1,4 @@
-"""HTTP client for the Go app and its generated EnvironmentService facade.
+"""HTTP client for the Go app and its EnvironmentService Connect facade.
 
 Session events arrive as shared `EventEntry` messages; consumers dispatch on
 `entry.event.WhichOneof("observation")`.
@@ -7,32 +7,34 @@ Session events arrive as shared `EventEntry` messages; consumers dispatch on
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from http import HTTPStatus
-from typing import Any, Self
-from urllib.parse import quote
+from typing import Self
 from uuid import UUID
 
 import grpc
 import httpx
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf import field_mask_pb2
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
 from agentplane.app import app_service_pb2
+from agentplane.app.testing.connect import procedure
+from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
 from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
-from agentplane.environments.testing.environment_inventory import EnvironmentInventory
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
+from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 
@@ -42,13 +44,12 @@ REQUEST_SECONDS = 30.0
 # How long idempotent History reads may retry while the app has no ready replica.
 RECONNECT_SECONDS = 600.0
 RECONNECT_PAUSE_SECONDS = 2.0
-GRPC_UNAVAILABLE = 14
 _ROLLING_STATUSES = frozenset({HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.GATEWAY_TIMEOUT})
 
 
 def _no_app_answered(response: httpx.Response) -> bool:
-    """What the public route answers while no app replica is ready: a 502/503/504, and on testing
-    intermittently the proxy's own `403` with a plain-text "Access denied" body. The app's own
+    """Whether the response came from something in front of the app rather than the app: a
+    502/503/504, or a `403` with a plain-text body such as a proxy's "Access denied". The app's own
     refusals are JSON, so a JSON `403` is a verdict, not a gap."""
     return response.status_code in _ROLLING_STATUSES or (
         response.status_code == HTTPStatus.FORBIDDEN
@@ -90,40 +91,55 @@ class Client:
     async def _inject_trace_context(request: httpx.Request) -> None:
         TraceContextTextMapPropagator().inject(request.headers)
 
-    async def _json(self, method: str, path: str, **kwargs: Any) -> Any:
-        """The decoded body, or None for a successful empty lifecycle response."""
-        response = await self._http.request(method, path, **kwargs)
+    async def _rpc(self, service: str, method: str, request: Message) -> bytes:
+        response = await self._http.post(
+            procedure(service, method),
+            content=request.SerializeToString(),
+            headers={
+                "Connect-Protocol-Version": "1",
+                "Content-Type": "application/proto",
+                "Accept": "application/proto",
+            },
+        )
         response.raise_for_status()
-        return response.json() if response.content else None
+        return response.content
 
     async def models(self) -> ModelCatalog:
         """Which models each harness may be opened with, as this deployment is configured."""
-        response = await self._json("GET", "/upstream/app-config/v1/models")
+        response = MessageToDict(
+            app_service_pb2.ListModelsResponse.FromString(
+                await self._rpc("app", "ListModels", app_service_pb2.ListModelsRequest())
+            )
+        )
+        grouping = response.get("grouping") or {}
         return ModelCatalog.model_validate(
             {
+                "route_groups": [
+                    {"id": group["id"], "display_name": group["displayName"], "models": group["models"]}
+                    for group in grouping.get("groups", [])
+                ],
                 "models": [
                     {
                         "model": model["model"],
                         "display_name": model["displayName"],
                         "reasoning_efforts": model["reasoningEfforts"],
                     }
-                    for model in response["models"]
+                    for model in response.get("models", [])
                 ],
-                "harnesses": {offer["harness"]: offer["models"] for offer in response["harnesses"]},
+                "harnesses": {offer["harness"]: offer["models"] for offer in response.get("harnesses", [])},
             }
         )
 
     async def presets(self) -> app_service_pb2.ListSandboxPresetsResponse:
-        response = await self._json("GET", "/upstream/app-config/v1/presets")
-        return ParseDict(response, app_service_pb2.ListSandboxPresetsResponse())
+        response = await self._rpc("app", "ListSandboxPresets", app_service_pb2.ListSandboxPresetsRequest())
+        return app_service_pb2.ListSandboxPresetsResponse.FromString(response)
 
     async def create_sandbox(
         self, spec: environment_service_pb2.CreateEnvironmentRequest
     ) -> identity_pb2.EnvironmentTarget:
         """Create once and return the exact incarnation acknowledged by the app."""
-        created = ParseDict(
-            await self._json("POST", "/upstream/environments/v1/environments", json=MessageToDict(spec)),
-            environment_service_pb2.CreateEnvironmentResponse(),
+        created = environment_service_pb2.CreateEnvironmentResponse.FromString(
+            await self._rpc("environments", "CreateEnvironment", spec)
         )
         if created.name != spec.name or not created.uid:
             raise RuntimeError("EnvironmentService returned an invalid created target")
@@ -132,13 +148,20 @@ class Client:
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         """Read one authorized Sandbox target, fenced by its UID."""
-        response = await self._json("GET", self._environment_path(target))
-        return ParseDict(response, environment_service_pb2.EnvironmentDescriptor())
+        response = await self._rpc(
+            "environments",
+            "GetEnvironment",
+            environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target)),
+        )
+        return environment_service_pb2.EnvironmentDescriptor.FromString(response)
 
     async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.EnvironmentRuntimeStatus:
-        response = ParseDict(
-            await self._json("GET", f"{self._environment_path(target)}:runtime-diagnostics"),
-            environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+        response = environment_service_pb2.GetRuntimeDiagnosticsResponse.FromString(
+            await self._rpc(
+                "environments",
+                "GetRuntimeDiagnostics",
+                environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=self._environment_uid(target)),
+            )
         )
         if (
             response.environment_uid != target.uid
@@ -155,35 +178,43 @@ class Client:
         while True:
             inventory = EnvironmentInventory()
             reconnect = False
-            async with self._http.stream(
-                "GET",
-                "/upstream/environments/v1/environments:watch",
-                headers={"Accept": "application/x-ndjson"},
+            async with rpc_stream(
+                self._http,
+                "environments",
+                "WatchEnvironments",
+                environment_service_pb2.WatchEnvironmentsRequest(),
+                binary=True,
                 timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
             ) as response:
                 response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line:
-                        continue
-                    envelope = json.loads(line)
-                    if "error" in envelope:
-                        if envelope["error"].get("code") == GRPC_UNAVAILABLE:
-                            reconnect = True
-                            break
-                        raise RuntimeError(f"Environment watch failed: {envelope['error']}")
-                    frame = ParseDict(envelope["result"], environment_service_pb2.WatchEnvironmentsResponse())
-                    if (environments := inventory.apply(frame)) is not None:
-                        yield environments
+                try:
+                    async for result in data_frames(response):
+                        frame = environment_service_pb2.WatchEnvironmentsResponse.FromString(result)
+                        if (environments := inventory.apply(frame)) is not None:
+                            yield environments
+                except ConnectStreamError as error:
+                    if error.code == "unavailable":
+                        reconnect = True
+                    else:
+                        raise RuntimeError(f"Environment watch failed: {error.error}") from error
             if not reconnect:
                 raise RuntimeError("the Sandbox inventory stream ended")
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def suspend_sandbox(self, target: EnvironmentRef) -> None:
-        await self._json("POST", f"{self._environment_path(target)}:suspend", json={})
+        await self._rpc(
+            "environments",
+            "SuspendEnvironment",
+            environment_service_pb2.SuspendEnvironmentRequest(environment_uid=self._environment_uid(target)),
+        )
 
     async def resume_sandbox(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
-        data = await self._json("POST", f"{self._environment_path(target)}:resume", json={})
-        response = ParseDict(data, environment_service_pb2.ResumeEnvironmentResponse())
+        data = await self._rpc(
+            "environments",
+            "ResumeEnvironment",
+            environment_service_pb2.ResumeEnvironmentRequest(environment_uid=self._environment_uid(target)),
+        )
+        response = environment_service_pb2.ResumeEnvironmentResponse.FromString(data)
         if response.environment_uid != target.uid or response.outcome not in (
             environment_service_pb2.RESUME_OUTCOME_REQUESTED,
             environment_service_pb2.RESUME_OUTCOME_ALREADY_RUNNING,
@@ -192,13 +223,17 @@ class Client:
         return response
 
     async def delete_sandbox(self, target: EnvironmentRef) -> None:
-        await self._json("DELETE", self._environment_path(target))
+        await self._rpc(
+            "environments",
+            "DeleteEnvironment",
+            environment_service_pb2.DeleteEnvironmentRequest(environment_uid=self._environment_uid(target)),
+        )
 
     @staticmethod
-    def _environment_path(target: EnvironmentRef) -> str:
+    def _environment_uid(target: EnvironmentRef) -> str:
         if not target.uid:
             raise ValueError("an Environment UID is required")
-        return f"/upstream/environments/v1/environment-uids/{quote(target.uid, safe='')}"
+        return target.uid
 
     async def create_session_and_wait(
         self,
@@ -236,16 +271,13 @@ class Client:
         if not sandbox_uid or not identity_uid:
             raise ValueError("Sandbox and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), identity_uid=identity_uid, spec=overrides or {}
+            session_id=str(session_id), environment_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script
-        answered = await self._json(
-            "POST",
-            f"/environment-uids/{quote(sandbox_uid, safe='')}/sessions",
-            json=MessageToDict(body, preserving_proto_field_name=True),
-        )
-        session = ParseDict(answered, session_dispatcher_pb2.Session())
+        answered = await self._rpc("app", "CreateSession", body)
+        response = app_service_pb2.CreateSessionResponse.FromString(answered)
+        session = response.session
         match session.placement.WhichOneof("kind"):
             case "environment_hosted":
                 target = session.placement.environment_hosted.environment
@@ -317,17 +349,14 @@ class Client:
 
     async def threads(self, *, sandbox_uid: str) -> AsyncGenerator[ThreadView]:
         """Enumerate Dispatcher Sessions for artifact capture, including those without App metadata."""
-        params = {"limit": "100"}
+        page_token = ""
         while True:
+            request = session_dispatcher_pb2.ListSessionsRequest(limit=100, page_token=page_token)
             if self._dispatcher is not None:
-                page = await self._dispatcher.unary(
-                    self._dispatcher.stub.ListSessions,
-                    session_dispatcher_pb2.ListSessionsRequest(limit=100, page_token=params.get("page_token", "")),
-                )
+                page = await self._dispatcher.unary(self._dispatcher.stub.ListSessions, request)
             else:
-                page = ParseDict(
-                    await self._json("GET", "/upstream/dispatcher/v1/sessions", params=params),
-                    session_dispatcher_pb2.ListSessionsResponse(),
+                page = session_dispatcher_pb2.ListSessionsResponse.FromString(
+                    await self._rpc("dispatcher", "ListSessions", request)
                 )
             for session in page.sessions:
                 placement = session.placement
@@ -346,15 +375,16 @@ class Client:
                     raise
             if not page.next_page_token:
                 return
-            params["page_token"] = page.next_page_token
+            page_token = page.next_page_token
 
     async def session(self, session_id: UUID) -> session_dispatcher_pb2.Session:
-        """Use an injected native test transport or an operator's generated HTTP facade."""
+        """Use an injected native test transport or an operator's Connect handler."""
         if self._dispatcher is not None:
             return await self._dispatcher.get_session(str(session_id))
-        response = ParseDict(
-            await self._json("GET", f"/upstream/dispatcher/v1/sessions/{session_id}"),
-            session_dispatcher_pb2.GetSessionResponse(),
+        response = session_dispatcher_pb2.GetSessionResponse.FromString(
+            await self._rpc(
+                "dispatcher", "GetSession", session_dispatcher_pb2.GetSessionRequest(session_id=str(session_id))
+            )
         )
         return response.session
 
@@ -364,9 +394,23 @@ class Client:
 
     async def _thread(self, session: session_dispatcher_pb2.Session) -> ThreadView:
         thread_id = session.session_id
-        summary = await self._json("GET", f"/upstream/history/v1/sessions/{thread_id}/summary")
+        summary = MessageToDict(
+            history_service_pb2.SessionSummary.FromString(
+                await self._rpc(
+                    "history",
+                    "GetSessionSummary",
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
+                )
+            )
+        )
         try:
-            metadata = await self._json("GET", f"/upstream/app/v1/threads/{thread_id}")
+            metadata = MessageToDict(
+                app_service_pb2.ThreadMetadata.FromString(
+                    await self._rpc(
+                        "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
+                    )
+                )
+            )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:
                 raise
@@ -380,14 +424,76 @@ class Client:
         """Read one typed History page through the authenticated App facade."""
         if after_cursor < 0 or not 1 <= limit <= 1000:
             raise ValueError("invalid session history page")
-        data = await self._json(
-            "GET",
-            f"/upstream/history/v1/sessions/{quote(str(thread_id), safe='')}/events",
-            params={"after_cursor": after_cursor, "limit": limit},
+        data = await self._rpc(
+            "history",
+            "ReadSessionEvents",
+            history_service_pb2.ReadSessionEventsRequest(
+                session_id=str(thread_id), after_cursor=after_cursor, limit=limit
+            ),
         )
-        return ParseDict(data, history_service_pb2.ReadSessionEventsResponse())
+        return history_service_pb2.ReadSessionEventsResponse.FromString(data)
+
+    async def follow_session(
+        self, thread_id: UUID, *, after_cursor: int
+    ) -> AsyncGenerator[history_service_pb2.FollowSessionResponse]:
+        """Follow History's raw entries after `after_cursor`, connecting again from the covered cursor at each
+        planned renewal."""
+        while True:
+            request = history_service_pb2.FollowSessionRequest(
+                session_id=str(thread_id), after_cursor=after_cursor, follow=True
+            )
+            async with (
+                rpc_stream(
+                    self._http,
+                    "history",
+                    "FollowSession",
+                    request,
+                    binary=True,
+                    timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
+                ) as response,
+                aclosing(data_frames(response.raise_for_status())) as frames,
+            ):
+                async for data in frames:
+                    frame = history_service_pb2.FollowSessionResponse.FromString(data)
+                    after_cursor = max(after_cursor, frame.through_cursor)
+                    if frame.HasField("reconnect_required"):
+                        break
+                    yield frame
+                else:
+                    raise ConnectionError("History ended the follow without planned renewal")
+
+    async def wait_for_history_session(self, thread_id: UUID) -> None:
+        """Return once History has recorded the Thread's Session."""
+        request = history_service_pb2.WatchSessionSummariesRequest(
+            selected=history_service_pb2.SelectedSessionSummaries(
+                session_ids=[str(thread_id)], field_mask=field_mask_pb2.FieldMask(paths=["session_id"])
+            )
+        )
+        while True:
+            async with (
+                rpc_stream(
+                    self._http,
+                    "history",
+                    "WatchSessionSummaries",
+                    request,
+                    binary=True,
+                    timeout=httpx.Timeout(REQUEST_SECONDS, read=None),
+                ) as response,
+                aclosing(data_frames(response.raise_for_status())) as frames,
+            ):
+                async for data in frames:
+                    frame = history_service_pb2.WatchSessionSummariesResponse.FromString(data)
+                    # A Session without history has no upsert in the opening; one follows once it is recorded.
+                    if frame.HasField("upsert"):
+                        return
+                    if frame.HasField("reconnect_required"):
+                        break
+                else:
+                    raise ConnectionError("History ended the summary watch without planned renewal")
 
     async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary:
         """Read History's raw commit and feed state, without substituting the folded Thread view."""
-        data = await self._json("GET", f"/upstream/history/v1/sessions/{quote(str(thread_id), safe='')}/summary")
-        return ParseDict(data, history_service_pb2.SessionSummary())
+        data = await self._rpc(
+            "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id))
+        )
+        return history_service_pb2.SessionSummary.FromString(data)

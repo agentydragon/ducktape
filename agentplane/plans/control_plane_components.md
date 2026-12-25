@@ -1,5 +1,9 @@
 # Control plane components and interfaces
 
+**Implementation status.** Staging has the deployment and database split below.
+Dispatcher still uses EnvironmentService gRPC for inventory and wake. The in-process
+interfaces and atomic admission described here are design targets.
+
 **Target architecture.** Keep Session delivery, placement, Environment lifecycle and storage
 reservations in one control plane. Give the Runtime gateway its own deployment and drain
 schedule. Use ordinary Go calls inside the control plane. A backend describes what a
@@ -66,11 +70,11 @@ admission restrictions and monitoring egress before handing it writes.
 
 ## What moves where
 
-The first five refactors on `devel` introduced [workload reads](https://github.com/agentydragon/ducktape/tree/devel/agentplane/environments/internal/kubeobserve/),
-[decisions](https://github.com/agentydragon/ducktape/blob/devel/agentplane/environments/internal/controller/workload_decision.go),
-[claim operations](../environments/internal/volumebacking/),
-[RuntimeTarget](https://github.com/agentydragon/ducktape/blob/devel/agentplane/environments/internal/controller/runtime_states.go) and
-[KubernetesBackend](https://github.com/agentydragon/ducktape/blob/devel/agentplane/environments/internal/controller/kubernetes.go).
+The first five refactors on `devel` introduced [workload reads](https://github.com/agentydragon/ducktape/tree/devel/agentplane/controlplane/environments/internal/kubeobserve/),
+[decisions](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/workload_decision.go),
+[claim operations](../controlplane/environments/internal/volumebacking/),
+[RuntimeTarget](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/runtime_states.go) and
+[KubernetesBackend](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/kubernetes.go).
 The latter still lives in the controller package. Changing a receiver did not remove
 Kubernetes types from lifecycle decisions, API reads or the credential state machine.
 
@@ -230,11 +234,12 @@ type Routes interface { // in-process authority, consulted by delivery
 }
 ```
 
-The [Runtime assignment API](../environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
+The [Runtime assignment API](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
 EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
 authenticates its own Runtime connections. Migration-only observation reports and route
-comparisons have been removed. The diagram's observation path is a target for the
-[lifecycle handoff](control_plane_rollout.md#2-extract-the-runtime-gateway).
+comparisons have been removed. In staging the controller binds the workload directly,
+then consumes [ongoing observations from the gateway](../runtime_gateway/SPEC.md#controller-lifecycle)
+for that binding.
 Never send traffic to replica B on the strength of replica A's connection.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
@@ -267,14 +272,14 @@ Keep existing HarnessHost, Executor and EnvironmentRuntime RPCs and their fences
    Reclaim separately: mark deleting, reject new reservations, delete by UID precondition,
    verify disappearance, then retire. Preserve existing Sandbox-owned claim cleanup rules.
 
-[EnsureClaim](../environments/internal/recordstore/volumes.go) commits an allocation
+[EnsureClaim](../controlplane/environments/internal/recordstore/volumes.go) commits an allocation
 attempt before provider I/O. Retrying reuses the provision ID; an attempt revision fences
 late results. Deletion blocks while the attempt is active or its outcome uncertain.
 This protects allocation; moving a shared store still requires shutdown and release evidence.
 
 ## Resource queries and Mimir
 
-Preserve [the resource API](../environments/SPEC.md#sandbox-resource-readings). An
+Preserve [the resource API](../controlplane/environments/SPEC.md#sandbox-resource-readings). An
 operator read never wakes compute. Resolve exact UIDs, batch at most 100 targets, group
 by installation and namespace and issue one bounded Mimir instant query per group.
 Return a result per target in request order. `ResourceTarget` includes assignment,
@@ -301,11 +306,11 @@ replaced claims, old guest boots, unsupported CSI statistics and Mimir outages.
 Use the [rollout gates](control_plane_rollout.md) for live changes. These are the
 implementation milestones behind the original interface sketches:
 
-- **6–9: backend boundaries.** [Compute and storage contracts](../environments/internal/compute/),
-  [workload observation](../environments/internal/kubeobserve/), [lifecycle](../environments/internal/lifecycle/)
-  and [claim handling](../environments/internal/volumebacking/) are in place. Verify parity
+- **6–9: backend boundaries.** [Compute and storage contracts](../controlplane/environments/internal/compute/),
+  [workload observation](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/)
+  and [claim handling](../controlplane/environments/internal/volumebacking/) are in place. Verify parity
   across Pod, VM and Firecracker before moving the writer. Failed reads must not imply absence.
-- **10: resource queries.** [Host attribution](../environments/internal/hostresources/) is
+- **10: resource queries.** [Host attribution](../controlplane/environments/internal/hostresources/) is
   extracted. Preserve the distinction between host and guest readings and test stale samples,
   replacements and source outages when moving the API.
 - **Deployment and data.** Complete the lifecycle handoff, combine management with Dispatcher,

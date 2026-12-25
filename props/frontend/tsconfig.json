@@ -12,11 +12,7 @@
     "sourceMap": true,
     "strict": true,
     "verbatimModuleSyntax": true,
-    "isolatedModules": true,
-    "paths": {
-      "$lib/*": ["./src/lib/*"],
-      "$components/*": ["./src/components/*"]
-    }
+    "isolatedModules": true
   },
   "include": ["../../util/frontend/tabler_icons.d.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx"]
 }

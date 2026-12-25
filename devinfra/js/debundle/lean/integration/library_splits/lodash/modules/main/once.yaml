@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function once(func) { return EXPR(2, func); }
-    bindings: [once]

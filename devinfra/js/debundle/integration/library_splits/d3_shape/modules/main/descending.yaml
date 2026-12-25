@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "function descending(a, b) { return b < a ? -1 : b > a ? 1 : EXPR; }"
+    bindings: [descending]

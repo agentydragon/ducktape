@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/bg
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var bnErrorMap = AST_CONTAINS_STRING("ক্রেডিট কার্ড নম্বর");
+      function localeBn() { return { localeError: bnErrorMap() }; }
+    bindings: [bnErrorMap, localeBn]

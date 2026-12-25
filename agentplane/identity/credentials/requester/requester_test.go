@@ -5,16 +5,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/testing/memoryrecords"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -26,20 +22,11 @@ var stored = memoryrecords.New()
 // The owner is data to the requester: no Sandbox exists here.
 func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, name, uid) }
 
-// labelsOf reports the Sandbox labels the record carries.
-func labelsOf(record *workloadapi.WorkloadCredential) (name string, uid types.UID) {
-	return record.Labels[reference.SandboxLabel], types.UID(record.Labels[reference.SandboxUIDLabel])
-}
-
 func newRequester() Requester { return ForRecords(stored) }
-
-func key(name string) types.NamespacedName {
-	return types.NamespacedName{Namespace: testNamespace, Name: name}
-}
 
 func requireGone(t *testing.T, name string) {
 	t.Helper()
-	if _, err := stored.Get(t.Context(), key(name)); !apierrors.IsNotFound(err) {
+	if _, err := stored.Get(t.Context(), testNamespace, name); !errors.Is(err, registration.ErrNotFound) {
 		t.Fatalf("record %s survived: %v", name, err)
 	}
 }
@@ -53,42 +40,40 @@ func ensure(t *testing.T, requester Requester, request Request) Credential {
 	return credential
 }
 
-func record(t *testing.T, name string) *workloadapi.WorkloadCredential {
+func record(t *testing.T, name string) registration.Registration {
 	t.Helper()
-	record, err := stored.Get(t.Context(), key(name))
+	record, err := stored.Get(t.Context(), testNamespace, name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return record
 }
 
-// issue writes what the issuer would for the record's current generation.
-func issue(t *testing.T, record *workloadapi.WorkloadCredential, id string, accepted *workloadapi.Binding, ready metav1.ConditionStatus, reason string) {
+// issue reports what the issuer would for the record's current generation.
+func issue(t *testing.T, name, id string, accepted registration.Incarnation, ready bool, reason string) {
 	t.Helper()
-	record.Status.ObservedGeneration = record.Generation
-	record.Status.CredentialID = id
-	record.Status.URI = "spiffe://agentplane/" + testNamespace + "/" + record.Name + "/" + id
-	record.Status.SecretName = "svid-" + record.Name + "-" + id
-	record.Status.AcceptedBinding = accepted
-	meta.SetStatusCondition(&record.Status.Conditions, metav1.Condition{
-		Type: workloadapi.ConditionReady, Status: ready, Reason: reason, Message: "test " + reason, ObservedGeneration: record.Generation,
-	})
-	if err := stored.UpdateStatus(t.Context(), record, record.Status); err != nil {
+	current := record(t, name)
+	status := registration.Status{
+		ObservedGeneration: current.Generation, CredentialID: id, SecretName: "svid-" + name + "-" + id, Accepted: accepted,
+		Ready: &registration.Condition{True: ready, Reason: reason, Message: "test " + reason},
+	}
+	if err := stored.Report(t.Context(), current, status); err != nil {
 		t.Fatal(err)
 	}
 }
 
 const (
-	firstID         = "0123456789abcdef0123456789abcdef"
-	secondID        = "fedcba9876543210fedcba9876543210"
-	testIdentityUID = types.UID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-	firstPod        = types.UID("11111111-1111-4111-8111-111111111111")
-	secondPod       = types.UID("22222222-2222-4222-8222-222222222222")
+	firstID   = "0123456789abcdef0123456789abcdef"
+	secondID  = "fedcba9876543210fedcba9876543210"
+	firstPod  = types.UID("11111111-1111-4111-8111-111111111111")
+	secondPod = types.UID("22222222-2222-4222-8222-222222222222")
 )
+
+var testSubject = registration.Identity{Name: "test-agent", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
 
 func TestARequestRequiresAnIdentityUID(t *testing.T) {
 	requester := newRequester()
-	request := Request{Owner: owner("test-missing-identity-uid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: Identity{Name: "test-agent"}}
+	request := Request{Owner: owner("test-missing-identity-uid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: registration.Identity{Name: "test-agent"}}
 	if _, err := requester.Ensure(t.Context(), request); err == nil {
 		t.Fatal("a name-only Identity subject was accepted")
 	}
@@ -97,50 +82,49 @@ func TestARequestRequiresAnIdentityUID(t *testing.T) {
 
 func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 	requester := newRequester()
-	request := Request{Owner: owner("test-lifecycle", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
-	if credential := ensure(t, requester, request); credential != (Pending{Reason: "Requested", Message: "WorkloadCredential test-requests/test-lifecycle is waiting for issuance"}) {
+	request := Request{Owner: owner("test-lifecycle", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), Subject: testSubject}
+	if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "Requested" {
 		t.Fatalf("first Ensure = %+v", credential)
 	}
 	created := record(t, "test-lifecycle")
-	if name, uid := labelsOf(created); name != "test-lifecycle" || uid != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" ||
-		created.Spec.Subject.Identity == nil || created.Spec.Subject.Identity.Name != "test-agent" || created.Spec.Binding != nil {
+	if created.Holder != (registration.Environment{Name: "test-lifecycle", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}) ||
+		created.Subject != testSubject || created.Binding != nil {
 		t.Fatalf("created %+v", created)
 	}
 
-	issue(t, created, firstID, nil, metav1.ConditionFalse, "CertificatePending")
+	issue(t, "test-lifecycle", firstID, nil, false, "CertificatePending")
 	if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "CertificatePending" {
 		t.Fatalf("a not-Ready record = %+v", credential)
 	}
-	issue(t, created, firstID, nil, metav1.ConditionTrue, "Issued")
+	issue(t, "test-lifecycle", firstID, nil, true, "Issued")
 	want := Issued{ID: firstID, URI: "spiffe://agentplane/test-requests/test-lifecycle/" + firstID, SecretName: "svid-test-lifecycle-" + firstID}
 	if credential := ensure(t, requester, request); credential != want {
 		t.Fatalf("issued = %+v", credential)
 	}
 
 	// Binding the incarnation is a new generation: the old status no longer answers.
-	request.Binding = Pod{Name: "test-first-pod", UID: firstPod}
+	request.Binding = registration.Pod{Name: "test-first-pod", UID: firstPod}
 	if _, ok := ensure(t, requester, request).(Pending); !ok {
 		t.Fatal("a new binding answered with the previous generation's status")
 	}
-	bound := record(t, "test-lifecycle")
-	if bound.Spec.Binding == nil || bound.Spec.Binding.PodUID != firstPod || *bound.Spec.Pod != (workloadapi.PodRef{Name: "test-first-pod", UID: firstPod}) {
-		t.Fatalf("binding not written: %+v", bound.Spec)
+	if bound := record(t, "test-lifecycle"); bound.Binding != request.Binding {
+		t.Fatalf("binding not written: %+v", bound.Binding)
 	}
 	if _, ok := ensure(t, requester, request).(Pending); !ok {
 		t.Fatal("a generation the issuer has not observed answered")
 	}
-	issue(t, bound, firstID, &workloadapi.Binding{PodUID: firstPod}, metav1.ConditionTrue, "Issued")
+	issue(t, "test-lifecycle", firstID, registration.PodIncarnation{UID: firstPod}, true, "Issued")
 	want.Accepted = true
 	if credential := ensure(t, requester, request); credential != want {
 		t.Fatalf("accepted = %+v", credential)
 	}
 
-	request.Binding = Pod{Name: "test-second-pod", UID: "22222222-2222-4222-8222-222222222222"}
+	request.Binding = registration.Pod{Name: "test-second-pod", UID: secondPod}
 	if _, ok := ensure(t, requester, request).(Pending); !ok {
 		t.Fatal("a new incarnation answered before issuance")
 	}
 	// The issuer rotated: the accepted binding of the old ID does not carry to the new one.
-	issue(t, record(t, "test-lifecycle"), secondID, nil, metav1.ConditionTrue, "Issued")
+	issue(t, "test-lifecycle", secondID, nil, true, "Issued")
 	if credential, ok := ensure(t, requester, request).(Issued); !ok || credential.Accepted || credential.ID != secondID {
 		t.Fatalf("after rotation = %+v", credential)
 	}
@@ -148,7 +132,7 @@ func TestARequestIsPendingUntilIssuedForItsCurrentSpec(t *testing.T) {
 
 func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	requester := newRequester()
-	earlier := Request{Owner: owner("test-reused", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
+	earlier := Request{Owner: owner("test-reused", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), Subject: testSubject}
 	ensure(t, requester, earlier)
 	later := earlier
 	later.Owner = owner("test-reused", "cccccccc-cccc-4ccc-8ccc-cccccccccccc")
@@ -156,13 +140,13 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 		t.Fatalf("an earlier owner's record = %+v", credential)
 	}
 	ensure(t, requester, later)
-	if _, uid := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
-		t.Fatalf("the record is still the earlier owner's: %s", uid)
+	if holder := record(t, "test-reused").Holder; holder != later.Owner.Holder {
+		t.Fatalf("the record is still the earlier owner's: %+v", holder)
 	}
 
 	foreign := Request{
-		Owner:   Owner{Namespace: testNamespace, Name: "test-reused", Holder: Unowned{Labels: map[string]string{"test.example/owner-uid": "foreign"}}},
-		Subject: Identity{Name: "test-agent", UID: testIdentityUID},
+		Owner:   Owner{Namespace: testNamespace, Name: "test-reused", Holder: registration.Standing{DeclarationUID: "test-foreign-declaration"}},
+		Subject: testSubject,
 	}
 	if credential, ok := ensure(t, requester, foreign).(Pending); !ok || credential.Reason != "RecordConflict" {
 		t.Fatalf("another holder's record = %+v", credential)
@@ -170,8 +154,8 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	if err := requester.Revoke(t.Context(), foreign.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, uid := labelsOf(record(t, "test-reused")); uid != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
-		t.Fatalf("a foreign request changed the record: %s", uid)
+	if holder := record(t, "test-reused").Holder; holder != later.Owner.Holder {
+		t.Fatalf("a foreign request changed the record: %+v", holder)
 	}
 
 	if err := requester.Revoke(t.Context(), later.Owner); err != nil {
@@ -183,77 +167,58 @@ func TestAnEarlierOwnersRecordIsReplacedAndAForeignOneKept(t *testing.T) {
 	}
 }
 
-// An unowned record is told from another's by its labels alone: a same-named record of another
-// holder, or of another owner's labels, is never adopted, changed or revoked.
-func TestAnUnownedRecordIsKnownByItsLabels(t *testing.T) {
+// A record is told from another's by its holder alone: a same-named record of another holder is
+// never adopted, changed or revoked.
+func TestAnotherHoldersRecordIsNeverAdopted(t *testing.T) {
 	requester := newRequester()
-	labelled := func(uid string) Owner {
-		return Owner{Namespace: testNamespace, Name: "test-unowned", Holder: Unowned{Labels: map[string]string{"test.example/owner-uid": uid}}}
+	const name = "test-other-holders"
+	declared := func(declaration types.UID) Owner {
+		return Owner{Namespace: testNamespace, Name: name, Holder: registration.Standing{DeclarationUID: declaration}}
 	}
-	first := Request{Owner: labelled("first"), Subject: Identity{Name: "test-agent", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}
+	first := Request{Owner: declared("test-first-declaration"), Subject: testSubject}
 	ensure(t, requester, first)
-	created := record(t, "test-unowned")
-	if created.Labels["test.example/owner-uid"] != "first" || created.Labels[UnownedLabel] != "true" {
-		t.Fatalf("created %+v", created.ObjectMeta)
+	created := record(t, name)
+	if created.Holder != first.Owner.Holder {
+		t.Fatalf("created %+v", created)
 	}
-	issue(t, created, firstID, nil, metav1.ConditionTrue, "Issued")
+	issue(t, name, firstID, nil, true, "Issued")
 	if credential, ok := ensure(t, requester, first).(Issued); !ok || credential.ID != firstID {
 		t.Fatalf("the owner's record = %+v", credential)
 	}
 
-	successor := Request{Owner: labelled("successor"), Subject: Identity{Name: "test-agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
-	controlled := Request{Owner: owner("test-unowned", "cccccccc-cccc-4ccc-8ccc-cccccccccccc"), Subject: first.Subject}
-	for name, other := range map[string]Request{"other labels": successor, "a Sandbox": controlled} {
+	successor := Request{Owner: declared("test-successor-declaration"), Subject: registration.Identity{Name: "test-agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
+	box := Request{Owner: Owner{Namespace: testNamespace, Name: name, Holder: registration.ActionBox{Caller: testSubject}}, Subject: testSubject}
+	controlled := Request{Owner: owner(name, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"), Subject: testSubject}
+	for kind, other := range map[string]Request{"another declaration": successor, "an Action box": box, "a Sandbox": controlled} {
 		if credential, ok := ensure(t, requester, other).(Pending); !ok || credential.Reason != "RecordConflict" {
-			t.Errorf("%s: %+v, want RecordConflict", name, credential)
+			t.Errorf("%s: %+v, want RecordConflict", kind, credential)
 		}
 		if err := requester.Revoke(t.Context(), other.Owner); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if kept := record(t, "test-unowned"); kept.UID != created.UID || kept.Spec.Subject.Identity.UID != first.Subject.UID {
+	if kept := record(t, name); kept.UID != created.UID || kept.Subject != testSubject {
 		t.Fatalf("another holder changed the record: %+v", kept)
 	}
 
 	if err := requester.Revoke(t.Context(), first.Owner); err != nil {
 		t.Fatal(err)
 	}
-	requireGone(t, "test-unowned")
-}
-
-// A Sandbox's record is not an unowned owner's, even with its labels, nor the Sandbox's any more.
-func TestASandboxRecordIsNotAnUnownedOnes(t *testing.T) {
-	requester := newRequester()
-	held := Request{Owner: owner("test-held", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
-	ensure(t, requester, held)
-	existing := record(t, "test-held")
-	labels := map[string]string{"test.example/owner-uid": "first"}
-	existing.Labels["test.example/owner-uid"], existing.Labels[UnownedLabel] = "first", "true"
-	if err := stored.Update(t.Context(), existing); err != nil {
-		t.Fatal(err)
-	}
-	unowned := Request{Owner: Owner{Namespace: testNamespace, Name: "test-held", Holder: Unowned{Labels: labels}}, Subject: Identity{Name: "test-agent", UID: testIdentityUID}}
-	for name, request := range map[string]Request{"unowned": unowned, "Sandbox": held} {
-		if credential, ok := ensure(t, requester, request).(Pending); !ok || credential.Reason != "RecordConflict" {
-			t.Errorf("%s: a record with both holders' labels = %+v, want RecordConflict", name, credential)
-		}
-	}
+	requireGone(t, name)
 }
 
 func TestActionBoxRevokePinsPodAndCredential(t *testing.T) {
 	requester := newRequester()
-	owner := Owner{
-		Namespace: testNamespace, Name: "test-box-before-bind",
-		Holder: Unowned{Labels: ActionBoxLabels("agent", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")},
-	}
-	request := Request{Owner: owner, Subject: Identity{Name: "agent", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}
+	caller := registration.Identity{Name: "agent", UID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+	owner := Owner{Namespace: testNamespace, Name: "test-box-before-bind", Holder: registration.ActionBox{Caller: caller}}
+	request := Request{Owner: owner, Subject: caller}
 	ensure(t, requester, request)
+	issue(t, owner.Name, firstID, nil, true, "Issued")
 	created := record(t, owner.Name)
-	issue(t, created, firstID, nil, metav1.ConditionTrue, "Issued")
 
 	// Dispose can race the first asynchronous bind. The issued credential and record UID still
 	// identify the exact Pod start, and deleting the unbound record makes that credential unusable.
-	owner.ExpectedUID = created.UID
+	owner.ExpectedUID = uidOf(created)
 	owner.ExpectedPodUID = firstPod
 	owner.ExpectedCredentialID = firstID
 	if err := requester.Revoke(t.Context(), owner); err != nil {
@@ -268,21 +233,20 @@ func TestActionBoxRevokePinsPodAndCredential(t *testing.T) {
 	request = Request{Owner: owner, Subject: request.Subject}
 	ensure(t, requester, request)
 	created = record(t, owner.Name)
-	created.Spec.Binding = &workloadapi.Binding{PodUID: secondPod}
-	created.Spec.Pod = &workloadapi.PodRef{Name: "test-box-replaced", UID: secondPod}
+	created.Binding = registration.Pod{Name: "test-box-replaced", UID: secondPod}
 	if err := stored.Update(t.Context(), created); err != nil {
 		t.Fatal(err)
 	}
+	issue(t, owner.Name, secondID, registration.PodIncarnation{UID: secondPod}, true, "Issued")
 	created = record(t, owner.Name)
-	issue(t, created, secondID, &workloadapi.Binding{PodUID: secondPod}, metav1.ConditionTrue, "Issued")
 
-	owner.ExpectedUID = created.UID
+	owner.ExpectedUID = uidOf(created)
 	owner.ExpectedPodUID = firstPod
 	owner.ExpectedCredentialID = firstID
 	if err := requester.Revoke(t.Context(), owner); !errors.Is(err, ErrRecordChanged) {
 		t.Fatalf("stale Pod revoke = %v, want ErrRecordChanged", err)
 	}
-	if kept := record(t, owner.Name); kept.UID != created.UID || kept.Status.CredentialID != secondID || kept.Spec.Binding.PodUID != secondPod {
+	if kept := record(t, owner.Name); kept.UID != created.UID || kept.Status.CredentialID != secondID || kept.Binding != created.Binding {
 		t.Fatalf("stale revoke changed replacement registration: %+v", kept)
 	}
 	owner.ExpectedPodUID = secondPod
@@ -292,55 +256,51 @@ func TestActionBoxRevokePinsPodAndCredential(t *testing.T) {
 	}
 }
 
-// racingDelete runs beforeDelete once, between the requester's read and its conditional delete.
-type racingDelete struct {
+// racingRevoke runs beforeRevoke once, between the requester's read and its conditional revoke.
+type racingRevoke struct {
 	Records
-	beforeDelete func(context.Context)
+	beforeRevoke func(context.Context)
 }
 
-func (r *racingDelete) Delete(ctx context.Context, record *workloadapi.WorkloadCredential) error {
-	if r.beforeDelete != nil {
-		before := r.beforeDelete
-		r.beforeDelete = nil
+func (r *racingRevoke) Revoke(ctx context.Context, record registration.Registration) error {
+	if r.beforeRevoke != nil {
+		before := r.beforeRevoke
+		r.beforeRevoke = nil
 		before(ctx)
 	}
-	return r.Records.Delete(ctx, record)
+	return r.Records.Revoke(ctx, record)
 }
 
 func TestExactBoxRevokeDoesNotDeleteAChangedSnapshot(t *testing.T) {
-	name := "test-box-snapshot-race"
-	owner := Owner{
-		Namespace: testNamespace, Name: name,
-		Holder: Unowned{Labels: ActionBoxLabels("agent", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")},
-	}
-	records := &racingDelete{Records: stored}
+	const name = "test-box-snapshot-race"
+	caller := registration.Identity{Name: "agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
+	owner := Owner{Namespace: testNamespace, Name: name, Holder: registration.ActionBox{Caller: caller}}
+	records := &racingRevoke{Records: stored}
 	requester := ForRecords(records)
-	request := Request{Owner: owner, Subject: Identity{Name: "agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
-	ensure(t, requester, request)
+	ensure(t, requester, Request{Owner: owner, Subject: caller})
+	issue(t, name, firstID, nil, true, "Issued")
 	created := record(t, name)
-	issue(t, created, firstID, nil, metav1.ConditionTrue, "Issued")
-	owner.ExpectedUID = created.UID
+	owner.ExpectedUID = uidOf(created)
 	owner.ExpectedPodUID = firstPod
 	owner.ExpectedCredentialID = firstID
 
-	records.beforeDelete = func(ctx context.Context) {
+	replacement := registration.Pod{Name: name, UID: secondPod}
+	records.beforeRevoke = func(ctx context.Context) {
 		current := record(t, name)
-		current.Spec.Binding = &workloadapi.Binding{PodUID: secondPod}
-		current.Spec.Pod = &workloadapi.PodRef{Name: name, UID: secondPod}
+		current.Binding = replacement
 		if err := stored.Update(ctx, current); err != nil {
 			t.Fatal(err)
 		}
-		current.Status.ObservedGeneration = current.Generation
-		current.Status.CredentialID = secondID
-		current.Status.AcceptedBinding = &workloadapi.Binding{PodUID: secondPod}
-		if err := stored.UpdateStatus(ctx, current, current.Status); err != nil {
+		current = record(t, name)
+		status := registration.Status{ObservedGeneration: current.Generation, CredentialID: secondID, Accepted: replacement.Incarnation()}
+		if err := stored.Report(ctx, current, status); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := requester.Revoke(t.Context(), owner); !errors.Is(err, ErrRecordChanged) {
 		t.Fatalf("revoke across a snapshot change = %v, want ErrRecordChanged", err)
 	}
-	if kept := record(t, name); kept.UID != created.UID || kept.Status.CredentialID != secondID || kept.Spec.Binding.PodUID != secondPod {
+	if kept := record(t, name); kept.UID != created.UID || kept.Status.CredentialID != secondID || kept.Binding != replacement {
 		t.Fatalf("snapshot race deleted or changed the replacement: %+v", kept)
 	}
 }
@@ -371,7 +331,7 @@ func TestPolicyServiceRevokeUsesTheStrictRPCWithoutFallback(t *testing.T) {
 	owner := Owner{
 		Namespace: "workloads", Name: "agent-box", ExpectedUID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
 		ExpectedPodUID: firstPod, ExpectedCredentialID: firstID,
-		Holder: Unowned{Labels: ActionBoxLabels("agent", "dddddddd-dddd-4ddd-8ddd-dddddddddddd")},
+		Holder: registration.ActionBox{Caller: registration.Identity{Name: "agent", UID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"}},
 	}
 	if err := requester.Revoke(t.Context(), owner); err != nil {
 		t.Fatal(err)

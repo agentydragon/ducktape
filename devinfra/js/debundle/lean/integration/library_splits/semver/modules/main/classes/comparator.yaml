@@ -1,3 +1,0 @@
-source_matches:
-  - match: var requireComparator = __commonJS(AST_CONTAINS_STRING("SemVer ANY"));
-    bindings: [requireComparator]

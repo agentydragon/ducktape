@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Center, Loader, Text } from "@mantine/core";
 
-import DefinitionDetail from "$components/DefinitionDetail";
-import { fetchDefinitionDetail } from "$lib/api/client";
-import { definitionDetailQueryKey } from "$lib/queryKeys";
+import DefinitionDetail from "../components/DefinitionDetail";
+import { fetchDefinitionDetail } from "../lib/api/client";
+import { definitionDetailQueryKey } from "../lib/queryKeys";
 
 interface Props {
   definitionId: string;

@@ -1,0 +1,64 @@
+imports: [{ module: stringify/foldFlowLines }, { module: nodes/Scalar }]
+source_matches:
+  - match: |
+      var getFoldOptions = (ctx, isBlock) => ({ indentAtStart: EXPR, lineWidth: ctx.options.lineWidth, ANYTHING }),
+          containsDocumentMarker = str => EXPR.test(str);
+    bindings: [getFoldOptions, containsDocumentMarker]
+  - match: |
+      function lineLengthOverLimit(str, lineWidth, indentLength) {
+        if (!lineWidth || lineWidth < 0) return !1;
+        STMT_LIST;
+        return !0;
+      }
+    bindings: [lineLengthOverLimit]
+  - match: |
+      function doubleQuotedString(value, ctx) {
+        let str = JSON.stringify(value);
+        if (ctx.options.doubleQuotedAsJSON) return str;
+        STMT_LIST;
+      }
+    bindings: [doubleQuotedString]
+  - match: |
+      function singleQuotedString(value, ctx) {
+        if (EXPR) return doubleQuotedString(value, ctx);
+        STMT_LIST;
+        return ctx.implicitKey ? str : foldFlowLines(ARGS);
+      }
+    bindings: [singleQuotedString]
+  - match: |
+      function quotedString(value, ctx) {
+        let { singleQuote: singleQuote } = ctx.options, quote;
+        STMT_LIST;
+        return quote(value, ctx);
+      }
+    bindings: [quotedString]
+  - match: |
+      var blockEndNewlines;
+      try { blockEndNewlines = new RegExp(EXPR, "g"); } catch { blockEndNewlines = EXPR; }
+    bindings: [blockEndNewlines]
+  - match: |
+      try { blockEndNewlines = new RegExp(EXPR, "g"); } catch { blockEndNewlines = EXPR; }
+    claim_statement: true
+  - match: |
+      function blockString({ comment: comment, type: type, value: value }, ctx, onComment, onChompKeep) {
+        STMT_LIST;
+        if (EXPR) return quotedString(value, ctx);
+        STMT_LIST;
+      }
+    bindings: [blockString]
+  - match: |
+      function plainString(item, ctx, onComment, onChompKeep) {
+        STMT_LIST;
+        return implicitKey ? str : foldFlowLines(str, indent, FOLD_FLOW, getFoldOptions(ctx, !1));
+      }
+    bindings: [plainString]
+  - match: |
+      function stringifyString(item, ctx, onComment, onChompKeep) {
+        STMT_LIST;
+        if (res === null) {
+          let { defaultKeyType: keyType, defaultStringType: stringType } = ctx.options, type = EXPR;
+          STMT_LIST;
+        }
+        return res;
+      }
+    bindings: [stringifyString]

@@ -86,12 +86,12 @@ binaries that read the legacy column cannot.
 
 These migrations landed on `devel`. The staging checks above cover the sampler only.
 
-| Store                                                               | Plain JSON cutover and cleanup                                                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Actions](../../action_service/migrations/actions)                  | 15–17 moved request arguments and execution results and errors. 18–20 moved MCP OAuth scopes. 21 dropped all six legacy copies.                                 |
-| [History](../../history_service/internal/migrations/history)        | 22–27 moved summary attachments, endings and entity state. 28 dropped the three legacy copies.                                                                  |
-| [MCP edge](../../mcp_edge/migrations/mcp_edge)                      | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
-| [Policy](../../policy_controller/internal/identitystore/migrations) | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
+| Store                                                        | Plain JSON cutover and cleanup                                                                                                                                  |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Actions](../../action_service/migrations/actions)           | 15–17 moved request arguments and execution results and errors. 18–20 moved MCP OAuth scopes. 21 dropped all six legacy copies.                                 |
+| [History](../../history_service/internal/migrations/history) | 22–27 moved summary attachments, endings and entity state. 28 dropped the three legacy copies.                                                                  |
+| [MCP edge](../../mcp_edge/migrations/mcp_edge)               | 3–5 moved registered OAuth client metadata. 6 dropped the legacy copy.                                                                                          |
+| [Policy](../../policy/internal/identitystore/migrations)     | 10–14 moved policy documents and retired the PolicyBinding copy. 15–18 moved workload registrations, indexed typed subject fields and dropped the old document. |
 
 ## Caller-controlled fields
 
@@ -103,12 +103,12 @@ covers the remaining columns. These source checks do not establish deployment.
 - Sandbox creates accept UTF-8 bootstrap scripts and inbox tags. Both reach the record
   document along with the create receipt. Migration 6 changes the document to `json`.
   The lost-response test checks the same UID and both strings after recovery.
-  [Sandbox access](../../environments/internal/service/management/access.go)
+  [Sandbox access](../../controlplane/environments/internal/service/management/access.go)
 - Environment template names are DNS subdomains. The typed spec carries strings such as
   Pod annotations. Migration 6 changes the spec to `json`. Migration 7 stores NUL-bearing
   receipt keys in `bytea` and keeps existing text keys readable by older replicas.
   Tests cover keyed retry, readback and deletion.
-  [Template RPCs](../../environments/internal/service/templates.go)
+  [Template RPCs](../../controlplane/environments/internal/service/templates.go)
 - Action submitters select a configured execution profile by ID. The catalog validates
   its ID and mode and bounds the description by length. Migration 23 changes the snapshot
   to `json` so the description survives submit and readback.
@@ -118,14 +118,14 @@ covers the remaining columns. These source checks do not establish deployment.
   condition types in Go, writes the typed expiry and carries the original `json` into PostgreSQL.
   Migration 19 retains the old checks and expiry projection for overlapping writers on previously
   representable documents. Older binaries still reject updates to documents containing these escapes.
-  [PolicyBinding writes](../../policy_controller/internal/identitystore/policies.go)
+  [PolicyBinding writes](../../policy/internal/identitystore/policies.go)
 - MCP enrollment and rebind require an exact selectable Identity and recheck the live
   incarnation. The persisted name is a PolicyService DNS subdomain and the Identity store
   assigns the UID. The grant and enrollment JSONB snapshots retain those identifiers.
   [MCP connections](../../mcp_edge/internal/connections/store.go)
 - Dispatcher attribution takes the authenticated service SPIFFE ID from the admitted allowlist.
   Delegation adds a validated Identity name, its current UID and the UUIDs of the Action
-  request and execution. [Dispatcher caller admission](../../session_dispatcher/dispatcher/api.go)
+  request and execution. [Dispatcher caller admission](../../controlplane/session_dispatcher/dispatcher/api.go)
 - Browser login attempts carry an app-generated state, nonce, PKCE verifier and expiry.
   [Browser authentication](../../app/internal/auth/auth.go)
 
@@ -138,26 +138,26 @@ opaque JSON and retained binary records respectively.
 
 ## Remaining reachability
 
-- [GitHub delivery ingestion](../../notification_service/internal/sources/github/state/ingest.go)
+- [GitHub delivery ingestion](../../github_observer/internal/sources/github/state/ingest.go)
   casts the signed body and derived fact to `jsonb`. The body can carry escaped NUL or a lone
-  surrogate. [Fact projection](../../notification_service/internal/sources/github/facts/project.go)
+  surrogate. [Fact projection](../../github_observer/internal/sources/github/facts/project.go)
   copies externally authored titles, bodies and other text into a separate document, so it can
   carry the same escapes. GitHub's normalized PR, check and status state also uses `jsonb`
   and compares selected fields in SQL. Body retention, fact fanout and normalized state have
   separate persistence and readback paths. The [staging inventory](../../debug/2026_11_25_staging_storage.md)
   measured approximately 4 GiB of webhook TOAST data in November.
-- [Action request and decision envelopes](../../action_service/migrations/actions/00023_baseline.sql)
+- [Action request and decision envelopes](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/action_service/migrations/actions/00023_baseline.sql)
   store length-checked title, description, notes and idempotency keys as text. This is a separate
   write path from profile snapshots and effect payloads.
-- [Policy create receipts](../../policy_controller/internal/identitystore/policies.go)
-  and [Identity create](../../policy_controller/internal/identitystore/identities.go) still
+- [Policy create receipts](../../policy/internal/identitystore/policies.go)
+  and [Identity create](../../policy/internal/identitystore/identities.go) still
   store length-bounded idempotency keys as text. Identity descriptions are also text. In
   Environments, a template reference on Sandbox create is only checked for nonemptiness before
-  the controller later uses it in a [text lookup](../../environments/internal/recordstore/templates.go).
+  the controller later uses it in a [text lookup](../../controlplane/environments/internal/recordstore/templates.go).
 - [MCP enrollment](../../mcp_edge/internal/authserver/authorize.go) copies the client's
   display name and OAuth state into text fields, even though registered client metadata is
   stored as `json`. [Connection display names](../../mcp_edge/internal/connections/service.go)
   are trimmed and length-checked before text storage.
-- [Dispatcher mailbox messages](../../session_dispatcher/internal/store/mailbox.go) validate
+- [Dispatcher mailbox messages](../../controlplane/session_dispatcher/internal/store/mailbox.go) validate
   UTF-8 and byte length before writing the body to text. The sender's receipt key also uses
   text. Provider event payloads in the same mailbox use `bytea`.

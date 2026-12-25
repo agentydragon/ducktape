@@ -1,0 +1,16 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "high.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["high.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "patterns.mjs",
+    "units": [1, 2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["high.mjs", "patterns.mjs"] }
+  }
+]

@@ -1,0 +1,23 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "log.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["log.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "base.mjs",
+    "units": [1],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["log.mjs", "base.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "child.mjs",
+    "units": [2],
+    "importOrder": ["log.mjs", "base.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "base.mjs", "child.mjs"] }
+  }
+]

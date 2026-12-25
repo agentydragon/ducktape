@@ -12,9 +12,9 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Action Service](action_service/README.md): ActionRequests, Decisions, auto-approval policies,
   upstream MCP execution and the gRPC/HTTP APIs used by the MCP edge.
 - [MCP edge](mcp_edge/README.md): external Connection/OAuth authority and `/mcp`; forwards authenticated Actions calls over gRPC.
-- [Sessions](session_dispatcher/README.md) durably admits and delivers Session commands, serves
+- [Sessions](controlplane/session_dispatcher/README.md) durably admits and delivers Session commands, serves
   activity watches and Session mailboxes, and applies automatic wake policy for delivery. See
-  [deployment and schema migrations](session_dispatcher/README.md#deployment).
+  [deployment and schema migrations](controlplane/session_dispatcher/README.md#deployment).
 - [History Service](history_service/README.md): retained Session history, read by the
   integration app and other authorized clients.
 - [Environment Runtime](env/README.md) and [native drivers](native/README.md): manage the Sandbox
@@ -23,14 +23,14 @@ the approval gateway for any MCP-capable LLM product, exposed externally through
 - [Environment execution service](env/runtime/execution/README.md): typed process/filesystem API
   hosted by Environment Runtime.
 - [Egress proxy](egress/README.md): authenticates sandbox workloads and substitutes credentials.
-- [Policy Controller](policy_controller/README.md): expires `PolicyBinding`s and keeps the
+- [Policy Controller](policy/README.md): expires `PolicyBinding`s and keeps the
   RoleBindings they grant.
-- The [Sandbox Controller](environments/README.md) reconciles `Sandbox` Identity credentials,
+- The [Sandbox Controller](controlplane/environments/README.md) runs inside Sessions on staging and reconciles `Sandbox` Identity credentials,
   retained state PVCs, and Pods or KubeVirt VMs. It serves EnvironmentService for inventory,
   creation, management, and explicit resume on every replica. See
-  [deployment and runtime settings](environments/README.md#running).
+  [deployment and runtime settings](controlplane/environments/README.md#running).
 - [LLM ingress](llm_ingress/README.md): authenticated hop in front of LiteLLM.
-- [GitHub observation service](notification_service/README.md) (the `notifications` deployment):
+- [GitHub Observer](github_observer/README.md) (the `notifications` deployment):
   GitHub App watches and state reconciliation, delivered to Dispatcher subscriptions.
 - [Indexing](x/indexing/README.md): Git semantic search.
 - [Integration app](app/README.md): the human-facing frontend over the services above, and a
@@ -73,6 +73,13 @@ bundle add `//third_party/debian_slim:cacerts`. Environment Runtime uses the env
 The [system overview](docs/system_overview.md#system-overview) shows service boundaries, traffic,
 database ownership, and rollout routing, with focused diagrams for each path.
 
+## Feedback and investigations
+
+Record observations in the [Threads feedback log](x/feedback/thread_feedback.md) or the
+[orchestration feedback log](x/feedback/orchestration_feedback.md). The
+[December 2026 staging audit](x/feedback/thread_orchestration_audit.md) traces PR follow-up,
+worker launches and guide use across Sessions.
+
 ## Implemented contracts
 
 - [Action Service spec](action_service/SPEC.md) and [README](action_service/README.md): catalog,
@@ -85,8 +92,8 @@ database ownership, and rollout routing, with focused diagrams for each path.
   cluster (sandboxes running as the calling ServiceAccount; Kubernetes reach from inside one).
 - [Thread, runner, and harness layering](docs/thread_layering.md): command/Event architecture,
   Thread identity continuity, native recovery, optional app-first acceptance.
-- [Thread view synchronization](docs/thread_view_sync.md): conversation model, sync-engine
-  integration, on-demand Raw, history/catch-up, frontend state (distinct from the raw-replay API).
+- [Thread view synchronization](docs/thread_view_sync.md): conversation model, History's view reads,
+  the browser's window, fold and cache, on-demand Raw.
 - [Executor liveness](docs/executor_liveness.md), [operator federation](docs/operator_federation.md),
   [workload authentication](docs/workload_authentication.md), [launch presets](docs/launch_presets.md),
   [action policies](docs/action_policies.md); the rest under [`docs/`](docs/).

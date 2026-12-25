@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var svErrorMap = AST_CONTAINS_STRING("kreditkortsnummer");
-      function localeSv() { return { localeError: svErrorMap() }; }
-    bindings: [svErrorMap, localeSv]

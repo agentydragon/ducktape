@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var uzErrorMap = AST_CONTAINS_STRING("kredit karta raqami");
-      function localeUz() { return { localeError: uzErrorMap() }; }
-    bindings: [uzErrorMap, localeUz]

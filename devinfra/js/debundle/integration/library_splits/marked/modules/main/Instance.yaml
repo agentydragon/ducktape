@@ -1,0 +1,14 @@
+imports:
+  [
+    { module: defaults },
+    { module: helpers },
+    { module: Tokenizer },
+    { module: Lexer },
+    { module: Renderer },
+    { module: TextRenderer },
+    { module: Parser },
+    { module: Hooks },
+  ]
+private_helpers: true
+members:
+  - selector: { export: Marked }

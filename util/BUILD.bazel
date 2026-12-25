@@ -286,3 +286,23 @@ py_library(
         "@pypi//sqlalchemy",
     ],
 )
+
+py_library(
+    name = "vite_bundle_files",
+    srcs = ["vite_bundle_files.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//starlette"],
+)
+
+py_test(
+    name = "test_vite_bundle_files",
+    srcs = ["test_vite_bundle_files.py"],
+    deps = [
+        ":vite_bundle_files",
+        "//:conftest",
+        "@pypi//httpx2",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)

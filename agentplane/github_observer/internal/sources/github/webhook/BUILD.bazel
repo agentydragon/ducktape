@@ -1,0 +1,65 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
+
+go_library(
+    name = "webhook",
+    srcs = ["handler.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/webhook",
+    deps = [
+        "//agentplane/github_observer:config_go_proto",
+        "//agentplane/github_observer/internal/durations",
+        "//agentplane/github_observer/internal/sources/github",
+        "//agentplane/github_observer/internal/sources/github/publication/fanout",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "@com_github_google_go_github_v93//github",
+        "@com_github_google_uuid//:uuid",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_metric//:metric",
+    ],
+)
+
+go_test(
+    name = "integration_test",
+    size = "medium",
+    srcs = [
+        "handler_integration_test.go",
+        "integration_testmain_test.go",
+    ],
+    embed = [":webhook"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/github_observer:config_go_proto",
+        "//agentplane/github_observer/internal/mailbox/testing",
+        "//agentplane/github_observer/internal/sources/github/publication",
+        "//agentplane/github_observer/internal/sources/github/publication/fanout",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/github_observer/internal/testlog",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/internal/wakeup",
+        "//agentplane/github_observer/migrations",
+        "//agentplane/proto:retention_go_proto",
+        "//agentplane/testing/jsonassert",
+        "//agentplane/testing/listenertest",
+        "//agentplane/testing/postgres",
+        "//agentplane/testing/wakeups",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+go_test(
+    name = "metrics_test",
+    srcs = ["metrics_test.go"],
+    embed = [":webhook"],
+    deps = [
+        "//agentplane/github_observer:config_go_proto",
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)

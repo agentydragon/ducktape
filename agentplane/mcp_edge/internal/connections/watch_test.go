@@ -1,10 +1,7 @@
 package connections
 
 import (
-	"bytes"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type connectionStream = grpc.ServerStreamingClient[pb.WatchConnectionsResponse]
@@ -37,26 +33,22 @@ func (s *served) rename(t *testing.T, c *pb.Connection, name string) {
 	}
 }
 
-func TestAWatchSendsEveryConnectionInBoundedChunksThenEachChange(t *testing.T) {
+func TestAWatchOpensWithEveryConnectionThenSendsEachChange(t *testing.T) {
 	s := serve(t)
 	start := now().Add(-time.Hour)
 	var want []string
-	for i := range snapshotChunk + 1 {
+	// One more than a store page, so the opening reads two.
+	for i := range listPage + 1 {
 		want = append(want, s.connect(t, fmt.Sprintf("test-connection-%d", i), start.Add(time.Duration(i)*time.Second),
 			&callerIdentity, storedGrant{identity: &callerIdentity, status: grantActive}).String())
 	}
 	stream := s.watch(t, testOperator)
 	var got []string
-	for _, chunk := range grpcstream.Snapshot(t, stream) {
-		if len(chunk.GetConnections()) > snapshotChunk {
-			t.Errorf("a chunk of %d Connections", len(chunk.GetConnections()))
-		}
-		for _, c := range chunk.GetConnections() {
-			got = append(got, c.GetId())
-		}
+	for _, c := range grpcstream.Opening(t, stream) {
+		got = append(got, c.GetId())
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("snapshot %v, want every Connection oldest first: %v", got, want)
+		t.Errorf("opening %v, want every Connection oldest first: %v", got, want)
 	}
 
 	renamed := s.get(t, uuid.MustParse(want[3]))
@@ -88,8 +80,8 @@ func TestAWatchEndsUnauthenticatedOnceItsBearerIsRefused(t *testing.T) {
 	c := s.active(t, "test-watched", callerIdentity)
 	refused := s.watch(t, testOperator)
 	idle := s.watch(t, testOtherOperator)
-	grpcstream.Snapshot(t, refused)
-	grpcstream.Snapshot(t, idle)
+	grpcstream.Opening(t, refused)
+	grpcstream.Opening(t, idle)
 
 	// A change is not sent once the bearer is refused.
 	s.gate.refuse(testOperator)
@@ -106,8 +98,8 @@ func TestAWatchEndsUnauthenticatedOnceItsBearerIsRefused(t *testing.T) {
 func TestDrainingRenewsAWatch(t *testing.T) {
 	s := serve(t)
 	stream := s.watch(t, testOperator)
-	if chunks := grpcstream.Snapshot(t, stream); len(chunks) != 0 {
-		t.Errorf("snapshot of no Connections: %v", chunks)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 0 {
+		t.Errorf("opening of no Connections: %v", opening)
 	}
 	s.gate.drain()
 	if frame := grpcstream.Recv(t, stream); frame.GetReconnectRequired() == nil {
@@ -120,7 +112,7 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 	s := serve(t)
 	c := s.active(t, "test-watched", callerIdentity)
 	stream := s.watch(t, testOperator)
-	grpcstream.Snapshot(t, stream)
+	grpcstream.Opening(t, stream)
 	// A change no notification announces, then a dropped LISTEN connection: only the wakeup after it reconnects
 	// can show the change.
 	if _, err := s.db.ExecContext(t.Context(), `UPDATE external_connection SET version = version + 1 WHERE id = $1`,
@@ -133,48 +125,5 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 	}
 	if got := grpcstream.Upsert(t, stream); got.GetId() != c.GetId() || got.GetVersion() != 2 {
 		t.Errorf("upsert %v, want version 2 of %s", got, c.GetId())
-	}
-}
-
-func TestTheHTTPFacadeServesTheConnectionsAsJSON(t *testing.T) {
-	s := serve(t)
-	c := s.active(t, "test-over-http", callerIdentity)
-	call := func(method, path string, body []byte) *http.Response {
-		t.Helper()
-		request, err := http.NewRequestWithContext(as(t, testOperator), method, s.url+path, bytes.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Authorization", "Bearer "+testOperator)
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { response.Body.Close() })
-		return response
-	}
-
-	renamed := call(http.MethodPatch, "/v1/operator/connections/"+c.GetId(),
-		[]byte(`{"expectedVersion": "1", "displayName": "test-renamed-over-http"}`))
-	body, err := io.ReadAll(renamed.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var answer pb.UpdateConnectionResponse
-	if err := protojson.Unmarshal(body, &answer); err != nil {
-		t.Fatalf("%d %s: %v", renamed.StatusCode, body, err)
-	}
-	if renamed.StatusCode != http.StatusOK || answer.GetConnection().GetDisplayName() != "test-renamed-over-http" {
-		t.Errorf("%d %s", renamed.StatusCode, body)
-	}
-
-	watched := call(http.MethodGet, "/v1/operator/connections:watch", nil)
-	stream := grpcstream.Gateway(t, watched)
-	first, second := &pb.WatchConnectionsResponse{}, &pb.WatchConnectionsResponse{}
-	stream.Read(first)
-	stream.Read(second)
-	connections := first.GetSnapshot().GetConnections()
-	if len(connections) != 1 || connections[0].GetDisplayName() != "test-renamed-over-http" || second.GetSnapshotComplete() == nil {
-		t.Errorf("frames %v, %v", first, second)
 	}
 }

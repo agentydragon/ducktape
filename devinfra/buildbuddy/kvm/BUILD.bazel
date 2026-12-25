@@ -14,8 +14,9 @@ go_test(
     tags = ["manual"],
 )
 
-go_test(
-    name = "kvm_vm_test",
+# Qualification runs the production smoke test in a separate pool.
+[go_test(
+    name = name,
     srcs = [
         "kvm_test.go",
         "worker_keyring_test.go",
@@ -23,30 +24,14 @@ go_test(
     ],
     exec_properties = {
         "test.EstimatedComputeUnits": "1",
-        "test.Pool": "kvm-vm",
+        "test.Pool": pool,
         "test.init-dockerd": "false",
         "test.recycle-runner": "false",
         "test.use-self-hosted-executors": "true",
         "test.workload-isolation-type": "docker",
     },
     tags = ["manual"],
-)
-
-# Disposable NixOS worker qualification: the source and inputs match the existing test.
-go_test(
-    name = "kvm_vm_nixos_spike_test",
-    srcs = [
-        "kvm_test.go",
-        "worker_keyring_test.go",
-        "worker_pivot_root_test.go",
-    ],
-    exec_properties = {
-        "test.EstimatedComputeUnits": "1",
-        "test.Pool": "kvm-vm-nixos-spike",
-        "test.init-dockerd": "false",
-        "test.recycle-runner": "false",
-        "test.use-self-hosted-executors": "true",
-        "test.workload-isolation-type": "docker",
-    },
-    tags = ["manual"],
-)
+) for name, pool in [
+    ("kvm_vm_test", "kvm-vm"),
+    ("kvm_vm_nixos_spike_test", "kvm-vm-nixos-spike"),
+]]

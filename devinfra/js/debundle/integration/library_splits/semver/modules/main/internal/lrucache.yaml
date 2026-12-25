@@ -1,0 +1,16 @@
+imports:
+  - module: commonjs
+source_matches:
+  - match: |
+      var requireLRUCache = __commonJS((exports, module) => {
+        STMT_LIST;
+        var ANYTHING = class {
+          ANYTHING;
+          get(key) { STMT_LIST; }
+          ANYTHING;
+          set(key, value) { STMT_LIST; }
+          ANYTHING;
+        };
+        STMT_LIST;
+      });
+    bindings: [requireLRUCache]

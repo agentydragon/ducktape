@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function baseSlice(array, start, end) {
-        STMT_LIST;
-        for (var result = Array(length); ANYTHING;) result[index] = array[index + start];
-        return result;
-      }
-    bindings: [baseSlice]

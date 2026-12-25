@@ -267,6 +267,7 @@ runtime_integration_test(
     deps = [
         ":conftest",
         "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
         "//agentplane/env:config_pb2",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:driver",
@@ -284,7 +285,6 @@ runtime_integration_test(
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:scripted_model",
         "//devinfra/oci",
         "//testing:container_logs",
@@ -335,5 +335,30 @@ runtime_integration_test(
         "@pypi//tenacity",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_live_instructions",
+    size = "large",
+    srcs = ["test_live_instructions.py"],
+    data = ["//agentplane/native:pinned_clis"],  # keep
+    exec_properties = {"test.env-secrets": "OPENAI_API_KEY"},
+    tags = ["live_openai_api"],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:driver",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//model_catalog:catalog",
+        "@pypi//aiohttp",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

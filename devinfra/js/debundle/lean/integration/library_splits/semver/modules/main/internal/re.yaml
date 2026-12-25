@@ -1,3 +1,0 @@
-source_matches:
-  - match: var requireRe = __commonJS(AST_CONTAINS_STRING("NUMERICIDENTIFIER"));
-    bindings: [requireRe]

@@ -1,5 +1,0 @@
-members:
-  - name: grant
-    selector: { binding: { name: grant, kind: variable_declarator } }
-  - name: deny
-    selector: { binding: { name: deny, kind: variable_declarator } }

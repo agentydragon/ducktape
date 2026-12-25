@@ -1,0 +1,16 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "tables.mjs",
+    "units": [0, 1, 2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["tables.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "index.mjs",
+    "units": [3],
+    "importOrder": ["tables.mjs"],
+    "imports": { "entry.mjs": ["tables.mjs", "index.mjs"] }
+  }
+]

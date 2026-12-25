@@ -4,7 +4,6 @@ credentials for managed roles.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -13,6 +12,7 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from cnpg_cluster_crds.io.cnpg.postgresql import (
+    ClusterSpecImagePullSecrets,
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
@@ -28,19 +28,41 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecExtensionsEnsure,
 )
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
+from agentplane.postgres.background import runner_pb2
+from cluster.cdk8s.agentplane import pg_squeeze
+from cluster.cdk8s.agentplane.database_reader import ReaderTables, grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.gitlab import image_automation
 
+# History's baseline migration grants this role, so a fresh database needs it. Nothing logs in as it.
 _ELECTRIC_ROLE = "electric"
 _HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
 _SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
+# PostgreSQL invalidates a replication slot that retains more WAL than this.
+MAX_SLOT_WAL_KEEP_BYTES = 16 << 30
+
+
+def background_migrations() -> runner_pb2.Runner:
+    """Background migration limits for a service whose database is on this Cluster."""
+    return runner_pb2.Runner(
+        lease=Duration(seconds=60),
+        lock_timeout=Duration(seconds=1),
+        batch_delay=Duration(nanos=500_000_000),
+        pass_delay=Duration(seconds=60),
+        poll=Duration(seconds=30),
+        # Well under the slot limit, so a lagging slot keeps room to catch up after a pause, and at most
+        # 1 GiB.
+        max_retained_wal_bytes=min(MAX_SLOT_WAL_KEEP_BYTES // 2, 1 << 30),
+        status_interval=Duration(seconds=5),
+    )
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -86,9 +108,12 @@ class DbProps:
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
     http_body_monitor: bool = False
-    database_reader: Mapping[Database, tuple[str, ...]] | None = None
+    database_reader: ReaderTables | None = None
     # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
     wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
+    # PostgreSQL's own page cache, shared by every database in the Cluster, in MiB. Size the
+    # memory request in `resources` to cover it. None leaves the 128 MiB default.
+    shared_buffers_mib: int | None = None
 
 
 class Db(Construct):
@@ -101,14 +126,16 @@ class Db(Construct):
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
         databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        if not env.threads:
+            databases.remove(Database.THREADS)
         roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
-        _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
 
         auxiliary_roles: list[ClusterSpecManagedRoles] = []
         if props.database_reader is not None:
+            grant_network_policy(self, cluster)
             _role_credentials(
                 self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
             )
@@ -120,9 +147,16 @@ class Db(Construct):
                     password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(READER_ROLE)),
                 )
             )
-            grant_network_policy(self, cluster)
             for database in databases:
-                grant_job(self, cluster=cluster, database=database, tables=props.database_reader[database])
+                grant_job(
+                    self,
+                    cluster=cluster,
+                    database=database,
+                    tables=props.database_reader.public[database],
+                    records=props.database_reader.environment_records
+                    if database == Database.SESSION_DISPATCHER
+                    else (),
+                )
         if props.http_body_monitor:
             _role_credentials(
                 self,
@@ -146,7 +180,7 @@ class Db(Construct):
             )
 
         postgresql_parameters = {
-            "max_slot_wal_keep_size": "512MB",
+            "max_slot_wal_keep_size": f"{MAX_SLOT_WAL_KEEP_BYTES >> 30}GB",
             "max_connections": "300",
             # Capture the blocker before the sampler's journal deadline. Keep bind values out
             # of both successful statement logs and error reports.
@@ -159,11 +193,20 @@ class Db(Construct):
             # and row counts attribute write load to the query that causes it.
             "pg_stat_statements.max": "5000",
             "pg_stat_statements.track": "top",
+            # Time every block read and write, so pg_stat_statements and pg_stat_database show
+            # how long queries wait on reads, not only how many blocks they read. This tells a
+            # read served by the kernel's page cache (microseconds) from one that waits on disk.
+            # Costs a clock read per I/O, which is cheap with the TSC clock source; a reload
+            # applies it without a restart.
+            "track_io_timing": "on",
         }
         if props.log_min_duration_statement is not None:
             postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
         if props.wal_compression is not None:
             postgresql_parameters["wal_compression"] = props.wal_compression
+        if props.shared_buffers_mib is not None:
+            # Read only at server start: CNPG applies a change with a rolling restart.
+            postgresql_parameters["shared_buffers"] = f"{props.shared_buffers_mib}MB"
 
         custom_queries = None
         if env.central_sampler is not None:
@@ -190,18 +233,28 @@ class Db(Construct):
             "cluster",
             ref=cluster,
             instances=props.instances,
+            image_name=pg_squeeze.POSTGRES_IMAGE,
+            image_pull_secrets=[ClusterSpecImagePullSecrets(name=image_automation.GITLAB_PULL_SECRET)],
             profile=props.profile,
             size=props.size,
             resources=props.resources,
             primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
-            # Electric's WAL-loss recovery purges every shape, then stays unready while
-            # rebuilding its replication pipeline. Keep a bounded outage budget below the
-            # configured volume instead of silently recycling the logical slot's WAL.
+            # max_slot_wal_keep_size bounds the WAL kept for every slot, such as each standby's
+            # CNPG HA slot. A slot past it is invalidated; a standby, with no WAL archive to fall
+            # back on, then needs a full re-clone. A switchover's first minute has written over
+            # 1 GB of WAL. Keep the budget well above such a burst and well below the volume's
+            # free space.
             # Every service Deployment's pools and LISTEN connections, summed at full overflow over
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
-            postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
+            postgresql=ClusterSpecPostgresql(
+                parameters=postgresql_parameters,
+                extensions=[pg_squeeze.EXTENSION],
+                # Read only at server start: CNPG applies a change with a rolling restart and adds
+                # pg_stat_statements itself.
+                shared_preload_libraries=[pg_squeeze.NAME],
+            ),
             custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
@@ -219,9 +272,8 @@ class Db(Construct):
                     ClusterSpecManagedRoles(
                         name=_ELECTRIC_ROLE,
                         ensure=ClusterSpecManagedRolesEnsure.PRESENT,
-                        login=True,
-                        replication=True,
-                        password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
+                        login=False,
+                        replication=False,
                     )
                 ]
                 + auxiliary_roles
@@ -237,14 +289,21 @@ class Db(Construct):
                 name=role,
                 owner=role,
                 # Disabling the optional sampler must preserve its authored conversations; the Policy
-                # Controller's database holds the Identity records, and the Environments database will
-                # hold the Sandbox records.
+                # Controller's database holds Identity records and the Session Dispatcher's holds
+                # Environment records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY, Database.ENVIRONMENTS}
+                    if role
+                    in {Database.THREADS, Database.CENTRAL_SAMPLER, Database.POLICY, Database.SESSION_DISPATCHER}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[
                     DatabaseSpecExtensions(name="pg_stat_statements", ensure=DatabaseSpecExtensionsEnsure.PRESENT)
-                ],
+                ]
+                # The journal tables pg_squeeze rewrites live in these databases.
+                + (
+                    [DatabaseSpecExtensions(name=pg_squeeze.NAME, ensure=DatabaseSpecExtensionsEnsure.PRESENT)]
+                    if role in {Database.CENTRAL_SAMPLER, Database.HISTORY}
+                    else []
+                ),
             )

@@ -21,7 +21,6 @@ from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 from playwright.async_api import Playwright, expect
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 # Aliased: the MCP edge's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
@@ -31,6 +30,7 @@ from agentplane.action_service.api.contracts import action_service_pb2, executor
 from agentplane.app import config_pb2 as app_config
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
+from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.http2_proxy import http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.identity.auth import listener_pb2
@@ -39,13 +39,15 @@ from agentplane.mcp_edge import config_pb2
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI
-from agentplane.policy_controller import config_pb2 as policy_config_pb2  # collides with this module's config_pb2
-from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
+from agentplane.policy import config_pb2 as policy_config_pb2  # collides with this module's config_pb2
+from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
+from agentplane.postgres.background import testing as background_testing
 from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url
+from agentplane.testing.retry import exception_attempts
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
@@ -89,6 +91,7 @@ async def authorize_at_fixture_issuer(
 @dataclass(frozen=True)
 class ExternalMcp:
     app: AppProcess
+    browser_spki: str
     bff: httpx.AsyncClient
     server: str
     issuer: str
@@ -202,7 +205,10 @@ async def external_mcp(
         operator = operator_config_pb2.OperatorOidc(
             issuer=issuer, audience=app_secrets.client_id, jwks_uri=issuer + "jwks/"
         )
-        app_url = f"http://{app_listener.host}:{app_listener.port}"
+        # Connect reads are POSTs too. Use the same public origin for OIDC, consent and Chromium.
+        certificate = browser_certificate(tmp_path / "browser-ingress")
+        resources.enter_context(certificate.port_reservation)
+        app_url = certificate.url
         action_listener = resources.enter_context(listen_tcp())
         action_fd = action_listener.socket.fileno()
         action_target = f"{action_listener.host}:{action_listener.port}"
@@ -216,6 +222,7 @@ async def external_mcp(
             service_readers=[MCP_EDGE_URI],
             operator_services=[APP_URI],
             connection_delegation_service=MCP_EDGE_URI,
+            background_migrations=background_testing.runner(),
             policy_namespace=policy.namespace,
             policy_service=policy.peer(ACTIONS_URI),
             operator_oidc=operator,
@@ -324,22 +331,26 @@ async def external_mcp(
                 listener=app_listener,
             )
         )
+        await resources.enter_async_context(http2_proxy(app.url, certificate))
         app.public_url = app_url
         app.login_ca = ssl.create_default_context(cafile=issuer_ca)
+        app.login_ca.load_verify_locations(cafile=certificate.directory / "certificate.pem")
         previous_logging = logging.root.manager.disable
         logging.disable(logging.CRITICAL)
         try:
             await app.authenticate()
             async with httpx.AsyncClient(
-                base_url=app.url, cookies=app.cookies, headers={"Origin": app_url}, timeout=15
+                base_url=app_url, verify=app.login_ca, cookies=app.cookies, headers={"Origin": app_url}, timeout=15
             ) as bff:
-                async for attempt in AsyncRetrying(stop=stop_after_delay(15), wait=wait_fixed(0.1), reraise=True):
+                async for attempt in exception_attempts(timeout=15, interval=0.1):
                     with attempt:
-                        response = await bff.get("/upstream/actions/v1/action-groups")
+                        response = await rpc(bff, "actions", "ListActionGroups")
                         assert response.status_code == 200
                         groups = json_format.ParseDict(response.json(), action_service_pb2.ListActionGroupsResponse())
                         assert any(group.key == _ACTION_GROUP and group.available for group in groups.action_groups)
-                yield ExternalMcp(app, bff, edge_url + "/mcp", issuer, issuer_ca, identity.identity.uid)
+                yield ExternalMcp(
+                    app, certificate.spki, bff, edge_url + "/mcp", issuer, issuer_ca, identity.identity.uid
+                )
         finally:
             logging.disable(previous_logging)
 
@@ -351,12 +362,12 @@ async def test_external_mcp_connection_uses_its_consented_identity(
     external_mcp: ExternalMcp, verdict: action_service_pb2.Verdict
 ) -> None:
     operator_bff = external_mcp.bff
-    response = await operator_bff.get("/upstream/connections/v1/operator/connection-identities")
+    response = await rpc(operator_bff, "connections", "ListConnectionIdentities")
     assert response.status_code == HTTPStatus.OK
     inventory = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionIdentitiesResponse())
     identity = one(candidate for candidate in inventory.identities if candidate.name == _IDENTITY_NAME)
     assert identity.uid == external_mcp.identity_uid
-    response = await operator_bff.get("/upstream/connections/v1/operator/connections")
+    response = await rpc(operator_bff, "connections", "ListConnections")
     assert response.status_code == HTTPStatus.OK
     connections_before = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionsResponse())
     connection_ids_before = {connection.id for connection in connections_before.connections}
@@ -377,7 +388,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         assert not policy.is_error
         assert policy.structured_content == {"subject": {"name": identity.name, "uid": identity.uid}}
 
-        response = await operator_bff.get("/upstream/connections/v1/operator/connections")
+        response = await rpc(operator_bff, "connections", "ListConnections")
         assert response.status_code == HTTPStatus.OK
         connections_after = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionsResponse())
         connection = one(
@@ -409,9 +420,12 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         request_id = submitted.structured_content.get("id")
         assert isinstance(request_id, str)
 
-        path = f"/upstream/actions/v1/action-requests/{request_id}"
-        decision_path = f"/upstream/actions/v1/operator/action-requests/{request_id}/decision"
-        pending_response = await operator_bff.get(path)
+        pending_response = await rpc(
+            operator_bff,
+            "actions",
+            "GetActionRequest",
+            action_service_pb2.GetActionRequestRequest(request_id=request_id),
+        )
         assert pending_response.status_code == HTTPStatus.OK
         pending = action_request(pending_response)
         assert pending.id == request_id
@@ -423,8 +437,7 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         decision = operator_action_service_pb2.DecideActionRequestRequest(
             request_id=request_id, verdict=verdict, expected_version=pending.version, idempotency_key=str(uuid4())
         )
-        body = json_format.MessageToDict(decision)
-        decided_response = await operator_bff.post(decision_path, json=body)
+        decided_response = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert decided_response.status_code == HTTPStatus.OK
         decided = decision_response(decided_response)
         allowed = verdict == action_service_pb2.VERDICT_ALLOW
@@ -438,9 +451,14 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         terminal_state = (
             action_service_pb2.ACTION_STATE_SUCCEEDED if allowed else action_service_pb2.ACTION_STATE_DENIED
         )
-        async for attempt in AsyncRetrying(stop=stop_after_delay(20), wait=wait_fixed(0.2), reraise=True):
+        async for attempt in exception_attempts(timeout=20, interval=0.2):
             with attempt:
-                receipt_response = await operator_bff.get(path)
+                receipt_response = await rpc(
+                    operator_bff,
+                    "actions",
+                    "GetActionRequest",
+                    action_service_pb2.GetActionRequestRequest(request_id=request_id),
+                )
                 assert receipt_response.status_code == HTTPStatus.OK
                 receipt = action_request(receipt_response)
                 assert receipt.state == terminal_state
@@ -453,13 +471,18 @@ async def test_external_mcp_connection_uses_its_consented_identity(
             assert not receipt.execution.HasField("error")
             assert_echoed_result(receipt.execution.result, action_marker)
 
-        duplicate = await operator_bff.post(decision_path, json=body)
+        duplicate = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert duplicate.status_code == HTTPStatus.OK
         assert decision_response(duplicate) == receipt
         decision.idempotency_key = str(uuid4())
-        stale = await operator_bff.post(decision_path, json=json_format.MessageToDict(decision))
+        stale = await rpc(operator_bff, "operator-actions", "DecideActionRequest", decision)
         assert stale.status_code == HTTPStatus.CONFLICT
-        unchanged = await operator_bff.get(path)
+        unchanged = await rpc(
+            operator_bff,
+            "actions",
+            "GetActionRequest",
+            action_service_pb2.GetActionRequestRequest(request_id=request_id),
+        )
         assert unchanged.status_code == HTTPStatus.OK
         assert action_request(unchanged) == receipt
         assert receipt.action.group == _ACTION_GROUP
@@ -475,11 +498,9 @@ async def test_external_mcp_connection_uses_its_consented_identity(
         assert receipt.connection_provenance.grant_id == grant.id
 
 
-async def test_pending_shell_preview_in_browser(
-    external_mcp: ExternalMcp, playwright: Playwright, tmp_path: Path
-) -> None:
+async def test_pending_shell_preview_in_browser(external_mcp: ExternalMcp, playwright: Playwright) -> None:
     bff = external_mcp.bff
-    response = await bff.get("/upstream/connections/v1/operator/connection-identities")
+    response = await rpc(bff, "connections", "ListConnectionIdentities")
     assert response.status_code == HTTPStatus.OK
     inventory = json_format.ParseDict(response.json(), connection_service_pb2.ListConnectionIdentitiesResponse())
     identity = one(candidate for candidate in inventory.identities if candidate.uid == external_mcp.identity_uid)
@@ -514,32 +535,27 @@ async def test_pending_shell_preview_in_browser(
         request_id = result.structured_content["id"]
         assert isinstance(request_id, str)
 
-    certificate = browser_certificate(tmp_path / "browser-ingress")
-    with certificate.port_reservation:
-        async with (
-            http2_proxy(external_mcp.app.url, certificate) as ingress,
-            await playwright.chromium.launch(
-                executable_path=chromium_executable(),
-                args=[*CONTAINER_BASE_BROWSER_ARGS, f"--ignore-certificate-errors-spki-list={certificate.spki}"],
-            ) as chromium,
-        ):
-            page = await chromium.new_page()
-            await external_mcp.app.login(page)
-            await page.goto(f"{ingress.url}/#/actions/{request_id}")
-            details = page.locator(".agentplane-action-operation-host")
-            await expect(details.get_by_text("Formatted preview · bash -euc", exact=True)).to_be_visible(timeout=15_000)
-            await expect(details.locator(".agentplane-command-call .cm-line").filter(has_text="echo")).to_have_text(
-                ["echo first", "echo second"]
-            )
-
-            await details.get_by_role("switch", name="Raw").press("Space")
-            raw_arguments = details.get_by_role("region", name="Exact arguments", exact=True)
-            await expect(raw_arguments).to_be_visible()
-            lines = raw_arguments.locator(".cm-line")
-            await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
-            assert json.loads("\n".join(await lines.all_text_contents())) == arguments
-
-    response = await bff.get(f"/upstream/actions/v1/action-requests/{request_id}")
+    async with await playwright.chromium.launch(
+        executable_path=chromium_executable(),
+        args=[*CONTAINER_BASE_BROWSER_ARGS, f"--ignore-certificate-errors-spki-list={external_mcp.browser_spki}"],
+    ) as chromium:
+        page = await chromium.new_page()
+        await external_mcp.app.login(page)
+        await page.goto(f"{bff.base_url}#/actions/{request_id}")
+        details = page.locator(".agentplane-action-operation-host")
+        await expect(details.get_by_text("Formatted preview · bash -euc", exact=True)).to_be_visible(timeout=15_000)
+        await expect(details.locator(".agentplane-command-call .cm-line").filter(has_text="echo")).to_have_text(
+            ["echo first", "echo second"]
+        )
+        await details.get_by_role("switch", name="Raw").press("Space")
+        raw_arguments = details.get_by_role("region", name="Exact arguments", exact=True)
+        await expect(raw_arguments).to_be_visible()
+        lines = raw_arguments.locator(".cm-line")
+        await expect(lines.filter(has_text="echo first; echo second")).to_be_visible()
+        assert json.loads("\n".join(await lines.all_text_contents())) == arguments
+    response = await rpc(
+        bff, "actions", "GetActionRequest", action_service_pb2.GetActionRequestRequest(request_id=request_id)
+    )
     assert response.status_code == HTTPStatus.OK
     pending = action_request(response)
     assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING

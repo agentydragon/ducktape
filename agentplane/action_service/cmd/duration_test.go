@@ -11,10 +11,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
-// durationTestPeer is an orchestration group and the peers it calls, each with the given timeout entry.
+// durationTestPeer is an orchestration group and the peer it calls, with the given timeout entry.
 func durationTestPeer(timeout string) string {
-	return orchestrationGroup + durationPeer("session_dispatcher", "test-dispatcher:8080", timeout) +
-		durationPeer("history_service", "test-history:8080", timeout)
+	return orchestrationGroup + durationPeer("session_dispatcher", "test-dispatcher:8080", timeout)
 }
 
 func durationPeer(field, target, timeout string) string {

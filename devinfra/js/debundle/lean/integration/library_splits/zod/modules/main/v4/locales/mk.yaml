@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var mkErrorMap = AST_CONTAINS_STRING("број на кредитна картичка");
-      function localeMk() { return { localeError: mkErrorMap() }; }
-    bindings: [mkErrorMap, localeMk]

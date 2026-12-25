@@ -10,8 +10,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
@@ -67,9 +69,7 @@ type deferredRepackSession struct {
 
 // repackQuerier is the query surface both repack readers need; a connection pool and an open
 // transaction satisfy it.
-type repackQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
+type repackQuerier = sqlcdb.DBTX
 
 // readRepackRows fills every frame in want from its ordinary row after checking that row against the
 // length and kind recorded for it, so the repack writer and the repack preview agree on what makes a
@@ -80,33 +80,26 @@ func readRepackRows(ctx context.Context, q repackQuerier, sessionID uuid.UUID, k
 		cursors = append(cursors, int64(frame.meta.cursor))
 	}
 	slices.Sort(cursors)
-	rows, err := q.QueryContext(ctx, `SELECT cursor,kind,payload FROM session_event
-		WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, sessionID, pq.Array(cursors))
+	rows, err := sqlcdb.New(q).RepackCandidates(ctx, sessionID, cursors)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cursor uint64
-		var rowKind historypb.EventKind
-		var payload []byte
-		if err := rows.Scan(&cursor, &rowKind, &payload); err != nil {
-			return err
-		}
+
+	for _, repackRowsRow := range rows {
+		cursor := uint64(repackRowsRow.Cursor)
+		rowKind := historypb.EventKind(repackRowsRow.Kind)
 		frame, ok := want[cursor]
-		if !ok || rowKind != kind || len(payload) != frame.meta.size {
+		if !ok || rowKind != kind || len(repackRowsRow.Payload) != frame.meta.size {
 			return errStaleRepackCandidate
 		}
-		entry, err := unmarshalRawEntry(payload)
+		entry, err := unmarshalRawEntry(repackRowsRow.Payload)
 		if err != nil || entry.GetCursor() != cursor || historypb.EventKind(observationNumber(entry)) != rowKind {
 			return fmt.Errorf("ordinary History row %d disagrees with its index", cursor)
 		}
-		frame.payload = bytes.Clone(payload)
+		frame.payload = bytes.Clone(repackRowsRow.Payload)
 		frame.meta.indexSize = proto.Size(entry)
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
+
 	for _, frame := range want {
 		if frame.payload == nil {
 			return errStaleRepackCandidate
@@ -174,8 +167,9 @@ func (s *Store) RepackAll(ctx context.Context, apply bool, before RepackBeforeBa
 		return CompactionResult{}, err
 	}
 	if !apply {
-		var opening uint64
-		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0) FROM session_history`).Scan(&opening); err != nil {
+		repackEndRow, err := sqlcdb.New(s.db).MaxRecordedPosition(ctx)
+		opening := uint64(repackEndRow)
+		if err != nil {
 			return CompactionResult{}, err
 		}
 		var total CompactionResult
@@ -202,8 +196,9 @@ func (s *Store) RepackAll(ctx context.Context, apply bool, before RepackBeforeBa
 		return total, nil
 	}
 	var run repackRun
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(max(recorded_position),0) FROM session_history`).
-		Scan(&run.OpeningPosition); err != nil {
+	repackStartRow, err := sqlcdb.New(s.db).MaxRecordedPosition(ctx)
+	run.OpeningPosition = uint64(repackStartRow)
+	if err != nil {
 		return CompactionResult{}, err
 	}
 	var total CompactionResult
@@ -290,7 +285,8 @@ func addCompactionResult(total *CompactionResult, result CompactionResult) {
 func (s *Store) openRepackCursor(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind) (repackSessionCursor, error) {
 	var checkpoint repackSessionCursor
 	checkpoint.SessionID, checkpoint.Kind = sessionID, kinds[0]
-	err := s.db.QueryRowContext(ctx, `SELECT last_cursor FROM session_history WHERE id=$1`, sessionID).Scan(&checkpoint.Through)
+	lockRepackRow, err := sqlcdb.New(s.db).LastCursor(ctx, sessionID)
+	checkpoint.Through = uint64(lockRepackRow)
 	return checkpoint, err
 }
 
@@ -427,9 +423,12 @@ func (s *Store) runRepackSession(ctx context.Context, checkpoint *repackSessionC
 }
 
 func (s *Store) findRepackBlock(ctx context.Context, checkpoint repackSessionCursor, after uint64) (storedBlock, bool, error) {
-	block, err := scanStoredBlock(s.db.QueryRowContext(ctx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,payload,pg_column_size(payload)
-		FROM session_event_block WHERE session_id=$1 AND kind=$2 AND first_cursor<=$3 AND last_cursor>$4
-		ORDER BY first_cursor LIMIT 1`, checkpoint.SessionID, checkpoint.Kind, checkpoint.Through, after))
+	block, err := scanStoredBlock(sqlcdb.New(s.db).FindRepackBlock(ctx, sqlcdb.FindRepackBlockParams{
+		SessionID:   checkpoint.SessionID,
+		Kind:        int32(checkpoint.Kind),
+		FirstCursor: int64(checkpoint.Through),
+		LastCursor:  int64(after),
+	}))
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedBlock{}, false, nil
 	}
@@ -494,8 +493,7 @@ func (s *Store) runLockedHistoryBatch(ctx context.Context, sessionID uuid.UUID, 
 	var lockWait, lockHold time.Duration
 	var lockAcquiredAt time.Time
 	err := postgres.NamedTransaction(batchCtx, s.db, sql.TxOptions{}, "history."+operation, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(batchCtx, `SELECT set_config('lock_timeout',$1,true),set_config('transaction_timeout',$2,true)`,
-			fmt.Sprintf("%dms", s.options.RepackLockWait.Milliseconds()), budget.String()); err != nil {
+		if err := sqlcdb.New(tx).ConfigureRepack(batchCtx, fmt.Sprintf("%dms", s.options.RepackLockWait.Milliseconds()), budget.String()); err != nil {
 			return err
 		}
 		waitStarted := time.Now()
@@ -557,8 +555,13 @@ func (s *Store) matchesRepackCut(ctx context.Context, checkpoint repackSessionCu
 		if found {
 			end = next.first - 1
 		}
-		var size int
-		err = s.db.QueryRowContext(ctx, `SELECT octet_length(payload) FROM session_event WHERE session_id=$1 AND kind=$2 AND cursor>$3 AND cursor<=$4 ORDER BY cursor LIMIT 1`, checkpoint.SessionID, checkpoint.Kind, block.last, end).Scan(&size)
+		cutSizeRow, err := sqlcdb.New(s.db).CutSize(ctx, sqlcdb.CutSizeParams{
+			SessionID:     checkpoint.SessionID,
+			Kind:          int32(checkpoint.Kind),
+			AfterCursor:   int64(block.last),
+			ThroughCursor: int64(end),
+		})
+		size := int(cutSizeRow)
 		switch {
 		case err == nil:
 			sizes = append(sizes, size)
@@ -584,8 +587,12 @@ func (s *Store) matchesRepackCut(ctx context.Context, checkpoint repackSessionCu
 		return false, err
 	}
 	// Ordinary rows of the same kind can be interleaved inside a sparse block.
-	var interleaved bool
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM session_event WHERE session_id=$1 AND kind=$2 AND cursor BETWEEN $3 AND $4)`, checkpoint.SessionID, checkpoint.Kind, block.first, block.last).Scan(&interleaved)
+	interleaved, err := sqlcdb.New(s.db).HasOverlap(ctx, sqlcdb.HasOverlapParams{
+		SessionID:   checkpoint.SessionID,
+		Kind:        int32(checkpoint.Kind),
+		FirstCursor: int64(block.first),
+		LastCursor:  int64(block.last),
+	})
 	return !interleaved, err
 }
 
@@ -597,9 +604,13 @@ func (s *Store) processRepackBlock(ctx context.Context, checkpoint repackSession
 	return s.retryRepackBatch(ctx, checkpoint.SessionID, operation, func() error {
 		return s.runRepackBatchTransaction(ctx, checkpoint.SessionID, operation, func(txCtx context.Context, tx *sql.Tx) error {
 			var current storedBlock
-			err := tx.QueryRowContext(txCtx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,payload
-				FROM session_event_block WHERE session_id=$1 AND first_cursor=$2`, checkpoint.SessionID, block.first).
-				Scan(&current.first, &current.last, &current.kind, &current.cursors, &current.sizes, &current.payload)
+			currentBlockRow, err := sqlcdb.New(tx).CurrentBlock(txCtx, checkpoint.SessionID, int64(block.first))
+			current.first = uint64(currentBlockRow.FirstCursor)
+			current.last = uint64(currentBlockRow.LastCursor)
+			current.kind = historypb.EventKind(currentBlockRow.Kind)
+			current.cursors = currentBlockRow.Cursors
+			current.sizes = currentBlockRow.Sizes
+			current.payload = currentBlockRow.Payload
 			if errors.Is(err, sql.ErrNoRows) {
 				return errStaleRepackCandidate
 			}
@@ -609,14 +620,8 @@ func (s *Store) processRepackBlock(ctx context.Context, checkpoint repackSession
 			if !sameStoredBlock(current, block) {
 				return errStaleRepackCandidate
 			}
-			var removed bool
-			if err := tx.QueryRowContext(txCtx, `SELECT EXISTS(
-				SELECT FROM session_event_removed_range r WHERE r.session_id=$1 AND EXISTS
-					(SELECT FROM unnest($2::bigint[]) c WHERE c BETWEEN r.first_cursor AND r.last_cursor)
-				UNION ALL
-				SELECT FROM session_event_settled_range r WHERE r.session_id=$1 AND EXISTS
-					(SELECT FROM unnest($2::bigint[]) c WHERE c BETWEEN r.first_cursor AND r.last_cursor))`,
-				checkpoint.SessionID, block.cursors).Scan(&removed); err != nil {
+			removed, err := sqlcdb.New(tx).HasRemovedRanges(txCtx, checkpoint.SessionID, block.cursors)
+			if err != nil {
 				return err
 			}
 			if removed {
@@ -625,7 +630,7 @@ func (s *Store) processRepackBlock(ctx context.Context, checkpoint repackSession
 			if keep {
 				return nil
 			}
-			if _, err := tx.ExecContext(txCtx, `DELETE FROM session_event_block WHERE session_id=$1 AND first_cursor=$2`, checkpoint.SessionID, block.first); err != nil {
+			if err := sqlcdb.New(tx).DeleteBlock(txCtx, checkpoint.SessionID, int64(block.first)); err != nil {
 				return err
 			}
 			for _, frame := range block.frames {
@@ -644,21 +649,25 @@ func sameStoredBlock(a, b storedBlock) bool {
 }
 
 func (s *Store) nextRepackRawMeta(ctx context.Context, checkpoint repackSessionCursor, through uint64) ([]repackRawMeta, bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT cursor,octet_length(payload),pg_column_size(payload) FROM session_event
-		WHERE session_id=$1 AND kind=$2 AND cursor>$3 AND cursor<=$4 ORDER BY cursor LIMIT $5`,
-		checkpoint.SessionID, checkpoint.Kind, checkpoint.PackAfter, through, eventblock.MaxEntries+1)
+	rows, err := sqlcdb.New(s.db).RawPage(ctx, sqlcdb.RawPageParams{
+		SessionID:     checkpoint.SessionID,
+		Kind:          int32(checkpoint.Kind),
+		AfterCursor:   int64(checkpoint.PackAfter),
+		ThroughCursor: int64(through),
+		PageSize:      int32(eventblock.MaxEntries + 1),
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	defer rows.Close()
+
 	var metas []repackRawMeta
 	var total int
 	more := false
-	for rows.Next() {
+	for _, nextRawRow := range rows {
 		var meta repackRawMeta
-		if err := rows.Scan(&meta.cursor, &meta.size, &meta.storedBytes); err != nil {
-			return nil, false, err
-		}
+		meta.cursor = uint64(nextRawRow.Cursor)
+		meta.size = int(nextRawRow.OctetLength)
+		meta.storedBytes = int64(nextRawRow.PgColumnSize)
 		if len(metas) >= eventblock.MaxEntries || len(metas) > 0 && total+meta.size+4 > eventblock.MaxBytes {
 			more = true
 			metas = append(metas, meta) // one length-only lookahead lets NextSizes seal before the limit.
@@ -671,9 +680,7 @@ func (s *Store) nextRepackRawMeta(ctx context.Context, checkpoint repackSessionC
 			break
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
+
 	return metas, more, nil
 }
 
@@ -741,52 +748,39 @@ func (s *Store) applyRepackPlans(ctx context.Context, checkpoint repackSessionCu
 			for i, frame := range frames {
 				cursors[i] = int64(frame.meta.cursor)
 			}
-			rows, err := tx.QueryContext(txCtx, `SELECT cursor,kind,payload FROM session_event
-			WHERE session_id=$1 AND cursor=ANY($2) ORDER BY cursor`, checkpoint.SessionID, pq.Array(cursors))
+			rows, err := sqlcdb.New(tx).RepackCandidates(txCtx, checkpoint.SessionID, cursors)
 			if err != nil {
 				return err
 			}
 			index := 0
-			for rows.Next() {
-				var cursor uint64
-				var kind historypb.EventKind
-				var payload []byte
-				if err := rows.Scan(&cursor, &kind, &payload); err != nil {
-					rows.Close()
-					return err
-				}
+			for _, repackCandidatesRow := range rows {
+				cursor := uint64(repackCandidatesRow.Cursor)
+				kind := historypb.EventKind(repackCandidatesRow.Kind)
 				if index >= len(frames) || cursor != frames[index].meta.cursor || kind != checkpoint.Kind ||
-					len(payload) != frames[index].meta.size || frames[index].payload != nil && !bytes.Equal(payload, frames[index].payload) {
-					rows.Close()
+					len(repackCandidatesRow.Payload) != frames[index].meta.size || frames[index].payload != nil && !bytes.Equal(repackCandidatesRow.Payload, frames[index].payload) {
+
 					return errStaleRepackCandidate
 				}
 				index++
 			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			if err := rows.Close(); err != nil {
-				return err
-			}
+
 			if index != len(frames) {
 				return errStaleRepackCandidate
 			}
-			var removed bool
-			if err := tx.QueryRowContext(txCtx, `SELECT EXISTS(
-			SELECT FROM session_event_removed_range r WHERE r.session_id=$1 AND EXISTS
-				(SELECT FROM unnest($2::bigint[]) c WHERE c BETWEEN r.first_cursor AND r.last_cursor)
-			UNION ALL
-			SELECT FROM session_event_settled_range r WHERE r.session_id=$1 AND EXISTS
-				(SELECT FROM unnest($2::bigint[]) c WHERE c BETWEEN r.first_cursor AND r.last_cursor))`,
-				checkpoint.SessionID, pq.Array(cursors)).Scan(&removed); err != nil {
+			removed, err := sqlcdb.New(tx).HasRemovedRanges(txCtx, checkpoint.SessionID, cursors)
+			if err != nil {
 				return err
 			}
 			if removed {
 				return errStaleRepackCandidate
 			}
-			var overlaps bool
-			if err := tx.QueryRowContext(txCtx, `SELECT EXISTS(SELECT FROM session_event_block WHERE session_id=$1 AND kind=$2 AND first_cursor<=$3 AND last_cursor>=$4)`, checkpoint.SessionID, checkpoint.Kind, frames[len(frames)-1].meta.cursor, frames[0].meta.cursor).Scan(&overlaps); err != nil {
+			overlaps, err := sqlcdb.New(tx).HasBlocks(txCtx, sqlcdb.HasBlocksParams{
+				SessionID:   checkpoint.SessionID,
+				Kind:        int32(checkpoint.Kind),
+				FirstCursor: int64(frames[len(frames)-1].meta.cursor),
+				LastCursor:  int64(frames[0].meta.cursor),
+			})
+			if err != nil {
 				return err
 			}
 			if overlaps {
@@ -801,25 +795,31 @@ func (s *Store) applyRepackPlans(ctx context.Context, checkpoint repackSessionCu
 					continue
 				}
 
-				values, sizes := make([]int64, len(plan.frames)), make([]int64, len(plan.frames))
+				values, sizes := make([]int64, len(plan.frames)), make([]int32, len(plan.frames))
 				for i, frame := range plan.frames {
-					values[i], sizes[i] = int64(frame.meta.cursor), int64(frame.meta.indexSize)
+					values[i], sizes[i] = int64(frame.meta.cursor), int32(frame.meta.indexSize)
 				}
 				first, last := values[0], values[len(values)-1]
-				if _, err := tx.ExecContext(txCtx, `INSERT INTO session_event_block
-				(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-					checkpoint.SessionID, first, last, checkpoint.Kind, pq.Array(values), pq.Array(sizes), plan.encoded); err != nil {
+				if err := sqlcdb.New(tx).InsertRepackedBlock(txCtx, sqlcdb.InsertRepackedBlockParams{
+					SessionID:   checkpoint.SessionID,
+					FirstCursor: int64(first),
+					LastCursor:  int64(last),
+					Kind:        int32(checkpoint.Kind),
+					Cursors:     values,
+					Sizes:       sizes,
+					Payload:     plan.encoded,
+				}); err != nil {
 					return err
 				}
 				packed = append(packed, values...)
 			}
 			if len(packed) > 0 {
-				if _, err := tx.ExecContext(txCtx, `DELETE FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, checkpoint.SessionID, pq.Array(packed)); err != nil {
+				if _, err := sqlcdb.New(tx).DeleteEventsByCursor(txCtx, checkpoint.SessionID, packed); err != nil {
 					return err
 				}
 			}
 			if len(skipped) > 0 {
-				if _, err := tx.ExecContext(txCtx, `UPDATE session_event SET compactable=false WHERE session_id=$1 AND compactable AND cursor=ANY($2)`, checkpoint.SessionID, pq.Array(skipped)); err != nil {
+				if err := sqlcdb.New(tx).MarkRepacked(txCtx, checkpoint.SessionID, skipped); err != nil {
 					return err
 				}
 			}

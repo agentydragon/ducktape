@@ -16,15 +16,18 @@ import pytest
 import yaml
 from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.environments.v1 import environment_service_pb2 as environments_pb, environment_service_pb2_grpc
-from agentplane.grpc.calls import dial
-from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, event_log_pb2, identity_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import (
+from agentplane.controlplane.environments.v1 import (
+    environment_service_pb2 as environments_pb,
+    environment_service_pb2_grpc,
+)
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import (
     session_dispatcher_pb2 as pb,
     session_dispatcher_pb2_grpc,
 )
+from agentplane.env.runtime.journal.testing.reader import read_entries
+from agentplane.grpc.calls import dial
+from agentplane.proto import environment_lifecycle_pb2 as lifecycle_pb, identity_pb2, session_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_masking, cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
@@ -50,6 +53,7 @@ from agentplane.system_tests.driver.sandbox_diagnostics import (
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
@@ -118,14 +122,6 @@ def _normalize_delivery_state(dispatch: pb.Dispatch) -> None:
 async def _held_delivery_settlement(cluster: Cluster, command: str) -> AsyncIterator[None]:
     # The test gates the real post-admission settlement; no serving-image fault switch is needed.
     command = str(UUID(command))
-    process = await asyncio.create_subprocess_exec(
-        *cluster.command(*psql_command(DATABASE)),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    assert process.stdin is not None
-    assert process.stdout is not None
     setup = f"""
 CREATE FUNCTION test_hold_delivery_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -137,23 +133,36 @@ END $$;
 CREATE TRIGGER test_hold_delivery_settlement BEFORE UPDATE ON dispatch
 FOR EACH ROW EXECUTE FUNCTION test_hold_delivery_settlement('{command}');
 SELECT pg_advisory_lock(16422, 1);
-SELECT 'test-settlement-held';
+SELECT 'test-gate-held';
 """
+    release = "SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
+    async with _held_database_gate(cluster, DATABASE, setup, release):
+        yield
+
+
+@asynccontextmanager
+async def _held_database_gate(cluster: Cluster, database: str, setup: str, release: str) -> AsyncIterator[None]:
+    process = await asyncio.create_subprocess_exec(
+        *cluster.command(*psql_command(database)),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    assert process.stdin is not None
+    assert process.stdout is not None
     try:
         process.stdin.write(setup.encode())
         await process.stdin.drain()
         async with asyncio.timeout(30):
             while True:
                 line = await process.stdout.readline()
-                assert line, "test settlement gate exited before acquiring its lock"
-                if line.strip() == b"test-settlement-held":
+                assert line, "database gate exited before acquiring its lock"
+                if line.strip() == b"test-gate-held":
                     break
         yield
     finally:
         if process.returncode is None:
-            process.stdin.write(
-                b"SELECT pg_advisory_unlock(16422, 1);\nDROP TRIGGER IF EXISTS test_hold_delivery_settlement ON dispatch;\nDROP FUNCTION IF EXISTS test_hold_delivery_settlement();\n"
-            )
+            process.stdin.write(release.encode())
             await process.stdin.drain()
             try:
                 _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
@@ -167,12 +176,7 @@ SELECT 'test-settlement-held';
 
 async def _wait_for_blocked_settlement(cluster: Cluster, command: str) -> dict[str, object]:
     command = str(UUID(command))
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(BOUND_SECONDS),
-        wait=wait_fixed(0.1),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    ):
+    async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=0.1, reraise=True):
         with attempt:
             query = f"""
 SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempted,
@@ -199,16 +203,14 @@ def _crashed_dispatcher_process(
     return stopped_container_task(
         crictl_command,
         container["containerID"].removeprefix("containerd://"),
-        executable="sessions",
+        executable="control-plane",
         evidence=undeclared_outputs_dir() / "dispatcher-mid-delivery-crash.json",
         evidence_context={"pod_uid": pod["metadata"]["uid"]},
     )
 
 
 async def _wait_for_dispatcher_replicas(cluster: Cluster, count: int) -> list[dict[str, Any]]:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(120), wait=wait_fixed(0.25), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=120, interval=0.25, reraise=True):
         with attempt:
             pods = json.loads(
                 await cluster.kubectl("get", "pods", "-l", f"app.kubernetes.io/name={WORKLOAD}", "-o", "json")
@@ -393,11 +395,10 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             )
         )
         stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
-        with pytest.raises(grpc.aio.AioRpcError) as retired_environment_api:
-            await environment_service_pb2_grpc.EnvironmentServiceStub(channel).ListEnvironments(
-                environments_pb.ListEnvironmentsRequest(), timeout=15
-            )
-        assert retired_environment_api.value.code() == grpc.StatusCode.UNIMPLEMENTED
+        descriptor = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
+            environments_pb.GetEnvironmentRequest(environment_uid=uid), timeout=15
+        )
+        assert descriptor.uid == uid
         async with dial(
             target,
             channel_credentials=await service_credentials(cluster),
@@ -476,6 +477,28 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
                 )
             )
             await settlement_gate.aclose()
+            # End the dead replica's delivery lease, activity lease and Sandbox claim instead of sitting them
+            # out. Each peer worker retries a held one only when it was due to expire, so wake them too: the
+            # delivery worker and Sandbox Controller listen for notifications (the claim is released as a
+            # clean drain does), and a Session write makes the activity observer rescan. `postgres/lease`
+            # tests cover a lease running out on its own.
+            await cluster.kubectl(
+                *psql_command(
+                    DATABASE,
+                    f"""
+UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
+UPDATE sandbox_activity_watch SET expires_at=clock_timestamp() WHERE sandbox_uid='{UUID(uid)!s}';
+UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
+SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
+WITH released AS (
+    UPDATE environment_records.sandbox_record SET controller_until=clock_timestamp()
+    WHERE uid='{UUID(uid)!s}' AND controller_owner<>'{peer}' AND controller_until>clock_timestamp()
+    RETURNING namespace,name
+)
+SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM released;
+""",
+                )
+            )
             peer_target = await stack.enter_async_context(forward(cluster, f"pod/{peer}"))
             peer_channel = await stack.enter_async_context(
                 dial(
@@ -539,10 +562,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 crictl_command, cluster, sandbox, [session], archive_dir, mount_sources=sources
             )
             with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
-                admissions = [
-                    event_log_pb2.EventEntry.FromString(payload)
-                    for (payload,) in journal.execute("SELECT payload FROM event_entry")
-                ]
+                admissions = read_entries(journal)
             command_admissions = [
                 entry
                 for entry in admissions
@@ -725,7 +745,7 @@ async def _wakes_only_opted_in_sandbox(
     crictl_command: tuple[str, ...], cluster: Cluster, environment: EnvironmentServiceClient
 ) -> None:
     deployments: dict[str, object] = {}
-    for name in (WORKLOAD, "environments", NATIVE_CLIENT_NAME, "notifications"):
+    for name in (WORKLOAD, NATIVE_CLIENT_NAME, "github-observer"):
         deployment = json.loads(await cluster.kubectl("get", "deployment", name, "-o", "json"))
         assert deployment["status"].get("readyReplicas") == deployment["spec"]["replicas"], f"{name} is not Ready"
         deployments[name] = {
@@ -742,7 +762,7 @@ async def _wakes_only_opted_in_sandbox(
     gateway_settings = yaml.safe_load(gateway_config["data"]["settings.yaml"])
     expected_dispatcher_callers = {
         "spiffe://agentplane/app",
-        "spiffe://agentplane/notifications",
+        "spiffe://agentplane/github-observer",
         "spiffe://agentplane/actions",
     }
     assert set(gateway_settings["dispatcher_service_callers"]) == expected_dispatcher_callers
@@ -771,7 +791,7 @@ async def _wakes_only_opted_in_sandbox(
             template=POD_TEMPLATE,
             acting_identity_uid=identity["uid"],
             wake_on_send=True,
-            idle_suspend_after=Duration(seconds=60),
+            idle_suspend_after=Duration(seconds=20),
         )
     )
     uid = target_handle.uid
@@ -802,17 +822,45 @@ async def _wakes_only_opted_in_sandbox(
         )
         assert stopped.configuration.running
         assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
-        evidence["initial_incarnation"] = initial_incarnation
+        assert (await cluster.get_object("service", WORKLOAD))["spec"]["selector"] == {
+            "app.kubernetes.io/name": WORKLOAD
+        }
+        (original,) = await _wait_for_dispatcher_replicas(cluster, 1)
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
         )
+        credentials = app_authentication.channel_credentials
+        assert credentials is not None
+
+        async def snapshot(pod: dict[str, Any], generation: int) -> None:
+            async with EnvironmentServiceClient.connect(
+                f"{pod['status']['podIP']}:8080",
+                channel_credentials=credentials,
+                server_name=f"{WORKLOAD}.{cluster.namespace}.svc.cluster.local",
+            ) as client:
+                watch = client.stub.WatchEnvironment(
+                    environments_pb.WatchEnvironmentRequest(environment_uid=uid), timeout=15
+                )
+                try:
+                    first = await watch.read()
+                    assert isinstance(first, environments_pb.WatchEnvironmentResponse)
+                    assert first.environment.uid == uid
+                    assert first.environment.actions.wake_generation == generation
+                finally:
+                    watch.cancel()
+
+        await snapshot(original, 0)
+        await cluster.kubectl("scale", "deployment/sessions", "--replicas=2")
+        replicas = await _wait_for_dispatcher_replicas(cluster, 2)
+        (peer,) = [p for p in replicas if p["metadata"]["uid"] != original["metadata"]["uid"]]
+        evidence["initial_incarnation"] = initial_incarnation
         # This is the Dispatcher submission-authorization case, not a Runtime-proxy reader.
         notification_authentication, notification_pod, notification_pod_uid = await service_caller(
-            cluster, "notifications", certificate_secret="notifications-workload-tls"
+            cluster, "github-observer", certificate_secret="github-observer-workload-tls"
         )
         evidence["caller_pods"] = {
             "app": {"name": app_pod, "uid": app_pod_uid},
-            "notifications": {"name": notification_pod, "uid": notification_pod_uid},
+            "github-observer": {"name": notification_pod, "uid": notification_pod_uid},
         }
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         server_credentials = app_authentication.channel_credentials
@@ -859,6 +907,15 @@ async def _wakes_only_opted_in_sandbox(
                     target_handle, lambda view: view.actions.wake_generation == 1, timeout_s=WAKE_SECONDS
                 )
                 assert waking.configuration.running
+                await snapshot(peer, 1)
+                assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
+                # Both replicas saw the queued work. The shared transaction charges only the winning wake.
+                debits = f"""
+                    SELECT wake_generation FROM public.wake_attempt WHERE sandbox_uid='{uid}'
+                    UNION ALL
+                    SELECT wake_generation FROM public.service_wake_attempt WHERE sandbox_uid='{uid}'
+                """
+                assert (await cluster.kubectl(*psql_command(DATABASE, debits))).strip() == "1"
                 evidence["wake_generation"] = waking.actions.wake_generation
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
 
@@ -873,12 +930,7 @@ async def _wakes_only_opted_in_sandbox(
                 assert admitted.admission.event.command_admitted.command.submit_input.text == (
                     f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools."
                 )
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(BOUND_SECONDS),
-                    wait=wait_fixed(1),
-                    retry=retry_if_exception_type(AssertionError),
-                    reraise=True,
-                ):
+                async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=1, reraise=True):
                     with attempt:
                         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
                         materialization = session_status.session.status.materialization
@@ -949,12 +1001,11 @@ async def _wakes_only_opted_in_sandbox(
                     wal_db.commit()
                     session_db = sqlite3.connect(f"file:{session_backup}?mode=ro", uri=True)
                     try:
-                        journal_payloads = [
-                            value
-                            for (value,) in session_db.execute("SELECT payload FROM event_entry")
-                            if isinstance(value, bytes)
-                        ]
-                        assert any(late_session_payload in value for value in journal_payloads)
+                        assert any(
+                            late_session_payload.decode() in entry.event.command_admitted.command.submit_input.text
+                            for entry in read_entries(session_db)
+                            if entry.event.HasField("command_admitted")
+                        )
                     finally:
                         session_db.close()
                     found_markers: set[str] = set()
@@ -993,9 +1044,61 @@ async def _wakes_only_opted_in_sandbox(
                 await notification_channel.close()
     finally:
         failure = sys.exception()
-        await cleanup_without_masking(failure, lambda: cleanup(failure))
+        try:
+            await cleanup_without_masking(failure, lambda: cleanup(failure))
+        finally:
+            await cluster.kubectl("scale", "deployment/sessions", "--replicas=1")
+            await _wait_for_dispatcher_replicas(cluster, 1)
     evidence["cleanup_complete"] = True
     path.write_text(json.dumps(evidence, indent=2) + "\n")
 
 
 # gazelle:include_dep @pypi//protobuf
+
+
+async def _sandbox_owner(cluster: Cluster, name: str) -> str:
+    query = f"SELECT controller_owner FROM environment_records.sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
+    return (await cluster.kubectl(*psql_command(DATABASE, query))).strip()
+
+
+async def controller_succession(cluster: Cluster) -> None:
+    """Replace the owning Sessions replica while a managed Sandbox is running."""
+    sandbox = f"succession-{uuid4().hex[:8]}"
+
+    async def holder(previous: str = "") -> str:
+        async for attempt in assertion_attempts(timeout=90, interval=1, reraise=True):
+            with attempt:
+                owner = await _sandbox_owner(cluster, sandbox)
+                assert owner.startswith(WORKLOAD + "-")
+                assert owner != previous
+                return owner
+        raise AssertionError("Sandbox ownership handoff timed out")
+
+    async with AsyncExitStack() as cleanup:
+        identity = await cleanup.enter_async_context(
+            scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
+        )
+        async with native_environment_client(cluster) as environment:
+            target = await environment.create_environment(
+                environments_pb.CreateEnvironmentRequest(
+                    name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+                )
+            )
+            initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+            incarnation = initial.observed_state.runtime_incarnation_uid
+            assert incarnation
+            first = await holder()
+
+        async def continuity() -> None:
+            async with native_environment_client(cluster) as environment:
+                view = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
+                assert view.observed_state.runtime_incarnation_uid == incarnation
+
+        uid = (await cluster.get_object("deployment", WORKLOAD))["metadata"]["uid"]
+        async with _replace_original_with_peer(cluster, uid, {}):
+            await holder(first)
+            await continuity()
+        await holder(first)
+        await continuity()
+        async with native_environment_client(cluster) as environment:
+            await delete_sandbox(environment, target)

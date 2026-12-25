@@ -1,0 +1,1021 @@
+// The Session Dispatcher: the durable queue between senders and the runners' Sessions. Design in
+// agentplane/docs/adr_sandbox_session_control.md.
+syntax = "proto3";
+
+package agentplane.runner_gateway.dispatcher;
+
+import "agentplane/harness_host/harness_host.proto";
+import "agentplane/subscriptions/api/notifications.proto";
+import "agentplane/proto/command.proto";
+import "agentplane/proto/event_log.proto";
+import "agentplane/proto/identity.proto";
+import "agentplane/proto/environment_lifecycle.proto";
+import "agentplane/proto/session.proto";
+import "agentplane/proto/browser_access.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+// One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
+// `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for a Sandbox that does not exist;
+// none waits for delivery. `command_id` is the
+// idempotency key across all of them: a retry of the same operation and payload answers with the same
+// `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
+service SessionDispatcher {
+  // The destination Session determines ownership. Source authorization happens
+  // asynchronously at the provider. A successful create can still be pending.
+  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
+  // Operator-only launch helper for the authored Thread trial.
+  rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
+  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc GetSubscription(GetSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (MailboxSubscription) {}
+  // Start at zero for current state. Apply upserts by ID through caught_up,
+  // then follow changes. Intermediate states can coalesce. Resume after the
+  // last version received on lease expiry (EOF) or transport failure.
+  rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+
+  rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // The exact turn is checked at Runtime admission, including after delayed delivery.
+  rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // The app or an Identity with control access can close admission. A closed Session
+  // refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`, and
+  // holds every command already queued: delivery skips it, each queued dispatch carries the
+  // `SESSION_CLOSED` delivery blocker, and no wake is requested. The Dispatcher also interrupts the
+  // turn the Session is running, if its activity shows one. Mailbox reads and watches keep working.
+  // Closing a closed Session changes nothing.
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Reopens the Session's admission, for the app only. Held commands resume delivery in their
+  // original order, inbox notices resume, and the `SESSION_CLOSED` blockers clear. Reopening an open
+  // Session changes nothing. It refuses when the required Environment was deleted.
+  rpc ReopenSession(ReopenSessionRequest) returns (ReopenSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Archive atomically closes admission and marks the Session archived. Unarchive leaves it closed.
+  // Only the app may archive or unarchive. Reopen refuses an archived Session.
+  rpc ArchiveSession(ArchiveSessionRequest) returns (ArchiveSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
+  // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
+  // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
+  // canonical lowercase nonzero UUID and is the idempotency key: a retry with the same placement, exact execution target, named
+  // Identity and request answers with the same Session;
+  // conflicting requests under that ID fail `ALREADY_EXISTS`.
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Retry with the same generation and exact destination after an uncertain response.
+  rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Discovers current Sessions, including waiting and failed materialization.
+  // Uses retained owner authority and does not contact the environment or History.
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Current Sessions, then changed current records; the scope is ListSessions' retained owner scope.
+  rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // App-only historical catalog. These UUIDs have no executable Session. Archive creates
+  // the record if missing and returns ALREADY_EXISTS for an ID owned by a Session.
+  rpc ArchiveHistoricalThread(ArchiveHistoricalThreadRequest) returns (ArchiveHistoricalThreadResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Unarchive keeps the record in this catalog. A missing historical record returns NOT_FOUND.
+  rpc UnarchiveHistoricalThread(UnarchiveHistoricalThreadRequest) returns (UnarchiveHistoricalThreadResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc ListHistoricalThreads(ListHistoricalThreadsRequest) returns (ListHistoricalThreadsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc WatchHistoricalThreads(WatchHistoricalThreadsRequest) returns (stream WatchHistoricalThreadsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Ordered full receipts for 1-16 command IDs in one authorized retained Session.
+  // Live rows take precedence. A legacy deletion receipt has no original command; missing evidence may have expired.
+  rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Current and retained deleted Dispatches of a Session or Sandbox, followed by versioned changes.
+  // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
+  // a fresh snapshot. Expired deletion coverage returns OUT_OF_RANGE: surface the loss and resync.
+  rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  rpc ListDispatches(ListDispatchesRequest) returns (ListDispatchesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Discover retained command rows, newest submission first. Read each page with current
+  // Session authority. A physical deletion during traversal can require a fresh first page.
+  rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Only before possible forwarding. QUEUED alone is insufficient: a lost reply or recovery
+  // can requeue an attempted command. Such cancellation fails FAILED_PRECONDITION.
+  rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Report safe diagnostic fields for an accepted assignment.
+  rpc ReportProviderStatus(agentplane.notification_service.Subscription) returns (ReportProviderStatusResponse) {}
+  // Provider service only. Each provider sees only its own assignments.
+  rpc WatchProviderSubscriptions(WatchProviderSubscriptionsRequest) returns (stream WatchProviderSubscriptionsResponse) {}
+  // Compatibility for older provider clients.
+  rpc ListProviderSubscriptions(ListProviderSubscriptionsRequest) returns (ListProviderSubscriptionsResponse) {}
+  // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
+  rpc DecideProviderSubscription(DecideProviderSubscriptionRequest) returns (DecideProviderSubscriptionResponse) {}
+  // Commit all eligible deliveries together. ALREADY_EXISTS for conflicting bytes in any
+  // destination rolls the entire batch back. Retry lost replies with the same key and payload.
+  rpc DeliverProviderObservation(DeliverProviderObservationRequest) returns (DeliverProviderObservationResponse) {}
+
+  // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
+  // Event appends are for Dispatcher service callers (GitHub Observer and Actions) and carry the provenance
+  // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
+  rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
+  // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
+  // `reconnect_required` when its lease expires. Reconnect from the last cursor received. An
+  // `after_cursor` past the mailbox's last entry fails `OUT_OF_RANGE`.
+  rpc FollowMailbox(FollowMailboxRequest) returns (stream FollowMailboxResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
+  // last entry fails `OUT_OF_RANGE`.
+  rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
+  // Current mailbox counters and notice delivery state, resent when they change. Operator
+  // diagnostics: entries come from `FollowMailbox`. The stream ends with `reconnect_required` when
+  // its lease expires.
+  rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
+  rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}
+  // A message as its sender sees it: where it went and how far the recipient has moved past it, never
+  // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
+  // another caller sees `NOT_FOUND`.
+  rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {}
+  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
+  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
+  // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
+  // A closed Session or missing mailbox returns FAILED_PRECONDITION with a MailboxAppendRefusal detail.
+  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
+  // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
+  // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
+  // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
+  //
+  // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
+  // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
+  // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
+  // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
+  // names an already verified sender instead.
+  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
+}
+
+// Where a Dispatch is. The one vocabulary of every dispatch.
+enum DeliveryState {
+  reserved 4, 5;
+  reserved "DELIVERY_STATE_HARNESS_CONFIRMED", "DELIVERY_STATE_NO_OP";
+
+  DELIVERY_STATE_UNSPECIFIED = 0;
+  DELIVERY_STATE_QUEUED_IN_DISPATCHER = 1;     // awaiting delivery or same-ID reconciliation; not proof of non-admission
+  DELIVERY_STATE_DELIVERING_TO_RUNNER = 2;     // a call to the runner is in flight
+  DELIVERY_STATE_RUNNER_ADMITTED = 3;          // the runner journaled it
+  DELIVERY_STATE_FAILED = 6;                   // terminal; `reason` names where it failed
+  DELIVERY_STATE_CANCELLED_IN_DISPATCHER = 7;  // cancelled before delivery began; `reason` says by whom
+  DELIVERY_STATE_UNKNOWN = 8;                  // execution/effect is unconfirmed; any known journal admission is retained
+}
+
+message Dispatch {
+  string command_id = 1;
+  string session_id = 2;
+  reserved 3, 4;
+  reserved "sandbox", "sandbox_uid";
+  // The Environment this was queued for, which a recreated Environment of the same name is not.
+  string environment_uid = 15;
+  agentplane.proto.Operation operation = 5;
+  DeliveryState state = 6;
+  optional string reason = 7;
+  // The runner journal's `CommandAdmitted` entry, once observed; retained even if state becomes
+  // UNKNOWN because later execution/effects could not be established.
+  optional agentplane.proto.EventEntry admission = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  // The environment condition currently preventing delivery, independent of delivery state.
+  agentplane.proto.DeliveryBlocker delivery_blocker = 11;
+  // The latest typed automatic-wake assessment. Denied or failed wake requests do not fail the command.
+  agentplane.proto.WakeAssessment wake_assessment = 12;
+  // The command stored by Dispatcher. Present on GetDispatch. Mutation receipts omit it for ProtoJSON clients.
+  // Exact live reads include the original. Collection/watch summaries and legacy deletion receipts omit it.
+  optional agentplane.proto.Command command = 13;
+  // Positive database version of this exact receipt revision. Set on reads that explicitly expose it.
+  optional int64 receipt_version = 14;
+}
+
+message SubmitInputRequest {
+  string command_id = 1;
+  string session_id = 2;
+  reserved 3;
+  reserved "sandbox", "sandbox_uid";
+  string text = 4;
+  reserved 5;
+  reserved "expected_sandbox_uid";
+}
+
+message SubmitInputResponse {
+  Dispatch dispatch = 1;
+}
+
+message ChangeModelRequest {
+  string command_id = 1;
+  string session_id = 2;
+  reserved 3;
+  reserved "sandbox", "sandbox_uid";
+  string model = 4;
+  reserved 5;
+  reserved "expected_sandbox_uid";
+}
+
+message ChangeModelResponse {
+  Dispatch dispatch = 1;
+}
+
+message ChangeReasoningEffortRequest {
+  string command_id = 1;
+  string session_id = 2;
+  reserved 3;
+  reserved "sandbox", "sandbox_uid";
+  string effort = 4;
+  reserved 5;
+  reserved "expected_sandbox_uid";
+}
+
+message ChangeReasoningEffortResponse {
+  Dispatch dispatch = 1;
+}
+
+message InterruptTurnRequest {
+  string command_id = 1;
+  string session_id = 2;
+  reserved 3;
+  reserved "sandbox", "sandbox_uid";
+  string turn_id = 4;
+  reserved 5;
+  reserved "expected_sandbox_uid";
+}
+
+message InterruptTurnResponse {
+  Dispatch dispatch = 1;
+}
+message GetDispatchRequest {
+  string command_id = 1;
+}
+
+message GetDispatchResponse {
+  Dispatch dispatch = 1;
+}
+
+// Which Dispatches: one Session's, or one Environment's by UID. Exactly one scope is set.
+message DispatchFilter {
+  oneof scope {
+    string session_id = 1;
+    string environment_uid = 4;
+  }
+  // When not empty, only these commands within the scope; at most 1000.
+  repeated string command_ids = 3;
+  reserved 2, 5, 6;
+  reserved "sandbox", "include_command", "include_receipt_version";
+}
+
+message WatchDispatchesRequest {
+  DispatchFilter filter = 1;
+  // Opaque versioned position and filter digest; carries no authority. Reusing with a different
+  // filter is INVALID_ARGUMENT. Empty requests a fresh snapshot including retained deletions.
+  string resume_token = 2;
+  // Watch a bounded replacement snapshot for this whole Session. Omit filter
+  // in this mode. Reconnect returns a replacement.
+  string workset_session_id = 3;
+}
+
+// All changes through the response resume_token have been sent. May repeat as the watch advances.
+message CaughtUp {}
+
+message ReportProviderStatusResponse {}
+
+// A Session's current delivery work and recent receipts. None of these rows
+// establish execution or effects. Authored commands can be read by ID.
+message DispatchWorkset {
+  string session_id = 1;
+  // Up to 1024 queued or delivering commands, in queue order.
+  repeated DispatchWorksetItem active = 2;
+  // Up to 20 failed or unknown receipts, newest Dispatcher update first.
+  // History can independently establish an outcome for these commands.
+  repeated DispatchWorksetItem recent_issues = 3;
+  // Up to 20 recent admissions or cancellations, newest update first.
+  // These bridge the transition out of the queue while History catches up.
+  repeated DispatchWorksetItem recent_admitted_or_cancelled = 4;
+  bool more_active_available = 5;
+  bool more_recent_issues_available = 6;
+  bool more_recent_admitted_or_cancelled_available = 7;
+}
+
+message DispatchWorksetItem {
+  string command_id = 1;
+  agentplane.proto.Operation operation = 2;
+  DeliveryState state = 3;
+  // The first 256 characters of the delivery reason, if any.
+  optional string reason = 4;
+  bool journal_admitted = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+  // The original reason is available from an ordinary command-ID watch for as
+  // long as this receipt is retained, including receipts of deleted Dispatches.
+  bool reason_truncated = 8;
+  // Positive revision of this receipt from the Dispatcher's shared version
+  // sequence. Legacy and live receipts share the sequence.
+  optional int64 receipt_version = 9;
+  bool legacy_deletion_receipt = 10;
+}
+
+message WatchDispatchesResponse {
+  oneof frame {
+    Dispatch dispatch = 1;
+    CaughtUp caught_up = 2;
+    DispatchWorkset workset = 5;
+  }
+  // Resume after this frame with the same filter. Deleted receipts have no Sandbox address.
+  string resume_token = 3;
+}
+
+message ListDispatchesRequest {
+  DispatchFilter filter = 1;
+}
+
+message ListDispatchesResponse {
+  repeated Dispatch dispatches = 1;  // oldest first
+}
+
+message BatchGetDispatchesRequest {
+  string session_id = 1;
+  // 1-16 distinct nonempty command IDs.
+  repeated string command_ids = 2;
+}
+
+message BatchGetDispatchesResponse {
+  message Result {
+    string command_id = 1;
+    oneof result {
+      Dispatch dispatch = 2;
+      // No retained evidence in this Session. Older delivery evidence may have expired.
+      google.protobuf.Empty not_found = 3;
+      // Latest retained deletion evidence. Includes its exact revision and available admission,
+      // but the original command and Sandbox address were not stored.
+      Dispatch legacy_deletion_receipt = 4;
+    }
+  }
+  // One result per requested ID in the request's order. Only a live dispatch has its original command.
+  repeated Result results = 1;
+}
+
+message ListSessionDispatchesRequest {
+  string session_id = 1;
+  // 1-100 rows. Zero selects 25.
+  uint32 limit = 2;
+  string page_token = 3;
+  reserved 4;
+  reserved "verify_retained_command_ids";
+}
+
+message ListSessionDispatchesResponse {
+  // Metadata only: identity, placement, operation, delivery state, full reason and timestamps.
+  // Use GetDispatch to inspect admission and other evidence on an individual receipt.
+  repeated Dispatch dispatches = 1;
+  // Empty when all retained rows through the first page have been covered.
+  string next_page_token = 2;
+  enum Coverage {
+    COVERAGE_UNSPECIFIED = 0;
+    // Excludes legacy watch-only tombstones and any previously pruned evidence.
+    COVERAGE_RETAINED_DISPATCH_ROWS = 1;
+    reserved "RETAINED_DISPATCH_ROWS";
+  }
+  Coverage coverage = 3;
+  reserved 4;
+  reserved "retains_commands_after_environment_deletion";
+}
+
+message CancelDispatchRequest {
+  string command_id = 1;
+}
+
+message CancelDispatchResponse {
+  Dispatch dispatch = 1;
+}
+
+message SetupThreadSubscriptionRequest {
+  string session_id = 1;
+  string expected_identity_uid = 2;
+  string thread_id = 3;
+}
+
+message SetupThreadSubscriptionResponse {
+  MailboxSubscription subscription = 1;
+}
+
+message CreateSessionRequest {
+  // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
+  string session_id = 1;
+  reserved 2, 5;
+  reserved "sandbox", "sandbox_uid";
+  agentplane.proto.SessionSpec spec = 3;
+  optional string setup_script = 4;  // selected only at creation
+  reserved 6, 7, 8;
+  reserved "environment_hosted", "central_sampler", "initial_executor";
+  // The exact Identity incarnation (name and UID, both required) the Session is created with. Dispatcher checks it
+  // equals the Identity the Session will run as: the Identity the placement's Sandbox names now. A different
+  // Identity fails `FAILED_PRECONDITION`; a retry under the same `session_id` naming another Identity fails
+  // `ALREADY_EXISTS`. The caller still needs authority to create a Session as that Identity.
+  agentplane.proto.Identity identity = 9;
+}
+
+// The current materialization of a Session by its placement owner. Acceptance is durable owner
+// admission, not proof of harness readiness or completion.
+message SessionStatus {
+  enum Materialization {
+    MATERIALIZATION_UNSPECIFIED = 0;
+    MATERIALIZATION_WAITING = 1;
+    MATERIALIZATION_IN_PROGRESS = 2;
+    MATERIALIZATION_ACCEPTED = 3;
+    MATERIALIZATION_FAILED = 4;
+    MATERIALIZATION_UNKNOWN = 5;
+    reserved "SESSION_MATERIALIZATION_UNSPECIFIED", "SESSION_MATERIALIZATION_WAITING", "SESSION_MATERIALIZATION_IN_PROGRESS",
+      "SESSION_MATERIALIZATION_ACCEPTED", "SESSION_MATERIALIZATION_FAILED", "SESSION_MATERIALIZATION_UNKNOWN";
+  }
+  enum RequiredEnvironment {
+    REQUIRED_ENVIRONMENT_UNSPECIFIED = 0;
+    REQUIRED_ENVIRONMENT_AVAILABLE = 1;
+    REQUIRED_ENVIRONMENT_DELETED = 2;
+  }
+  Materialization materialization = 1;
+  optional string reason = 2;
+  agentplane.proto.DeliveryBlocker delivery_blocker = 3;
+  agentplane.proto.WakeAssessment wake_assessment = 4;
+  // The exact Environment selected at creation. DELETED never adopts a same-name replacement.
+  RequiredEnvironment required_environment = 5;
+  SessionActivity activity = 6;
+  // Whether the Session admits new commands and mailbox appends; see `CloseSession`.
+  Admission admission = 7;
+  // An archived Session is always closed; unarchive does not reopen it.
+  bool archived = 8;
+  // Latest live native attachment observation, independent of command admission.
+  // Absent for central Sessions, lost watches and unknown host state.
+  optional bool harness_ready = 9;
+  // No current native host. The placement address identifies the previous
+  // Environment for provenance only. Does not imply resumability.
+  bool detached = 10;
+  // A detached Session can accept queued input without a live host.
+  bool accepts_detached_input = 11;
+  // A continuation is pinned. Destination storage and seal still require verification.
+  bool has_native_continuation = 12;
+  // Retained storage, independent of current placement. Never a native conversation ID.
+  string harness_store_uid = 13;
+  enum Admission {
+    ADMISSION_UNSPECIFIED = 0;
+    ADMISSION_OPEN = 1;
+    ADMISSION_CLOSED = 2;
+  }
+}
+
+message SessionActivity {
+  google.protobuf.Timestamp recorded_at = 1;
+  oneof kind {
+    agentplane.harness_host.Session observed = 2;
+    Unknown unknown = 3;
+    EnvironmentDown environment_down = 4;
+  }
+  message Unknown {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      REASON_NOT_YET_OBSERVED = 1;
+      REASON_STREAM_LOST = 2;
+      reserved "NOT_YET_OBSERVED", "STREAM_LOST";
+    }
+    Reason reason = 1;
+  }
+  message EnvironmentDown {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      CAUSE_SUSPENDED = 1;
+      CAUSE_DELETED = 2;
+      reserved "SUSPENDED", "DELETED";
+    }
+    Cause cause = 1;
+  }
+}
+
+// A minimal authorized read projection; immutable SessionSpec instructions remain private.
+message Session {
+  string session_id = 1;
+  reserved 2, 3;
+  reserved "sandbox", "sandbox_uid";
+  SessionStatus status = 4;
+  reserved 5, 6, 9, 10;
+  reserved "state", "reason", "delivery_blocker", "wake_assessment";
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+  reserved 11, 13, 14;
+  reserved "harness", "initial_executor", "environment_hosted", "central_sampler_v1";
+  // Current placement, or last placement when status.detached is true.
+  agentplane.proto.SessionPlacement placement = 12;
+  // Positive for a versioned attachment. Zero means an older server omitted it.
+  int64 placement_generation = 17;
+  reserved 15;
+  reserved "execution_identity";
+  // The exact Identity incarnation this Session executes as.
+  agentplane.proto.Identity identity = 16;
+}
+
+message CloseSessionRequest {
+  string session_id = 1;
+}
+
+message CloseSessionResponse {
+  Session session = 1;
+}
+
+message ReopenSessionRequest {
+  string session_id = 1;
+}
+
+message ReopenSessionResponse {
+  Session session = 1;
+}
+
+message ArchiveSessionRequest {
+  string session_id = 1;
+}
+
+message ArchiveSessionResponse {
+  Session session = 1;
+}
+
+message UnarchiveSessionRequest {
+  string session_id = 1;
+}
+
+message UnarchiveSessionResponse {
+  Session session = 1;
+}
+
+message CreateSessionResponse {
+  Session session = 1;
+}
+
+// History ingress only. This grants no read or control access to a Session.
+service JournalAuthorization {
+  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (google.protobuf.Empty) {}
+}
+
+message CheckJournalExporterRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string environment_uid = 3;
+  string harness_store_uid = 4;
+  int64 placement_generation = 5;
+}
+
+message AttachSessionRequest {
+  string session_id = 1;
+  int64 expected_generation = 2;
+  agentplane.proto.ExactEnvironment destination = 3;
+}
+
+message AttachSessionResponse {
+  Session session = 1;
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message GetSessionResponse {
+  Session session = 1;
+}
+
+message ListSessionsRequest {
+  // Maximum returned Sessions, 1-100; zero selects 50.
+  uint32 limit = 1;
+  // Opaque continuation from a previous page. Carries no authority.
+  string page_token = 2;
+}
+
+message ListSessionsResponse {
+  // Ascending Session ID order. Pages read current records, not a frozen snapshot;
+  // concurrent creation can add entries, but cannot reorder existing IDs.
+  repeated Session sessions = 1;
+  string next_page_token = 2;
+}
+
+message WatchSessionsRequest {
+  // Opaque versioned cursor bound to the effective read scope; carries no authority.
+  // Empty starts a full snapshot. Reuse with another scope is INVALID_ARGUMENT.
+  string resume_token = 1;
+}
+
+message WatchSessionsResponse {
+  oneof frame {
+    Session session = 1;
+    CaughtUp caught_up = 2;
+    // Idle lease expiry asks the client to reconnect with fresh authorization.
+    google.protobuf.Empty reconnect_required = 4;
+  }
+  // Checkpoint after this frame. Intermediate writes may coalesce into the latest record.
+  // Listener reconnect replays a full snapshot, including records before this cursor.
+  string resume_token = 3;
+}
+
+// A durable archive decision for a canonical Session UUID with no Dispatcher Session.
+message HistoricalThread {
+  string session_id = 1;
+  bool archived = 2;
+}
+
+message ArchiveHistoricalThreadRequest { string session_id = 1; }
+message ArchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
+message UnarchiveHistoricalThreadRequest { string session_id = 1; }
+message UnarchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
+
+message ListHistoricalThreadsRequest {
+  // Maximum returned records, 1-100; zero selects 50.
+  uint32 limit = 1;
+  string page_token = 2;
+}
+
+message ListHistoricalThreadsResponse {
+  // Archived and unarchived records in ascending ID order. Each page reads current state.
+  repeated HistoricalThread threads = 1;
+  string next_page_token = 2;
+}
+
+message WatchHistoricalThreadsRequest {
+  // Empty requests current records followed by changes. Intermediate updates may coalesce.
+  string resume_token = 1;
+}
+
+message WatchHistoricalThreadsResponse {
+  oneof frame {
+    HistoricalThread thread = 1;
+    CaughtUp caught_up = 2;
+    google.protobuf.Empty reconnect_required = 4;
+  }
+  string resume_token = 3;
+}
+
+// A provider must verify access for this exact Identity, including Action request ownership,
+// before accepting or exposing any source data. A transient failure leaves the decision pending.
+message ProviderSubscription {
+  string subscription_id = 1;
+  agentplane.proto.Identity identity = 2;
+  // Serialized agentplane.notification_service.Source. Dispatcher does not interpret provider filters.
+  bytes source_spec = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  // False means pending. Rejected, expired and cancelled subscriptions are omitted.
+  bool accepted = 6;
+}
+
+message WatchProviderSubscriptionsRequest {
+  string provider = 1;
+}
+
+// Every connection starts with a fresh snapshot of upserts and a caught_up
+// marker. Discard the previous snapshot on reconnect. Expiry is authoritative.
+message WatchProviderSubscriptionsResponse {
+  oneof change {
+    ProviderSubscription upsert = 1;
+    string removed_id = 2;
+    CaughtUp caught_up = 3;
+  }
+}
+
+message ListProviderSubscriptionsRequest {
+  string provider = 1; // github, actions or threads
+  // Exclusive UUID. Each page reads current state. Restart scans from the beginning
+  // to find new subscriptions whose random UUID sorts before the continuation.
+  string after_id = 2;
+  uint32 limit = 3; // 1-100, default 100
+}
+
+message ListProviderSubscriptionsResponse {
+  repeated ProviderSubscription subscriptions = 1;
+  string next_after_id = 2; // Empty on the last page.
+}
+
+message DecideProviderSubscriptionRequest {
+  string subscription_id = 1;
+  optional bool accepted = 2; // Required, including on rejection.
+  string detail = 3; // Initial state on acceptance, required safe explanation on rejection.
+}
+
+message DecideProviderSubscriptionResponse {
+  bool accepted = 1;
+  string detail = 2;
+  int64 cursor = 3;
+}
+
+message DeliverProviderObservationRequest {
+  string provider = 1; // github, actions or threads
+  string source_event_key = 2; // Stable within provider. The subscription-decision: prefix is reserved.
+  bytes payload = 3;
+  repeated string subscription_ids = 4; // 1-100 distinct UUIDs. Dispatcher resolves the destinations.
+}
+
+message ProviderDelivery {
+  string subscription_id = 1;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_DELIVERED = 1; // Includes previously committed deliveries.
+    OUTCOME_NOT_FOUND = 2; // Includes subscriptions assigned to another provider.
+    OUTCOME_PENDING = 3;
+    OUTCOME_REJECTED = 4;
+    OUTCOME_CANCELLED = 5; // Includes cancellation on Session close.
+    OUTCOME_EXPIRED = 6;
+    OUTCOME_BEFORE_DECISION = 7; // This inbox already recorded the event before accepting this watch.
+  }
+  Outcome outcome = 2;
+  int64 cursor = 3; // Original or new inbox cursor for DELIVERED only.
+}
+
+message DeliverProviderObservationResponse {
+  repeated ProviderDelivery deliveries = 1; // One result per subscription, in request order.
+}
+
+// Attached to AppendMailboxEvent failures so clients can distinguish refusals without parsing status text.
+message MailboxAppendRefusal {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_SESSION_CLOSED = 1;
+    REASON_NO_MAILBOX = 2;
+  }
+  Reason reason = 1;
+}
+
+message Mailbox {
+  string session_id = 1;
+  string mailbox_id = 2;
+  // Highest assigned entry cursor. Entries are numbered from 1 without gaps.
+  int64 last_cursor = 3;
+  // Highest cursor the Session has acknowledged.
+  int64 acknowledged = 4;
+  // Highest cursor an inbox notice has named to the Session.
+  int64 covered = 5;
+}
+
+message MailboxEntry {
+  int64 cursor = 1;
+  google.protobuf.Timestamp created_at = 2;
+  oneof content {
+    MailboxEvent event = 3;
+    MailboxMessage message = 4;
+  }
+}
+
+// An immutable provider payload a provider matched to subscriptions.
+message MailboxEvent {
+  string provider = 1;
+  // The provider's own key for the event, unique per Session and provider.
+  string source_event_key = 2;
+  repeated string subscription_ids = 3;
+  bytes payload = 4;
+}
+
+message MailboxMessage {
+  // Assigned by the Dispatcher; ignored in an append request.
+  string message_id = 1;
+  // The verified sender Identity. Environment provenance is separate from the sender.
+  agentplane.proto.Identity sender = 2;
+  reserved 3, 7;
+  reserved "sender_sandbox", "sender_sandbox_uid";
+  // The sender's Environment name at append time.
+  string sender_environment_name = 8;
+  // Optional credential owner UID at append time. Never resolve a missing UID by name.
+  // Identity callers must leave every Environment field unset.
+  string sender_environment_uid = 9;
+  // Unique per sender and Session mailbox.
+  string idempotency_key = 4;
+  // 1 to 32768 UTF-8 bytes.
+  string body = 5;
+  // The sender's own label for the Session it writes from; nothing verifies it.
+  optional string from_session = 6;
+}
+
+message ReadMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+  // 1-100; zero selects 50.
+  uint32 limit = 3;
+}
+
+message ReadMailboxResponse {
+  Mailbox mailbox = 1;
+  repeated MailboxEntry entries = 2;
+}
+
+message FollowMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+}
+
+message FollowMailboxResponse {
+  oneof frame {
+    MailboxEntry entry = 1;
+    // Every entry through the cursor of the last entry frame has been sent. May repeat.
+    CaughtUp caught_up = 2;
+    google.protobuf.Empty reconnect_required = 3;
+  }
+}
+
+message AcknowledgeMailboxRequest {
+  string session_id = 1;
+  int64 through_cursor = 2;
+}
+
+message AcknowledgeMailboxResponse {
+  Mailbox mailbox = 1;
+}
+
+message AppendMailboxEventRequest {
+  string session_id = 1;
+  MailboxEvent event = 2;
+}
+
+message AppendMailboxEventResponse {
+  MailboxEntry entry = 1;
+}
+
+message AppendMailboxMessageRequest {
+  string session_id = 1;
+  MailboxMessage message = 2;
+}
+
+message AppendMailboxMessageResponse {
+  MailboxEntry entry = 1;
+}
+
+// Why the next inbox notice has not been sent yet.
+enum MailboxNoticeWait {
+  MAILBOX_NOTICE_WAIT_UNSPECIFIED = 0;
+  MAILBOX_NOTICE_WAIT_NONE = 1;               // every entry has been announced or acknowledged
+  MAILBOX_NOTICE_WAIT_DEBOUNCE = 2;           // unannounced entries are inside the debounce window
+  MAILBOX_NOTICE_WAIT_NOTICE_IN_FLIGHT = 3;   // the previous notice is still being delivered
+  MAILBOX_NOTICE_WAIT_DUE = 4;                // due now; a lasting DUE means the notice worker is stuck
+}
+
+message MailboxNotice {
+  string command_id = 1;
+  // The last entry the notice names.
+  int64 through_cursor = 2;
+  // The notice command's delivery state; unspecified when its receipt no longer exists.
+  DeliveryState state = 3;
+  optional string reason = 4;
+}
+
+message MailboxStatus {
+  Mailbox mailbox = 1;
+  // Absent before the first notice.
+  MailboxNotice latest_notice = 2;
+  // Entries beyond the covered and acknowledged cursors.
+  int64 unannounced_count = 3;
+  // Entries beyond the acknowledged cursor.
+  int64 unacknowledged_count = 4;
+  // When the unannounced entries become due for a notice; absent when there are none.
+  google.protobuf.Timestamp notice_due_at = 5;
+  MailboxNoticeWait wait = 6;
+}
+
+message WatchMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message WatchMailboxStatusResponse {
+  oneof frame {
+    MailboxStatus status = 1;
+    google.protobuf.Empty reconnect_required = 2;
+  }
+}
+
+message GetMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message GetMailboxStatusResponse {
+  MailboxStatus status = 1;
+}
+
+message GetMailboxMessageRequest {
+  string message_id = 1;
+}
+
+message GetMailboxMessageResponse {
+  MailboxSentMessage message = 1;
+}
+
+message MailboxSentMessage {
+  string message_id = 1;
+  string session_id = 2;
+  string idempotency_key = 3;
+  google.protobuf.Timestamp accepted_at = 4;
+  // An inbox notice has named the message to the Session.
+  bool covered = 5;
+  // The Session acknowledged its mailbox through the message.
+  bool acknowledged = 6;
+}
+
+message MailboxSubscription {
+  string subscription_id = 1;
+  string session_id = 2;
+  agentplane.notification_service.Source source = 3;
+  string idempotency_key = 4;
+  int64 version = 5;
+  // Eligibility ends at this instant, without a separate watch update.
+  google.protobuf.Timestamp expires_at = 6;
+  bool cancelled = 7;
+  // Absent until the provider decides. The cursor points to its explanation.
+  optional bool accepted = 8;
+  optional int64 decision_cursor = 9;
+}
+
+message SubscriptionRef {
+  string session_id = 1;
+  string subscription_id = 2;
+}
+
+message GetSubscriptionRequest {
+  string session_id = 1;
+  string subscription_id = 2;
+}
+
+message CancelSubscriptionRequest {
+  string session_id = 1;
+  string subscription_id = 2;
+}
+
+message RenewSubscriptionRequest {
+  SubscriptionRef subscription = 1;
+  int64 version = 2;
+  // From the time of renewal, 1 to 30 days. Defaults to 7.
+  optional int32 lifetime_days = 3;
+}
+
+message ListSubscriptionsRequest {
+  string session_id = 1;
+  // Exclusive. Pages hold at most 128 current records in increasing version order.
+  int64 after_version = 2;
+  bool include_provider_status = 3;
+}
+
+message WatchSubscriptionsRequest {
+  string session_id = 1;
+  // Exclusive: the last version received, or zero for current state.
+  int64 after_version = 2;
+  bool include_provider_status = 3;
+}
+
+message ListSubscriptionsResponse {
+  repeated MailboxSubscription subscriptions = 1;
+}
+
+message WatchSubscriptionsResponse {
+  oneof frame {
+    MailboxSubscription upsert = 1;
+    // Complete current diagnostics. Independent of the mutation cursor.
+    agentplane.notification_service.SubscriptionSnapshot provider_status = 3;
+    CaughtUp caught_up = 2;
+  }
+}

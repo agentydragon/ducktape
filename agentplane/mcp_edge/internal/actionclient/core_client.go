@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -87,7 +88,7 @@ func (c *Config) delegated(ctx context.Context) (context.Context, connections.Re
 	}
 	delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 	if err != nil {
-		return nil, connections.ResolvedGrant{}, status.Error(codes.Internal, "could not construct Connection delegation")
+		return nil, connections.ResolvedGrant{}, rpcerror.Fail(ctx, codes.Internal, "could not construct Connection delegation", err)
 	}
 	return delegated, grant, nil
 }

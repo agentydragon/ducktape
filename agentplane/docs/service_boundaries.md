@@ -15,10 +15,10 @@ flowchart LR
     App --> Policy[Policy Controller]
     App --> Dispatcher[Session Dispatcher]
     App --> History[History Service]
-    App --> Notifications[Notification service]
+    Actions -->|GitHub reads| Observer[GitHub Observer]
     App --> Actions
-    Notifications -->|append to Session mailbox| Dispatcher
-    Notifications -->|watch Actions| Actions
+    Observer -->|GitHub events| Dispatcher
+    Actions -->|request events| Dispatcher
     Dispatcher -->|inventory, wake and native delivery| Environments
     Dispatcher -->|central delivery| Sampler
     Environments -->|Runtime proxy| Runtime
@@ -39,36 +39,34 @@ For backend operations, this forbids:
 A shared helper belongs in an independently owned package. Backend records belong to their backend
 owner; a shared database server does not make private tables a supported API. The app can retain
 presentation state and projections, but those must not become hidden sources of backend authority.
-The Sandbox and SandboxTemplate Go API types and scheme live in [`sandboxes/api`](../sandboxes/api/types.go),
-while [Environments](../environments/README.md) stores Sandbox records in PostgreSQL.
+The Sandbox and SandboxTemplate Go API types and scheme live in [`environments/sandboxapi`](../controlplane/environments/sandboxapi/types.go),
+while [Environments](../controlplane/environments/README.md) stores Sandbox records in PostgreSQL.
 
 ## HTTP and gRPC boundaries
 
 Translate at the client boundary. Agentplane services call backend RPCs over native gRPC, including
 when both processes expose HTTP listeners. A backend's HTTP/JSON facade is not an internal transport.
 
-The integration app owns the browser's HTTP/JSON and streaming boundary. It calls each backend's
-generated gRPC client with the credential that backend expects, and returns the generated message's
-ProtoJSON form or a UI-specific composition. Thread detail is composed in the browser from the app's
+The integration app serves browser RPCs over Connect with binary protobuf. It forwards upstream
+calls over native gRPC with the credential each backend expects. Thread detail is composed in the browser from the app's
 generated ThreadMetadata API and the History Service's generated Session summary API. The app never
 forwards browser cookies or browser-supplied upstream credentials. Backend authentication and
 authorization still run on every RPC; the app neither replaces that authority nor turns a browser
 session into a backend dependency.
 
-A service does not acquire an HTTP facade merely because it serves gRPC. A facade needs an explicit
-direct HTTP-client contract independent of the browser app. The Notifications workload API uses gRPC;
-its proto HTTP annotations generate the App browser facade, while `agentplane notifications` calls gRPC.
-Actions and Connections retain their direct HTTP APIs. Agents and automation can use the Notifications CLI
+Services serve native gRPC and no direct HTTP/JSON endpoints. The browser's only facade is the App's
+Connect facade: the [`browser_access` method option](../proto/browser_access.proto)
+selects which RPCs the App exposes through Connect. The browser uses Dispatcher methods for
+mailboxes and subscriptions. The `agentplane notifications` CLI uses native gRPC. Agents and automation can use the Notifications CLI
 while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
 for workload access.
 
-Use generated gateway handlers and protobuf messages instead of a handwritten HTTP-to-RPC
-transcoder or duplicate wire models. A language without a generated gateway may use small typed
-browser adapters over generated stubs. Each adapter preserves deadlines, cancellation, streaming
+Use generated Connect handlers and protobuf messages instead of a handwritten HTTP-to-RPC
+transcoder or duplicate wire models. The facade preserves deadlines, cancellation, streaming
 status and the backend's authorization, with no automatic mutation retries. See the
-[gRPC implementation pattern](grpc_services.md#httpjson-facades).
+[gRPC implementation pattern](grpc_services.md#browser-facades).
 
-OAuth endpoints and callbacks, webhooks, MCP, Electric shapes, model APIs and telemetry protocols
+OAuth endpoints and callbacks, webhooks, MCP, model APIs and telemetry protocols
 remain HTTP at their owning components. They are protocol endpoints, not alternate RPC transports.
 
 ## Ownership
@@ -76,11 +74,11 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Integration app:** owns browser sessions and Thread metadata. It calls EnvironmentService for
   lifecycle requests and Runtime diagnostics, Dispatcher for Sessions and commands, and History for
   retained events and projections.
-- **[Environments](../environments/README.md):** owns Sandbox records, reconciles workloads and
-  volumes, observes the current Runtime, and serves the [Runtime proxy](../environments/runtimeproxy/SPEC.md).
+- **[Environments](../controlplane/environments/README.md):** owns Sandbox records, reconciles workloads and
+  volumes, observes the current Runtime, and serves the [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md).
   The controller owns suspension and deletion; the [Firecracker backend](firecracker_sandboxes.md)
   preserves live processes during RAM suspension.
-- **[Session Dispatcher](../session_dispatcher/README.md):** owns Session records, command admission,
+- **[Session Dispatcher](../controlplane/session_dispatcher/README.md):** owns Session records, command admission,
   delivery leases and automatic wake budgets. It requests wake through EnvironmentService and calls
   HarnessHost through Environments for native delivery or on the sampler for central delivery.
 - **Policy Controller:** owns Identity and grant decisions and reconciles the resulting Kubernetes grants.
@@ -89,8 +87,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
   PostgreSQL database and its authored history.
 - **Runner:** native harness scheduling and execution, durable command journal, canonical execution
   Events and causal receipts.
-- **Notification service:** providers, subscriptions and delivery checkpoints. The Dispatcher owns the
-  [Session mailbox](../notification_service/README.md) where the service delivers notices.
+- **[GitHub Observer](../github_observer/README.md):** GitHub watches and reconciliation. Dispatcher owns subscriptions and the Session mailbox.
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
@@ -102,11 +99,12 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 
 - **One durable event log outside the runner:** the History Service's, written only through its ingress.
   The Dispatcher's command records are receipts of admission and delivery, not a second log.
-- **One Thread projection:** the History Service fold. No other service derives Thread state from Session
-  events, Electric serves only that fold, and the `app` database holds no raw Events or fold tables. Any fold
-  table can be dropped and rebuilt from the raw log.
-- **One role per service, and a schema or database of its own.** No service reads another's tables;
-  Electric's logical replication of the history fold is the one exception. **Deviation:** services that
+- **One Thread fold per side:** the browser folds the thread view from History's Events, and History's own
+  fold writes the rows Session summaries come from. No other service derives Thread state from Session
+  events, and the `app` database holds no raw Events or fold tables. Any fold table can be dropped and
+  rebuilt from the raw log.
+- **One role per service, and a schema or database of its own.** No service reads another's tables.
+  **Deviation:** services that
   need foreign keys or multi-record transactions across their records may share one database, each in its
   own schema with its own role; the owner of a referenced table grants only `REFERENCES` on the key (decision
   and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing
@@ -125,7 +123,7 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 ## Session access without the app
 
 Dispatcher can accept a command and deliver it without a browser session or app process.
-Notifications can append to its mailbox while the Session is offline. An append, a wake request,
+Providers can append to its mailbox while the Session is offline. An append, a wake request,
 command admission and harness execution are separate outcomes. Keep one owner for each.
 Runtime journals reach History independently of the app; the archive outlives the Runtime volume.
 

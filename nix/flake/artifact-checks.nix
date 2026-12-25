@@ -23,14 +23,33 @@ let
 in
 pkgs.lib.mapAttrs' (
   name: _:
+  let
+    checkedPackage = packages.${packageNames.${name} or name};
+    # The render test image can lag the desktop Shell. Check the ZIP installed
+    # from this PR against the version our NixOS desktops actually select.
+    checkPackage =
+      if checkedPackage ? extensionUuid then
+        ''
+          uuid=${pkgs.lib.escapeShellArg checkedPackage.extensionUuid}
+          metadata="$checkedPackage/share/gnome-shell/extensions/$uuid/metadata.json"
+          major=${pkgs.lib.versions.major pkgs.gnome-shell.version}
+          if ! ${pkgs.lib.getExe pkgs.jq} -e --arg major "$major" \
+            '."shell-version" | type == "array" and any(.[]; . == $major)' "$metadata" >/dev/null; then
+            echo "$metadata must list GNOME Shell $major in shell-version" >&2
+            exit 1
+          fi
+        ''
+      else
+        ''test -e "$checkedPackage"'';
+  in
   pkgs.lib.nameValuePair "artifact-${name}" (
     pkgs.runCommand "${name}-artifact-check"
       {
-        checkedPackage = packages.${packageNames.${name} or name};
+        inherit checkedPackage;
         allowedReferences = [ ];
       }
       ''
-        test -e "$checkedPackage"
+        ${checkPackage}
         touch "$out"
       ''
   )

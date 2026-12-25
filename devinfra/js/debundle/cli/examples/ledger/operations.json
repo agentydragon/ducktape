@@ -1,0 +1,21 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "balance.mjs",
+    "units": [0, 1],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["balance.mjs"] }
+  },
+  { "op": "rename", "module": "balance.mjs", "binding": "a", "to": "total" },
+  { "op": "rename", "module": "balance.mjs", "binding": "b", "to": "deposit" },
+  {
+    "source": "entry.mjs",
+    "target": "sales.mjs",
+    "units": [2, 3],
+    "importOrder": ["balance.mjs"],
+    "imports": { "entry.mjs": ["balance.mjs", "sales.mjs"] }
+  },
+  { "op": "rename", "module": "sales.mjs", "binding": "c", "to": "makeSale" },
+  { "op": "rename", "module": "sales.mjs", "binding": "d", "to": "sellUnits" },
+  { "op": "rename", "module": "entry.mjs", "binding": "e", "to": "initialSale" }
+]

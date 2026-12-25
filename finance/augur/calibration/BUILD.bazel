@@ -210,7 +210,6 @@ py_library(
         ":calibration",
         ":catalog",
         ":platform",
-        "//finance/augur/fit:synthetic_evidence",
         "//finance/augur/model:exogenous",
         "//finance/augur/model:series",
         "//finance/augur/model:testing",

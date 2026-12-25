@@ -37,28 +37,29 @@ GITLAB_IMAGES = (
     "agentplane-action-service",
     "agentplane-app",
     "agentplane-central-sampler",
+    "agentplane-control-plane",
     "agentplane-egress-proxy",
     "agentplane-egress-sidecar",
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
-    "agentplane-environments",
     "agentplane-firecracker-launcher",
     "agentplane-frontend",
+    "agentplane-github-observer",
     "agentplane-history-service",
     "agentplane-llm-ingress",
     "agentplane-mcp-edge",
-    "agentplane-notification-service",
     "agentplane-policy-controller",
     "agentplane-runner-disk",
     "agentplane-runtime-gateway",
     "agentplane-sandbox",
     "agentplane-sandbox-build",
-    "agentplane-sessions",
+    "agentplane-thread-service",
     "ai-session-archive-importer",
     "ai-session-archive-web",
     "aiquota-api",
     "airlock",
     "att-gateway-exporter",
+    "attendant-runtime",
     "attic-jwt-rotation",
     "authentik-jwt-rotation",
     "aw-server",
@@ -68,6 +69,7 @@ GITLAB_IMAGES = (
     "cpap-gateway",
     "cpap-sync",
     "crossplane-provider-agentplane",
+    "crossplane-provider-attic",
     "crossplane-provider-buildbuddy",
     "environment-tools",
     "github-graphql-rate-exporter",
@@ -104,7 +106,7 @@ GITLAB_IMAGES = (
     # keep-sorted end
 )
 # Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
-GITLAB_MAIN_IMAGES = ("attendant",)
+GITLAB_MAIN_IMAGES = ("attendant", "attendant-providers")
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}

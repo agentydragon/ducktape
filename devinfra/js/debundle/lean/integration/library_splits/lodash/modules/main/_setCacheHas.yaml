@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function insert(value) { return this.__data__.set(value, EXPR), this; }
-      var insertAlias = insert;
-      function setCacheHas(value) { return this.__data__.has(value); }
-    bindings: [setCacheHas]

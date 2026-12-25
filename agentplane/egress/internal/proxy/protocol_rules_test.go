@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 func TestProtocolFeatureGates(t *testing.T) {
@@ -87,23 +87,23 @@ func TestProtocolFeatureGates(t *testing.T) {
 			}
 			l.index.PutCredential(credential)
 			l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
-			ref := &v1alpha1.CredentialRef{Name: credential.Name, UID: credential.UID}
+			ref := &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}
 			l.allow(
-				v1alpha1.Rule{
+				&resourcepb.Rule{
 					Type: resources.GitSmartHTTPRuleType, CredentialRef: ref,
-					GitSmartHTTP: &v1alpha1.GitSmartHTTPRule{
-						RepositoryURL: origin(portOf(git)) + "/project.git", Fetch: true,
+					GitSmartHttp: &resourcepb.GitSmartHTTPRule{
+						RepositoryUrl: origin(portOf(git)) + "/project.git", Fetch: true,
 					},
 				},
-				v1alpha1.Rule{
+				&resourcepb.Rule{
 					Type: resources.GitHubAPIRuleType, CredentialRef: ref,
-					GitHubAPI: &v1alpha1.GitHubAPIRule{
-						APIBaseURL: origin(portOf(api)), Repository: "example/project", CredentialPrincipalID: "42",
-						PullRequests: &v1alpha1.GitHubPullRequestRule{Edit: &v1alpha1.GitHubPRAuthor{Author: "credentialPrincipal"}},
+					GithubApi: &resourcepb.GitHubAPIRule{
+						ApiBaseUrl: origin(portOf(api)), Repository: "example/project", CredentialPrincipalId: "42",
+						PullRequests: &resourcepb.GitHubPullRequestRule{Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
 					},
 				},
 				// A regular HTTP rule can independently use the same credential.
-				v1alpha1.Rule{
+				&resourcepb.Rule{
 					Type: resources.EgressRuleType, Hosts: []string{fixtureHost},
 					Paths: []string{"/other-read"}, Methods: []string{"GET"}, CredentialRef: ref,
 				},

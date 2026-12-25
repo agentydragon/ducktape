@@ -1,0 +1,19 @@
+imports: [{ module: schema/yaml_1_1/set }, { module: stringify/stringifyNumber }]
+source_matches:
+  - match: |
+      function parseSexagesimal(str, asBigInt) {
+        STMT_LIST;
+        return sign === "-" ? num(-1) * result : result;
+      }
+    bindings: [parseSexagesimal]
+  - match: |
+      function stringifySexagesimal(node) {
+        STMT_LIST;
+        return EXPR, sign + parts.map(ARGS).join(":").replace(EXPR, "");
+      }
+    bindings: [stringifySexagesimal]
+  - match: |
+      var intTime = { ANYTHING, format: "TIME", ANYTHING, stringify: stringifySexagesimal },
+          floatTime = { ANYTHING, format: "TIME", ANYTHING, resolve: str => parseSexagesimal(str, !1), ANYTHING },
+          timestamp = { ANYTHING, tag: "tag:yaml.org,2002:timestamp", ANYTHING };
+    bindings: [intTime, floatTime, timestamp]

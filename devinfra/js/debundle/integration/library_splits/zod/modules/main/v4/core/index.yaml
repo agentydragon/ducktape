@@ -1,0 +1,28 @@
+imports:
+  - module: v4/classic/external
+  - module: runtime
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/errors
+  - module: v4/core/parse
+  - module: v4/core/regexes
+  - module: v4/core/checks
+  - module: v4/core/doc
+  - module: v4/core/versions
+  - module: v4/core/schemas
+  - module: v4/core/memoizer
+  - module: v4/locales/index
+  - module: v4/core/registries
+  - module: v4/core/compile
+  - module: v4/core/api
+  - module: v4/core/to-json-schema
+  - module: v4/core/json-schema-processors
+  - module: v4/core/json-schema-generator
+  - module: v4/core/json-schema
+source_matches:
+  - match: |
+      register(core, { $ZodAny: () => EXPR, $ZodArray: () => EXPR, $ZodAsyncError: () => EXPR, ANYTHING });
+    bindings: [core]
+  - match: |
+      register(core, EXPR);
+    claim_statement: true

@@ -1,19 +1,13 @@
-import { create, fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
+import { fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 
-import { fetchJson, HttpError } from "../transport/client";
-import { DISPATCHER_BASE, dispatcherSessionPath } from "../transport/session_dispatcher_client";
+import { Code, ConnectError } from "@connectrpc/connect";
+
+import { appServiceClient } from "../transport/app_service_client";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { EnvironmentRef } from "../sandboxes/client";
 import { SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
-import { CreateSessionRequestSchema } from "../../app_service_pb";
-import {
-  GetSessionRequestSchema,
-  GetSessionResponseSchema,
-  ListSessionsResponseSchema,
-  SessionSchema,
-  type Session,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { facadeBody } from "./facade_body";
+import type { Session } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
@@ -23,24 +17,17 @@ export async function createSession(
   spec: SessionSpec,
   setupScript?: string | null
 ): Promise<Session> {
-  const request = create(CreateSessionRequestSchema, {
+  const { session } = await appServiceClient.createSession({
     sessionId,
-    sandboxUid: target.uid,
+    environmentUid: target.uid,
     identityUid,
     // The app overlays omitted fields from the Sandbox preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
   });
-  const session = fromJson(
-    SessionSchema,
-    await fetchJson(`/environment-uids/${encodeURIComponent(request.sandboxUid)}/sessions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(CreateSessionRequestSchema, request, { useProtoFieldName: true }), "sandbox_uid"),
-    })
-  );
-  if (session.sessionId !== request.sessionId) {
-    throw new Error(`App returned Session ${session.sessionId} for requested Session ${request.sessionId}`);
+  if (!session) throw new Error("App returned no Session");
+  if (session.sessionId !== sessionId) {
+    throw new Error(`App returned Session ${session.sessionId} for requested Session ${sessionId}`);
   }
   const placement = session.placement?.kind;
   const exactTarget =
@@ -56,31 +43,32 @@ export async function createSession(
 }
 
 export async function getSession(sessionId: string): Promise<Session> {
-  const request = create(GetSessionRequestSchema, { sessionId });
-  const body = await fetchJson(dispatcherSessionPath(request.sessionId));
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    throw new Error("Dispatcher Session response must be a JSON object");
-  }
-  const session = fromJson(GetSessionResponseSchema, body).session;
+  const { session } = await sessionDispatcherClient.getSession({ sessionId });
   if (!session) throw new Error("Dispatcher returned no Session");
-  if (session.sessionId !== request.sessionId) {
-    throw new Error(`Dispatcher returned Session ${session.sessionId} for requested Session ${request.sessionId}`);
+  if (session.sessionId !== sessionId) {
+    throw new Error(`Dispatcher returned Session ${session.sessionId} for requested Session ${sessionId}`);
   }
   return session;
 }
 
 /** Classify explicit create rejections; transport failures remain uncertain. */
 export function sessionCreateRejected(error: unknown): boolean {
-  // INVALID_ARGUMENT, NOT_FOUND, ALREADY_EXISTS, PERMISSION_DENIED, FAILED_PRECONDITION,
-  // ABORTED and UNAUTHENTICATED describe a rejected submission. Other results remain uncertain.
-  return error instanceof HttpError && error.code !== undefined && [3, 5, 6, 7, 9, 10, 16].includes(error.code);
+  return (
+    error instanceof ConnectError &&
+    [
+      Code.InvalidArgument,
+      Code.NotFound,
+      Code.AlreadyExists,
+      Code.PermissionDenied,
+      Code.FailedPrecondition,
+      Code.Aborted,
+      Code.Unauthenticated,
+    ].includes(error.code)
+  );
 }
 
 export function sessionNotVisible(error: unknown): boolean {
-  return (
-    error instanceof HttpError &&
-    (error.code !== undefined ? error.code === 5 || error.code === 14 : error.status === 404 || error.status === 503)
-  );
+  return error instanceof ConnectError && (error.code === Code.NotFound || error.code === Code.Unavailable);
 }
 
 /** Read every Dispatcher page before claiming that no other Session names an Identity. */
@@ -89,12 +77,7 @@ export async function listIdentitySessions(): Promise<Session[]> {
   const visited = new Set<string>();
   let token = "";
   do {
-    const query = new URLSearchParams({ limit: "100" });
-    if (token) query.set("pageToken", token);
-    const response = fromJson(
-      ListSessionsResponseSchema,
-      await fetchJson(`${DISPATCHER_BASE}/sessions?${query}`, { headers: { Accept: "application/json" } })
-    );
+    const response = await sessionDispatcherClient.listSessions({ limit: 100, pageToken: token });
     sessions.push(...response.sessions);
     token = response.nextPageToken;
     if (token && visited.has(token)) throw new Error("Dispatcher repeated a Session page token");

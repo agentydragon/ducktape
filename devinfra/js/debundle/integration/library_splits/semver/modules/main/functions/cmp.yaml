@@ -1,0 +1,12 @@
+imports:
+  - module: commonjs
+  - module: functions/gt
+  - module: functions/lt
+  - module: functions/eq
+  - module: functions/neq
+  - module: functions/gte
+  - module: functions/lte
+source_matches:
+  - match: |
+      var requireCmp = __commonJS(AST_CONTAINS_STRING("Invalid operator: "));
+    bindings: [requireCmp]

@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import errno
-import json
 import socket
 from uuid import uuid4
 
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.json_format import ParseDict
 
-from agentplane import sandbox_resource
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
-from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
+from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect_stream import results, rpc_stream
+from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
+from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -45,115 +46,37 @@ async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sa
 
 async def test_go_app_serves_environment_and_thread_views_from_generated_contract(http: httpx.AsyncClient) -> None:
     environments: list[environment_service_pb2.EnvironmentDescriptor] = []
-    async with http.stream(
-        "GET", "/upstream/environments/v1/environments:watch", headers={"Accept": "application/x-ndjson"}
-    ) as response:
+    async with rpc_stream(http, "environments", "WatchEnvironments") as response:
         assert response.status_code == 200
-        async for line in response.aiter_lines():
-            if not line:
-                continue
-            frame = ParseDict(json.loads(line)["result"], environment_service_pb2.WatchEnvironmentsResponse())
-            if frame.WhichOneof("frame") == "snapshot":
-                environments.extend(frame.snapshot.environments)
-            elif frame.WhichOneof("frame") == "snapshot_complete":
+        async for message in results(response):
+            frame = ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse())
+            if frame.WhichOneof("frame") == "upsert":
+                environments.append(frame.upsert)
+            elif frame.WhichOneof("frame") == "caught_up":
                 break
     (listed,) = [row for row in environments if row.name == "test-runner"]
-    environment_response = await http.get(f"/upstream/environments/v1/environment-uids/{listed.uid}")
+    environment_response = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(listed.uid)})
     assert environment_response.status_code == 200, environment_response.text
     environment = ParseDict(environment_response.json(), environment_service_pb2.EnvironmentDescriptor())
     assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")
-    assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
+    assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_NOT_READY
+    assert environment.observed_state.readiness.reason == "NeverConnected"
 
-    templates = await http.get("/upstream/environments/v1/environment-templates")
+    templates = await rpc(http, "environments", "ListEnvironmentTemplates")
     assert templates.status_code == 200, templates.text
-    assert templates.json().get("names", []) == []
+    assert templates.json()["names"] == ["pod"]
 
-    threads_response = await http.get("/upstream/app/v1/threads")
-    assert threads_response.status_code == 200, threads_response.text
-    assert threads_response.json().get("threads", []) == []
-    assert not threads_response.json().get("nextPageToken")
+    assert await ThreadHTTP(http).metadata() == []
 
 
 async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient) -> None:
-    response = await http.get(
-        f"/upstream/history/v1/sessions/{uuid4()}/events", params={"after_cursor": 0, "limit": 128}
-    )
+    response = await rpc(http, "history", "ReadSessionEvents", {"sessionId": str(uuid4()), "limit": 128})
     assert response.status_code == 404, response.text
     error = response.json()
-    assert error["code"] == 5  # gRPC NotFound.
+    assert error["code"] == "not_found"
     assert error["message"] == "session history not found"
-
-
-async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
-    http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
-) -> None:
-    record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
-    response = await http.post(
-        "/upstream/environments/v1/environments",
-        json={"name": "created", "template": "test-template", "actingIdentityUid": record.identity.uid},
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["name"] == "created"
-    assert response.json()["uid"]
-    target = ParseDict(response.json(), environment_service_pb2.CreateEnvironmentResponse())
-    route = f"/upstream/environments/v1/environment-uids/{target.uid}"
-    created_response = await http.get(route)
-    assert created_response.status_code == 200, created_response.text
-    created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert (created.name, created.uid) == (target.name, target.uid)
-    assert created.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_UNSPECIFIED
-    assert not created.kubernetes_diagnostics.HasField("pod")
-    assert created.configuration.wake_on_send is False
-
-    # The Environment names an Identity created separately, and the browser-facing ProtoJSON
-    # descriptor carries that name through the existing GetEnvironment route.
-    assert created_response.json()["identityName"] == "route-identity"
-    assert created.HasField("identity_name")
-    assert created.identity_name == "route-identity"
-    assert created.identity_uid == record.identity.uid
-
-    missing = await http.get(f"/upstream/environments/v1/environment-uids/{uuid4()}")
-    assert missing.status_code == 404
-
-    wake = await http.patch(
-        f"{route}:wake-policy",
-        json=MessageToDict(environment_service_pb2.SetEnvironmentWakeOnSendRequest(wake_on_send=True)),
-    )
-    assert wake.status_code == 200, wake.text
-    assert (
-        ParseDict(
-            (await http.get(route)).json(), environment_service_pb2.EnvironmentDescriptor()
-        ).configuration.wake_on_send
-        is True
-    )
-    stale = await http.delete(f"/upstream/environments/v1/environment-uids/{uuid4()}")
-    assert stale.status_code == 404, stale.text
-    assert (await http.get(route)).status_code == 200
-    pending = await http.delete(route)
-    assert pending.status_code == 400, pending.text
-    assert pending.json()["code"] == 9  # FailedPrecondition: controller has not reported a mode yet.
-    assert (await http.get(route)).status_code == 200
-    suspended = await http.post(f"{route}:suspend", json={})
-    assert suspended.status_code == 200, suspended.text
-    await sandbox.records.patch_status(
-        sandbox.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
-    )
-    deleted = await http.delete(route)
-    assert deleted.status_code == 200, deleted.text
-    deleting = await sandbox.records.get(sandbox.namespace, target.name)
-    assert deleting is not None
-    assert deleting["metadata"]["deletionTimestamp"]
-    # The Sandbox Controller removes the record once teardown ends.
-    await sandbox.records.remove(sandbox.namespace, target.name, target.uid)
-    assert (await http.get(route)).status_code == 404
-
-    invalid = await http.post(
-        "/upstream/environments/v1/environments",
-        json={"name": "missing-template", "actingIdentityUid": record.identity.uid},
-    )
-    assert invalid.status_code == 400
 
 
 async def test_policy_mutations_require_the_generated_operator_facade(
@@ -169,25 +92,29 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             response = await operator_client.request(method, path)
             assert response.status_code == 404, response.text
 
-        grant = await operator_client.post(
-            "/upstream/policy/v1/identities/example/policy-bindings",
-            json={"identityUid": "identity-uid", "policySets": ["example"]},
+        grant = await rpc(
+            operator_client,
+            "policy",
+            "GrantIdentityPolicyBinding",
+            {"identityName": "example", "identityUid": "identity-uid", "policySets": ["example"]},
         )
         assert grant.status_code == 403, grant.text
 
-        revoke = await operator_client.delete(
-            f"/upstream/policy/v1/sandbox-uids/{sandbox.uid}/policy-bindings/binding-uid"
+        revoke = await rpc(
+            operator_client,
+            "policy",
+            "RevokeSandboxPolicyBinding",
+            {"environmentUid": sandbox.uid, "bindingUid": "binding-uid"},
         )
         assert revoke.status_code == 403, revoke.text
 
 
 async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.AsyncClient) -> None:
-    frontend = await http.get("/upstream/app-config/v1/frontend-config")
+    frontend = await rpc(http, "app", "GetFrontendConfig")
     assert frontend.status_code == 200, frontend.text
-    # The generated gateway encodes an unset message field as ProtoJSON null.
-    assert frontend.json() == {"frontendConfig": None}
+    assert frontend.json() == {}
 
-    models = await http.get("/upstream/app-config/v1/models")
+    models = await rpc(http, "app", "ListModels")
     assert models.status_code == 200, models.text
     model_names = ["test-model-before", "test-model-after", "test-model", "test-claude-model", "test-codex-model"]
     assert models.json() == {
@@ -196,35 +123,33 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
                 "model": name,
                 "displayName": "Test " + name.removeprefix("test-").replace("-", " ").title(),
                 "reasoningEfforts": ["low", "medium", "high"],
-                # An unset explicit-presence field is ProtoJSON null under the gateway's EmitUnpopulated.
-                "defaultReasoningEffort": None,
             }
             for name in model_names
         ],
         "harnesses": [{"harness": harness, "models": model_names} for harness in ("HARNESS_CLAUDE", "HARNESS_CODEX")],
     }
 
-    presets = await http.get("/upstream/app-config/v1/presets")
+    presets = await rpc(http, "app", "ListSandboxPresets")
     assert presets.status_code == 200, presets.text
-    assert presets.json() == {"presets": [], "threadPresets": {}}
+    assert presets.json() == {}
 
 
 async def test_protected_go_routes_reject_requests_without_a_bearer_token(app: AppProcess) -> None:
     async with httpx.AsyncClient(base_url=app.url) as anonymous:
-        response = await anonymous.get("/upstream/environments/v1/environments", params={"limit": 1})
+        response = await rpc(anonymous, "environments", "ListEnvironments", {"limit": 1})
 
     assert response.status_code == 401
 
 
 async def test_protected_go_routes_reject_kubernetes_bearer(app: AppProcess, kubernetes_auth: dict[str, str]) -> None:
     async with httpx.AsyncClient(base_url=app.url, headers=kubernetes_auth) as kubernetes_client:
-        response = await kubernetes_client.get("/upstream/environments/v1/environments", params={"limit": 1})
+        response = await rpc(kubernetes_client, "environments", "ListEnvironments", {"limit": 1})
 
     assert response.status_code == 401
 
 
 async def test_system_status_uses_generated_appservice_facade(http: httpx.AsyncClient) -> None:
-    status = await http.get("/upstream/app/v1/system/status")
+    status = await rpc(http, "app", "GetSystemStatus")
     assert status.status_code == 200, status.text
     components = status.json().get("components")
     assert isinstance(components, list)

@@ -1,0 +1,16 @@
+imports:
+  - module: v4/classic/checks
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/errors
+members:
+  - selector: { export: ZodError }
+  - selector: { export: ZodRealError }
+source_matches:
+  - match: |
+      var classicInitializer = (instance, issues) => {
+        STMT_LIST;
+        let proto = Object.getPrototypeOf(instance);
+        _installedErrorProtos.has(proto) || (_installedErrorProtos.add(proto), _lazyMethod(proto, "format", EXPR), SEQ_EXPRS);
+      };
+    bindings: [classicInitializer, _installedErrorProtos, _lazyMethod]

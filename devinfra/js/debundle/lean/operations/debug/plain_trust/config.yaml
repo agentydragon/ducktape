@@ -1,9 +1,0 @@
-inputs: { root: input, js_list_path: input/js-files.txt }
-main_chunk_id: main
-module_roots: { lib: provider }
-unassigned_mode:
-  main: { kind: inline_in_entry }
-  provider: { kind: inline_in_entry }
-import_order:
-  main: []
-  provider: [cell]

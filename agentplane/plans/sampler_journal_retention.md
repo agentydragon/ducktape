@@ -95,8 +95,8 @@ any floor advanced. [Inventory](../sampler/internal/sessionstore/inventory_journ
 - **Export and rollback.** [Export](../sampler/historyexport/exporter.go) reannounces a
   Session if the floor overtakes the stream. Demonstrate that deployed readers, rollback
   images and maintenance jobs all honor the floor. Fence incompatible versions.
-- **Legacy evidence.** Finish [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
-  and repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
+- **Legacy evidence.** The [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
+  is complete. Repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
 
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
@@ -172,7 +172,7 @@ original frames from Sampler before extending the rollout.
 
 ## Reclaim a local prefix
 
-[Migration 0051](../sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
+[Migration 0051](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/migrations/schema/0051_journal_protection.sql) stores the binding,
 store UUID, verified cursor and reclamation floor. A missing row means the entire journal
 is local. [`protect-journal`](../sampler/README.md#protect-a-journal-prefix-in-history)
 pins one verified page at a time and leaves `reclaimed_through` at zero.
@@ -197,7 +197,7 @@ prefix still resolve in History. Reclamation advances no logical cursor and emit
    past events can be dropped. Work already admitted can still arrive, unarchiving and reopening
    have distinct semantics, and a blocked Session can still need inspection or recovery. Keep
    command deduplication and provider retries valid after reopening.
-   [Dispatcher admission lifecycle](../session_dispatcher/dispatcher/SPEC.md#session-admission-state) · [Sampler work scan](../sampler/internal/sessionstore/leases.go)
+   [Dispatcher admission lifecycle](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state) · [Sampler work scan](../sampler/internal/sessionstore/leases.go)
 
 Require the same bound History destination after the first deletion. Reject a changed binding
 before announcing a snapshot. A restored receiver needs both its durable prefix and protection
@@ -217,7 +217,7 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-The [manual bulk Job](../journalmaintenance/README.md#reclaim-selected-sampler-journal-ranges)
+The [manual bulk Job](../journal/maintenance/README.md#reclaim-selected-sampler-journal-ranges)
 can now preview all Sessions and apply only explicit, reviewed ranges. Each page still uses
 the [protection and deletion checks](../sampler/README.md#preview-and-reclaim-multiple-journal-pages).
 Running a preview does not enable proof issuance. Continuous retention and a zero-entry local
@@ -229,8 +229,8 @@ this kept 16 times the 256-entry tail for about 157 MiB more local payload. The 
 23.04 GiB is an upper bound before exact verification and protection.
 
 For the [candidate Session](../sampler/docs/journal_audit.md#candidate-for-the-first-protected-prefix),
-wait for guarded HTTP cleanup and repeat the exact audit. After the rollout checks below,
-enable proof issuance for a bounded trial. Confirm a nonzero matching prefix on both sides
+repeat the exact audit. A bounded trial needs operator approval, release of the backup and
+restore hold, and the rollout checks below. Confirm a nonzero matching prefix on both sides
 before testing local reclamation. Stop on a binding change or verification failure.
 Measure WAL and physical space separately from encoded bytes.
 

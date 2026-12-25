@@ -1,0 +1,15 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function baseSortedUniq(array, iteratee) {
+        for (var index = EXPR, length = EXPR, count = EXPR, result = []; ANYTHING;) {
+          STMT_LIST;
+          if (EXPR) {
+            STMT_LIST;
+            result[count++] = value === 0 ? 0 : value;
+          }
+        }
+        return result;
+      }
+    bindings: [baseSortedUniq]

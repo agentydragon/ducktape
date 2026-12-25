@@ -588,21 +588,51 @@ QWEN4_35B_A3B = Route(
     timeout=900,
     stream_timeout=900,
 )
-BASALT_QWEN4 = Route(
-    Model(
-        "qwen4-35b-a3b-nvfp4-1m",
-        display_name="Qwen4 35B-A3B NVFP4 (1M)",
-        limits=TokenLimits(max_input_tokens=QWEN4_INPUT_TOKENS, max_output_tokens=QWEN4_OUTPUT_TOKENS),
-        reasoning=True,
-    ),
-    BASALT_CHAT,
-    upstream_model="qwen4-35b-a3b-nvfp4-1m",
-    reasoning_efforts=("high",),
-    default_reasoning_effort="high",
-    publish_limits=True,
-    timeout=900,
-    stream_timeout=900,
+# Wyrm2 client budgets, with output reserved inside the served context.
+# See cluster/docs/inference/runs/2026-12-25_wyrm2_models for the retrieval checks.
+BASALT_SHORT_CONTEXT = 131_072
+BASALT_ABLITERATED_CONTEXT = 32_768
+
+
+def _basalt_route(slug: str, name: str, *, context: int, output: int, efforts: tuple[str, ...] = ("high",)) -> Route:
+    return Route(
+        Model(
+            slug,
+            display_name=name,
+            limits=TokenLimits(max_input_tokens=context - output, max_output_tokens=output),
+            reasoning=True,
+        ),
+        BASALT_CHAT,
+        upstream_model=slug,
+        reasoning_efforts=efforts,
+        default_reasoning_effort=efforts[0],
+        publish_limits=True,
+        timeout=900,
+        stream_timeout=900,
+    )
+
+
+BASALT_QWEN4 = _basalt_route(
+    "qwen4-35b-a3b-nvfp4-1m", "Qwen4 35B-A3B NVFP4 (1M)", context=QWEN4_CONTEXT_TOKENS, output=QWEN4_OUTPUT_TOKENS
 )
+BASALT_MUSE = _basalt_route(
+    "muse-glimmer-1.5-30b-nvfp4-128k",
+    "Muse Glimmer 1.5 30B NVFP4 (128K)",
+    context=BASALT_SHORT_CONTEXT,
+    output=16_384,
+    efforts=("low", "high"),
+)
+BASALT_NANO = _basalt_route(
+    "mistral-5-nano-mxfp4-128k", "Mistral 5 Nano Preview MXFP4 (128K)", context=BASALT_SHORT_CONTEXT, output=16_384
+)
+BASALT_NANO_ABLITERATED = _basalt_route(
+    "mistral-5-nano-abliterated-mxfp4-32k",
+    "Mistral 5 Nano Abliterated MXFP4 (32K)",
+    context=BASALT_ABLITERATED_CONTEXT,
+    output=8192,
+)
+BASALT_ROUTES = (BASALT_QWEN4, BASALT_MUSE, BASALT_NANO, BASALT_NANO_ABLITERATED)
+
 _GPT_OSS_20B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, 128 * 1024))
 OLLAMA_GPT_OSS_20B_128K = _GPT_OSS_20B_128K.openai
 _GPT_OSS_120B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_120B, 128 * 1024))
@@ -857,7 +887,7 @@ SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
     TABBYAPI_QWEN_318,
     TABBYAPI_QWEN_ABLITERATED,
     QWEN4_35B_A3B,
-    BASALT_QWEN4,
+    *BASALT_ROUTES,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,

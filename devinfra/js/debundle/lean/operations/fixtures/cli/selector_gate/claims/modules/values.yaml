@@ -1,5 +1,0 @@
-members:
-  - name: number
-    selector: { binding: { name: a, kind: variable_declarator } }
-  - name: number
-    selector: { binding: { name: b, kind: variable_declarator } }

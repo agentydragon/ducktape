@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var roErrorMap = AST_CONTAINS_STRING("număr de card de credit");
-      function localeRo() { return { localeError: roErrorMap() }; }
-    bindings: [roErrorMap, localeRo]

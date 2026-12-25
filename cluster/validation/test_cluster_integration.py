@@ -32,16 +32,10 @@ from cluster.validation.checks import (
 )
 from cluster.validation.cluster import ParsedCluster, parse_cluster
 from cluster.validation.dependencies import validate_dependencies
-from cluster.validation.flux import EXTERNAL_ARTIFACT_KIND, DependsOn, FluxKustomizationSpec, SourceRef
+from cluster.validation.flux import EXTERNAL_ARTIFACT_KIND, FluxKustomizationSpec
 from cluster.validation.health_checks import check_controller_health_checks, check_retry_policy
 from cluster.validation.image_automation import check_image_automation_webhook, check_image_policy_markers
-from cluster.validation.k8s import (
-    AgentplaneKubernetesRoleSetResource,
-    AgentplanePolicySetResource,
-    EnvironmentTemplateResource,
-    K8sResource,
-    load_k8s_resources,
-)
+from cluster.validation.k8s import EnvironmentTemplateResource, K8sResource, load_k8s_resources
 from cluster.validation.kustomize import run_kustomize_build, stage_artifact_copies
 
 
@@ -305,54 +299,6 @@ def test_image_automation_webhook_consistency(cluster: ParsedCluster) -> None:
 def test_files_flux_rewrites_have_valid_markers_and_block_style(cluster: ParsedCluster, k8s_dir: Path) -> None:
     errors = check_image_policy_markers(cluster, k8s_dir)
     assert not errors, "\n".join(errors)
-
-
-def test_agent_binding_delegation_dependencies_follow_namespace_owners(cluster: ParsedCluster) -> None:
-    """Delegated binding applies follow the namespace owner that creates their targets."""
-    retained_resources = cluster.flux_kust_resources(include_suspended=True)
-    namespace_owners: dict[str, set[str]] = {}
-    for owner, resources in retained_resources.items():
-        for resource in resources:
-            if resource.kind != "Namespace":
-                continue
-            namespace_owners.setdefault(resource.name, set()).add(owner)
-
-    binding_namespaces = {
-        namespace
-        for resource in retained_resources["agentplane-staging"]
-        if isinstance(resource, (AgentplanePolicySetResource, AgentplaneKubernetesRoleSetResource))
-        for rule in resource.rules
-        if rule.type in {"kubernetes_role_binding", "role_binding"}
-        for namespace in rule.namespaces
-    }
-    # Include retained cleanup scopes and the static litellm grant alongside catalog grants.
-    expected_external_scopes = (binding_namespaces - {"agentplane-staging"}) | {
-        "ducktape-flux",
-        "haku-console",
-        "haku-sandbox",
-        "litellm",
-    }
-
-    prefix = "agentplane-staging-binding-delegation-"
-    delegations = {
-        owner.removeprefix(prefix): owner for owner in cluster.flux_kustomizations if owner.startswith(prefix)
-    }
-    assert delegations.keys() == expected_external_scopes
-
-    # Haku and ClickHouse gate delegation on a later reconciliation step.
-    namespace_owners.update({"haku-sandbox": {"haku-rbac"}, "clickhouse": {"clickhouse"}})
-    source = SourceRef(kind="GitRepository", name="ducktape", namespace="ducktape-flux")
-    for namespace, owner in delegations.items():
-        spec = cluster.flux_kustomizations[owner]
-        assert spec.source_ref == source, owner
-        assert {resource.namespace for resource in retained_resources[owner] if resource.kind == "RoleBinding"} == {
-            namespace
-        }, owner
-        if namespace in {"flux-system", "ducktape-flux"}:
-            assert not spec.depends_on, owner
-        else:
-            [dependency] = namespace_owners[namespace]
-            assert spec.depends_on == [DependsOn(name=dependency, namespace="ducktape-flux")], owner
 
 
 def test_sops_secrets_have_decryption_block(cluster: ParsedCluster) -> None:

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -124,11 +125,37 @@ func (a *Invocation) BindFlags(root *cobra.Command) {
 }
 
 func (a *Invocation) Getenv(name string) string { return a.getenv(name) }
-func (a *Invocation) Stdin() io.Reader          { return a.stdin }
 func (a *Invocation) Stdout() io.Writer         { return a.stdout }
 func (a *Invocation) Stderr() io.Writer         { return a.stderr }
 func (a *Invocation) JSON() bool                { return a.asJSON }
 
-// Context is canceled by a signal, independently of the command deadline, so
-// Actions can reconcile an uncertain submission with its existing recovery budget.
-func (a *Invocation) Context() context.Context { return a.ctx }
+// ReadFile reads a path or stdin for "-".
+func (a *Invocation) ReadFile(flag, path string) ([]byte, error) {
+	return a.readInput(flag, path, path == "-")
+}
+
+// ReadValue accepts literal text, "-" for stdin, or an @-prefixed path.
+// Even "@-" names a file.
+func (a *Invocation) ReadValue(flag, source string) ([]byte, error) {
+	if source == "-" {
+		return a.ReadFile(flag, source)
+	}
+	if path, ok := strings.CutPrefix(source, "@"); ok {
+		return a.readInput(flag, path, false)
+	}
+	return []byte(source), nil
+}
+
+func (a *Invocation) readInput(flag, path string, stdin bool) ([]byte, error) {
+	var data []byte
+	var err error
+	if stdin {
+		data, err = io.ReadAll(a.stdin)
+	} else {
+		data, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return nil, UsageFailure("%s: %v", flag, err)
+	}
+	return data, nil
+}

@@ -1,0 +1,35 @@
+imports: [{ module: parse/line_counter }, { module: parse/cst }, { module: parse/lexer }]
+source_matches:
+  - match: |
+      function includesToken(list, type) {
+        for (let i = 0; i < list.length; ++i) if (list[i].type === type) return !0;
+        return !1;
+      }
+    bindings: [includesToken]
+  - match: |
+      function findNonEmptyIndex(list) {
+        for (let i = 0; i < list.length; ++i) STMT;
+        return -1;
+      }
+      function isFlowToken(token) { STMT; }
+      function getPrevProps(token) { STMT; }
+    bindings: [findNonEmptyIndex, isFlowToken, getPrevProps]
+  - match: |
+      function getFirstKeyStartProps(list) {
+        STMT_LIST;
+        return list.splice(index, list.length);
+      }
+    bindings: [getFirstKeyStartProps]
+  - match: |
+      function arrayPushArray(target, source) {
+        if (EXPR) Array.prototype.push.apply(target, source);
+        else STMT;
+      }
+    bindings: [arrayPushArray]
+  - match: |
+      function fixFlowSeqItems(collection) {
+        if (collection.start.type === "flow-seq-start") STMT;
+      }
+    bindings: [fixFlowSeqItems]
+  - match: "defineExports(namespace, { ANYTHING, Parser: () => Parser, ANYTHING });"
+    bindings: [Parser]

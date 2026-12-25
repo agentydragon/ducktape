@@ -1,0 +1,18 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
+
+go_library(
+    name = "migrations",
+    srcs = ["migrations.go"],
+    embedsrcs = [":sql"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/thread_service/migrations",
+    visibility = ["//agentplane/thread_service:__subpackages__"],
+    deps = ["//agentplane/postgres/migrate"],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["threads/*.sql"]),
+    probe_table = "delivery_cursor",
+    visibility = ["//agentplane/thread_service/internal/sqlcdb:__pkg__"],
+)

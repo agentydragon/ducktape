@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var capitalizeFirstCharacter = EXPR;
-      function unitTypeFromNumber(number) { STMT_LIST; }
-      var ltErrorMap = AST_CONTAINS_STRING("kredito kortelės numeris");
-      function localeLt() { return { localeError: ltErrorMap() }; }
-    bindings: [capitalizeFirstCharacter, unitTypeFromNumber, ltErrorMap, localeLt]

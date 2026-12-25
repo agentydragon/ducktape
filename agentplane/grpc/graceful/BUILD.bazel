@@ -20,6 +20,7 @@ go_test(
     race = "on",
     deps = [
         ":graceful",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/listenertest",
         "@org_golang_google_grpc//:grpc",

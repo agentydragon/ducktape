@@ -1,7 +1,0 @@
-members:
-  - name: prepare
-    selector: { binding: { name: prepare, kind: function_declaration } }
-  - name: early
-    selector: { binding: { name: early, kind: variable_declarator } }
-  - name: later
-    selector: { binding: { name: later, kind: variable_declarator } }

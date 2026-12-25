@@ -56,9 +56,18 @@ The canonical `gh-pages` branch holds one latest snapshot per report namespace.
 Each snapshot uses `index.html`, `evidence.json` and `manifest.json`, with
 `attribution.json` only when attribution was measured. If attribution was not
 measured, remove any stale `attribution.json` from that namespace. Both skills
-package the shared publisher as `scripts/publish.py`. It copies already-authored
-HTML as-is; it does not render the report, inspect the evidence or validate the
-diagnosis. Review both before using it.
+package the shared publisher as `scripts/publish.py`. It writes `evidence_sha256`
+and `report_sha256` in the manifest from the exact bytes it publishes. The publisher
+validates evidence and optional attribution JSON and copies those inputs and
+the authored HTML byte-for-byte.
+
+Run the devshell's `prettier --write` on the reviewed evidence and optional
+attribution **before** computing digests. The Pages commit hook checks JSON
+formatting. When the report verifies its evidence at load time, set
+`evidenceSha` to the SHA-256 of the formatted evidence file, then format the
+HTML and publish. Verify both manifest digests against the files staged for
+commit and the embedded digest against `evidence_sha256`. If any file changes,
+repeat from the first affected step. An evidence mismatch prevents rendering.
 
 Fetch the branch before publishing and submitting the report PR. Compare windows
 only within the same namespace and do not replace a newer snapshot with an older

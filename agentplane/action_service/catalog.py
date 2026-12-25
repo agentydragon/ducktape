@@ -9,7 +9,7 @@ from pydantic import StringConstraints
 from agentplane.action_service.api.contracts import executor_kind_pb2
 
 # The service peers each Action of a service-backed group calls under an action_service profile.
-SERVICE_PROFILE_PEERS_BY_GROUP = {
+SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {
     "environments": {name: {"environment_service"} for name in ("list", "get", "resume")},
     # Sessions calls only the Session Dispatcher: retained turns and completion status are History questions.
     "sessions": {
@@ -28,9 +28,10 @@ SERVICE_PROFILE_PEERS_BY_GROUP = {
             )
         },
     },
+    "threads": {name: set() for name in ("read_thread", "read_message", "post_message", "edit_message")},
     "history": {
         name: {"session_service_history"}
-        for name in ("get_session_summary", "read_session_events", "read_turns", "wait_for_turn")
+        for name in ("get_session_summary", "read_session_events", "list_session_turns", "wait_for_turn")
     },
 }
 
@@ -38,6 +39,7 @@ SERVICE_PROFILE_PEERS_BY_GROUP = {
 EXECUTOR_KIND_BY_GROUP = {
     "environments": executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENTS,
     "sessions": executor_kind_pb2.EXECUTOR_KIND_SESSION_DISPATCHER,
+    "threads": executor_kind_pb2.EXECUTOR_KIND_THREADS,
     "history": executor_kind_pb2.EXECUTOR_KIND_HISTORY,
 }
 

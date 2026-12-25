@@ -1,0 +1,29 @@
+edition = "2023";
+package agentplane.thread_service;
+
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/threadconfig";
+
+message Settings {
+  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  agentplane.net.peertls.PolicyServicePeer policy_service = 2 [(buf.validate.field).required = true];
+  repeated string namespaces = 3 [(buf.validate.field).repeated.min_items = 1];
+  int32 connections = 4 [(buf.validate.field).required = true, (buf.validate.field).int32 = {gte: 1, lte: 256}];
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration watch_lease = 7 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
+  // Omit for standalone authoring without mailbox delivery.
+  Dispatcher dispatcher = 8;
+
+  reserved 6;
+  reserved watch_poll_interval;
+}
+
+message Dispatcher {
+  string target = 1 [(buf.validate.field).required = true, (buf.validate.field).string.min_len = 1];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+  google.protobuf.Duration reconcile_timeout = 3 [(buf.validate.field).required = true, (buf.validate.field).duration.gt = {}];
+}

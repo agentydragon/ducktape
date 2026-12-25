@@ -1,0 +1,3 @@
+imports: [{ module: math }]
+members:
+  - selector: { export: symbolCircle }

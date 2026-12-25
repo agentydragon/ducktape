@@ -9,6 +9,23 @@ Explicit resume is available only when the receiving backend allows the authenti
 caller under the target's current policy; it grants no authority to another caller or a new
 environment. Automatic wake-on-send remains a separate backend policy.
 
+## Already have a worker Session?
+
+From a workload shell, prefer the inbox for follow-up tasks, corrections and results
+when you have permission to send. For example:
+
+```bash
+agentplane notifications send WORKER_SESSION_ID --body 'Please check the latest change and reply with the test result.'
+```
+
+This uses inbox authorization directly. It needs no Action approval, even when
+`sessions/submit_input` requires operator review. An idle worker can start a turn on
+the notice. A suspended Sandbox may need to resume first. Give the worker your
+Session ID for replies and verify the result. See `/notifications/messages.md`.
+
+Use the Dispatcher workflow below when you need an explicit input command and
+its dispatch receipt. Inbox access alone does not grant Session control.
+
 ## Discover the tools and an existing target
 
 For MCP, call `tools/list` on the current connection and use the offered tools' current input
@@ -65,22 +82,23 @@ Identity you queried before concluding that a Session, Environment or turn is mi
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
 include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
-lookup. Approval allows the Action to use its service
+its schema requires. For example, `history/list_session_turns` takes a Session UUID without a
+Sandbox lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
-`agentplane actions show history/read_turns`. If it offers an `action_service` profile with ID
-`action_service`, a scoped request for the first page is:
+`agentplane actions show history/list_session_turns`. If it offers an `action_service` profile with
+ID `action_service`, a scoped request for its newest turns is:
 
 ```sh
-agentplane actions submit history/read_turns --profile action_service \
-  --title 'Read the requested Session history' \
-  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","count":20}'
+agentplane actions submit history/list_session_turns --profile action_service \
+  --title 'List the requested Session turns' \
+  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","limit":20}'
 ```
 
 Use the actual Session UUID and describe the purpose of the read for the operator. Follow the
-returned Action request ID; a pending receipt contains no turns.
+returned Action request ID; a pending receipt contains no turns. Read the turns you need with
+`history/read_session_events` under the same profile.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the UID; a replacement with the same name has a different UID and is a different target.
@@ -195,14 +213,14 @@ new input:
 ```json
 {
   "session_id": "11111111-1111-4111-8111-111111111111",
-  "after_cursor": "<through_cursor from the previous history__read_turns>",
+  "after_cursor": "<through_cursor from the previous history__list_session_turns>",
   "wait_seconds": 30
 }
 ```
 
 A wait that ends without a completion still succeeds: it reports `completed: false` with the cursor
-reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; the
-final assistant message comes from the retained turn. Whether the Dispatcher delivered this command
+reached, which becomes the next `after_cursor`. A completed wait names the turn and its status; its
+final assistant message is in the turn's events. Whether the Dispatcher delivered this command
 is its own read, `sessions__get_dispatch`:
 
 ```json
@@ -215,19 +233,43 @@ The Dispatcher Session record and the History summary are two reads of the same 
 { "session_id": "11111111-1111-4111-8111-111111111111" }
 ```
 
-Pass that input to `sessions__get_session` and to `history__get_session_summary`. Call
-`history__read_turns` for retained turns; if a result has `next_cursor`, pass it as `page_cursor` on
-the next call:
+Pass that input to `sessions__get_session` and to `history__get_session_summary`. List retained
+turns, newest first, with `history__list_session_turns`; pass the oldest listed `turn_id` as
+`before_turn_id` to list further back:
 
 ```json
-{ "session_id": "11111111-1111-4111-8111-111111111111", "count": 20 }
+{ "session_id": "11111111-1111-4111-8111-111111111111", "limit": 20 }
 ```
 
-If a page reports an `error`, its turns may be partial. A retry can repeat the unfinished turn
-because the continuation starts after the last completed turn. If the same error and cursor recur,
-stop paging. For `DataLoss`, inspect `history__read_session_events` under the same authority with
-the Session UUID, the page's `through_cursor` as the decimal string `after_cursor`, and a small
-`limit`. This reads raw events after the last covered position. Report any missing coverage.
+Each turn has its `turn_id`, `first_cursor`, `completed_cursor` (absent while it runs), `status`,
+and retained entry `counts` by kind. Read chosen turns with `history__read_session_events`, cutting
+tool output short:
+
+```json
+{
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "turns": { "turn_ids": ["<turn_id>"] },
+  "limit": 200,
+  "kinds": [
+    "EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED",
+    "EVENT_KIND_TURN_STARTED",
+    "EVENT_KIND_ITEM_STARTED",
+    "EVENT_KIND_TOOL_ARGUMENTS",
+    "EVENT_KIND_ITEM_COMPLETED",
+    "EVENT_KIND_TURN_COMPLETED"
+  ],
+  "view": { "bodies": [{ "field": "BODY_FIELD_TOOL_OUTPUT", "max_bytes": 2048, "prefix_bytes": 512 }] }
+}
+```
+
+Entries come in cursor order. `harness_user_message_confirmed` carries each input the harness
+received, with the command IDs it came from. Each `item_started` names its item's `kind`; the
+`item_completed` text of the turn's last `ITEM_KIND_ASSISTANT_TEXT` item is its final assistant
+message. `cuts` lists the bodies a budget shortened: read such an item whole with
+`"items": {"item_ids": ["<item_id>"]}` and no `view`. A page holding `limit` entries may stop inside
+the turn: continue with its last entry's cursor as `after_cursor`, keeping `kinds`, and stop at the
+turn's `completed_cursor`. `removed` lists ranges History no longer retains; report any missing
+coverage.
 
 For another instruction, submit a new command UUID and wait from the cursor you already read.
 Inputs can share a turn, so correlate delivery by command ID. Preserve coverage, gaps, and errors
@@ -245,10 +287,26 @@ agentplane actions result '<request ID from submit>'
 
 Put the substituted `sessions__create` input in `create-session.json` first. Then use
 `sessions/submit_input`, `history/wait_for_turn`, `sessions/get_dispatch`, `sessions/get_session`,
-`history/get_session_summary`, and `history/read_turns` with their respective recipe inputs.
+`history/get_session_summary`, `history/list_session_turns`, and `history/read_session_events` with
+their respective recipe inputs.
 Retain each submission's Action idempotency key and request ID as well as the Session and command IDs.
 These operations require Action access and follow its approval policy. For direct Dispatcher operations,
 see `agentplane session-dispatcher --help`.
+
+## Read a watched GitHub branch or pull request
+
+Use the Session and subscription IDs returned by `agentplane notifications subscribe github`.
+The caller Identity must own the Session and the watch must be accepted and active.
+
+```sh
+agentplane actions submit sessions/get_github_watch --title 'Check watched PR' \
+  --arguments '{"session_id":"11111111-1111-4111-8111-111111111111","subscription_id":"22222222-2222-4222-8222-222222222222"}'
+```
+
+The result wraps a `branch` or `pull_request` snapshot. Check `freshness` and, for PRs,
+`check_runs`, `commit_statuses` and `review_list` separately. Only `fresh: true` indicates
+fresh data. An absent timestamp means no successful check is known. A missing branch
+head can mean deletion. This read does not contact GitHub or establish mutation preconditions.
 
 ## Stop or reconcile safely
 
@@ -259,8 +317,9 @@ see `agentplane session-dispatcher --help`.
   interruption is not rollback of effects.
 - If creation's reply is uncertain, read `sessions__get_session` and `history__get_session_summary`
   with the same Session UUID. If input's reply is uncertain, read `sessions__get_dispatch` with the
-  same command UUID to learn whether delivery started, then `history__read_turns` or
-  `history__wait_for_turn` for the turn itself. Continue read-only reconciliation and inspect any
+  same command UUID to learn whether delivery started, then `history__wait_for_turn` or
+  `history__read_session_events` with `"commands": {"command_ids": ["<command_id>"]}` for the
+  input's admission and the entries settling it. Continue read-only reconciliation and inspect any
   observed effects; never send the uncertain work again under a new ID. A refused read, an elapsed
   wait, or a failed page read leaves the outcome unresolved.
 

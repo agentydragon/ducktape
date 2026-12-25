@@ -1,0 +1,21 @@
+imports:
+  - module: compose/resolve_flow_collection
+  - module: nodes/identity
+  - module: nodes/Scalar
+  - module: nodes/YAMLMap
+  - module: nodes/YAMLSeq
+  - module: compose/resolve_block_map
+  - module: compose/resolve_block_seq
+source_matches:
+  - match: |
+      function resolveCollection(CN, ctx, token, onError, tagName, tag) {
+        let result = token.type === "block-map" ? resolveBlockMap(ARGS) : EXPR, Class = result.constructor;
+        STMT_LIST;
+      }
+    bindings: [resolveCollection]
+  - match: |
+      function composeCollection(CN, ctx, token, props, onError) {
+        let tag = props.tag, name = tag ? ctx.directives.tagName(ARGS) : null;
+        STMT_LIST;
+      }
+    bindings: [composeCollection]

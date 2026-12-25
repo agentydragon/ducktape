@@ -1,0 +1,169 @@
+package dispatcher
+
+import (
+	"context"
+	"errors"
+
+	"google.golang.org/protobuf/types/known/emptypb"
+
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// JournalAuthorization exposes only a comparison with committed placement.
+// A pending destination cannot export until CompleteHandoff publishes it.
+type JournalAuthorization struct {
+	dispatcherpb.UnimplementedJournalAuthorizationServer
+	Store *store.Store
+}
+
+func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*emptypb.Empty, error) {
+	if !canonicaluuid.Valid(req.GetSessionId()) || req.GetEnvironmentUid() == "" || req.GetHarnessStoreUid() == "" || req.GetPlacementGeneration() < 1 {
+		return nil, status.Error(codes.InvalidArgument, "incomplete native journal placement")
+	}
+	row, err := a.Store.GetSession(ctx, req.SessionId)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.SandboxUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
+		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
+	}
+	return &emptypb.Empty{}, nil
+}
+
+type NativeHistory = ingress.NativeJournalPlacementClient
+
+func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, req *dispatcherpb.AttachSessionRequest) (harnessHostTarget, error) {
+	var zero harnessHostTarget
+	current, err := s.sandbox(ctx, req.Destination.Name)
+	if err != nil {
+		return zero, err
+	}
+	if current.UID != req.Destination.Uid {
+		return zero, status.Error(codes.NotFound, "destination not found")
+	}
+	if c, ok := caller.(store.IdentityCaller); ok {
+		identity, err := s.authorizeIdentityPlacement(ctx, c, current)
+		if err != nil {
+			return zero, err
+		}
+		if !store.SameIdentity(identity, row.ExecutionIdentity) || !store.SameIdentity(c.Identity, row.ExecutionIdentity) {
+			return zero, status.Error(codes.PermissionDenied, "execution Identity required")
+		}
+	} else {
+		identity, found, err := s.executionIdentity(ctx, current)
+		if err != nil {
+			return zero, rpcerror.Fail(ctx, codes.Unavailable, "destination Identity unavailable", err)
+		}
+		if !store.Privileged(caller) || !found || !store.SameIdentity(identity, row.ExecutionIdentity) {
+			return zero, status.Error(codes.FailedPrecondition, "destination execution Identity changed")
+		}
+	}
+	if current.Deleting || current.Blocker != "" {
+		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
+	}
+	return s.Host.proxyTarget(current)
+}
+
+func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSessionRequest) (*dispatcherpb.AttachSessionResponse, error) {
+	id, g, d := req.GetSessionId(), req.GetExpectedGeneration(), req.GetDestination()
+	if !canonicaluuid.Valid(id) || g < 1 || d.GetName() == "" || !canonicaluuid.Valid(d.GetUid()) {
+		return nil, status.Error(codes.InvalidArgument, "Session ID, positive generation and exact destination required")
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.GetSessionForCaller(ctx, id, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if s.Host == nil {
+		return nil, status.Error(codes.FailedPrecondition, "reattachment disabled")
+	}
+	conflict := status.Error(codes.FailedPrecondition, "Session placement or handoff changed")
+	h, err := s.Store.ReadHandoff(ctx, id, g)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, apiError(err)
+	}
+	if h != nil && (h.Destination.Name != d.Name || h.Destination.Uid != d.Uid) {
+		return nil, conflict
+	}
+	if h == nil || !h.Completed {
+		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.SandboxUID == d.Uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
+			return nil, conflict
+		}
+		target, err := s.attachTarget(ctx, caller, row, req)
+		if err != nil {
+			return nil, err
+		}
+		inspect := &harnesshostpb.InspectHandoffRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Destination: d, Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.SandboxUID}}
+		if h == nil {
+			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.SandboxUID, Destination: d}
+			err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
+				result, err := client.InspectHandoff(ctx, inspect)
+				h.Seal = result.GetSeal()
+				if err == nil && (result.GetLocalClosure() != (h.Seal == nil) || (h.Seal != nil && h.Seal.GetIncarnationUid() == "")) {
+					return conflict
+				}
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			if err := s.Store.BeginHandoff(ctx, h, caller); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		if h.Seal != nil && !h.HistoryTransferred {
+			if s.History == nil {
+				return nil, status.Error(codes.FailedPrecondition, "legacy handoff requires History")
+			}
+			_, err = s.History.TransferSealed(ctx, &ingress.TransferSealedRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, PreviousEnvironmentUid: h.PreviousUID, Destination: d, Seal: h.Seal})
+			if err != nil {
+				return nil, err
+			}
+			if err := s.Store.RecordHistoryTransfer(ctx, h); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		target, err = s.attachTarget(ctx, caller, row, req)
+		if err != nil {
+			return nil, err
+		}
+		err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
+			result, err := client.RestoreHandoff(ctx, &harnesshostpb.RestoreHandoffRequest{Handoff: inspect, Seal: h.Seal, LocalClosure: h.Seal == nil})
+			if err != nil {
+				return err
+			}
+			if result.GetPlacementGeneration() != g+1 {
+				return conflict
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Store.CompleteHandoff(ctx, h, caller); err != nil {
+			return nil, apiError(err)
+		}
+	}
+	row, err = s.Store.GetSessionForCaller(ctx, id, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if row.PlacementGeneration != g+1 || row.SandboxUID != d.Uid {
+		return nil, conflict
+	}
+	session, err := DescribeSession(row)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.AttachSessionResponse{Session: session}, nil
+}

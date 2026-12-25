@@ -1,0 +1,14 @@
+imports:
+  - module: v4/locales/index
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var errorMap = AST_CONTAINS_STRING("بريد إلكتروني");
+      function locale() {
+        return { localeError: errorMap() };
+      }
+    bindings:
+      - local: errorMap
+        name: arErrorMap
+      - local: locale
+        name: localeAr

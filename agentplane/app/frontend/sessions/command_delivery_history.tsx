@@ -10,7 +10,7 @@ import {
 import type {
   Dispatch,
   DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
 import { TopbarActions } from "../shell/topbar";
 import { TimeAgo } from "../ui/time_ago";
@@ -365,7 +365,11 @@ async function dismissedExecutions(
 
 async function historyObservation(sessionId: string, cursor: bigint, signal: AbortSignal) {
   const response = await threadObservationEntry(
-    create(ReadSessionEventsRequestSchema, { sessionId, afterCursor: cursor - 1n, limit: 1 }),
+    create(ReadSessionEventsRequestSchema, {
+      sessionId,
+      select: { case: "afterCursor", value: cursor - 1n },
+      limit: 1,
+    }),
     signal
   );
   return response.entries[0]?.event?.observation;

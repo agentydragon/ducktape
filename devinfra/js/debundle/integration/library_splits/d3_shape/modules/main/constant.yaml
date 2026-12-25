@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "function constant(value) { return function() { return value; }; }"
+    bindings: [constant]

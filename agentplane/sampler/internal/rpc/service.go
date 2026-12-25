@@ -262,13 +262,14 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if (!grouped && !subscription) || (currentConfigured && !providerrequest.Compatible(current, target, true)) {
 		return refusal
 	}
-	if err := checkModelChangeSettled(state); err != nil {
-		return err
-	}
-	// Earlier commands could sample or compact before the switch is applied. A message
-	// queued after this change sees the projected replacement model at admission.
-	if state.HasQueuedCommands {
-		return errModelChangeUnsettled
+	// A change behind a running command or queued commands waits in the queue: steering applies it at the
+	// running input turn's next settled step boundary, NextCommand once the commands ahead finish. Both
+	// check for unfinished work when it applies.
+	deferred := currentConfigured && (state.Session.ActiveCommand != nil || state.HasQueuedCommands)
+	if !deferred {
+		if err := checkModelChangeSettled(state); err != nil {
+			return err
+		}
 	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
 	// establish which upstream account and wire produced the retained items.
@@ -298,22 +299,33 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 			return refusal
 		}
 	}
+	if deferred {
+		// Until the change applies, the Session can still sample on its interim models.
+		for _, id := range state.InterimModels {
+			interim, ok := s.Settings.GetModels()[id]
+			knownModel := ok && (groupModels[interim.GetProviderModel()] || (subscription && isChatGPTResponsesRoute(interim.GetProviderModel())))
+			if !knownModel || !providerrequest.Compatible(interim, target, true) {
+				return refusal
+			}
+		}
+	}
 	// Replay the active context unchanged. In a Responses Lite probe through CLIProxyAPI,
 	// GPT-6.2 Sol recalled an exact marker from GPT-6.1 Terra's unchanged opaque compaction
 	// item and answered UNKNOWN without it. The provider also handles incompatible reasoning.
 	return nil
 }
 
+// checkModelChangeSettled requires an idle Session with settled work.
 func checkModelChangeSettled(state sessionstore.AdmissionState) error {
-	session, conversation := state.Session, state.Conversation
-	if session.ActiveTurn != nil || session.ActiveCommand != nil || conversation.Pending != nil {
+	session := state.Session
+	if session.ActiveTurn != nil || session.ActiveCommand != nil || state.HasQueuedCommands || state.Conversation.Pending != nil {
 		return errModelChangeUnsettled
 	}
 	conversation, err := state.LoadConversation()
 	if err != nil {
 		return err
 	}
-	if conversation.Transcript.CheckSettled() != nil || conversation.Context().CheckSettled() != nil {
+	if !conversation.SettledForModelChange() {
 		return errModelChangeUnsettled
 	}
 	return nil

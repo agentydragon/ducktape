@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function copyArray(source, array) {
-        STMT_LIST;
-        for (array || (array = Array(EXPR)); ANYTHING;) array[index] = source[index];
-        return array;
-      }
-    bindings: [copyArray]

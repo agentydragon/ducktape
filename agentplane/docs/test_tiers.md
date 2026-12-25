@@ -16,39 +16,66 @@ and keep assertions about protocol behavior in the cheaper tier.
 
 The System tier's k3s fixtures stay single-replica; a two-replica nested k3s roll and the associated RBE kernel change are waived.
 
+## Timers and leases
+
+Operator rule, 2026-12-23: a test never sits out a production-length timer (lease, claim, idle timeout,
+expiry, backoff). Hardcoding a production value in the binary and sleeping past it in a test makes the
+test an expensive sleep. In order of preference:
+
+1. **Cause the condition directly** where the test still proves the same thing: expire the lease row or
+   move the stored deadline, then wake the waiter through the path it already listens on. Examples:
+   `TestSandboxOwnerTakeover` sets `controller_until` to now; the Dispatcher's `expireSessionLease` test
+   helper ends a delivery lease; Go component tests use `testing/synctest` or an injected `Now`. One test of the real timer in the cheapest tier covers the duration itself (e.g.
+   `postgres/lease`'s `TestExpiredLeaseIsTakenOverAndItsFenceRejected`).
+2. **Otherwise make the duration a setting**, e.g. when the timer lives only in a process's memory.
+   Render the production value for the deployment and a short one in the fixture. Validate the real
+   constraint between related settings (a claim outlasts two writer passes), not a fixed floor.
+
+A duration the test chooses itself, such as a bounded grant's lifetime, is as short as the step that
+must finish before it allows.
+
 ## Session failure matrix
 
 Use the named synchronization point before injecting a fault. Check recovery on the same
 Session. A successful follow-up alone cannot prove what happened to the original operation.
 
-- **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher.py)
+- **Sandbox owner lost mid-write.** Component tests hand the Sandbox to a successor at each step:
+  [TestLostPodCreateReplyAcrossRestart](../controlplane/environments/internal/controller/controller_test.go)
+  (Pod create), [TestStaleEmptyWorkloadCannotUnbindSuccessor](../controlplane/environments/internal/controller/controller_test.go)
+  and [TestWriterLossDuringCredentialRevocation](../controlplane/environments/controlplane/writer_test.go)
+  (credential bind and revoke), [TestLostQuiesceReplyAcrossLeaderChange](../controlplane/environments/internal/controller/controller_test.go)
+  (quiesce) and [TestADeletionRequestKeepsTheRecordUntilRemove](../controlplane/environments/internal/recordstore/writes_integration_test.go)
+  (removal). [TestScopedWriterHandoff](../controlplane/environments/controlplane/catalog_test.go) checks that
+  a lost database connection frees the writer. On k3s, `test_controller_succession_preserves_runtime`
+  replaces the owning replica with a live Runtime, and `test_dispatcher_crash` kills it mid-delivery.
+- **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher_crash.py)
   holds settlement in PostgreSQL until the delivering Pod is killed. The peer's receipt
   must match the single admission in the archived Runtime journal. A second command must
   advance its cursor. This tests command admission, not exactly-once external execution.
-- **Gateway lost during execution.** [test_gateway_crash_settles_live_central_read_and_accepts_next_input](../system_tests/suites/mcp/test_gateway_crash.py)
-  kills the proxy during a dispatched read. Check settlement or explicit loss, one marker
-  append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
+- **Gateway lost during execution.** [test_live_read_resumes_across_runtime_proxy_outage](../sampler/test_runtime_proxy_outage.py)
+  rolls or kills the Runtime proxy during a dispatched read. Check the read resumes the same
+  native session, one marker append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
   covers the ambiguous mutation reply on the host.
 - **Sampler lost with a pending tool.** [test_restart_settles_live_javascript_and_continues](../sampler/test_service.py)
   waits for a yielded cell to append a marker, then restarts the service. Check committed
   loss, unchanged event prefix, one effect and a completed next turn.
-  [test_sampler_roll_retains_active_turn_and_history_accepts_next_input](../system_tests/suites/mcp/test_sampler_roll.py)
-  covers forced Pod replacement during the active turn and checks the History feed.
+  [test_sampler_crash_settles_live_work_once_and_continues_the_turn](../sampler/test_sampler_crash.py)
+  kills the sampler during the active turn and checks abandonment ordering and the History feed.
 - **History unavailable.** [test_gateway_shell_patch_and_history_survive_executor_loss](../sampler/test_gateway_integration.py)
   stops History with a turn active. Finish the turn, restart History and compare its backfill
   with the exact sampler event suffix before submitting more input.
 - **Executor replaced after suspension.** [test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume](../system_tests/suites/mcp/test_services_central.py)
   requires a new Pod UID under the same Sandbox and records the incarnation transition.
-  [pod_mtls_session_survives_replacement_and_keeps_history](../system_tests/scenarios/runner_credentials.py)
-  checks credential replacement, the archived prefix and resumed conversation.
+  [two_harness_threads_keep_their_context_after_sandbox_suspend_resume](../system_tests/scenarios/suspend_resume.py)
+  checks credential replacement, the archived prefix and each resumed conversation.
 - **Interrupt during notification delivery.** [test_interrupt_discards_queued_notify_output](../sampler/test_service.py)
   holds the provider request until a cell notification is durably queued. Interrupt, restart
   and check for exactly one discard record and no stale notification in the next turn.
   This is sampler cell delivery, separate from the Dispatcher mailbox.
 
 Two related fences have their own host tests.
-[test_two_environments_peers_keep_one_runtime_binding_and_active_execution](../session_dispatcher/test_gateway_continuity.py)
+[test_two_environments_peers_keep_one_runtime_binding_and_active_execution](../controlplane/session_dispatcher/test_gateway_continuity.py)
 rejects stale incarnation metadata before a process can create its marker.
-[TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart](../session_dispatcher/dispatcher/wake_integration_test.go)
+[TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart](../controlplane/session_dispatcher/dispatcher/wake_integration_test.go)
 recreates the delivery worker and checks that a later notice cannot bypass the
 cancelled command's wake assessment.

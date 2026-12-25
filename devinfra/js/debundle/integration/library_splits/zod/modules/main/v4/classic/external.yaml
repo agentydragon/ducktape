@@ -1,0 +1,32 @@
+imports:
+  - module: index
+  - module: runtime
+  - module: v4/core/index
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/errors
+  - module: v4/core/parse
+  - module: v4/core/regexes
+  - module: v4/core/schemas
+  - module: v4/core/memoizer
+  - module: v4/locales/index
+  - module: v4/core/registries
+  - module: v4/core/compile
+  - module: v4/core/api
+  - module: v4/core/json-schema-processors
+  - module: v4/classic/errors
+  - module: v4/classic/parse
+  - module: v4/classic/schemas
+  - module: v4/classic/compat
+  - module: v4/classic/iso
+  - module: v4/classic/from-json-schema
+  - module: v4/classic/deep-partial
+  - module: v4/classic/in-out
+  - module: v4/classic/coerce
+source_matches:
+  - match: |
+      register(root, {ANYTHING, z: () => external});
+    bindings: [external]
+  - match: |
+      register(external, EXPR);
+    claim_statement: true

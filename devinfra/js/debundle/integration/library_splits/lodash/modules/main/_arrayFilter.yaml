@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function arrayFilter(array, predicate) {
+        for (var index = EXPR, length = EXPR, count = EXPR, result = []; ANYTHING;) {
+          STMT_LIST;
+          predicate(value, index, array) && (result[count++] = value);
+        }
+        return result;
+      }
+    bindings: [arrayFilter]

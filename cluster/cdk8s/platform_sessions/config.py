@@ -64,6 +64,7 @@ BLUE_SHIELD_READ_PATHS = (
 INTEGRATIONS: dict[str, list[dict[str, str | int]]] = {
     "integrations": [
         {"id": "openai", "type": "openai", "state_dir": "/data/session/openai"},
+        {"id": "openai-alt", "type": "openai", "state_dir": "/data/session/openai-alt"},
         {"id": "anthropic", "type": "anthropic", "state_dir": "/data/session/anthropic"},
         {"id": "chatgpt", "type": "chatgpt", "state_dir": "/data/session/chatgpt"},
         {
@@ -130,6 +131,7 @@ BEARERS: dict[str, BearerConfig] = {
         "token_file": "/var/run/platform-sessions/aiquota",
         "allow": [
             {"instance": "openai", "method": "GET", "path": "/v1/dashboard/billing/credit_grants"},
+            {"instance": "openai-alt", "method": "GET", "path": "/v1/dashboard/billing/credit_grants"},
             {"instance": "anthropic", "method": "GET", "path": "/api/organizations"},
             {"instance": "anthropic", "method": "GET", "path": "/api/organizations/*/prepaid/credits"},
         ],

@@ -9,7 +9,7 @@
 
 use serde::Deserialize;
 
-#[derive(Debug, Default, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct ProfileConfig {
     /// Repo-relative path to a shell script sourced once at daemon startup.
     /// The env delta (new/changed vars) becomes the env overlay, applied
@@ -36,6 +36,12 @@ pub struct ProfileConfig {
     /// Git shim behavior toggles (block dangerous git commands).
     #[serde(default)]
     pub git_shim: GitShimConfig,
+
+    /// Pin the session bazelrc to a per-session Bazel `--output_base`. When false the
+    /// session bazelrc sets none, so Bazel uses the user's own config and its default
+    /// per-workspace output base, shared with the user's interactive shell.
+    #[serde(default = "default_true")]
+    pub isolate_bazel_output_base: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -62,6 +68,10 @@ pub struct GitShimConfig {
 
 fn default_timeout() -> u64 {
     300
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl ProfileConfig {
@@ -133,5 +143,14 @@ git_shim:
         assert!(cfg.git_shim.block_add_all);
         assert!(cfg.git_shim.block_stash);
         assert!(!cfg.git_shim.block_amend);
+    }
+
+    #[test]
+    fn bazel_output_base_isolation_defaults_on_and_can_be_disabled() {
+        let default: ProfileConfig = serde_yaml::from_str("{}").unwrap();
+        assert!(default.isolate_bazel_output_base);
+
+        let off: ProfileConfig = serde_yaml::from_str("isolate_bazel_output_base: false").unwrap();
+        assert!(!off.isolate_bazel_output_base);
     }
 }

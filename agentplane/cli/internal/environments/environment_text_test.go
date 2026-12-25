@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 )
 

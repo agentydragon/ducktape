@@ -45,8 +45,7 @@ const (
 	testMetadata = "mcp_client_metadata: {url: \"https://actions.test/oauth/client-metadata.json\", client_name: Test}\n"
 )
 
-var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
-	svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI)
+var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI)
 
 // violatedRules is the rule IDs config.proto's protovalidate rules report for schemaBase plus document.
 func violatedRules(t *testing.T, document string) []string {
@@ -93,6 +92,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
+		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
 		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
@@ -110,12 +110,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name, document, rule string
 	}{
-		{"orchestration without session_dispatcher", orchestrationGroup +
-			svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_dispatcher"},
-		{
-			"history_service without orchestration",
-			svidPeer("history_service", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.history_service",
-		},
+		{"orchestration without session_dispatcher", orchestrationGroup, "settings.session_dispatcher"},
 		{
 			"orchestration in another namespace", strings.Replace(orchestration, "namespace: test-agentplane", "namespace: other-test", 1),
 			"settings.orchestration_namespace",
@@ -135,7 +130,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		},
 		{
 			"environment_service at another service",
-			svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI), "settings.environment_service",
+			svidPeer("environment_service", peertls.GitHubObserverURI, peertls.ActionsURI), "settings.environment_service",
 		},
 		{
 			"session_service_dispatcher at another service",

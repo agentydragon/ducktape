@@ -175,7 +175,7 @@ func TestAbsentValuesAreWrittenAsNull(t *testing.T) {
 func TestAJSONNullIsAnAbsentValue(t *testing.T) {
 	f := newFixture(t)
 	allowed := f.allowed(t, caller, "json-null")
-	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'succeeded', result = 'null'::jsonb, error = 'null'::jsonb WHERE request_id = $1`, allowed.ID)
+	postgres.Exec(t, f.db, `UPDATE action_execution SET state = 'succeeded', result = 'null'::jsonb, error = NULL WHERE request_id = $1`, allowed.ID)
 
 	read := f.get(t, allowed.ID)
 	if read.Execution.Result != nil || read.Execution.Error != nil {
@@ -202,7 +202,7 @@ func (f fixture) insertAllowedAsPython(t *testing.T, key string) uuid.UUID {
 }
 
 // insertInFlightAsPython writes an allowed request Python then took through the states, with a lapsed lease.
-func (f fixture) insertInFlightAsPython(t *testing.T, key string, states []string, lease Lease, failure json.RawMessage) uuid.UUID {
+func (f fixture) insertInFlightAsPython(t *testing.T, key string, states []string, lease Lease, failure []byte) uuid.UUID {
 	t.Helper()
 	id := f.insertAllowedAsPython(t, key)
 	for i, state := range states {
@@ -213,9 +213,9 @@ func (f fixture) insertInFlightAsPython(t *testing.T, key string, states []strin
 	postgres.Exec(t, f.db, `
 		UPDATE action_execution
 		SET state = $2, executor_id = $3, lease_token = $4, lease_expires_at = now() - interval '1 minute',
-			error = $5::jsonb
+			error = $5
 		WHERE request_id = $1`,
-		id, ExecutionState(last), lease.ExecutorID, lease.Token, jsonParam(failure))
+		id, ExecutionState(last), lease.ExecutorID, lease.Token, failure)
 	return id
 }
 
@@ -225,7 +225,7 @@ func TestExecutionsPythonLeftAreDispatchedSweptAndReconciled(t *testing.T) {
 	lostLease := Lease{ExecutorID: "test-python-executor", Token: uuid.New()}
 	lost := f.insertInFlightAsPython(t, "python-lost", []string{"dispatching", "running"}, lostLease, nil)
 	sweptLease := Lease{ExecutorID: "test-python-executor", Token: uuid.New()}
-	pythonError := loadGolden(t).UnknownOutcomes[0].Error
+	pythonError := unknownOutcomeError(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTOR_LOST)
 	swept := f.insertInFlightAsPython(t, "python-swept", []string{"dispatching", "running", "execution_unknown"}, sweptLease, pythonError)
 
 	if got := f.pendingDispatches(t); !slices.Equal(got, []uuid.UUID{queued}) {

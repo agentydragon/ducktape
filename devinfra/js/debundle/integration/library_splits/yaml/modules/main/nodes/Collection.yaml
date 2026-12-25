@@ -1,0 +1,19 @@
+imports: [{ module: doc/createNode }, { module: nodes/identity }, { module: nodes/Node }]
+source_matches:
+  - match: |
+      function collectionFromPath(schema, path, value) {
+        STMT_LIST;
+        return createNode(node, void 0, { aliasDuplicateObjects: !1, ANYTHING });
+      }
+    bindings: [collectionFromPath]
+  - match: "var isEmptyPath = path => path == null || EXPR && !!path[Symbol.iterator]().next().done;"
+    bindings: [isEmptyPath]
+  - match: |
+      var Collection = class extends NodeBase {
+        ANYTHING;
+        addIn(path, value) { STMT_LIST; }
+        ANYTHING;
+        hasAllNullValues(allowScalar) { STMT_LIST; }
+        ANYTHING;
+      };
+    bindings: [Collection]

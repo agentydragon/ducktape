@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function thru(value, interceptor) { return interceptor(value); }
+    bindings: [thru]

@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function tap(value, interceptor) { return interceptor(value), value; }
+    bindings: [tap]

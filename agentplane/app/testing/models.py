@@ -9,8 +9,8 @@ from uuid import UUID
 from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import HarnessField
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import HarnessField
 
 SUBSET_ROW_LIMIT = 200
 
@@ -97,12 +97,3 @@ def thread_view_from_proto_json(
             "last_turn_status": summary.get("lastTurnStatus"),
         }
     )
-
-
-class SubsetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    where: str | None = None
-    params: dict[str, str] | None = None
-    order_by: str | None = None
-    limit: int | None = None

@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var bgErrorMap = AST_CONTAINS_STRING("номер на кредитна карта");
-      function localeBg() { return { localeError: bgErrorMap() }; }
-    bindings: [bgErrorMap, localeBg]

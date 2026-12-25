@@ -263,24 +263,22 @@ def test_missing_invalid_or_ambiguous_output_keeps_pin(outputs: list[Output]) ->
 
 
 @pytest.mark.parametrize("kind", ["manual", "external"])
-def test_successful_release_job_covers_targets_absent_from_sweep(kind: str) -> None:
+@pytest.mark.parametrize("previous_cli", [False, True], ids=["script", "previous-bb-build"])
+def test_successful_release_job_covers_targets_absent_from_sweep(kind: str, previous_cli: bool) -> None:
     target = "@@external+//pkg:wheel" if kind == "external" else "//pkg:wheel"
     row = release(kind, target)
     identity = str(invocation_id(run_id="200", attempt="1", role="release-unstamped", scope=kind))
-    own = own_build(row, identity)
+    own = own_build(row, identity, previous_cli=previous_cli)
     streams = {identity: own}
     assert select([row], streams, {f"release / Release {kind}"}) == {kind: content_tag(kind, "a" * 64)}
     assert select([row], streams) == {}
     assert select([row], {identity: dataclasses.replace(own, successful=False)}, {f"release / Release {kind}"}) == {}
     assert select([row], {identity: dataclasses.replace(own, commit_sha="old")}, {f"release / Release {kind}"}) == {}
-    assert (
-        select(
-            [row],
-            {identity: dataclasses.replace(own, explicit_cmd_line=(own.explicit_cmd_line or ())[:-2])},
-            {f"release / Release {kind}"},
-        )
-        == {}
-    )
+    assert own.explicit_cmd_line is not None
+    args = own.explicit_cmd_line[:-1]
+    for invalid in [args[:-1], (*args, "--stamp"), (*args, "--config=other")]:
+        changed = dataclasses.replace(own, explicit_cmd_line=invalid)
+        assert select([row], {identity: changed}, {f"release / Release {kind}"}) == {}
 
 
 def test_multi_asset_identity_requires_every_member_from_one_stream() -> None:

@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: snapshot, kind: variable_declarator } }
+imports: [{ module: state }]

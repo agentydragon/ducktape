@@ -1,0 +1,9 @@
+imports: [{ module: nodes/toJS }, { module: nodes/identity }, { module: doc/applyReviver }]
+source_matches:
+  - match: |
+      var NodeBase = class {
+        constructor(type) { Object.defineProperty(this, NODE_TYPE, { value: type }); }
+        clone() { STMT_LIST; }
+        ANYTHING;
+      };
+    bindings: [NodeBase]

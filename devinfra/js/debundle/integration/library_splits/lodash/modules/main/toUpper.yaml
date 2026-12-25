@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function toUpper(value) { return EXPR(value).toUpperCase(); }
+    bindings: [toUpper]

@@ -15,13 +15,13 @@ import grpc
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from agentplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
+from agentplane.controlplane.environments.v1.environment_service_pb2 import CreateEnvironmentRequest
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
-from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
 from agentplane.system_tests.driver import sandbox_cleanup
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -55,8 +55,6 @@ class CentralStack:
     environment: EnvironmentServiceClient
     identity: Identity
     incarnation_uid: str
-    gateway_target: str
-    sampler_pod_name: str
     runner: SandboxRunner
 
     async def sampler_session_status(self, session_id: str) -> harness_host_pb2.Session:
@@ -102,9 +100,15 @@ async def _owned_native_sandbox(
     Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        target = await environment.create_environment(
-            CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
-        )
+        request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        try:
+            target = await environment.create_environment(request)
+        except ServiceError as error:
+            # Environments can exhaust its two-second watch wait before seeing the new Identity.
+            # This refusal precedes creation. Give the same UID one more watch window.
+            if error.code != grpc.StatusCode.INVALID_ARGUMENT or error.details != "unknown identity UID":
+                raise
+            target = await environment.create_environment(request)
         owned: list[EnvironmentTarget] = []
         remember_sandbox(owned, target)
 
@@ -232,10 +236,9 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 )
             incarnation = ready.observed_state.runtime_incarnation_uid
             sampler_target = await _address(cluster, core, SERVICE, 8083)
-            sampler_pod = await _pod(cluster, core, SERVICE)
             stack.push_async_callback(capture_sampler_diagnostics, cluster, core)
             # Call through the stable Service so Kubernetes can send every request to any replica.
-            gateway_target = await _address(cluster, core, "environments", 8082)
+            gateway_target = await _address(cluster, core, "sessions", 8080)
             # Read HarnessHost status as the Sessions principal that owns the sampler Session.
             sampler_client = await core.read_namespaced_secret("sessions-client-workload-tls", cluster.namespace)
             sampler_trust = await core.read_namespaced_config_map("agentplane-workload-ca-bundle", cluster.namespace)
@@ -252,7 +255,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 control_target=gateway_target,
                 request_timeout_s=2,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
-                server_name=f"environments.{cluster.namespace}.svc.cluster.local",
+                server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
             host = SandboxControlClient(
                 control_target=await _address(cluster, core, "runtime-gateway", 8082),
@@ -296,8 +299,6 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 environment=environment,
                 identity=sandbox_identity,
                 incarnation_uid=incarnation,
-                gateway_target=gateway_target,
-                sampler_pod_name=sampler_pod.metadata.name,
                 runner=SandboxRunner(gateway, destination, host_control=host),
             )
         await deployed.wait_for_runner(incarnation)

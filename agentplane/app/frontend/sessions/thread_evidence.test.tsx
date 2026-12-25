@@ -1,11 +1,20 @@
 // @vitest-environment happy-dom
 
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import {
+  HistoryService,
+  type ReadEntityEvidenceRequest,
+  type ReadNativeFramesRequest,
+  type ReadEntityEvidenceResponse,
+} from "../../../history_service/api/history/history_service_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { act, type JSX } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
-import { EvidencePanel, EvidenceToggle, revealEvidenceOnTap } from "./thread_evidence";
+import { EvidencePanel, EvidenceToggle, ProjectionEpochContext, revealEvidenceOnTap } from "./thread_evidence";
 import { ChronologicalDebugProvider } from "./chronological_debug";
 import { createAppQueryClient } from "../transport/query";
 import { testItem } from "./testing/entity";
@@ -110,8 +119,10 @@ async function mountEvidence(threadId: string) {
     <QueryClientProvider client={client}>
       <RetainedDisclosureProvider>
         <ChronologicalDebugProvider threadId={id}>
-          <EvidenceToggle entity={entity} />
-          <EvidencePanel threadId={id} entity={entity} />
+          <ProjectionEpochContext.Provider value="test-summary-epoch">
+            <EvidenceToggle entity={entity} />
+            <EvidencePanel threadId={id} entity={entity} />
+          </ProjectionEpochContext.Provider>
         </ChronologicalDebugProvider>
       </RetainedDisclosureProvider>
     </QueryClientProvider>
@@ -127,26 +138,29 @@ function control(container: HTMLElement, text: string): HTMLButtonElement {
 }
 
 it("loads evidence and raw frames lazily, retains failed pages, and preserves uint64 cursors", async () => {
-  const requests: Request[] = [];
-  const laterPage = deferred<Response>();
-  const observation = "9007199254740993";
+  const requests: (ReadEntityEvidenceRequest | ReadNativeFramesRequest)[] = [];
+  const laterPage = deferred<never>();
+  const observation = 9007199254740993n;
   let rawAttempts = 0;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request.clone());
-    const body = (await request.json()) as { afterCursor?: string };
-    if (request.url.endsWith("/native-frames")) {
-      rawAttempts++;
-      return rawAttempts === 1
-        ? Response.json({ detail: "raw unavailable" }, { status: 503 })
-        : Response.json({ frames: [{ sourceSequence: observation }] });
-    }
-    if (body.afterCursor === observation) return laterPage.promise;
-    return Response.json({
-      observations: [{ observationCursor: observation, hasNative: true }],
-      nextAfterCursor: observation,
-    });
-  });
+  const methods = HistoryService.method;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(methods.readNativeFrames, (request) => {
+        requests.push(request);
+        if (++rawAttempts === 1) throw new ConnectError("raw unavailable", Code.Unavailable);
+        return create(methods.readNativeFrames.output, { frames: [{ sourceSequence: observation }] });
+      }),
+      rpcRoute(methods.readEntityEvidence, (request) => {
+        requests.push(request);
+        if (request.afterCursor === observation) return laterPage.promise;
+        return create(methods.readEntityEvidence.output, {
+          observations: [{ observationCursor: observation, hasNative: true }],
+          nextAfterCursor: observation,
+        });
+      }),
+    ])
+  );
   const { container } = await mountEvidence("test-thread");
   expect(requests).toHaveLength(0);
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
@@ -156,10 +170,11 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
   expect(requests).toHaveLength(1);
   await tap(control(container, "Load more evidence"));
   expect(container.querySelector(`[data-evidence-observation="${observation}"]`)).not.toBeNull();
-  await act(async () => laterPage.resolve(Response.json({ detail: "later page unavailable" }, { status: 503 })));
+  await act(async () => laterPage.reject(new ConnectError("later page unavailable", Code.Unavailable)));
   await vi.waitFor(() => expect(container.textContent).toContain("later page unavailable"));
   expect(container.querySelector(`[data-evidence-observation="${observation}"]`)).not.toBeNull();
-  expect(await requests[1]!.json()).toMatchObject({ afterCursor: observation, projectionEpoch: "test-epoch" });
+  // The summary's epoch, not the row's: the browser's own fold stamps none.
+  expect(requests[1]).toMatchObject({ afterCursor: observation, projectionEpoch: "test-summary-epoch" });
 
   await tap(control(container, `Observation ${observation} raw frames`));
   await vi.waitFor(() => expect(container.textContent).toContain("raw unavailable"));
@@ -167,28 +182,31 @@ it("loads evidence and raw frames lazily, retains failed pages, and preserves ui
   await tap(control(container, "Retry raw frames"));
   await vi.waitFor(() => expect(container.textContent).toContain(`Raw frame ${observation} unavailable`));
   expect(container.textContent).not.toContain("raw unavailable");
-  expect(await requests.at(-1)!.json()).toMatchObject({ observationCursor: observation });
+  expect(requests.at(-1)).toMatchObject({ observationCursor: observation });
 });
 
 it("aborts an old session's read and ignores its late response after switching sessions", async () => {
-  const oldResponse = deferred<Response>();
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return request.url.includes("/old-thread/")
-      ? oldResponse.promise
-      : Promise.resolve(Response.json({ observations: [{ observationCursor: "22", hasNative: false }] }));
-  });
+  const oldResponse = deferred<ReadEntityEvidenceResponse>();
+  const signals: AbortSignal[] = [];
+  const method = HistoryService.method.readEntityEvidence;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(method, ({ sessionId }, signal) => {
+        signals.push(signal);
+        return sessionId === "old-thread"
+          ? oldResponse.promise
+          : create(method.output, { observations: [{ observationCursor: 22n }] });
+      }),
+    ])
+  );
   const { container, render } = await mountEvidence("old-thread");
   await tap(container.querySelector<HTMLButtonElement>('button[aria-label="Evidence"]')!);
-  expect(requests).toHaveLength(1);
+  expect(signals).toHaveLength(1);
   await render("new-thread");
   await vi.waitFor(() => expect(container.querySelector('[data-evidence-observation="22"]')).not.toBeNull());
-  expect(requests[0]!.signal.aborted).toBe(true);
-  await act(async () =>
-    oldResponse.resolve(Response.json({ observations: [{ observationCursor: "11", hasNative: false }] }))
-  );
+  expect(signals[0]!.aborted).toBe(true);
+  await act(async () => oldResponse.resolve(create(method.output, { observations: [{ observationCursor: 11n }] })));
   expect(container.querySelector('[data-evidence-observation="11"]')).toBeNull();
   expect(container.querySelector('[data-evidence-observation="22"]')).not.toBeNull();
 });

@@ -1,7 +1,0 @@
-members:
-  # Angle units, channel validation, rounding, clamping and hue normalization.
-  - selector: { binding: { name: r } }
-  - selector: { binding: { name: t } }
-  - selector: { binding: { name: n } }
-  - selector: { binding: { name: e } }
-  - selector: { binding: { name: u } }

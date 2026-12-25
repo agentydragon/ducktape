@@ -25,7 +25,7 @@ def retained_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def test_detached_server_owns_its_temporary_directory(retained_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_detached_server_bootstraps_with_owned_files(retained_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     action_tmp = retained_root.parent / "action-tmp"
     action_tmp.mkdir()
     monkeypatch.setenv("TMPDIR", str(action_tmp))
@@ -39,10 +39,18 @@ def test_detached_server_owns_its_temporary_directory(retained_root: Path, monke
     monkeypatch.setattr(baseline.bootstrap.Bootstrap, "wait_for", lambda *args, **kwargs: None)
     monkeypatch.setattr(baseline.iptables_rule, "ensure_rule", lambda *args, **kwargs: None)
 
+    node = baseline.K3s(retained_root, retained_root / "k3s")
+    node.kubeconfig.write_text("previous server's kubeconfig")
     server_env: dict[str, str] = {}
-    monkeypatch.setattr(baseline.subprocess, "Popen", lambda *args, **kwargs: server_env.update(kwargs["env"]))
 
-    baseline.K3s(retained_root, retained_root / "k3s").start(layers_in_memory=False, detached=True)
+    def launch(command: list[str], *, env: dict[str, str], **_kwargs: Any) -> None:
+        config_path = Path(command[command.index("--write-kubeconfig") + 1])
+        assert config_path == node.kubeconfig
+        assert not config_path.exists(), "readiness could use the previous server's kubeconfig"
+        server_env.update(env)
+
+    monkeypatch.setattr(baseline.subprocess, "Popen", launch)
+    node.start(layers_in_memory=False, detached=True)
     action_tmp.rmdir()
 
     runtime_tmp = retained_root / "tmp"
@@ -202,18 +210,65 @@ def test_invalid_marker_is_rejected_before_ownership_fields_are_read(
         baseline.open_baseline(retained_root / "unused-binary", "compatible", layers_in_memory=True)
 
 
-def test_matching_clean_baseline_is_marked_dirty_before_reuse(
-    retained_root: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("failure_step", [None, 2, 4], ids=["healthy", "no-endpoint-slice", "probe-leftover"])
+def test_matching_clean_baseline_requires_endpoint_controller_probe(
+    retained_root: Path, monkeypatch: pytest.MonkeyPatch, failure_step: int | None
 ) -> None:
     identity = {"pid": os.getpid(), "test": "owned-identity"}
     baseline.write_marker({"state": "clean", "fingerprint": "compatible", "identity": identity})
     monkeypatch.setattr(baseline, "_baseline_identity", lambda _node, _pid: identity)
+    monkeypatch.setenv("TEST_UNDECLARED_OUTPUTS_DIR", str(retained_root / "outputs"))
+    probe_commands: list[tuple[str, ...]] = []
+    probe_name = ""
 
-    _, marker, warm = baseline.open_baseline(retained_root / "unused-binary", "compatible", layers_in_memory=True)
+    def kubectl(_node: baseline.K3s, *args: str, input_text: str | None = None, timeout: float) -> str:
+        nonlocal probe_name
+        assert timeout == 10
+        assert json.loads((retained_root / "server.json").read_text())["state"] == "dirty"
+        assert args[:3] == ("-n", "default", "--request-timeout=5s")
+        probe_commands.append(args[3:])
+        if input_text is not None:
+            service = json.loads(input_text)
+            assert service["kind"] == "Service"
+            probe_name = service["metadata"]["name"]
+            assert service["spec"]["clusterIP"] == "None"
+            assert service["spec"]["selector"] == {"k3s-reuse-probe": probe_name}
+        if len(probe_commands) == failure_step:
+            raise RuntimeError("probe controller made no progress")
+        return ""
 
-    assert warm
-    assert marker["state"] == "dirty"
-    assert json.loads((retained_root / "server.json").read_text())["state"] == "dirty"
+    def stop_owned(_node: baseline.K3s, marker: dict[str, Any]) -> None:
+        assert marker["state"] == "dirty"
+        assert marker["identity"] == identity
+        raise RuntimeError("test stops at cold rebuild boundary")
+
+    monkeypatch.setattr(baseline.K3s, "kubectl", kubectl)
+    monkeypatch.setattr(baseline, "stop_owned", stop_owned)
+    if failure_step is None:
+        _, marker, warm = baseline.open_baseline(retained_root / "unused-binary", "compatible", layers_in_memory=True)
+        assert warm
+        assert marker["state"] == "dirty"
+    else:
+        with pytest.raises(RuntimeError, match="cold rebuild boundary"):
+            baseline.open_baseline(retained_root / "unused-binary", "compatible", layers_in_memory=True)
+
+    selector = f"kubernetes.io/service-name={probe_name}"
+    assert (
+        probe_commands
+        == [
+            ("create", "-f", "-"),
+            (
+                "wait",
+                "endpointslices.discovery.k8s.io",
+                "-l",
+                f"{selector},endpointslice.kubernetes.io/managed-by=endpointslice-controller.k8s.io",
+                "--for=create",
+                "--timeout=5s",
+            ),
+            ("delete", f"service/{probe_name}", "--cascade=foreground", "--timeout=5s"),
+            ("wait", "endpointslices.discovery.k8s.io", "-l", selector, "--for=delete", "--timeout=5s"),
+        ][:failure_step]
+    )
 
 
 @pytest.mark.parametrize(("state", "fingerprint"), [("dirty", "compatible"), ("clean", "different")])

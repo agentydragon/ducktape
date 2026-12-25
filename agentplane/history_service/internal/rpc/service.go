@@ -65,6 +65,8 @@ func ReadMethods() []string {
 	return []string{
 		historypb.HistoryService_ReadSessionEvents_FullMethodName,
 		historypb.HistoryService_FollowSession_FullMethodName,
+		historypb.HistoryService_ListSessionTurns_FullMethodName,
+		historypb.HistoryService_ReadEventBodies_FullMethodName,
 		historypb.HistoryService_ReadSessionObservations_FullMethodName,
 		historypb.HistoryService_GetSessionSummary_FullMethodName,
 		historypb.HistoryService_BatchGetSessionSummaries_FullMethodName,
@@ -150,6 +152,14 @@ func (s *Service) ReadSessionEvents(ctx context.Context, request *historypb.Read
 	return serve(ctx, s, request, (*reads.Reader).ReadSessionEvents)
 }
 
+func (s *Service) ListSessionTurns(ctx context.Context, request *historypb.ListSessionTurnsRequest) (*historypb.ListSessionTurnsResponse, error) {
+	return serve(ctx, s, request, (*reads.Reader).ListSessionTurns)
+}
+
+func (s *Service) ReadEventBodies(ctx context.Context, request *historypb.ReadEventBodiesRequest) (*historypb.ReadEventBodiesResponse, error) {
+	return serve(ctx, s, request, (*reads.Reader).ReadEventBodies)
+}
+
 func (s *Service) ReadSessionObservations(ctx context.Context, request *historypb.ReadSessionObservationsRequest) (*historypb.ReadSessionObservationsResponse, error) {
 	return serve(ctx, s, request, (*reads.Reader).ReadSessionObservations)
 }
@@ -195,6 +205,8 @@ func failure(ctx context.Context, err error) error {
 		// A stored row outside the published view contract is a server fault, not a bad request.
 		slog.Error("stored thread entity failed validation", "error", err)
 		return status.Error(codes.Internal, "stored thread entity is invalid")
+	case errors.Is(err, reads.ErrSearchNeedsLimit):
+		return status.Error(codes.ResourceExhausted, "too many sessions; set limit to 1-200 and follow next_after_session_id")
 	case errors.Is(err, storage.ErrInvalidArgument):
 		return status.Error(codes.InvalidArgument, "invalid session history request")
 	case errors.Is(err, storage.ErrOutOfRange):

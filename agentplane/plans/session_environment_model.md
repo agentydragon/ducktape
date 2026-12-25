@@ -1,7 +1,7 @@
 # Sessions & environments
 
 > Working design and discussion record. Implemented contracts live in the
-> [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md), the
+> [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md), the
 > [central sampler SPEC](../sampler/SPEC.md) and the [Runtime SPEC](../env/runtime/SPEC.md);
 > this document holds the selected direction and unresolved decisions. Discussion entries are
 > historical: later decisions and corrections supersede earlier suggestions.
@@ -19,8 +19,8 @@ History eventually.
 `SessionPlacement` (`environment_hosted` or `central_sampler_v1` with one fixed
 `executor_environment`), with `CreateSession`/`GetSession`/`ListSessions`, Session-ID-addressed
 commands, and Session rows retained with `required_environment=DELETED` after their required
-Environment is deleted ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
-Environment deletion also retains [commands and their receipts](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes);
+Environment is deleted ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
+Environment deletion also retains [commands and their receipts](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes);
 Dispatcher owns inboxes and subscription lifecycle. The [sampler](../sampler/SPEC.md#identity-and-admission) already acts for the recorded
 Session Identity on delegated service calls.
 
@@ -36,7 +36,7 @@ a suspended Environment. The explicit Session-deletion design owns related
 command-receipt, inbox and History lifetimes. A Session's principal is an
 Agentplane `Identity` ([Sessions, identities and environments](#sessions-identities-and-environments));
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
-Identity incarnation ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
+Identity incarnation ([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)).
 
 ## Session placement rollout
 
@@ -45,11 +45,11 @@ generation separately from the Runtime incarnation. Delivery resolves placement 
 lease and checks the generation before forwarding. The continuation records the
 HarnessStore Volume UID, harness kind and native Session ID; readiness is a live observation.
 
-[Environment deletion](../session_dispatcher/dispatcher/SPEC.md#session-binding)
+[Environment deletion](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)
 detaches an eligible open, materialized native Session. Its owner can submit or cancel
 queued input. Potentially forwarded commands with uncertain outcomes cannot simply be replayed.
 
-[AttachSession](../session_dispatcher/dispatcher/attach.go) takes the expected generation
+[AttachSession](../controlplane/session_dispatcher/dispatcher/attach.go) takes the expected generation
 and an exact destination. Dispatcher checks the execution Identity and continuation,
 inspects the seal through the destination HarnessHost, transfers the sealed History writer,
 restores the harness and commits the next generation. Retry with the same destination and
@@ -196,7 +196,7 @@ For native Sessions, `detached` means there is no current host. An open, accepte
 Session with retained admission can have `accepts_detached_input=true` even before
 we know whether its conversation can be restored. A closed Session can be detached
 but cannot queue input. Neither flag describes central sampler execution access.
-The [explicit AttachSession operation](../session_dispatcher/README.md#reattaching-a-native-session)
+The [explicit AttachSession operation](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
 checks one Session's continuation and seal and advances its placement generation.
 Booting E2 alone does not move Sessions today.
 
@@ -228,20 +228,20 @@ Environment UID alongside each Session's recovery status. No separate HarnessSto
 persisted placement enum is needed for this flow. Keep input eligibility separate. A central
 Session using E1 for tools does not follow H.
 
-- **Environments owns the reservation.** [Volume allocation](../environments/internal/recordstore/volumes.go)
+- **Environments owns the reservation.** [Volume allocation](../controlplane/environments/internal/recordstore/volumes.go)
   reserves H in the Environment creation transaction. Suspension keeps it. The
-  [foreign key](../environments/internal/recordstore/migrations/00011_volumes.sql) clears it when
+  [foreign key](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00011_volumes.sql) clears it when
   teardown removes E1's record. Today that means deleting E1 and creating E2 with H. Moving H
   between two existing Environments would require a new operation.
 - **Dispatcher owns the usable Session route.** A reservation identifies the candidate host.
   It cannot prove the old writer stopped or that E2 recovered a conversation. Reuse the
-  [per-Session handoff](../session_dispatcher/dispatcher/attach.go) and its generation fence.
+  [per-Session handoff](../controlplane/session_dispatcher/dispatcher/attach.go) and its generation fence.
   Expose acquisition and release progress from lifecycle operations if useful.
 
 For example, E2 reserves H and restores A, but B lacks a journal acknowledgement. Route A to E2.
 Show B as blocked with its reason; E1 remains B's last host for provenance only. Discover B by
 store UID on retry, even though its last host differs from A's. If E2 disappears during a
-[pending handoff](../session_dispatcher/README.md#reattaching-a-native-session), reconcile the
+[pending handoff](../controlplane/session_dispatcher/README.md#reattaching-a-native-session), reconcile the
 pinned destination and any History transfer before allowing another move. A free reservation
 alone cannot settle an interrupted handoff.
 
@@ -319,7 +319,7 @@ preserve capabilities: a required local host need not preclude additional remote
 **Important gap** V1 requires one fixed Sandbox UID and an initially ready executor.
 The [sampler](../sampler/SPEC.md) opens the execution stream lazily when an operation needs it. Zero/multiple environments and post-deletion central dispatch are proposed work, not current capability.
 
-Current behavior: [native Sessions](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/docs/session_protocol.md#sessions) · [central sampler contract](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/sampler/SPEC.md).
+At `d1aeff8ca2` · [native Sessions](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/docs/session_protocol.md#sessions) · [central sampler contract](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/central_sampler/SPEC.md).
 
 ### Partial remote support is not a placement contract
 
@@ -349,7 +349,7 @@ Every Session-targeted command requires a Dispatcher Session record; the record 
 Session to address but is not itself permission to send or wake. When deletion races accepted work,
 fail commands proven not to have left Dispatcher, report unresolved in-flight outcomes as unknown,
 and never redirect work to a replacement environment
-([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
+([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
 Dispatcher retains accepted commands and their delivery outcomes with the Session after cleanup.
 
 ```text
@@ -451,7 +451,7 @@ Derive the current host from the store reservation. For a common UI or read API,
 
 **Future note: native harness sandboxing and monitoring.** Today the configured native harnesses are given broad command execution within their environment: Claude uses `bypassPermissions`, while Codex uses `approval_policy: never` and `danger-full-access`. Those settings do not erase the environment's actual OS, container/VM, network, credential or resource boundaries. Harness-specific sandboxing, command filtering, approvals and monitoring may later constrain that access. We are not designing or selecting that policy here; revisit how to represent and enforce it per harness without pretending the Session owner intercepts every native side effect.
 
-Current native settings: [Claude adapter](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/claude/adapter.go) · [Codex adapter](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/codex/adapter.go).
+At `d1aeff8ca2` · [Claude adapter](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/claude/adapter.go) · [Codex adapter](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/codex/adapter.go).
 
 <a id="lifecycle"></a>
 
@@ -570,7 +570,7 @@ Equality is an _admission rule_, not a complete authorization design or an isola
 
 Today `SessionSpec` names no identity: `CreateSession` records the Identity the placed Sandbox names in
 `spec.identity`, read live with its UID, as the Session's immutable principal
-([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)). In the goal the permission
+([Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-binding)). In the goal the permission
 handle is the Identity: `CreateSession` names it
 ([`SESSION_IDENTITY_CONTRACT`](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission)),
 Dispatcher holds the Session-to-Identity binding, and the reference is neither a credential nor authority to act as it.
@@ -792,7 +792,7 @@ Dispatcher owns archive state ([#23424](https://github.com/agentydragon/ducktape
 ### Environment deletion
 
 Dispatcher retains the Session row with its exact placement
-([deletion fence](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Central V1 still needs its exact executor Environment.
+([deletion fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Central V1 still needs its exact executor Environment.
 
 Existing managed Sandbox teardown quiesces the runtime, waits for History ingress to acknowledge the Session seals, and only then releases its finalizer and state PVC. Dispatcher cleanup should use that established lifecycle rather than inventing an app-archive handoff. The Environment Service issues the UID-fenced deletion; the Sandbox controller manages the actual finalizer. Forced deletion or bypassed finalization can lose unexported data and needs an honest outcome, not a claim that History is complete.
 
@@ -831,7 +831,7 @@ Track the decision and its scoped implementation gate in [the task DAG](task_dag
 
 **What exists now:** History already retains the associated Sandbox namespace, name and (when known) immutable UID, and its projected `Attached` snapshot includes `SessionSpec` (harness, cwd, model, reasoning effort and instructions). The projection can update model and effort, so it is not necessarily an immutable creation-time spec. This is not a complete Sandbox specification or a record of multiple attachment changes; exact provenance, retention and archive semantics still need design. History is asynchronously fed, so a live reservation does not by itself prove an archival snapshot is durable.
 
-Current sources: [History Service](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/README.md) · [History summary](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/history_service.proto) · [SessionSpec and Attached](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/proto/session.proto) · [lifecycle projection](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/projection/lifecycle.go) · [Gateway and Dispatcher](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/session_dispatcher/README.md) · [central sampler](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/sampler/README.md) · [app Thread archive](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/app/README.md) · [Sandbox deletion and sealing](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/sandbox_controller/SPEC.md) · [required Gateway database URL](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/session_dispatcher/internal/app/config.go) · [prior optional-queue proposal in the task DAG](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/plans/task_dag.md#dispatcher_persistence_model_design--choose-the-queues-role-always-on-or-optional-in-one-service).
+At `d1aeff8ca2` · [History Service](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/README.md) · [History summary](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/history_service.proto) · [SessionSpec and Attached](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/proto/session.proto) · [lifecycle projection](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/history_service/projection/lifecycle.go) · [Gateway and Dispatcher](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/runner_gateway/README.md) · [central sampler](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/central_sampler/README.md) · [app Thread archive](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/app/README.md) · [Sandbox deletion and sealing](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/sandbox_controller/SPEC.md) · [required Gateway database URL](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/runner_gateway/config.go) · [prior optional-queue proposal in the task DAG](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/plans/task_dag.md#dispatcher_persistence_model_design--choose-the-queues-role-always-on-or-optional-in-one-service).
 
 <a id="opening"></a>
 
@@ -840,14 +840,14 @@ Current sources: [History Service](https://github.com/agentydragon/ducktape/blob
 Give callers the same operation for creating a logical Session on either backend. Choose placement explicitly; let the selected owner prepare, reuse or start its harness as needed.
 
 `CreateSession`, `GetSession` and `ListSessions` are implemented for both placements; the
-[placement contract](../session_dispatcher/dispatcher/SPEC.md#session-resource) defines
+[placement contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource) defines
 the Dispatcher commit, idempotent retry, minimal `Session` projection and owner-materialization
 states. Materialization is placement-owner progress, not harness readiness, a model turn or History
 projection.
 
 **Open: unconfirmed native openings.** An unconfirmed native owner admission holds dependent queued
 commands as `session_unconfirmed`
-([outcome contract](../session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands));
+([outcome contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands));
 nothing resolves that hold automatically. Whether an authorized caller or operator can resolve it
 from durable owner evidence remains open in
 [`SESSION_RUNTIME_MODEL_DESIGN`](task_dag.md#session_runtime_model_design--sessions-harness-placement-and-execution-attachments).
@@ -856,7 +856,7 @@ from durable owner evidence remains open in
 
 The Dispatcher commit establishes logical existence without waiting for the owner, wake, History or
 native creation; the native temporary/rejected/unknown materialization outcomes are in the
-[outcome contract](../session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands).
+[outcome contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#opening-outcomes-and-dependent-commands).
 Unavailable owners and suspended environments are wait and retry conditions; wake an environment
 only under an authorized policy, which must support eligible unattended inbox notices. A rejected
 configuration is corrected by a new Session UUID; a future edit-and-retry operation is a separate
@@ -904,7 +904,7 @@ globally unique Session UUIDs and do not deliberately reuse them; Dispatcher has
 marker or cross-database uniqueness check after a future explicit deletion. History remains a
 separate store with its own retention and can reject conflicting attribution, but it is not a
 Session-ID lifetime registry. Environment cleanup preserves the Session, its accepted commands
-and their receipts under the [Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
+and their receipts under the [Dispatcher contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes).
 The inbox and subscriptions remain active while notice delivery retries. The
 [Session and inbox lifetime decision](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 covers stranded notices and the future explicit Session deletion policy. A missing Dispatcher
@@ -918,7 +918,7 @@ Unattended inbox notices must be capable of waking an environment. Where that au
 
 ### How it works today
 
-Queued native work can trigger an automatic wake when `wakeOnSend` and the caller's policy or broker grant permit it; see [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md). Disabled or denied wake leaves work queued, and an accepted wake request is not readiness. Central sampler openings and inputs bypass environment readiness and wake, though the opening still requires an executor reference.
+Queued native work can trigger an automatic wake when `wakeOnSend` and the caller's policy or broker grant permit it; see [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md). Disabled or denied wake leaves work queued, and an accepted wake request is not readiness. Central sampler openings and inputs bypass environment readiness and wake, though the opening still requires an executor reference.
 
 Consumers depend on this: the app sends to eligible dormant Sessions, Actions document wake-on-send, and the Dispatcher accepts mailbox messages while the recipient is suspended. The retained inbox entry and the Session notice are distinct.
 
@@ -961,7 +961,7 @@ Explicit human resume makes the lifecycle choice visible but does not replace in
 
 **Migration if selected:** inventory callers and UI controls, update Actions and inbox/notice contracts, decide how existing queued work and wake-on-send settings are handled, and remove obsolete wake-only grants, fields and status only after their consumers and rolling versions have moved. Keep explicit-resume authorization, UID fencing, race handling and any independently needed rate limits. Audit defaults and policies rather than silently granting resume to senders.
 
-Current behavior: [Dispatcher queue and wake](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/session_dispatcher/dispatcher/README.md) · [environment lifecycle manager](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/environments/lifecycle/README.md) · [inbox and notice behavior](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/notification_service/docs/api.md) · [app send and explicit resume](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/app/README.md).
+At `d1aeff8ca2` · [Dispatcher queue and wake](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/runner_gateway/dispatcher/README.md) · [environment lifecycle manager](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/runner_gateway/environments/lifecycle/README.md) · [inbox and notice behavior](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/notification_service/docs/api.md) · [app send and explicit resume](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/app/README.md).
 
 <a id="api"></a>
 
@@ -1087,7 +1087,7 @@ for how agents could address targets across cells and handle disconnections.
 
 Remaining Session-addressing follow-ups by surface. Implemented Session-ID addressing (Dispatcher
 reads, app and CLI command delivery, inbox diagnostics, subscriptions, `AGENTPLANE_SESSION_ID`) is
-documented in the [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md),
+documented in the [Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md),
 and [agent CLI](../docs/agent_cli.md).
 A Session ID is the public address; an exact environment UID remains meaningful for native
 placement, queued-work and execution fencing, authorization, and historical provenance. Selecting
@@ -1095,13 +1095,14 @@ an environment when creating a native Session is placement, not a compound Sessi
 
 | Surface and current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                      | Follow-up and owning task                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto) addresses Sessions by ID with typed `SessionPlacement`. Cleanup fences the deleted UID and retains the Session and its accepted commands and receipts.                                                                                                                                                                                                                        | [Command authority](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id) and [explicit Session deletion](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes) remain open.                                                                                    |
-| [App command delivery](../app/frontend/sessions/command_delivery.ts) submits new commands by Session ID; the [Session CLI](../cli/internal/session_dispatcher/session_dispatcher.go) likewise uses Session ID for send and interrupt. Previously retained browser commands keep their original Sandbox target.                                                                                                                                                    | Preserve the original fence of saved or accepted work and no-replay recovery; remaining broker and authority work is in [Session-ID command addressing](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id).                                                                        |
-| [Session Actions](../action_service/session_dispatcher/contract/inputs.go), their [executor](../action_service/session_dispatcher/executor.go), and [orchestration](../action_service/orchestration_v1/sessions.go) carry a target environment for opening and Session commands.                                                                                                                                                                                  | Review command schema and grant scope in [Session-ID command addressing](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id); retain creation placement and delegated actor/effective-caller checks.                                                                                |
-| Dispatcher mailbox sends, reads and acknowledgement use Session ID, and notices submit by Session ID. Incoming messages still resolve an exact Sandbox UID for send authorization.                                                                                                                                                                                                                                                                                | [Central Session inboxes](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments) need their own identity and lifetime contract. Preserve unread messages, idempotency and authorized unattended wake.                                                                      |
+| [Dispatcher](../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto) addresses Sessions by ID with typed `SessionPlacement`. Cleanup fences the deleted UID and retains the Session and its accepted commands and receipts.                                                                                                                                                                                                           | [Command authority](task_dag.md#delivery_destination_authority_design--assign-session-send-authority-and-internal-fences) and [explicit Session deletion](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes) remain open.                                                        |
+| [App command delivery](../app/frontend/sessions/command_delivery.ts) submits new commands by Session ID; the [Session CLI](../cli/internal/session_dispatcher/session_dispatcher.go) likewise uses Session ID for send and interrupt. Previously retained browser commands keep their original Sandbox target.                                                                                                                                                    | Preserve the original fence of saved or accepted work and no-replay recovery; remaining broker and authority work is in [Session send authority](task_dag.md#delivery_destination_authority_design--assign-session-send-authority-and-internal-fences).                                                   |
+| [Session Actions](../action_service/session_dispatcher/contract/inputs.go) address commands and reads by Session ID. `get_dispatch` uses command ID; `list_sessions` takes pagination. [History Actions](../action_service/history/contract/inputs.go) use Session ID.                                                                                                                                                                                            | Preserve delegated actor and effective caller checks when resolving placement internally.                                                                                                                                                                                                                 |
+| [Placement Actions](../action_service/session_dispatcher/executor.go): `sessions/create` requires `target.uid` (name optional). `sessions/attach` requires the detached native Session's ID, expected generation and destination Environment name and UID.                                                                                                                                                                                                        | Preserve exact placement and [handoff checks](../controlplane/session_dispatcher/dispatcher/attach.go).                                                                                                                                                                                                   |
+| [Dispatcher mailbox](../controlplane/session_dispatcher/dispatcher/mailbox.go) sends, reads and acknowledgements use Session ID. An Identity sender must be a Sandbox workload. Cross-Identity sends check the recipient's current Environment UID and [inbox policy](../policy/inboxaccess/policy.go); same-Identity sends need no inbox grant.                                                                                                                  | [Central Session inboxes](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments) need their own identity and lifetime contract. Preserve unread messages, idempotency and authorized unattended wake.                                                                      |
 | [HarnessHost creation](../harness_host/harness_host.proto) takes a central sampler placement. The [sampler](../sampler/internal/sessionstore/sessions.go) derives the executor destination and [records the incarnation on first open](../sampler/internal/sessionstore/execution.go).                                                                                                                                                                            | Session ID remains the Session address; move executor choice to optional attachment/setup under [Session/environment design](task_dag.md#session_runtime_model_design--sessions-harness-placement-and-execution-attachments). Identity and 0..N attachment behavior remain open, not a mechanical rename. |
 | [History reads](../history_service/api/history/history_service.proto) already address a Session by ID; [ingress](../history_service/internal/ingress/ingress.go) binds writer, principal and Sandbox provenance, and [FindSessions](../history_service/internal/reads/summaries.go) filters by Sandbox. [Thread views](../app/frontend/sessions/client.ts) currently require a Sandbox, while [groups](../app/frontend/sessions/thread_groups.ts) organize by it. | Keep ID-keyed reads and useful environment filters. Adapt writer authority, optional/multiple provenance and UI in [History and presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox), including eventual attachment transition history.                 |
-| [Gateway environment routing](../environments/runtimeproxy/sandboxes.go), [Runtime control](../env/runtime/control/environment_runtime.proto), execution, managed deletion and quiesce are environment-scoped; [system-test Agent](../system_tests/driver/agent.py) and fixtures also carry Session destinations.                                                                                                                                                 | Keep exact environment/workload fences for calls to a particular Runtime and environment operations. Update test helpers and assertions with their corresponding address changes; do not replace a safety fence with a UUID-only lookup.                                                                  |
+| [Gateway environment routing](../controlplane/environments/runtimeproxy/sandboxes.go), [Runtime control](../env/runtime/control/environment_runtime.proto), execution, managed deletion and quiesce are environment-scoped; [system-test Agent](../system_tests/driver/agent.py) and fixtures also carry Session destinations.                                                                                                                                    | Keep exact environment/workload fences for calls to a particular Runtime and environment operations. Update test helpers and assertions with their corresponding address changes; do not replace a safety fence with a UUID-only lookup.                                                                  |
 
 The [delivery design](../docs/runner_delivery_and_harness_design.md#destination-checks-and-authority)
 records the selected Session address, current enforcement points and remaining authority choices.

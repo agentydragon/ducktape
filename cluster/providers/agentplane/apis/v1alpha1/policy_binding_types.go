@@ -3,27 +3,28 @@
 package v1alpha1
 
 import (
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// +kubebuilder:validation:XValidation:rule="has(self.policySets) || has(self.policySetRefs)",message="Specify PolicySets by name or UID."
 type PolicyBindingParameters struct {
 	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
 	// that recreating a same-named account replaces the grant.
-	Subject policyapi.Subject `json:"subject"`
+	Subject Subject `json:"subject"`
 	// PolicySet names in this binding's namespace.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:items:MinLength=1
-	// +required
 	PolicySets []string `json:"policySets,omitempty"`
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned binding,
 	// which GitOps would recreate.
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
 	// PolicySetUIDs records the incarnation of each named set. A missing target
 	// stays unresolved until the binding is explicitly updated.
-	PolicySetUIDs map[string]string        `json:"policySetUids,omitempty"`
-	PolicySetRefs []policyapi.SetReference `json:"policySetRefs,omitempty"`
+	PolicySetUIDs map[string]string `json:"policySetUids,omitempty"`
+	// PolicySetRefs can specify ordered UID-only pins without a parallel list of names.
+	// +kubebuilder:validation:MinItems=1
+	PolicySetRefs []SetReference `json:"policySetRefs,omitempty"`
 }
 
 type PolicyBindingSpec struct {
@@ -35,6 +36,9 @@ type PolicyBindingSpec struct {
 type PolicyBindingStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
 	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
+	// Resolution hints for UID-only bindings, keyed by the stored target UID.
+	IdentityNames  map[string]string `json:"identityNames,omitempty"`
+	PolicySetNames map[string]string `json:"policySetNames,omitempty"`
 }
 
 // PolicyBinding manages one PolicyService PolicyBinding named by metadata.name. The provider connects with its own

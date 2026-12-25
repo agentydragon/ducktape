@@ -1,0 +1,158 @@
+module
+
+public import Checker.PlacementIntent
+public import Checker.Resolved
+
+public section
+
+open Debundle.Request
+
+namespace Debundle.Checker.SelectorReadback
+
+open Resolved
+
+/-- Preserve the frozen chunk rows in one atomic batch. -/
+@[expose] def operations (steps : List Step) : List Operation :=
+  if steps.isEmpty then [] else [Step.batch steps]
+
+structure Selection (initial : GraphState) (existing : List String) where
+  steps : Array Step
+  state : GraphState
+  ran : applyAll (·.apply · existing) initial (operations steps.toList) = .ok state
+
+variable {initial : GraphState} {existing : List String}
+
+def Selection.moves (run : Selection initial existing) : List Move :=
+  run.steps.toList.flatMap (·.moves)
+
+@[expose] def execute (initial : GraphState) (existing : List String) (steps : List Step) :
+    Except LogRefusal (Selection initial existing) :=
+  match ran : applyAll (·.apply · existing) initial (operations steps) with
+  | .error why => .error why
+  | .ok state => .ok ⟨steps.toArray, state, by rw [List.toList_toArray]; exact ran⟩
+
+abbrev Facts := GraphModule → RenameFacts
+
+@[expose] def rename (facts : Facts) (claims : RenameClaims) (state : GraphState) (request : Rename) :
+    Except RenameRefusal GraphState := do
+  distinct claims request
+  state.rename facts request.operation
+
+/-- Replay the entire rename prefix with the collision claims for the full batch. -/
+structure Names (start : GraphState) (facts : Facts) (claims : RenameClaims) where
+  kept : Array Rename
+  state : GraphState
+  ran : kept.toList.foldlM (rename facts claims) start = .ok state
+  unchanged : state.checked.program = start.checked.program
+
+@[expose] def unchanged (start : GraphState) (facts : Facts) (claims : RenameClaims) : Names start facts claims :=
+  ⟨#[], start, rfl, rfl⟩
+
+variable {start : GraphState} {facts : Facts} {claims : RenameClaims}
+
+def Names.push (names : Names start facts claims) (request : Rename) :
+    Except RenameRefusal (Names start facts claims) :=
+  match accepted : rename facts claims names.state request with
+  | .error why => .error why
+  | .ok state =>
+    .ok ⟨names.kept.push request, state, by
+      rw [Array.toList_push, List.foldlM_append, names.ran]
+      simp [accepted, bind, Except.bind, pure, Except.pure], by
+      simp only [rename, bind, Except.bind] at accepted
+      split at accepted
+      · contradiction
+      · exact (GraphState.rename_checked accepted).trans names.unchanged⟩
+
+/-- Success certifies the entire suffix in order. A refusal carries only
+its one-based position and reason, never a publishable prefix. -/
+structure BatchEdits (beginning : Names start facts claims) (requests : List Rename) where
+  names : Names start facts claims
+  complete : names.kept.toList = beginning.kept.toList ++ requests
+
+def applyEdits (n : Names start facts claims) :
+    (rs : List Rename) → Except (Nat × RenameRefusal) (BatchEdits n rs)
+  | [] => .ok ⟨n, by simp⟩
+  | r :: rs =>
+    match step : n.push r with
+    | .error why => .error (1, why)
+    | .ok next => do
+      let tail ← (applyEdits next rs).mapError fun (i, why) => (i + 1, why)
+      have pushed : next.kept = n.kept.push r := by
+        unfold Names.push at step
+        split at step
+        · contradiction
+        · cases step; rfl
+      return ⟨tail.names, by simp [tail.complete, pushed]⟩
+
+/-- Project the resolver's original rows in accepted owner order. Conversion
+can regroup or refuse owners, but cannot choose the source, route or ordinals
+for a retained owner. In particular, do not read these from the move log. -/
+def requested (chunks : List ChunkPlacement) (moves : List Move) :
+    Except String (List PlacementIntent.Selection) := do
+  let mut index : Std.HashMap String (String × Std.HashMap String (Array Nat)) := {}
+  for chunk in chunks do
+    let rows := chunk.placement.ownership
+    if rows.chunk != chunk.chunk || index.contains chunk.chunk then
+      throw s!"ambiguous resolved chunk {chunk.chunk}"
+    let mut units : Std.HashMap String (Array Nat) := {}
+    for (row, i) in rows.units.zipIdx do
+      unless row.ordinal == i do throw s!"stale ordinal in resolved chunk {chunk.chunk}"
+      if let some owner := row.owner then
+        units := units.insert owner ((units.getD owner #[]).push i)
+    index := index.insert chunk.chunk (chunk.file, units)
+  moves.mapM fun move => do
+    let some (file, units) := index[move.chunk]? | throw s!"unknown resolved chunk {move.chunk}"
+    let some selected := units[move.owner]? | throw s!"unknown resolved owner {move.owner}"
+    return ⟨file, moduleTarget file move.chunk move.owner, selected.toList⟩
+
+/-- Check the selected units independently of batch assembly. -/
+structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation)
+    (final : GraphState) : Prop where
+  rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection)
+  selections : (moves.map (·.operation)).map PlacementIntent.selection =
+    (ops.flatMap Operation.moveOps).map PlacementIntent.selection
+  layout : final.layout.moves = ops.flatMap Operation.moveOps
+
+/-- Coverage already certifies the original rows. Compare the executed
+operations and final layout without reconstructing those rows again. -/
+def checkExecution {chunks : List ChunkPlacement} {moves : List Move}
+    (rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection))
+    (ops : List Operation) (final : GraphState) : Except String (PLift (Agrees chunks moves ops final)) := do
+  let selected := (moves.map (·.operation)).map PlacementIntent.selection
+  if h : selected = (ops.flatMap Operation.moveOps).map PlacementIntent.selection then
+    if layout : final.layout.moves = ops.flatMap Operation.moveOps then
+      return ⟨⟨rows, h, layout⟩⟩
+    else throw "accepted selector operations differ from the final graph"
+  else throw "accepted selector moves differ from the executed owner selections"
+
+def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation) (final : GraphState) :
+    Except String (PLift (Agrees chunks moves ops final)) := do
+  match rows : requested chunks moves with
+  | .error why => throw why
+  | .ok expected =>
+    let selected := (moves.map (·.operation)).map PlacementIntent.selection
+    if source : expected = selected then
+      checkExecution (rows.trans (congrArg Except.ok source)) ops final
+    else throw "accepted selector moves differ from resolved ownership"
+
+/-- The same decoded program witnesses both the accepted graph execution
+and placement for the original, pre-batch selections after display renames. -/
+structure Published (input : GraphInput) (chunks : List ChunkPlacement)
+    (run : Selection initial existing) (names : Names run.state facts claims)
+    (actual : Except String CoreJS.Program) : Prop where
+  exactSelections : Agrees chunks run.moves (operations run.steps.toList) names.state
+  decoded : actual = .ok names.state.checked.program
+  selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
+
+theorem published {ps entry input chunks actual} (initialized : GraphState.init ps entry input = .ok initial)
+    (run : Selection initial existing) (names : Names run.state facts claims)
+    (agree : Agrees chunks run.moves (operations run.steps.toList) names.state)
+    (read : actual = .ok names.state.checked.program) :
+    Published input chunks run names actual := by
+  have placed := GraphState.applyAll_placement initialized run.ran
+  rw [← names.unchanged] at placed
+  exact ⟨agree, read, (placed.of_selections agree.selections).readback read⟩
+
+end Debundle.Checker.SelectorReadback
+
+end

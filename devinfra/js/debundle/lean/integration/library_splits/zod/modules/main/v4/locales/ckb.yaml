@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var ckbErrorMap = AST_CONTAINS_STRING("ژمارەی کارتی کرێدیت");
-      function localeCkb() { return { localeError: ckbErrorMap() }; }
-    bindings: [ckbErrorMap, localeCkb]

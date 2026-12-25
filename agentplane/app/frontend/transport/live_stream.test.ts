@@ -3,16 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { followStream } from "./live_stream";
 import type { StreamConnection } from "./stream_reader";
-import { type ServedWatch, stubWatchFetch } from "../testing/watch";
+import { type HttpStream, stubHttpStreams } from "./http_stream_fixture";
 
-let fetchMock: ReturnType<typeof stubWatchFetch>;
+let fetchMock: ReturnType<typeof stubHttpStreams>;
 let events: [string, string][] = [];
 let connections: StreamConnection[] = [];
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  fetchMock = stubWatchFetch();
+  fetchMock = stubHttpStreams();
   stop = followStream("/test/stream", {
     events: {
       snapshot: (message) => events.push(["snapshot", message.data]),
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function stream(): Promise<ServedWatch> {
+async function stream(): Promise<HttpStream> {
   await vi.advanceTimersByTimeAsync(0);
   const served = fetchMock.served[0];
   if (served === undefined) throw new Error("no stream requested");

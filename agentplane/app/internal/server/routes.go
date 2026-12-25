@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
@@ -23,21 +22,12 @@ type routeOwners struct {
 	traceRelay      http.Handler
 }
 
-func registerRoutes(server *httpServer, owners routeOwners) error {
-	if err := owners.appConfig.RegisterRoutes(server); err != nil {
-		return fmt.Errorf("register app configuration facade: %w", err)
-	}
-	if err := owners.sessions.RegisterRoutes(server); err != nil {
-		return fmt.Errorf("register Session and Environment Runtime routes: %w", err)
-	}
-	if err := owners.threads.RegisterRoutes(server); err != nil {
-		return fmt.Errorf("register Thread metadata facade: %w", err)
-	}
+func registerRoutes(server *httpServer, owners routeOwners) {
+	owners.appConfig.RegisterRoutes(server)
+	owners.sessions.RegisterRoutes(server)
+	owners.threads.RegisterRoutes(server)
 	operatorhttp.RegisterRoutes(server.mux, owners.operatorLinkage)
-	if err := owners.systemStatus.RegisterRoutes(server); err != nil {
-		return fmt.Errorf("register System status facade: %w", err)
-	}
+	owners.systemStatus.RegisterRoutes(server)
 	server.RegisterRawRoute("POST /telemetry/v1/traces", owners.traceRelay, true)
 	streamhttp.RegisterRoutes(server, server.DrainDone(), owners.streams)
-	return nil
 }

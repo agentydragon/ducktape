@@ -10,6 +10,7 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -95,21 +96,20 @@ func (s *codeModeActionService) WatchActionGroups(_ *pb.WatchActionGroupsRequest
 	if err != nil {
 		return err
 	}
-	snapshot := &pb.ActionGroupChunk{ActionGroups: []*pb.ActionGroup{{
+	group := &pb.ActionGroup{
 		Key: "fixture", ExecutorKind: pb.ExecutorKind_EXECUTOR_KIND_POD, Available: true,
 		Actions: []*pb.Action{{
 			Group: "fixture", Name: "echo", Description: "Fixture Action", InputSchema: schema,
 			ProfileMode: s.profileMode, AllowedProfileIds: append([]string(nil), s.allowedProfileIDs...),
 		}},
-	}}}
+	}
 	if s.duplicate {
-		group := snapshot.ActionGroups[0]
 		group.Actions = append(group.Actions, group.Actions[0])
 	}
-	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Snapshot{Snapshot: snapshot}}); err != nil {
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_Upsert{Upsert: group}}); err != nil {
 		return err
 	}
-	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+	if err := stream.Send(&pb.WatchActionGroupsResponse{Frame: &pb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 		return err
 	}
 	<-stream.Context().Done()
@@ -448,11 +448,7 @@ func TestCodeModePendingActionWatchDoesNotBlockCellNotification(t *testing.T) {
 	if err := turn.peer.Send(actionDelegateFrame(10, turn.code.ID())); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-service.watchStarted:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Action watch did not reach its pending state")
-	}
+	channeltest.ReceiveWithin(t, 3*time.Second, service.watchStarted, "pending Action watch")
 	if err := turn.peer.SendNotification(11, turn.code.ID(), "unrelated-cell", "still running"); err != nil {
 		t.Fatal(err)
 	}

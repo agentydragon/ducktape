@@ -164,7 +164,7 @@ func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {
 			"settings.session_dispatcher_caller",
 		},
 		"another caller's SVID": {
-			func(s map[string]any) { section(s, "session_dispatcher_tls")["client_uri"] = peertls.NotificationsURI },
+			func(s map[string]any) { section(s, "session_dispatcher_tls")["client_uri"] = peertls.GitHubObserverURI },
 			"settings.session_dispatcher_caller",
 		},
 		"another service": {
@@ -179,7 +179,7 @@ func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {
 		"facade presents another caller's SVID": {
 			func(s map[string]any) {
 				s["connection_service_tls"] = appSVIDTLS(peertls.MCPEdgeURI)
-				section(s, "connection_service_tls")["client_uri"] = peertls.NotificationsURI
+				section(s, "connection_service_tls")["client_uri"] = peertls.GitHubObserverURI
 			},
 			"settings.connection_service_peer",
 		},
@@ -197,7 +197,7 @@ func TestOperatorFacadesMayOmitTheAppSVID(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
+func TestEnvironmentServiceRequiresExpectedPeerAndAppIdentity(t *testing.T) {
 	for name, test := range map[string]struct {
 		change func(map[string]any)
 		want   string
@@ -206,13 +206,13 @@ func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
 		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
-				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
+				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.GitHubObserverURI)
 			},
 			"environment_service.server_uri",
 		},
 		"wrong caller": {
 			func(s map[string]any) {
-				section(section(s, "environment_service"), "tls")["client_uri"] = peertls.NotificationsURI
+				section(section(s, "environment_service"), "tls")["client_uri"] = peertls.GitHubObserverURI
 			},
 			"environment_service.caller_svid",
 		},
@@ -237,6 +237,23 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 		"no offered model": {
 			func(s map[string]any) { section(section(s, "models"), "harnesses")["HARNESS_CLAUDE"] = []string{} },
 			"offer at least one model",
+		},
+		"unknown grouped model": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-z"}},
+				}
+			},
+			"model_catalog.route_groups",
+		},
+		"model in two groups": {
+			func(s map[string]any) {
+				section(s, "models")["route_groups"] = []any{
+					map[string]any{"id": "api", "display_name": "API", "models": []string{"model-a"}},
+					map[string]any{"id": "local", "display_name": "Local", "models": []string{"model-a"}},
+				}
+			},
+			"model_catalog.route_groups",
 		},
 		"unknown model": {
 			func(s map[string]any) {

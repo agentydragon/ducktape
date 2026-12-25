@@ -184,7 +184,7 @@ async def capture_cleanup_diagnostics(
             ),
             "sandbox_controller_log": (
                 "logs",
-                "deployment/environments",
+                "deployment/sessions",
                 "--all-containers",
                 "--since=10m",
                 "--timestamps",

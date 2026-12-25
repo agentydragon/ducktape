@@ -52,7 +52,7 @@ class Frontend(Construct):
 
     def add_platform_resources(self) -> None:
         # Exact root matches preserve existing root-level API URLs. The UI uses /#/ routes.
-        # /chunks holds the bundle's split chunks (`chunk_names` in agentplane/app/frontend/BUILD.bazel).
+        # /chunks holds the bundle's hashed files (devinfra/js/vite_bundle.config.mjs names them).
         https_route(
             self,
             "httproute",

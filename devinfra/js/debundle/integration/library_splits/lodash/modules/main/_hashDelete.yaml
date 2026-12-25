@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function hashDelete(key) {
+        var deleted = this.has(key) && delete this.__data__[key];
+        return this.size -= EXPR, deleted;
+      }
+    bindings: [hashDelete]

@@ -1,0 +1,11 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function castFunction(value) { return typeof value == "function" ? value : fallback; }
+      var normalize = castFunction;
+      function each(collection, callback) {
+        STMT_LIST;
+        return visit(collection, normalize(callback));
+      }
+    bindings: [castFunction]

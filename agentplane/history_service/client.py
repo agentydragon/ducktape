@@ -3,24 +3,21 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection
 from types import TracebackType
 from typing import Self
-from uuid import UUID
 
 import grpc
+from google.protobuf import field_mask_pb2
 from google.protobuf.message import Message
 
 from agentplane.grpc.calls import dial, raise_status
 from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
 
-
-@dataclass(frozen=True)
-class SessionRecorded:
-    session_id: UUID
-    # Recording order; a watch resumed after it misses no later Session.
-    position: int
+# Every `SessionSummary` field, for a selected watch whose caller reads the whole summary.
+EVERY_SUMMARY_FIELD: tuple[str, ...] = tuple(
+    field.name for field in history_service_pb2.SessionSummary.DESCRIPTOR.fields
+)
 
 
 class HistoryServiceClient:
@@ -113,25 +110,35 @@ class HistoryServiceClient:
     ) -> history_service_pb2.ReadThreadEntitiesResponse:
         return await self.unary(self.stub.ReadThreadEntities, request)
 
-    async def watch_session_summaries(self) -> AsyncGenerator[None]:
-        """Yield once per change notice until planned renewal, which returns; anything else raises."""
-        async for _ in self._watch(history_service_pb2.WatchSessionSummariesRequest()):
-            yield
-
-    async def watch_recorded_sessions(self, *, after_position: int) -> AsyncGenerator[SessionRecorded]:
-        """Yield each Session recorded after `after_position`, in recording order, until planned renewal,
-        which returns; anything else raises."""
-        request = history_service_pb2.WatchSessionSummariesRequest(recorded_after=after_position)
+    async def watch_session_summary(
+        self, session_id: str, *, fields: Collection[str]
+    ) -> AsyncGenerator[history_service_pb2.SessionSummary | None]:
+        """Yield the Session's summary reduced to `fields`, None while History has not recorded it: at the watch's
+        opening, then after each change to those fields. Returns at planned renewal; anything else raises."""
+        request = history_service_pb2.WatchSessionSummariesRequest(
+            selected=history_service_pb2.SelectedSessionSummaries(
+                session_ids=[session_id], field_mask=field_mask_pb2.FieldMask(paths=list(fields))
+            )
+        )
+        opened = False
         async for message in self._watch(request):
-            if message.HasField("session_recorded"):
-                yield SessionRecorded(
-                    session_id=UUID(message.session_recorded.session_id), position=message.session_recorded.position
-                )
+            match message.WhichOneof("observation"):
+                case "upsert":
+                    opened = True
+                    yield message.upsert
+                case "caught_up":
+                    if not opened:
+                        opened = True
+                        yield None
+                case "removed":
+                    yield None
+                case observation:
+                    raise ValueError(f"History sent {observation=} on a selected summary watch")
 
     async def _watch(
         self, request: history_service_pb2.WatchSessionSummariesRequest
     ) -> AsyncIterator[history_service_pb2.WatchSessionSummariesResponse]:
-        # A long-lived stream: no call deadline. The server's opening notice bounds the handshake,
+        # A long-lived stream: no call deadline. The server's first frame bounds the handshake,
         # and its lease ends the stream with reconnect_required.
         call = self.stub.WatchSessionSummaries(request)
         handshake: float | None = self.request_timeout_s

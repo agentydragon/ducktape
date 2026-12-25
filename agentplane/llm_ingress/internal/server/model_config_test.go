@@ -12,7 +12,7 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -43,7 +43,7 @@ func TestModelConfigServicePeerOverMTLS(t *testing.T) {
 	if err != nil || response.TotalContextBudgetTokens != nil {
 		t.Fatalf("unknown lookup: %v, %v", response, err)
 	}
-	strangerLeaf := ca.Issue(t, peertls.NotificationsURI)
+	strangerLeaf := ca.Issue(t, peertls.GitHubObserverURI)
 	stranger := newWorkloadModelConfigGRPCClient(t, address, strangerLeaf, strangerLeaf)
 	if _, err := modelconfigpb.NewModelConfigServiceClient(stranger).GetModelConfig(t.Context(), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted service lookup: %v", err)

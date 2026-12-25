@@ -19,7 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
@@ -255,6 +255,38 @@ func policyError(doing string, err error, kind action_servicepb.ExecutionErrorKi
 	switch result.Code() {
 	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.FailedPrecondition, codes.PermissionDenied, codes.Unauthenticated:
 		return serviceexec.Refuse(kind, "%s: %s", doing, result.Message())
+	}
+	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
+}
+
+// environmentPage is how many Environments one ListEnvironments call asks for, the most EnvironmentService answers.
+const environmentPage = 100
+
+// anyEnvironment reports whether any Environment EnvironmentService lists matches, reading page after page until one
+// does or none is left.
+func (e *Executor) anyEnvironment(ctx context.Context, match func(*environmentpb.EnvironmentDescriptor) bool) (bool, error) {
+	request := &environmentpb.ListEnvironmentsRequest{Limit: environmentPage}
+	for {
+		page, err := e.environment.ListEnvironments(ctx, request)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(page.GetItems(), match) {
+			return true, nil
+		}
+		if request.PageToken = page.GetNextPageToken(); request.PageToken == "" {
+			return false, nil
+		}
+	}
+}
+
+// environmentError is err from EnvironmentService as the attempt's outcome. A request it refused had no effect, and is
+// a refusal; any other failure leaves the attempt's outcome unknown, even a read's, as an attempt that has written can
+// stop at a later read.
+func environmentError(doing string, err error) error {
+	switch refused := status.Convert(err); refused.Code() {
+	case codes.InvalidArgument, codes.PermissionDenied, codes.Unauthenticated:
+		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "%s: %s", doing, refused.Message())
 	}
 	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }

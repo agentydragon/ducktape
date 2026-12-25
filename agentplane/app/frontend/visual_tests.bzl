@@ -1,25 +1,20 @@
 """One Python test module per target, using an Agentplane browser harness."""
 
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     """Build the classic script and stylesheet loaded by the file:// harness page."""
     script = output_dir + "/bundle.js"
     stylesheet = output_dir + "/bundle.css"
-    esbuild(
+    vite_script(
         name = name,
         testonly = True,
-        config = {"jsx": "automatic"},
+        srcs = deps,
+        development = True,
         entry_point = entry_point,
-        format = "iife",
-        minify = False,
-        output = script,
-        output_css = stylesheet,
-        platform = "browser",
-        sourcemap = "linked",
-        target = ["es2022"],
-        deps = deps,
+        out = script,
+        out_css = stylesheet,
     )
 
     # Single-file views for runfiles path expansion.
@@ -32,6 +27,7 @@ def agentplane_visual_test(
         title,
         shard_count = 1,
         test_deps = [],
+        tags = [],
         bundle = "//agentplane/app/frontend/testing:visual_bundle",
         index = "//agentplane/app/frontend/testing:visual_index_html"):
     """Run one test file against the app's callable fixture harness."""
@@ -47,6 +43,7 @@ def agentplane_visual_test(
         devtools_viewport = True,
         harness = bundle + "_js",
         shard_count = shard_count,
+        tags = tags,
         args = ["-p", "agentplane.app.frontend.testing.visual_fixtures"],
         test_deps = test_deps + [
             "//agentplane/app/frontend/testing:app",

@@ -14,9 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 )
 
@@ -150,11 +152,7 @@ func run(t *testing.T, s *store.Store, executors Executors, timing Timing, wakeu
 // wait waits until Run returns.
 func (r running) wait(t *testing.T) {
 	t.Helper()
-	select {
-	case <-r.Done:
-	case <-time.After(dispatchtest.AwaitBound):
-		t.Fatal("the worker did not stop")
-	}
+	channeltest.ClosedWithin(t, dispatchtest.AwaitBound, r.Done, "worker shutdown")
 }
 
 // awaitIdle waits until the worker has no dispatch under way.

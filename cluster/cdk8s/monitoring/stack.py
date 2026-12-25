@@ -129,7 +129,7 @@ def _alertmanager_config() -> dict[str, object]:
                         #  3231 -- a quota fully used (info).
                         #   614 -- containers stuck Waiting.
                         #   157 -- major page faults.
-                        'alertname =~ "CDIStorageProfilesIncomplete|KubeVersionMismatch|NodeFilesystemAlmostOutOfSpace'
+                        'alertname =~ "CDIStorageProfilesIncomplete|NodeFilesystemAlmostOutOfSpace'
                         "|TanaMcpFacadeProbeStale|CPUThrottlingHigh|KubeQuotaFullyUsed|KubeContainerWaiting"
                         '|NodeMemoryMajorPagesFaults"'
                     ],

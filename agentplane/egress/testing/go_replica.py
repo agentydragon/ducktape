@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import grpc
 from google.protobuf.json_format import MessageToJson
@@ -16,6 +17,7 @@ from agentplane.egress.config_pb2 import Settings
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener, listen_tcp
 
 _PROXY = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/egress/cmd/egress-proxy_/egress-proxy"
@@ -56,7 +58,7 @@ async def go_replica(
         async with go_process(
             _PROXY,
             env={CONFIG_FILE_ENV: str(config), DATABASE_URL_ENV: database_url},
-            stderr=config.with_suffix(".stderr"),
+            stderr=undeclared_outputs_dir() / f"egress-proxy-{uuid4().hex}.log",
             readiness=GrpcHealth(port=admin_listener.port, credentials=health_credentials),
             pass_fds=(proxy_listener.socket.fileno(), admin_listener.socket.fileno()),
             grace_s=_GRACE_SECONDS,

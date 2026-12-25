@@ -220,6 +220,8 @@ spec:
                 secretKeyRef:
                   key: SESSION_SYNC_OIDC_ALLOWED_SUBJECT
                   name: claude-session-sync-oidc
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/claude-session-sync:unset
           livenessProbe:
             httpGet:
@@ -250,6 +252,10 @@ spec:
               drop:
                 - ALL
             readOnlyRootFilesystem: false
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
       imagePullSecrets:
         - name: ducktape-images-gitlab
       nodeSelector:
@@ -273,6 +279,10 @@ spec:
           nodeTaintsPolicy: Honor
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

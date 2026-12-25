@@ -1,0 +1,19 @@
+imports:
+  - module: acorn/src/locutil
+  - module: acorn/src/state
+source_matches:
+  - match: |
+      function finishNodeAt(node, type, end, loc) {
+        return node.type = type, node.end = end, SEQ_EXPRS, node;
+      }
+    bindings: [finishNodeAt]
+  - match: |
+      var Node = function(parser, pos, loc) {
+        this.type = "", this.start = pos, this.end = 0, SEQ_EXPRS;
+      }, nodeProto = Parser.prototype;
+    bindings: [Node, nodeProto]
+  - { match: "nodeProto.startNode = EXPR;", claim_statement: true }
+  - { match: "nodeProto.startNodeAt = EXPR;", claim_statement: true }
+  - { match: "nodeProto.finishNode = EXPR;", claim_statement: true }
+  - { match: "nodeProto.finishNodeAt = EXPR;", claim_statement: true }
+  - { match: "nodeProto.copyNode = EXPR;", claim_statement: true }

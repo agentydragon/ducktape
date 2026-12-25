@@ -22,13 +22,14 @@ from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from cluster.cdk8s.agentplane import egress, mounted_settings, runner_gateway, staging
 from cluster.cdk8s.agentplane.sandbox_pod import SIDECAR_SETTINGS_VOLUME_NAME
@@ -194,7 +195,7 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
         (runner_gateway.NAME, mounted_settings.sessions, GATEWAY_SESSIONS_URI),
-        ("environments", mounted_settings.environments, SANDBOX_CONTROLLER_URI),
+        (runner_gateway.NAME, mounted_settings.environments, SANDBOX_CONTROLLER_URI),
     ],
 )
 def test_service_reaches_policy_service_as_itself(
@@ -235,6 +236,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
         SANDBOX_CONTROLLER_URI,
+        THREADS_URI,
     }
     assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], POLICY_CONTROLLER_URI)
@@ -258,12 +260,12 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 
 
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
-    _, mounts = _service_container(staging_manifests, "notifications")
+    _, mounts = _service_container(staging_manifests, "github-observer")
     settings = mounted_settings.notifications(staging_manifests)
     tls = settings["session_dispatcher"]["tls"]
     assert tls["server_uri"] == SESSION_DISPATCHER_URI
-    assert tls["client_uri"] == NOTIFICATIONS_URI
-    _assert_mounted_tls(staging_manifests, mounts, tls, NOTIFICATIONS_URI)
+    assert tls["client_uri"] == GITHUB_OBSERVER_URI
+    _assert_mounted_tls(staging_manifests, mounts, tls, GITHUB_OBSERVER_URI)
 
 
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:
@@ -284,7 +286,7 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
         _assert_mounted_tls(staging_manifests, mounts, tls, APP_URI)
 
     peer = settings["environment_service"]
-    assert peer["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert peer["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert peer["tls"]["client_uri"] == APP_URI
     _assert_mounted_tls(staging_manifests, mounts, peer["tls"], APP_URI)
 
@@ -375,7 +377,7 @@ def test_service_svids_are_mounted_with_client_and_server_usage(staging_manifest
         HISTORY_SERVICE_URI,
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
-        NOTIFICATIONS_URI,
+        GITHUB_OBSERVER_URI,
         POLICY_CONTROLLER_URI,
         SANDBOX_CONTROLLER_URI,
         SESSION_DISPATCHER_URI,

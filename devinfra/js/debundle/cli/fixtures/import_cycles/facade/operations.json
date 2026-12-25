@@ -1,0 +1,14 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "main.mjs",
+    "units": [1, 2, 3, 4],
+    "importOrder": ["log.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "main.mjs"] }
+  },
+  {
+    "op": "batch",
+    "imports": { "main.mjs": ["log.mjs", "describe.mjs"], "entry.mjs": ["log.mjs", "main.mjs", "describe.mjs"] },
+    "moves": [{ "source": "main.mjs", "target": "describe.mjs", "units": [1], "importOrder": ["main.mjs"] }]
+  }
+]

@@ -13,7 +13,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -98,29 +98,29 @@ func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 	f := newFixture(t)
 	text := func(document string) *string { return &document }
-	attached, err := protojson.Marshal(&sessionpb.Attached{LastCursor: 3})
+	attached, err := proto.Marshal(&sessionpb.Attached{LastCursor: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name       string
-		attached   *string
+		attached   []byte
 		end        *string
 		wantStatus historypb.FeedStatus
 		wantError  string
 		wantCursor uint64
 	}{
 		{name: "no attachment yet", wantStatus: historypb.FeedStatus_FEED_STATUS_UNSPECIFIED},
-		{name: "running", attached: text(string(attached)), wantStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE, wantCursor: 3},
-		{name: "ended cleanly", attached: text(string(attached)), end: text("{}"), wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
+		{name: "running", attached: attached, wantStatus: historypb.FeedStatus_FEED_STATUS_ACTIVE, wantCursor: 3},
+		{name: "ended cleanly", attached: attached, end: text("{}"), wantStatus: historypb.FeedStatus_FEED_STATUS_ENDED, wantCursor: 3},
 		{
-			name: "failed", attached: text(string(attached)), end: text(`{"message": "test rejection"}`),
+			name: "failed", attached: attached, end: text(`{"message": "test rejection"}`),
 			wantStatus: historypb.FeedStatus_FEED_STATUS_FAILED, wantError: "test rejection", wantCursor: 3,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			sessionID := f.session(t, f.history, sandboxName("feed-"))
-			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2::jsonb, "end" = $3::jsonb WHERE thread_id = $1`,
+			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2, "end" = $3::jsonb WHERE thread_id = $1`,
 				sessionID, test.attached, test.end); err != nil {
 				t.Fatal(err)
 			}
@@ -267,5 +267,47 @@ func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
 		if _, err := f.reader.FindSessions(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
 			t.Errorf("%s: %v, want ErrInvalidArgument", name, err)
 		}
+	}
+}
+
+func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
+	f := newFixture(t)
+	name := sandboxName("paged-")
+	owner := storage.Identity{Name: "owner", UID: uuid.NewString()}
+	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
+ (id,last_cursor,environment_name,execution_identity_name,execution_identity_uid)
+ SELECT gen_random_uuid(),0,$1,$2,$3 FROM generate_series(1,$4)`, name, owner.Name, owner.UID, maxSummaries+1); err != nil {
+		t.Fatal(err)
+	}
+	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
+	req := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: name}}
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, ErrSearchNeedsLimit) {
+		t.Fatalf("unpaged search: %v", err)
+	}
+	req.Limit = maxSummaries + 1
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("oversized page: %v", err)
+	}
+	req.Limit = maxSummaries
+	first, err := reader.FindSessions(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Sessions) != maxSummaries || first.NextAfterSessionId != first.Sessions[maxSummaries-1].SessionId {
+		t.Fatal("wrong page boundary")
+	}
+	req.AfterSessionId = first.NextAfterSessionId
+	other := f.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: owner.Name, UID: uuid.NewString()}))
+	if page, err := other.FindSessions(t.Context(), req); err != nil || len(page.Sessions) != 0 || page.NextAfterSessionId != "" {
+		t.Fatalf("other owner: %v, %v", page, err)
+	}
+	req.Limit = 1
+	last, err := reader.FindSessions(t.Context(), req)
+	if err != nil || len(last.Sessions) != 1 || last.Sessions[0].SessionId <= req.AfterSessionId || last.NextAfterSessionId != "" {
+		t.Fatalf("last page: %v, %v", last, err)
+	}
+	req.AfterSessionId = "invalid"
+	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("invalid cursor: %v", err)
 	}
 }

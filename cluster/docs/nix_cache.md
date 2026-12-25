@@ -13,23 +13,24 @@ metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. M
 - **Cache storage**: bucket `attic` on SeaweedFS (`ssd` disk type, replication `001`, 100Gi quota),
   reached through the public gateway `s3.allegedly.works`. Attic redirects a download to a presigned
   URL there only when the NAR is a single chunk (under `nar-size-threshold`, 64 KiB); larger NARs
-  are reassembled and streamed by the pod. Unused leftovers of the local-volume server remain in
-  `attic.py` under a `CLEANUP` tombstone.
+  are reassembled and streamed by the pod.
 - **Caches** (priority 41, ED25519 keypairs supplied from SOPS — see Bootstrap):
   - `main` — private; ducktape CI's general-purpose cache (flake outputs)
   - `gaffer` — private; gaffer-private CI's cache (drivefs and friends)
   - `public` — anonymous-readable (`is_public: true`); carries the Claude Code
     web/Haku and pre-commit CI bootstrap closures (`devtools`/`precommit`/`bb`/
     `bbr`/`bbapi`/`agent-haku`/`devShells.default`) — see "Public bootstrap cache" below
-- **Trusted public keys** (consumer side): `nix/attic-pubkeys.json`, consumed
-  by both `nix/nixos/modules/attic-substituter.nix` and the `nix-attic-push`
-  CI workflow. Generated from `cache-keys.sops.yaml` (see Bootstrap below) —
-  that SOPS file is the real source of truth.
+- **Trusted public keys** come from `cache-keys.sops.yaml` (see Bootstrap below).
+  [Shared NixOS and Home Manager settings](../../nix/lib/nix-settings.nix) and
+  [CI setup](../../.github/actions/setup-nix-attic/action.yml) read the generated
+  [public keys](../../nix/attic-pubkeys.json). The user and daemon have separate
+  netrc files because Nix also evaluates flakes as the user.
 
 Caches are created by the bootstrap Job in `cluster/k8s/nix-cache/`, with the
 signing keypair supplied from `cache-keys.sops.yaml` rather than server-generated.
-Re-running the Job is idempotent: GET the cache config first, only POST when
-missing. Because the keypair is supplied and stable, a full cluster wipe no
+Re-running the Job is idempotent: GET the cache config first, POST when
+missing, and PATCH the upstream cache keys when they differ from the Job's
+`--upstream-cache-key-name` list. Because the keypair is supplied and stable, a full cluster wipe no
 longer invalidates trust or requires updating consumer pubkeys — the recreated
 cache signs with the same key as before.
 
@@ -68,15 +69,24 @@ subcommand — the previous shell-script implementation this doc used to
 describe is gone):
 
 1. `GET /_api/v1/cache-config/<name>` — exists?
-2. If successful: log the public key and skip creation (existing caches are never reconfigured — flipping
-   `is_public`, or swapping in a different signing key, on one needs a direct
-   API call, not this command).
+2. If successful: skip creation. Existing caches are not reconfigured, with one
+   exception: if `upstream_cache_key_names` differs from the
+   `--upstream-cache-key-name` list, `PATCH /_api/v1/cache-config/<name>` with
+   just that field (the admin token has `--configure-cache`). Flipping
+   `is_public`, or swapping in a different signing key, on an existing cache needs a direct
+   API call, not this command. Log the public key.
 3. If 404: `POST /_api/v1/cache-config/<name>` with a body carrying the cache's
    key from `--keypair-dir` (mounted `attic-cache-keys` Secret) when present:
-   `{"keypair":{"Keypair":"<name>:<base64>"},"is_public":<bool>,"store_dir":"/nix/store","priority":41,"upstream_cache_key_names":[]}`
+   `{"keypair":{"Keypair":"<name>:<base64>"},"is_public":<bool>,"store_dir":"/nix/store","priority":41,"upstream_cache_key_names":["cache.nixos.org-1"]}`
    — or `{"keypair":"Generate",...}` for a cache with no file under
    `--keypair-dir`. `is_public` is `true` only for `--public-cache` args
    (currently just `public`). Other GET failures stop the Job.
+
+`upstream_cache_key_names` lists signing-key names of caches that already serve a
+path. Attic's client skips pushing any path signed by one of them, so CI jobs no
+longer upload what they substituted from `cache.nixos.org`. It is a hint to
+clients: it does not stop a client that ignores it, and does not change what
+Attic serves, so consumers must keep `cache.nixos.org` as a substituter.
 
 ### Adding a new cache
 

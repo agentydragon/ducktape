@@ -1,6 +1,7 @@
 """A real Kubernetes API server and etcd, without a scheduler or workload runtime."""
 
 import asyncio
+import os
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
@@ -14,9 +15,10 @@ from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from more_itertools import one
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.subjects import ServiceAccountRef
+from agentplane.testing.retry import exception_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
@@ -101,7 +103,7 @@ class KubernetesApiServer:
         custom = k8s_client.CustomObjectsApi(self.api)
         for definition in definitions:
             await _created_or_present(extensions.create_custom_resource_definition(cast(Any, definition)))
-        async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(0.1), reraise=True):
+        async for attempt in exception_attempts(timeout=30, interval=0.1):
             with attempt:
                 for definition in definitions:
                     installed = await extensions.read_custom_resource_definition(definition["metadata"]["name"])
@@ -126,7 +128,7 @@ async def dry_run_admitted(write: Awaitable[object]) -> bool:
 
 async def wait_until_refused(admitted: Callable[[], Awaitable[bool]]) -> None:
     """Wait until `admitted` is refused: a new policy loads in the background, with no sign that it has."""
-    async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(0.1), reraise=True):
+    async for attempt in exception_attempts(timeout=30, interval=0.1):
         with attempt:
             assert not await admitted()
 
@@ -153,8 +155,13 @@ def control_plane() -> Iterator[Path]:
     log_path = undeclared_outputs_dir() / f"kubernetes-apiserver-{uuid4().hex}.log"
     with tempfile.TemporaryDirectory(prefix="agentplane-apiserver-") as work, log_path.open("wb") as log:
         kubeconfig = Path(work) / "kubeconfig"
+        # envtest's 20s per-process default can tear down etcd while a busy API server
+        # is still starting. A retry can then race the original listener for its port.
+        # Give the first start more of the existing 60s readiness budget.
+        env = os.environ.copy()
+        env.setdefault("KUBEBUILDER_CONTROLPLANE_START_TIMEOUT", "40s")
         process = subprocess.Popen(
-            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT
+            [binary, f"--assets={assets}", f"--kubeconfig={kubeconfig}"], stdout=log, stderr=subprocess.STDOUT, env=env
         )
         try:
             for attempt in Retrying(

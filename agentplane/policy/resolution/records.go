@@ -1,0 +1,55 @@
+package resolution
+
+import (
+	"regexp"
+	"time"
+
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// PolicyService record vocabulary that the Policy Controller and every reader share.
+const (
+	// IdentityUIDLabel on a PolicyBinding names the UID of the one Identity incarnation that owns it: PolicyService
+	// deletes the binding with that Identity, and a same-named successor inherits nothing. It is a label, not an
+	// owner reference, so that the owner may be a record that is no Kubernetes object's metadata.uid.
+	IdentityUIDLabel = "agentplane.allegedly.works/identity-uid"
+	// IdentityOwnerAPIVersion is the API version of a legacy Identity owner reference on a PolicyBinding.
+	IdentityOwnerAPIVersion = "agentplane.allegedly.works/v1alpha1"
+	// UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
+	UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
+	// PolicySetUnavailable is the reason of a condition saying a binding names a PolicySet its reader
+	// cannot use, so one missing set reads the same in every reader's condition.
+	PolicySetUnavailable = "PolicySetUnavailable"
+	// ActionAutoApproveRuleType is the rule type of an Action auto-approval rule.
+	ActionAutoApproveRuleType = "action_auto_approve"
+)
+
+// MatchesUID reports whether a pinned UID names the live incarnation. The zero UID pins nothing.
+func MatchesUID(pin, live string) bool {
+	return pin != "" && pin != UnresolvedCredentialUID && pin == live
+}
+
+// Live reports whether an object with this expiresAt still grants at now. The Policy Controller
+// deletes an expired object; until it does, the shared reader and the controller treat it as absent,
+// so a controller outage does not extend a grant.
+func Live(expiresAt *timestamppb.Timestamp, now time.Time) bool {
+	return expiresAt == nil || now.Before(expiresAt.AsTime())
+}
+
+// SandboxTargetPinned rejects a target without a UID.
+func SandboxTargetPinned(target *resourcepb.SandboxTarget) bool {
+	return target.GetUid() != "" && target.GetUid() != UnresolvedCredentialUID
+}
+
+// SandboxTargetMatches keeps both constraints on previously issued name-and-UID grants.
+func SandboxTargetMatches(target *resourcepb.SandboxTarget, name, uid string) bool {
+	return SandboxTargetPinned(target) && (target.GetName() == "" || target.GetName() == name) && target.GetUid() == uid
+}
+
+var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)
+
+// ValidExecutionProfileID accepts an absent execution profile or one that names a profile.
+func ValidExecutionProfileID(policy *resourcepb.ActionPolicy) bool {
+	return policy.ExecutionProfileId == nil || executionProfileIDPattern.MatchString(policy.GetExecutionProfileId())
+}

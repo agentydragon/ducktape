@@ -178,7 +178,7 @@ or silently discard accepted messages.
 
 Operator, 2026-10-17: not v1; revisit when inbox growth or retention cost is material. Retention
 already purges expired payloads and retired inboxes. A vacuum of other inboxes keeps the sender
-[receipt](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) honest: a removed record answers not
+[receipt](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) honest: a removed record answers not
 found, meaning no record and never "not delivered". The design states what a sender's idempotent
 retry does once its message record is gone.
 
@@ -361,6 +361,25 @@ On recurrence, retain the evidence, instrument or reproduce the database wait an
 supports. Preserve the owner fence, durable notification evidence and fail-closed treatment of
 unrecorded or uncertain effects; no longer test timeout and no automatic replay of executor effects.
 
+### `CODE_MODE_FRAME_EVIDENCE` — reconsider keeping Code Mode host frames
+
+**Frozen (operator, 2026-12-19 12:16 UTC: "add a flag as to whether these code mode packets should
+be journaled at all, turn it off, and rewrite journals and history to get rid of those. And leave a
+to-do to reconsider what to do with those if we ever in the future care again with the warning that
+it's not trivial data"). Trigger:** a Code Mode host bug or audit needs the frames the host sent and
+received.
+
+Staging runs with [`journal_code_mode_frames`](../sampler/README.md#code-mode-host-frames) off, and
+the stored frames are rewritten away. **Warning: this is not trivial data.** Each `session/execute`
+frame carries the whole tool catalog (~0.8 MiB with staging's Actions on 2026-12-19); the frames had
+reached ~69 GiB, 38% of each PostgreSQL instance
+([census](../debug/2026_11_25_staging_storage.md#inside-postgresql-december-19)). Before turning
+the setting back on, store each distinct catalog once per Session journal and record only its
+SHA-256 digest in each frame. That removes ~62% of each journal in the December 19 sample and keeps
+History's copy self-contained. [Draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
+tried shared catalogs before. Interning in `sampler_content` or a shared table would not reach
+History, whose digests would then point at nothing.
+
 ### `CENTRAL_SAMPLER_RELIABILITY_FOLLOWUP` — investigate instability observed in normal use
 
 Deferred by the operator on 2026-10-31. Revisit only if normal use still exposes sampler or JS/exec
@@ -533,30 +552,6 @@ service asks `SubjectAccessReview`, which belongs to the sender-grant and agent-
 Keeping the option open costs one column: when the Action Service's schema is rewritten, give
 request rows a per-table transactional version, so a `resourceVersion` watch can be layered later.
 
-## Availability
-
-### `ELECTRIC_MULTI_ACTIVE_HA` — more than one useful Electric replica
-
-Optional and unscheduled; revisit if the operator withdraws the
-[single-replica exception](../docs/electric_single_replica.md) (2026-10-30 PDT). The promising
-topology gives each active instance its own replication slot/stream identity and shape store
-([separate-storage guide](https://electric.ax/docs/sync/guides/upgrading#separate-storage-ephemeral)).
-Before a manifest change, design and accept:
-
-1. Stable instance identity and slot lifecycle: each stream adds a publication and a WAL-retaining
-   slot. Confirm temporary-slot or explicit cleanup in the pinned image, and fit both slots under
-   the [Postgres WAL cap](../../cluster/cdk8s/agentplane/database.py).
-2. Routing every request for one thread's shapes to the same instance across App replicas and
-   connections, with failover and rebalance through the authenticated proxy.
-3. Different stores have different shape handles, so a route change or Pod replacement can return
-   409: verify refetch, subset and live continuation and 503 retry through the real App proxy, and
-   that an old handle is never taken as valid on another instance.
-4. A rolling replacement and a replica failure with two active instances, live shape reads and
-   slot/WAL observations; readiness reflects the topology, and a stopped instance releases or
-   retires its replication resources.
-
-Storage class, routing algorithm, slot cleanup policy and an image upgrade are all unselected.
-
 ## Broader verification inventory
 
 **Trigger: an uncovered event/access path is being enabled or an actual incident shows a gap.**
@@ -610,10 +605,3 @@ and after reloading History.
 manual cancellation guards, a `setInterval` poll and a hand-built Action request cache could become
 TanStack Query. Action request details and thread evidence readers already use it; the System page's
 `setInterval` poll and other effect fetches remain.
-
-### `FRONTEND_CONNECT_ES` — typed streaming clients
-
-**Frozen; operator, 2026-10-30: think about it later.** Backend watches use a shared handwritten
-stream reader for grpc-gateway NDJSON; consumers such as Policy and Egress decode messages with
-their generated protobuf schemas. Connect-ES streaming clients could replace the framing and request
-plumbing, at the cost of revisiting the app's deliberate gateway choice (`app/README.md`).

@@ -11,7 +11,7 @@ import pytest_bazel
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import environment_transport
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
@@ -44,7 +44,7 @@ class _Stream:
 async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     target = identity_pb2.EnvironmentTarget(name="native", uid="sandbox-uid")
     create = AsyncMock(return_value=environment_service_pb2.CreateEnvironmentResponse(name="native", uid="sandbox-uid"))
-    stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(snapshot_complete=Empty())])
+    stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(caught_up=Empty())])
     watch = Mock(return_value=stream)
     stub = SimpleNamespace(CreateEnvironment=create, WatchEnvironments=watch)
     monkeypatch.setattr(environment_transport.environment_service_pb2_grpc, "EnvironmentServiceStub", lambda _: stub)

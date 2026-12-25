@@ -7,7 +7,7 @@ bazel_dep(name = "aspect_rules_py", version = "1.13.0")
 single_version_override(
     module_name = "aspect_rules_py",
     patch_strip = 1,
-    patches = ["//patches:aspect_rules_py_image_layer_tags.patch"],
+    patches = ["//third_party/aspect_rules_py:image_layer_tags.patch"],
 )
 
 # Container images (rules_oci)
@@ -16,6 +16,16 @@ bazel_dep(name = "rules_distroless", version = "0.9.4")
 bazel_dep(name = "rules_pkg", version = "1.3.0")
 
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+
+# Full Chromium and Xvfb for Attendant. Match the Playwright wheel in pyproject.toml.
+oci.pull(
+    name = "attendant_playwright",
+    digest = "sha256:59cd210e49bfff2705f50a78ee85563b73f2e2f8875808533c69a3f8d83063f1",
+    image = "mcr.microsoft.com/playwright/python",
+    platforms = ["linux/amd64"],
+    tag = "v1.65.3-noble",
+)
+use_repo(oci, "attendant_playwright", "attendant_playwright_linux_amd64")
 
 # Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
 oci.pull(
@@ -80,10 +90,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2",
+    digest = "sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.112.1",
+    tag = "1.114.2",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
@@ -104,22 +114,6 @@ oci.pull(
     image = "ghcr.io/cloudnative-pg/postgresql",
     platforms = ["linux/amd64"],
     tag = "18.6-minimal-trixie",
-)
-
-# Bare-k3s fixture: the Dex and `mcp-everything` images
-# (//agentplane/system_tests/deployment:{dex,mcp_fixture_servers}) for MCP scenarios.
-oci.pull(
-    name = "dex",
-    digest = "sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462",
-    image = "ghcr.io/dexidp/dex",
-    platforms = ["linux/amd64"],
-    tag = "v2.45.1",
-)
-oci.pull(
-    name = "mcp_everything",
-    digest = "sha256:96c4aa07420dd2a8dee0315763a8ea27de72fd054483c781894f6280cd3f56e7",
-    image = "mirror.gcr.io/tzolov/mcp-everything-server",
-    platforms = ["linux/amd64"],
 )
 
 # Test infrastructure: PostgreSQL with pgvector, for //agentplane/x/indexing and //haku/console
@@ -190,7 +184,7 @@ oci.pull(
     platforms = ["linux/amd64"],
     tag = "v0.16.27",
 )
-use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "dex_linux_amd64", "distroless_cc_debian12", "distroless_cc_debian12_linux_amd64", "distroless_static_debian13", "distroless_static_debian13_linux_amd64", "grocy", "grocy_linux_amd64", "inventree_stable", "inventree_stable_linux_amd64", "litellm_upstream", "litellm_upstream_linux_amd64", "mcp_everything", "mcp_everything_linux_amd64", "pgvector_pg18", "pgvector_pg18_linux_amd64", "postgres_18_minimal", "postgres_18_minimal_linux_amd64", "python_3_14_slim", "python_3_14_slim_linux_amd64", "stalwart", "stalwart_linux_amd64", "tf_runner", "tf_runner_linux_amd64")
+use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "distroless_cc_debian12", "distroless_cc_debian12_linux_amd64", "distroless_static_debian13", "distroless_static_debian13_linux_amd64", "grocy", "grocy_linux_amd64", "inventree_stable", "inventree_stable_linux_amd64", "litellm_upstream", "litellm_upstream_linux_amd64", "pgvector_pg18", "pgvector_pg18_linux_amd64", "postgres_18_minimal", "postgres_18_minimal_linux_amd64", "python_3_14_slim", "python_3_14_slim_linux_amd64", "stalwart", "stalwart_linux_amd64", "tf_runner", "tf_runner_linux_amd64")
 
 # Container image pins from devinfra/image_pins.json.
 # - Generates @image_pins//:pins.bzl with NAME_IMAGE / NAME_DIGEST constants
@@ -198,7 +192,7 @@ use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "de
 # CI workflows update the JSON via devinfra/update_image_pin.py.
 image_pins = use_extension("//devinfra:image_pins.bzl", "image_pins")
 image_pins.from_file(lockfile = "//devinfra:image_pins.json")
-use_repo(image_pins, "blackbox_exporter", "blackbox_exporter_linux_amd64", "cert_manager_cainjector", "cert_manager_cainjector_linux_amd64", "cert_manager_controller", "cert_manager_controller_linux_amd64", "cert_manager_webhook", "cert_manager_webhook_linux_amd64", "electric_1_8_1", "electric_1_8_1_linux_amd64", "excalidraw", "excalidraw_linux_amd64", "freecad_test", "freecad_test_linux_amd64", "image_pins", "k3s_test_node", "k3s_test_node_linux_amd64", "kubevirt_virt_api", "kubevirt_virt_api_linux_amd64", "kubevirt_virt_controller", "kubevirt_virt_controller_linux_amd64", "kubevirt_virt_handler", "kubevirt_virt_handler_linux_amd64", "kubevirt_virt_launcher", "kubevirt_virt_launcher_linux_amd64", "kubevirt_virt_operator", "kubevirt_virt_operator_linux_amd64", "kyverno_kyverno", "kyverno_kyverno_linux_amd64", "kyverno_kyvernopre", "kyverno_kyvernopre_linux_amd64", "nginx_unprivileged", "nginx_unprivileged_linux_amd64", "postgres_18", "postgres_18_linux_amd64", "registry_3", "registry_3_linux_amd64", "ryuk", "ryuk_linux_amd64", "trust_manager", "trust_manager_linux_amd64")
+use_repo(image_pins, "blackbox_exporter", "blackbox_exporter_linux_amd64", "cert_manager_cainjector", "cert_manager_cainjector_linux_amd64", "cert_manager_controller", "cert_manager_controller_linux_amd64", "cert_manager_webhook", "cert_manager_webhook_linux_amd64", "excalidraw", "excalidraw_linux_amd64", "freecad_test", "freecad_test_linux_amd64", "image_pins", "k3s_test_node", "k3s_test_node_linux_amd64", "kubevirt_virt_api", "kubevirt_virt_api_linux_amd64", "kubevirt_virt_controller", "kubevirt_virt_controller_linux_amd64", "kubevirt_virt_handler", "kubevirt_virt_handler_linux_amd64", "kubevirt_virt_launcher", "kubevirt_virt_launcher_linux_amd64", "kubevirt_virt_operator", "kubevirt_virt_operator_linux_amd64", "kyverno_kyverno", "kyverno_kyverno_linux_amd64", "kyverno_kyvernopre", "kyverno_kyvernopre_linux_amd64", "nginx_unprivileged", "nginx_unprivileged_linux_amd64", "postgres_18", "postgres_18_linux_amd64", "registry_3", "registry_3_linux_amd64", "ryuk", "ryuk_linux_amd64", "trust_manager", "trust_manager_linux_amd64")
 use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_3_1", "mitmproxy_12_3_1_linux_amd64")
 
 # Hermetic deb packages for container images (rules_distroless).

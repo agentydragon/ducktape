@@ -65,10 +65,13 @@ agentplane_vitest_test(
     deps = [
         ":sidebar",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/actions/rendering:dispatch",
         "//agentplane/app/frontend/actions/rendering:index",
         "//agentplane/app/frontend/sandboxes:live",
@@ -76,14 +79,17 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:thread_view_recorder",
         "//agentplane/app/frontend/sessions/testing:state",
+        "//agentplane/app/frontend/sessions/testing:thread_list_watch_routes",
+        "//agentplane/app/frontend/testing:connect_fetch",
+        "//agentplane/app/frontend/testing:rpc_watch",
         "//agentplane/app/frontend/testing:sandbox",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
-        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:session_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -107,11 +113,14 @@ ts_library(
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":lazy_screen",
+        ":new_version",
         ":shell_css",
         ":sidebar",
         ":tab_metadata",
         ":topbar",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
@@ -128,16 +137,73 @@ ts_library(
         "//agentplane/app/frontend/sandboxes:list",
         "//agentplane/app/frontend/sandboxes:live",
         "//agentplane/app/frontend/sandboxes:sandbox_page",
+        "//agentplane/app/frontend/sessions:authored",
+        "//agentplane/app/frontend/sessions:authored_client",
         "//agentplane/app/frontend/sessions:draft_presence",
         "//agentplane/app/frontend/sessions:home",
         "//agentplane/app/frontend/sessions:live",
         "//agentplane/app/frontend/sessions:page",
         "//agentplane/app/frontend/sessions:thread_sync",
-        "//agentplane/app/frontend/sessions/electric:sync",
         "//agentplane/app/frontend/system",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:icons",
     ],
+)
+
+ts_library(
+    name = "lazy_screen",
+    srcs = ["lazy_screen.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "lazy_screen_test",
+    srcs = ["lazy_screen.test.tsx"],
+    deps = [
+        ":lazy_screen",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "new_version",
+    srcs = ["new_version.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:chunk_load",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "new_version_test",
+    srcs = ["new_version.test.tsx"],
+    deps = [
+        ":new_version",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:chunk_load",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+js_library(
+    name = "theme_css",
+    srcs = ["theme.css"],
 )
 
 ts_library(
@@ -145,6 +211,7 @@ ts_library(
     srcs = ["theme.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":theme_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",

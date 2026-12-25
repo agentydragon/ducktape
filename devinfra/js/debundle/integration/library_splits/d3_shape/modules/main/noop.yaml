@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "function noop() {}"
+    bindings: [noop]

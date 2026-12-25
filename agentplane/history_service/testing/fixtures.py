@@ -5,12 +5,14 @@ importing conftest imports beside them with `policy_controllers`, and resolve Id
 namespace.
 """
 
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence, Set
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from _pytest.fixtures import FixtureFunctionDefinition
 
 from agentplane.history_service.testing.go_service import (
     WRITER,
@@ -20,8 +22,9 @@ from agentplane.history_service.testing.go_service import (
 )
 from agentplane.history_service.testing.history import History, scripted_history
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.fixtures import run_policy_controllers
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.fixtures import run_policy_controllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
+from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -34,24 +37,35 @@ async def history_certificate_crd(kubeconfig: Path) -> None:
     await install_certificate_crd(kubeconfig)
 
 
-@pytest.fixture(name="policy_controllers")
-async def history_policy_controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    history_certificate_crd: None,
-) -> AsyncIterator[PolicyControllers]:
-    """Fixture Policy Controllers admit History readers in the writer's namespace and their own."""
-    async with run_policy_controllers(
-        api_server,
-        tmp_path,
-        postgres_admin_url,
-        database_names,
-        workload_readers=frozenset({HISTORY_SERVICE_URI}),
-        workload_reader_namespaces={HISTORY_SERVICE_URI: {WRITER.namespace}},
-    ) as controllers:
-        yield controllers
+def workload_policy_controllers(
+    *readers: str, namespaces: Mapping[str, Set[str]] | None = None
+) -> FixtureFunctionDefinition:
+    """Start controllers after Certificate CRD installation, with only the suite's workload readers."""
+
+    @pytest.fixture(name="policy_controllers")
+    async def controllers(
+        api_server: KubernetesApiServer,
+        tmp_path: Path,
+        postgres_admin_url: str,
+        database_names: DatabaseNames,
+        history_certificate_crd: None,
+    ) -> AsyncIterator[PolicyControllers]:
+        async with run_policy_controllers(
+            api_server,
+            tmp_path,
+            postgres_admin_url,
+            database_names,
+            workload_readers=frozenset(readers),
+            workload_reader_namespaces=namespaces,
+        ) as running:
+            yield running
+
+    return controllers
+
+
+history_policy_controllers = workload_policy_controllers(
+    HISTORY_SERVICE_URI, namespaces={HISTORY_SERVICE_URI: {WRITER.namespace}}
+)
 
 
 @pytest.fixture(scope="session")
@@ -74,28 +88,44 @@ def history_writer_namespaces() -> Sequence[str]:
     return (WRITER.namespace,)
 
 
-@pytest.fixture
-async def history_service(
-    service_history_db_url: str,
-    api_server: KubernetesApiServer,
-    policy_controllers: PolicyControllers,
-    history_writer_namespaces: Sequence[str],
-    history_certificate_crd: None,
-    tmp_path: Path,
-) -> AsyncIterator[GoHistoryService]:
-    async with go_history_service(
-        service_history_db_url,
-        api=api_server,
-        policy_controller=await policy_controllers.serving(
-            WRITER.namespace,
-            workload_readers=frozenset({HISTORY_SERVICE_URI}),
-            workload_reader_namespaces={HISTORY_SERVICE_URI: set(history_writer_namespaces)},
-        ),
-        policy_controllers=policy_controllers,
-        directory=tmp_path,
-        writer_namespaces=history_writer_namespaces,
-    ) as service:
-        yield service
+def history_service_fixture(*, isolate_writer_namespace: bool = False) -> FixtureFunctionDefinition:
+    """Allow a suite sharing envtest across cases to give every History writer its own namespace."""
+
+    @pytest.fixture(name="history_service")
+    async def service(
+        service_history_db_url: str,
+        api_server: KubernetesApiServer,
+        policy_controllers: PolicyControllers,
+        history_writer_namespaces: Sequence[str],
+        history_certificate_crd: None,
+        tmp_path: Path,
+    ) -> AsyncIterator[GoHistoryService]:
+        writer = WRITER
+        namespaces = history_writer_namespaces
+        if isolate_writer_namespace:
+            # Each test starts its own controller. A fixed namespace makes the next test wait for
+            # the previous controller's Lease to expire in the shared API server.
+            writer = ServiceAccountRef(namespace=f"history-writer-{uuid4().hex}", name=WRITER.name)
+            namespaces = tuple(writer.namespace if name == WRITER.namespace else name for name in namespaces)
+        async with go_history_service(
+            service_history_db_url,
+            api=api_server,
+            policy_controller=await policy_controllers.serving(
+                writer.namespace,
+                workload_readers=frozenset({HISTORY_SERVICE_URI}),
+                workload_reader_namespaces={HISTORY_SERVICE_URI: set(namespaces)},
+            ),
+            policy_controllers=policy_controllers,
+            directory=tmp_path,
+            writer_namespaces=namespaces,
+            default_writer=writer,
+        ) as running:
+            yield running
+
+    return service
+
+
+history_service = history_service_fixture()
 
 
 @pytest.fixture

@@ -4,9 +4,8 @@ The fixture keeps the service contracts and settings authored in cluster/cdk8s/a
 It supplies bare-k3s dependencies (Secrets, local-path storage) as inputs
 and never reads or edits the production generated manifest.
 
-Browsers and services reach the app and Dex by their in-cluster Service names: Pods through the
-cluster DNS, the test process on the node through `/etc/hosts` (`stack.py`). In MCP fixtures the app
-and standalone edge use loopback HTTP origins for OAuth callbacks, served by port-forwards.
+Browsers and services reach the app by its in-cluster Service name: Pods through the cluster DNS,
+the test process on the node through `/etc/hosts` (`stack.py`).
 """
 
 from __future__ import annotations
@@ -71,6 +70,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
@@ -81,23 +81,22 @@ from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.policy_controller import config_pb2
+from agentplane.policy import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
-from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
+from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
     BrowserService,
@@ -122,6 +121,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler_workload,
     command_sandbox,
+    control_plane_workload,
     docs,
     egress,
     environment_firecracker,
@@ -129,16 +129,15 @@ from cluster.cdk8s.agentplane import (
     environment_sandbox,
     environment_service,
     environment_vm,
+    github_observer,
     guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    notifications,
     policy_controller,
     policy_controller_rbac,
     runner_gateway,
-    runner_gateway_workload,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
@@ -158,6 +157,7 @@ from cluster.cdk8s.agentplane.environment import (
     McpEdgeProps,
     OrchestrationProps,
     ReplicaProfile,
+    ServiceActionGroupProps,
 )
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import HarnessRoutes, model_configs
@@ -178,7 +178,7 @@ class AppFixture:
     construct: Construct
     service: ServiceRef
     origin: str
-    operator_tokens: OperatorTokenIssuer | None
+    operator_tokens: OperatorTokenIssuer
 
     @property
     def browser_service(self) -> BrowserService:
@@ -200,16 +200,10 @@ APP_ORIGIN = APP_SERVICE.url
 ACTIONS_SERVICE = actions.service(NAMESPACE)
 MCP_EDGE_SERVICE = mcp_edge.tls_service(NAMESPACE)
 MCP_EDGE_HTTP_SERVICE = mcp_edge.http_service(NAMESPACE)
-DEX_HOST = dex.service().host
-DEX_ISSUER = dex.issuer(f"https://{DEX_HOST}:{dex.HTTPS_PORT.number}")
-# The fixture's own Dex clients.
 APP_CLIENT_ID = "test-app-login"
 APP_CLIENT_SECRET = "test-k3s-app-client-secret"
-_APP_LOGIN = dex.StaticClient(id=APP_CLIENT_ID, name="Test app login", redirect_uri=f"{APP_ORIGIN}/auth/callback")
-_MCP_LINKAGE = dex.StaticClient(
-    id="test-mcp-linkage", name="Test MCP linkage", redirect_uri=f"{APP_ORIGIN}/mcp-linkage/callback"
-)
-# Fixtures without Dex: the app's OIDC issuer is this test-only one, whose key the stack pins.
+_MCP_LINKAGE_CLIENT_ID = "test-mcp-linkage"
+# The app's OIDC issuer is this test-only one, whose key the stack pins.
 OPERATOR_TOKENS = OperatorTokenIssuer(
     issuer="https://test-operator-issuer.test",
     audience=APP_CLIENT_ID,
@@ -267,20 +261,11 @@ BACKEND_DATABASES = (
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
     Database.POLICY,
-    Database.ENVIRONMENTS,
 )
 
 
-def login_client(app_origin: str) -> dex.StaticClient:
-    return replace(_APP_LOGIN, redirect_uri=f"{app_origin}/auth/callback")
-
-
-def linkage_client(app_origin: str) -> dex.StaticClient:
-    return replace(_MCP_LINKAGE, redirect_uri=f"{app_origin}/mcp-linkage/callback")
-
-
 def operator_oidc() -> operator_config_pb2.OperatorOidc:
-    return dex.operator_oidc(issuer=DEX_ISSUER, app_client_id=APP_CLIENT_ID)
+    return dex.operator_oidc(app_client_id=APP_CLIENT_ID)
 
 
 def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
@@ -297,11 +282,7 @@ def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
 
 
 def app_props(
-    *,
-    routes: HarnessRoutes,
-    operator_oidc: operator_config_pb2.OperatorOidc,
-    operator_token_key: str | None,
-    app_origin: str,
+    *, routes: HarnessRoutes, operator_oidc: operator_config_pb2.OperatorOidc, operator_token_key: str, app_origin: str
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
     config = app_config.Settings(
@@ -316,18 +297,16 @@ def app_props(
         session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
-            target=environment_service.environments_service(NAMESPACE).authority,
+            target=runner_gateway.sessions_service(NAMESPACE).authority,
             request_timeout=duration_pb2.Duration(seconds=20),
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),
         policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         history_service_target=history_service.service(NAMESPACE).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
-        oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
-        if operator_token_key is None
-        else app_settings.oidc(
+        oidc=app_settings.oidc(
             issuer=OPERATOR_TOKENS.issuer, public_base_url=app_origin, static_ed25519_keys=[operator_token_key]
         ),
         action_federation=dex.action_federation(operator_oidc),
@@ -346,12 +325,12 @@ def app_props(
         ),
     )
     app_settings.write_service_timeouts(config)
-    return AppProps(origin=app_origin, oidc_issuer=DEX_ISSUER, reach_incluster_authentik=False, config=config)
+    return AppProps(
+        origin=app_origin, oidc_issuer=OPERATOR_TOKENS.issuer, reach_incluster_authentik=False, config=config
+    )
 
 
-def central_sampler_props(
-    models: Sequence[Route], *, executor_reconnect_timeout: duration_pb2.Duration | None = None
-) -> CentralSamplerProps:
+def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
     return CentralSamplerProps(
         actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
@@ -381,11 +360,13 @@ def central_sampler_props(
             )
         },
         max_live_sessions=2,
+        journal_code_mode_frames=False,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout=duration_pb2.Duration(seconds=10),
         executor_initialize_timeout=duration_pb2.Duration(seconds=30),
-        executor_reconnect_timeout=executor_reconnect_timeout,
-        lease=duration_pb2.Duration(seconds=60),
+        # Roll and crash cases wait out a dead owner's lease. Renewal every ~8 s, bounded by
+        # rpc_timeout, finishes by ~18 s.
+        lease=duration_pb2.Duration(seconds=25),
     )
 
 
@@ -422,6 +403,9 @@ def actions_props(
         orchestration_v1=OrchestrationProps(
             presets=app_settings.orchestration_presets(sandbox_presets=_SANDBOX_PRESETS, thread_presets=_THREAD_PRESETS)
         ),
+        # A launcher drives the Session it opens in its launched Sandbox through these groups.
+        sessions=ServiceActionGroupProps(),
+        history=ServiceActionGroupProps(),
     )
 
 
@@ -442,6 +426,7 @@ def environment(
     return Environment(
         namespace=NAMESPACE,
         description="Agentplane k3s fixture",
+        native_session_handoff=True,
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
@@ -483,6 +468,8 @@ def environment(
         if runtime is not SandboxRuntime.POD
         else None,
         vm_console_autologin=True,
+        # Idle-suspend scenarios wait out the idle duration they set.
+        minimum_idle_suspend_after=duration_pb2.Duration(seconds=10),
     )
 
 
@@ -573,7 +560,6 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
         "runtime-gateway-workload": runtime_gateway.service(NAMESPACE).fqdn,
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
-        "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
@@ -698,29 +684,33 @@ def add_backend_services(
         tls_passthrough_services=[
             *session_receivers,
             runner_gateway.sessions_service(env.namespace),
-            environment_service.environments_service(env.namespace),
             actions.service(NAMESPACE),
             docs.tls_service(env.namespace),
         ],
     )
     notifications_caller = (
-        {ServiceAccountRef(namespace=NAMESPACE, name=notifications.NAME): notifications.service(NAMESPACE).pods}
+        {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
         if include_history_and_notifications
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | notifications_caller
-    runner_gateway_workload.add_service(chart, env)
-    runner_gateway_workload.RunnerGateway(
+    sessions_url = Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace)
+    control_plane_workload.add_service(chart, env)
+    control_plane_workload.ControlPlane(
         chart,
         "sessions",
         env,
         dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
-        database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
-        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+        database_url=sessions_url,
+        # Closing a detached Session leaves its Identity claim until the next sync. Use the
+        # shortest interval that preserves the five-second RPC budget during fixture cleanup.
+        session_claim_sync_interval=duration_pb2.Duration(seconds=5),
+        runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
+        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
         handoff_history_target=history_service.service(env.namespace).authority
         if include_history_and_notifications
         else None,
@@ -747,28 +737,7 @@ def add_backend_services(
             memory_request=Size.mebibytes(48),
             memory_limit=None,
         )
-    sandbox_controller.SandboxController(
-        chart,
-        "environments",
-        env,
-        environments_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
-        authority=sandbox_controller.environment_service_authority(
-            env,
-            launchers=orchestration_caller,
-            operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
-            wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=actions.environment_service_delegation_enabled(env),
-        ),
-        runtime_proxy_readers=(RUNTIME_PROXY_TEST_READER_URI,),
-        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
-        # The stack seeds the rendered templates as the provider's stand-in (add_policy_controller).
-        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
-        crossplane_provider_agentplane=None,
-        placement=None,
-        registry_secret_name=None,
-        memory_request=Size.mebibytes(48),
-        memory_limit=None,
-    )
+    sandbox_controller.ControllerResources(chart, "environments", env, crossplane_provider_agentplane=None)
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env, placement=None, registry_secret_name=None)
     action_service = actions.Actions(
         chart,
@@ -778,7 +747,7 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=runner_gateway.sessions_service(NAMESPACE),
         environment_service_endpoint=(
-            environment_service.environments_service(NAMESPACE) if actions.environment_service_required(env) else None
+            environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
         placement=None,
         registry_secret_name=None,
@@ -787,9 +756,9 @@ def add_backend_services(
         memory_limit=None,
     )
     if include_history_and_notifications:
-        notifications.Notifications(
+        github_observer.GitHubObserver(
             chart,
-            "notifications",
+            "github-observer",
             env,
             database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
             dispatcher=runner_gateway.sessions_service(NAMESPACE),
@@ -820,7 +789,6 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         chart,
         "app",
         env,
-        electric=None,
         database_url=Database.APP.url(chart, namespace=env.namespace, key="async-uri"),
         placement=None,
         registry_secret_name=None,
@@ -840,7 +808,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
     add_secret(
         chart,
         actions.mcp_oauth_secret(NAMESPACE).name,
-        {"client-id": _MCP_LINKAGE.id, "client-secret": "test-k3s-actions-client-secret"},
+        {"client-id": _MCP_LINKAGE_CLIENT_ID, "client-secret": "test-k3s-actions-client-secret"},
     )
     # Keep this policy probe off service-owned SVID routes, whose receivers authorize their
     # requests after opaque CONNECT. The app origin is an ordinary intercepted destination.
@@ -861,20 +829,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
             )
         ),
     )
-    PolicySet(
-        chart,
-        f"policy-set-{send_grant.POLICY_SET}",
-        metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
-        ),
-    )
-    return AppFixture(
-        construct=service,
-        service=APP_SERVICE,
-        origin=env.app.origin,
-        operator_tokens=(OPERATOR_TOKENS if env.app.config.oidc.static_ed25519_keys else None),
-    )
+    return AppFixture(construct=service, service=APP_SERVICE, origin=env.app.origin, operator_tokens=OPERATOR_TOKENS)
 
 
 def add_mcp_edge(chart: Chart, env: Environment) -> Construct:
@@ -1078,7 +1033,6 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         chart,
         "policy-controller",
         env,
-        accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
         workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
@@ -1091,7 +1045,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             GATEWAY_SESSIONS_URI: {NAMESPACE},
             HISTORY_SERVICE_URI: {NAMESPACE},
             LLM_INGRESS_URI: {NAMESPACE},
-            NOTIFICATIONS_URI: {NAMESPACE},
+            GITHUB_OBSERVER_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},
         },
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
@@ -1103,13 +1057,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         memory_limit=None,
     )
     policy_controller_rbac.PolicyControllerRbac(
-        chart,
-        "policy-controller-rbac",
-        env,
-        account=controller.account,
-        assignable_grants=[],
-        accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
-        workload_namespaces={NAMESPACE},
+        chart, "policy-controller-rbac", env, account=controller.account, workload_namespaces={NAMESPACE}
     )
 
 

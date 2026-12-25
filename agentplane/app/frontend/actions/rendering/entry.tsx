@@ -3,7 +3,7 @@
 // hands the widget already-validated data. Leaf module, so index.tsx and every group's module import
 // it without a cycle.
 import { createContext, type ReactNode, useContext } from "react";
-import type { z } from "zod";
+import type * as z from "zod";
 
 const compactPane = createContext(false);
 

@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 func TestCompletionPublicationPrecedesSingleConsumption(t *testing.T) {
@@ -151,11 +153,7 @@ func TestCompletionPublicationFailureSettlesWorkerAndRetainsErrors(t *testing.T)
 		t.Fatalf("work executions = %d, want 1", got)
 	}
 	close(releaseOnDone)
-	select {
-	case <-waited:
-	case <-time.After(time.Second):
-		t.Fatal("worker join did not settle after completion callback returned")
-	}
+	channeltest.ClosedWithin(t, time.Second, waited, "worker join after completion callback")
 	if err := <-reportErr; !errors.Is(err, publicationErr) {
 		t.Fatalf("reported error = %v, want completion publication error", err)
 	}

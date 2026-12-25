@@ -1,4 +1,5 @@
 import { Anchor, Alert, Button, Group, MultiSelect, Select, Stack, Tabs, Text, Title } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 
 import { useSearchParams } from "react-router";
@@ -18,8 +19,9 @@ import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings, type IdentityBindings } from "./references";
 import { AccountsReached, OriginBadge } from "./summary";
-import { grantIdentityPolicyBinding } from "./client";
-import { displayableError, fetchText } from "../transport/client";
+import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding, revokeSandboxPolicyBinding } from "./client";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function ManageBindings({
@@ -33,9 +35,15 @@ function ManageBindings({
 }): JSX.Element {
   const [picked, setPicked] = useState<string[]>([]);
   const [duration, setDuration] = useState("forever");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const id = identity.identity!;
+  const grantChange = itemMutation("identity", id.uid, "grant");
+  const grant = useMutation({
+    ...grantChange,
+    mutationFn: ({ sets, until }: { sets: string[]; until: string | undefined }) =>
+      grantIdentityPolicyBinding(identity, sets, until),
+    onSuccess: () => setPicked([]),
+  });
+  const granting = useMutationProgress(grantChange.mutationKey);
   function sandboxOwner(binding: PolicyBinding) {
     return binding.ownerReferences.find(
       (owner) =>
@@ -57,29 +65,8 @@ function ManageBindings({
     const owner = sandboxOwner(binding);
     const uid = owner ? owner.uid : id.uid;
     if (!uid) return;
-    const path = `/${owner ? "sandbox-uids" : "identity-uids"}/${encodeURIComponent(uid)}/policy-bindings/${encodeURIComponent(binding.identity.uid)}`;
-    try {
-      await fetchText(`/upstream/policy/v1${path}`, { method: "DELETE" });
-      setError(null);
-    } catch (failure) {
-      setError(displayableError(failure));
-    }
-  }
-  async function grant(): Promise<void> {
-    setBusy(true);
-    try {
-      await grantIdentityPolicyBinding(
-        identity,
-        picked,
-        duration === "forever" ? undefined : new Date(Date.now() + Number(duration) * 3_600_000).toISOString()
-      );
-      setPicked([]);
-      setError(null);
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setBusy(false);
-    }
+    if (owner) await revokeSandboxPolicyBinding(uid, binding.identity.uid);
+    else await revokeIdentityPolicyBinding(uid, binding.identity.uid);
   }
   return (
     <Stack gap="xs">
@@ -107,21 +94,22 @@ function ManageBindings({
             { value: "forever", label: "Until revoked" },
           ]}
         />
-        <Button onClick={() => void grant()} disabled={!picked.length || busy}>
+        <Button
+          loading={granting.pending}
+          disabled={!granting.pending && !picked.length}
+          onClick={() =>
+            grant.mutate({
+              sets: picked,
+              until:
+                duration === "forever" ? undefined : new Date(Date.now() + Number(duration) * 3_600_000).toISOString(),
+            })
+          }
+        >
           Grant policy sets
         </Button>
       </Group>
-      {error && (
-        <Text c="red" role="alert">
-          {error}
-        </Text>
-      )}
-      <BindingsTable
-        bindings={bindings}
-        policySets={sets}
-        onRevoke={(binding) => void revoke(binding)}
-        canRevoke={canRevoke}
-      />
+      <ChangeFailure error={granting.error} />
+      <BindingsTable bindings={bindings} policySets={sets} onRevoke={revoke} canRevoke={canRevoke} />
     </Stack>
   );
 }
@@ -188,7 +176,7 @@ export function IdentityPage({
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap">
           <Button variant="subtle" px={4} aria-label="All identities" onClick={onBack}>
-            <IconArrowLeft size={16} />
+            <IconArrowLeft />
           </Button>
           <Title order={1} size="h4">
             {name}

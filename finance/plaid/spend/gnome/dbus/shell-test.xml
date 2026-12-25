@@ -7,14 +7,11 @@
     <method name="AdvanceClock">
       <arg name="seconds" type="d" direction="in"/>
     </method>
-    <method name="OpenMenu"/>
     <method name="OpenPreferences"/>
     <method name="HideOverview"/>
     <method name="GetOverviewVisible">
       <arg name="visible" type="b" direction="out"/>
     </method>
-    <method name="WaitForPaint"/>
-    <method name="CloseMenu"/>
     <method name="GetPanelLabel">
       <arg name="label" type="s" direction="out"/>
     </method>
@@ -26,9 +23,6 @@
     </method>
     <method name="GetMenuText">
       <arg name="text" type="s" direction="out"/>
-    </method>
-    <method name="GetMenuGeometry">
-      <arg name="rect" type="(iiii)" direction="out"/>
     </method>
     <method name="GetSparklineGeometry">
       <arg name="rect" type="(iiii)" direction="out"/>

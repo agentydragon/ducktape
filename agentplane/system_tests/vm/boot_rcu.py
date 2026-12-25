@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # gazelle:include_dep @pypi//protobuf
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.system_tests.vm import host_qemu
 
 INTERVAL_SECONDS = 1.0

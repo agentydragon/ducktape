@@ -10,11 +10,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    nix-fast-build = {
-      url = "github:Mic92/nix-fast-build/2.1.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     # OpenClaw's Nix packaging. The image output below consumes its pinned
     # gateway derivation and adds the small public-coder runtime toolset.
     nix-openclaw = {
@@ -86,7 +81,6 @@
       nix-colors,
       nixGL,
       nix-openclaw,
-      nix-fast-build,
       claude-plugins-official,
       siderolabs-docs,
       ...
@@ -446,7 +440,6 @@
       };
       packages.${system} =
         (import ./nix/flake/packages.nix {
-          nixFastBuild = nix-fast-build;
           inherit
             self
             system

@@ -7,16 +7,20 @@ import (
 	"strings"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // messageLimit is the CRD's maxLength for a condition message.
 const messageLimit = 32768
+
+// Condition statuses as PolicyService stores them.
+const (
+	conditionTrue  = "True"
+	conditionFalse = "False"
+)
 
 // Condition is the condition a reader keeps on each PolicyBinding through PolicyService.
 type Condition struct {
@@ -30,26 +34,26 @@ type Condition struct {
 
 // judge is the condition a binding's named sets give this reader: ready when every set exists and
 // parses. The sets that do parse grant either way.
-func judge[R any](c Condition, resolution Resolution[R]) metav1.Condition {
-	if len(resolution.Missing) == 0 && len(resolution.Refused) == 0 {
-		if len(resolution.Sets) == 0 {
-			return metav1.Condition{Type: c.Type, Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable, Message: "missing PolicySet references"}
+func judge[R any](c Condition, resolved Resolution[R]) *resourcepb.Condition {
+	if len(resolved.Missing) == 0 && len(resolved.Refused) == 0 {
+		if len(resolved.Sets) == 0 {
+			return &resourcepb.Condition{Type: c.Type, Status: conditionFalse, Reason: resolution.PolicySetUnavailable, Message: "missing PolicySet references"}
 		}
-		return metav1.Condition{
-			Type: c.Type, Status: metav1.ConditionTrue, Reason: c.Reason,
-			Message: fmt.Sprintf("%s: %d", c.Rules, resolution.Rules()),
+		return &resourcepb.Condition{
+			Type: c.Type, Status: conditionTrue, Reason: c.Reason,
+			Message: fmt.Sprintf("%s: %d", c.Rules, resolved.Rules()),
 		}
 	}
 	var unavailable []string
-	if len(resolution.Missing) > 0 {
-		unavailable = append(unavailable, "missing PolicySets: "+strings.Join(resolution.Missing, ", "))
+	if len(resolved.Missing) > 0 {
+		unavailable = append(unavailable, "missing PolicySets: "+strings.Join(resolved.Missing, ", "))
 	}
-	for _, refusal := range resolution.Refused {
+	for _, refusal := range resolved.Refused {
 		unavailable = append(unavailable, fmt.Sprintf("PolicySet %s refused: %s", refusal.Set, refusal.Reason))
 	}
 	message := strings.Join(unavailable, "; ")
-	return metav1.Condition{
-		Type: c.Type, Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable,
+	return &resourcepb.Condition{
+		Type: c.Type, Status: conditionFalse, Reason: resolution.PolicySetUnavailable,
 		Message: strings.ToValidUTF8(message[:min(len(message), messageLimit)], ""),
 	}
 }
@@ -80,22 +84,20 @@ func (r *rules[R]) apply(ctx context.Context, name string) error {
 	}
 	r.index.mu.RLock()
 	binding, found := r.index.bindings[name]
-	resolved := r.index.catalog.ResolvePinned(binding.Spec.PolicySetRefs)
+	resolved := r.index.catalog.ResolvePinned(binding.GetSpec().GetPolicySetRefs())
 	r.index.mu.RUnlock()
 	if !found {
 		return nil
 	}
 	condition := judge(r.condition, resolved)
-	known := meta.FindStatusCondition(binding.Status.Conditions, condition.Type)
-	if known != nil && known.ObservedGeneration == binding.Generation && known.Status == condition.Status &&
-		known.Reason == condition.Reason && known.Message == condition.Message {
-		return nil
+	for _, known := range binding.GetStatus().GetConditions() {
+		if known.GetType() == condition.GetType() && known.GetObservedGeneration() == binding.GetGeneration() &&
+			known.GetStatus() == condition.GetStatus() && known.GetReason() == condition.GetReason() && known.GetMessage() == condition.GetMessage() {
+			return nil
+		}
 	}
 	_, err := r.watches.policy.ReportPolicyBindingCondition(ctx, &policypb.ReportPolicyBindingConditionRequest{
-		Name: binding.Name, Uid: string(binding.UID), Generation: binding.Generation,
-		Condition: &resourcepb.Condition{
-			Type: condition.Type, Status: string(condition.Status), Reason: condition.Reason, Message: condition.Message,
-		},
+		Name: binding.GetIdentity().GetName(), Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
 	})
 	// An update or removal has its own watch event. A condition for the old binding can be forgotten.
 	switch status.Code(err) {

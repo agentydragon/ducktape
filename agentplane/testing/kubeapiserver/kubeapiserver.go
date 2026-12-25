@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -19,7 +18,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	authenticationclient "k8s.io/client-go/kubernetes/typed/authentication/v1"
 	"k8s.io/client-go/rest"
@@ -200,28 +198,4 @@ func (s *Server) token(ctx context.Context, account auth.Account, audiences []st
 		return "", fmt.Errorf("request a token for %s/%s: %w", account.Namespace, account.Name, err)
 	}
 	return request.Status.Token, nil
-}
-
-// Revoke deletes pod and returns once the API server no longer authenticates token, which is bound to
-// it, for audience. The API server reuses an acceptance for up to ten seconds.
-func (s *Server) Revoke(ctx context.Context, pod *corev1.Pod, token, audience string) error {
-	err := s.Clientset.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{
-		Preconditions: metav1.NewUIDPreconditions(string(pod.UID)),
-	})
-	if err != nil {
-		return fmt.Errorf("delete Pod %s/%s: %w", pod.Namespace, pod.Name, err)
-	}
-	err = wait.PollUntilContextTimeout(ctx, 100*time.Millisecond, time.Minute, true, func(ctx context.Context) (bool, error) {
-		review, err := s.TokenReviews().Create(ctx, &authenticationv1.TokenReview{
-			Spec: authenticationv1.TokenReviewSpec{Token: token, Audiences: []string{audience}},
-		}, metav1.CreateOptions{})
-		if err != nil {
-			return false, err
-		}
-		return !review.Status.Authenticated, nil
-	})
-	if err != nil {
-		return fmt.Errorf("wait for the API server to stop authenticating a token bound to Pod %s/%s: %w", pod.Namespace, pod.Name, err)
-	}
-	return nil
 }

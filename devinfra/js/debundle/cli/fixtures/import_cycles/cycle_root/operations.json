@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "reader.mjs",
+    "units": [2],
+    "importOrder": ["state.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "state.mjs", "reader.mjs"] }
+  }
+]

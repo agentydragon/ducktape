@@ -18,11 +18,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 )
 
@@ -42,13 +41,13 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	}
 	credential := create("test-cred", "test-secret")
 	create("test-cred-elsewhere", "test-elsewhere")
-	f.policy.SeedDatabasePolicySet(t, "test-egress", policyapi.PolicySetSpec{
-		Rules: []policyapi.Rule{egressRule("test-cred"), egressRule("test-cred-elsewhere")},
+	f.policy.SeedDatabasePolicySet(t, "test-egress", &resourcepb.PolicySetSpec{
+		Rules: []*resourcepb.Rule{egressRule("test-cred"), egressRule("test-cred-elsewhere")},
 	})
 	set := f.policy.DatabasePolicySet(t, "test-egress")
-	f.policy.SeedDatabasePolicyBinding(t, "test-grant", policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name},
-		PolicySetRefs: []policyapi.SetReference{{Name: set.Name, UID: string(set.UID)}},
+	f.policy.SeedDatabasePolicyBinding(t, "test-grant", &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
 	})
 	f.start()
 
@@ -109,15 +108,15 @@ func TestAFailingKindKeepsTheIndexUnavailable(t *testing.T) {
 // A malformed definition from a buggy publisher invalidates the last good copy.
 func TestACredentialThatDoesNotParseIsRemoved(t *testing.T) {
 	index := policy.NewIndex()
-	set := policytest.Set("", "test-egress", policyapi.Rule{
+	set := policytest.Set("", "test-egress", &resourcepb.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{host},
-		CredentialRef: &policyapi.CredentialRef{Name: "test-cred", UID: "test-uid"},
+		CredentialRef: &resourcepb.CredentialRef{Name: "test-cred", Uid: "test-uid"},
 	})
 	index.Rules.PutPolicySet(set)
-	index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-grant"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []policyapi.SetReference{{Name: "test-egress", UID: string(set.UID)}},
+	index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
 		},
 	})
 	index.PutSecret(resources.NewSecret("test-secret", map[string]string{"token": "test-value"}))

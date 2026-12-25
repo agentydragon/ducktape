@@ -9,8 +9,10 @@ Prefer a database-managed layout if it meets the same read, space and operations
 Any winning policy must apply to existing data as well as new writes.
 
 Both services write APB v1 blocks on staging (History since 2026-11-25, Sampler since
-2026-11-26) and repack existing data online. The [writer and repack checks](../eventblock/rollout.md)
-cover verification; this plan keeps the profile, layout and retirement work.
+2026-11-26) and repack existing data online. The [writer and repack checks](../journal/eventblock/rollout.md)
+cover verification. The December 22 staging census found only APB v1 blocks with sizes:
+6,891,901 in History and 2,682,717 in Sampler. Both stores now require APB v1 for
+blocks. Standalone rows have their own encodings.
 
 ## Capacity comes before the rewrite
 
@@ -75,9 +77,8 @@ can commit before a block fills. Prefer a background sealer on immutable prefixe
 inside append delays the session lock. Enumerating kinds saves little if recovery immediately
 needs every kind. Test a split by kind as a challenger, with its required cursor locator and
 merge cost included. The [current reader](../sampler/internal/sessionstore/event_journal.go)
-recognizes APB v1 by its versioned prefix, keeps legacy gzip blocks and standalone rows readable,
-and bounds backward lookup by the maximum 256-entry span. Migration 23 permits that span and APB
-singletons before the separate default-off writer gate can be enabled.
+requires APB for every block, even a singleton. It reads standalone rows with the
+event codec and bounds backward lookup by the maximum 256-entry span.
 
 **History.** Make all 29 concrete journal event kinds eligible, grouped by session and kind.
 The [existing packer](../history_service/internal/storage/blocks.go) supports only six.
@@ -165,7 +166,7 @@ for a second write, its WAL and the larger point reads.
 
 Keep the profile values in each service's existing typed settings. Sampler owns the dense
 sequence-range index. History owns kind selection, sparse cursor and size indexes, and the
-merge for filtered pages. Each service also owns its legacy reader, SQL transactions, locks,
+merge for filtered pages. Each service also owns its reader, SQL transactions, locks,
 and in-memory repack cursor. The shared package needs neither a database handle nor an
 event-kind enum. A common byte-exact round-trip suite covers both callers; service integration
 tests cover seeks and page boundaries during a concurrent repack.
@@ -368,21 +369,3 @@ between batches; rerun with no writes; restore and replay through the opening wa
 the full ordered stream before and after, not just counts. Verify space reuse separately from bytes
 returned to the filesystem: a successful online rewrite can initially **increase** allocated
 space and archive WAL.
-
-## Retire the legacy formats
-
-Reader compatibility is a rollout step. Keep versioned writes disabled until every serving
-replica runs an image containing the new reader and is ready. Check image revisions as well
-as readiness: an old reader can pass its health probe. Once versioned writes start, the oldest
-supported rollback image must understand them.
-
-Finish by transcoding every retained legacy block in both journals. Include inactive sessions
-and retry skipped or busy ranges. Inventory each database after all live writers and maintenance
-jobs have stopped emitting legacy blocks: require zero legacy blocks, zero unrecognized or
-corrupt blocks, and no unfinished ranges. Ordinary rows intentionally left unpacked are valid;
-inventory any legacy encoding of ordinary rows separately. Exercise backup restore and replay
-through the cutover: older supported restore points must either expire or have a tested
-migration path before a new-only binary opens them.
-
-Then remove legacy block readers, writers, fallback dispatch, tests specific to the obsolete
-format and rollout-only flags in a cleanup PR. Keep strict rejection of unknown formats.

@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var requireRsort = __commonJS((exports, module) => {
-        STMT_LIST;
-        var compareBuild = requireCompareBuild(), rsort = (versions, options) =>
-          versions.sort((left, right) => compareBuild(right, left, ARGS));
-        STMT_LIST;
-      });
-    bindings: [requireRsort]

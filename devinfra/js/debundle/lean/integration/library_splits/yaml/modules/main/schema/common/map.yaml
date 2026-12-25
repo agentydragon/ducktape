@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'var map = { collection: "map", ANYTHING, nodeClass: YAMLMap, tag: "tag:yaml.org,2002:map", ANYTHING };'
-    bindings: [map]

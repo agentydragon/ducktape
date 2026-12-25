@@ -1,0 +1,501 @@
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  Stack,
+  Text,
+  Textarea,
+  Title,
+  VisuallyHidden,
+} from "@mantine/core";
+import { type JSX, useState, useEffect, useRef } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { Markdown } from "../../../../util/frontend/markdown";
+import { VirtualizedHistory } from "../../../../util/frontend/transcript/virtualized_history";
+import type { Message, Thread } from "../../../thread_service/api/threads/threads_pb";
+import { followConnect } from "../transport/connect";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import type { StreamConnection } from "../transport/stream_reader";
+import { displayableError } from "../transport/client";
+import { TopbarTitle } from "../shell/topbar";
+import { interruptTurn } from "./client";
+import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
+import "./authored.css";
+import { IconPencil } from "../ui/icons";
+import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
+import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
+import { useRequiredThreadsLive } from "./live";
+import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
+import { ThreadStatusIndicator } from "./thread_status_indicator";
+import {
+  attachedID,
+  attachments,
+  currentAttachment,
+  deliveryStopped,
+  followMessages,
+  listThreads,
+  pendingThread,
+  publish,
+  readThread,
+  revision,
+  setupThread,
+  threadPath,
+} from "./authored_client";
+
+interface ThreadAttachment {
+  id?: string;
+  guarded: boolean;
+  failed?: boolean;
+}
+
+export function useThreadAttachment(session: string): ThreadAttachment | undefined {
+  const pending = sessionStorage.getItem(pendingThread(session));
+  const { state } = useLocation() as { state: { fromThread?: string } | null };
+  const fallback = pending ?? state?.fromThread;
+  const [attachment, setAttachment] = useState<ThreadAttachment>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void attachments(session, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        const current = currentAttachment(items);
+        const item = current ?? items[0];
+        setAttachment({ id: pending ?? (item && attachedID(item)), guarded: !!pending || !!current });
+      })
+      .catch(() => {
+        // Standalone Sessions may have no mailbox or subscription service. Preserve the
+        // guard when Inspect Session already established the link before navigating.
+        if (!controller.signal.aborted) setAttachment({ id: fallback, guarded: !!fallback, failed: true });
+      });
+    return () => controller.abort();
+  }, [session, pending, fallback]);
+  return attachment;
+}
+
+export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
+  return (
+    <Anchor size="sm" component={Link} to={threadPath(id, session)}>
+      Back to Thread
+    </Anchor>
+  );
+}
+
+export function ThreadIndex(): JSX.Element {
+  const [after, setAfter] = useState("");
+  const [items, setItems] = useState<{ thread: Thread; preview: string }[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const threads = await listThreads(after);
+        const page = await Promise.all(
+          threads.map(async (thread) => ({
+            thread,
+            preview: (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
+          }))
+        );
+        if (live) setItems((old) => old.concat(page));
+      } catch (e) {
+        if (live) setError(displayableError(e));
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [after]);
+  const last = items.at(-1)?.thread.threadId;
+  return (
+    <Stack w="100%">
+      <TopbarTitle>Authored Threads</TopbarTitle>
+      <Title order={2}>Authored Threads</Title>
+      {items.map(({ thread, preview }) => (
+        <Paper key={thread.threadId} p="md" withBorder>
+          <Anchor component={Link} to={"/t/" + thread.threadId}>
+            {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+          </Anchor>
+          <Text lineClamp={2}>{preview}</Text>
+        </Paper>
+      ))}
+      {error && <Text role="alert">{error}</Text>}
+      {loading ? (
+        <Text>Loading…</Text>
+      ) : !last && !error ? (
+        <Text>No authored Threads yet.</Text>
+      ) : (
+        last &&
+        items.length % 10 === 0 &&
+        after !== last && (
+          <Button
+            onClick={() => {
+              setAfter(last);
+              setLoading(true);
+            }}
+          >
+            More Threads
+          </Button>
+        )
+      )}
+    </Stack>
+  );
+}
+
+export function AuthoredRoute(): JSX.Element {
+  const { id = "" } = useParams();
+  const [params] = useSearchParams();
+  const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
+  const drafts = useComposerDrafts(id, "authored");
+  return <Messenger key={id + ":" + session} id={id} session={session} drafts={drafts} />;
+}
+
+function useDelivery(id: string, session: string) {
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  const [delivery, setDelivery] = useState<string>();
+  const [caughtUp, setCaughtUp] = useState(false);
+  useOptionalStreamStatus("Thread delivery", connection);
+  useEffect(() => {
+    if (!session) return;
+    let expiry: number | undefined;
+    let current: MailboxSubscription | undefined;
+    let ready = false;
+    function publish() {
+      window.clearTimeout(expiry);
+      if (!current) {
+        setDelivery(undefined);
+        return;
+      }
+      sessionStorage.setItem("agentplane:authored:session:" + id, session);
+      const stopped = deliveryStopped(current);
+      setDelivery(
+        stopped
+          ? "Delivery stopped"
+          : current.accepted === false
+            ? "Subscription declined"
+            : current.accepted
+              ? ""
+              : "Waiting for notifications"
+      );
+      if (!stopped && current.expiresAt)
+        expiry = window.setTimeout(
+          publish,
+          Math.min(2147483647, Number(current.expiresAt.seconds) * 1000 - Date.now())
+        );
+    }
+    const stop = followConnect(
+      (options) => sessionDispatcherClient.watchSubscriptions({ sessionId: session }, options),
+      {
+        onOpen: () => {
+          current = undefined;
+          ready = false;
+          setCaughtUp(false);
+          window.clearTimeout(expiry);
+        },
+        onConnection: setConnection,
+        onFrame: ({ frame }) => {
+          if (frame.case === "upsert" && attachedID(frame.value) === id) {
+            current = frame.value;
+            if (ready) publish();
+          } else if (frame.case === "caughtUp") {
+            ready = true;
+            publish();
+            setCaughtUp(true);
+          }
+        },
+      }
+    );
+    return () => {
+      stop();
+      window.clearTimeout(expiry);
+    };
+  }, [session, id]);
+  return { delivery, stale: !caughtUp || connection?.phase !== "live" };
+}
+
+function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
+  const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
+  const { delivery, stale } = useDelivery(id, ready ? session : "");
+  const linked = delivery !== undefined;
+  const liveThreads = useRequiredThreadsLive();
+  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
+  const fresh = !stale && sessionActivityFresh(liveThreads);
+  const status = threadDisplayStatus(attached, fresh);
+  const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
+  const [retry, setRetry] = useState(0);
+  const [setupError, setSetupError] = useState("");
+  const [thread, setThread] = useState<Thread>();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [limit, setLimit] = useState(50);
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useOptionalStreamStatus("Thread messages", connection);
+  const readError =
+    connection?.phase === "reconnecting"
+      ? (connection.lastError ?? "Thread unavailable")
+      : thread && connection?.phase !== "live"
+        ? "Reconnecting…"
+        : "";
+  const [editBody, setEditBody] = useState("");
+  const [edit, setEdit] = useState<Message | null>(null);
+  const [prior, setPrior] = useState<Message | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const sending = drafts.posting || savingEdit;
+  const [error, setError] = useState("");
+  const editKey = useRef("");
+  const body = edit ? editBody : (drafts.editor?.text ?? "");
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    void setupThread(id, session).then(
+      () => {
+        if (live) setReady(true);
+      },
+      (e) => {
+        if (live) setSetupError(displayableError(e));
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, session, ready, retry]);
+
+  useEffect(() => {
+    if (!ready) return;
+    setConnection({ phase: "connecting", since: Date.now() });
+    return followMessages(id, limit, {
+      onConnection: setConnection,
+      onFrame: ({ thread, messages }) => {
+        setThread(thread);
+        setMessages(messages);
+      },
+    });
+  }, [id, limit, ready]);
+
+  function updateEdit(text: string, target: Message | null) {
+    editKey.current = "";
+    setEditBody(text);
+    setEdit(target);
+    setError("");
+  }
+  async function send() {
+    if (edit) setSavingEdit(true);
+    setError("");
+    try {
+      if (edit) {
+        editKey.current ||= crypto.randomUUID();
+        await publish(id, editKey.current, body, edit);
+        updateEdit("", null);
+      } else {
+        await drafts.post((revisionId, text) => publish(id, revisionId, text, null));
+      }
+    } catch (e) {
+      setError(displayableError(e));
+    } finally {
+      if (edit) setSavingEdit(false);
+    }
+  }
+  async function previous(m: Message) {
+    try {
+      setPrior((await revision(id, m, m.revision - 1n)) ?? null);
+    } catch (e) {
+      setError(displayableError(e));
+    }
+  }
+  const latest = messages.find((m) => m.messageId === edit?.messageId);
+  const conflict = edit && latest && edit.revision !== latest.revision;
+  const canSend = !!body.trim() && !sending && !readError && !conflict;
+  return (
+    <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
+      <TopbarTitle>
+        <Group gap="xs" wrap="nowrap" miw={0}>
+          {linked && <ThreadStatusIndicator threadId={session} {...status} />}
+          <Anchor size="sm" component={Link} to="/t" aria-label="Authored Threads" truncate>
+            {attached?.metadata.name || thread?.agent?.name || "Thread"}
+          </Anchor>
+          {linked && (
+            <Anchor
+              component={Link}
+              to={"/threads/" + encodeURIComponent(session)}
+              state={{ fromThread: id }}
+              size="sm"
+              style={{ whiteSpace: "nowrap" }}
+            >
+              Inspect Session
+            </Anchor>
+          )}
+        </Group>
+      </TopbarTitle>
+      {ready && session && (stale || delivery !== "") && (
+        <Text size="sm" c="dimmed">
+          {stale
+            ? delivery
+              ? "Last seen: " + delivery
+              : "Subscription unavailable"
+            : (delivery ?? "Checking delivery…")}
+        </Text>
+      )}
+      {!ready &&
+        (setupError ? (
+          <>
+            <Text role="alert">{setupError}</Text>
+            <Button
+              onClick={() => {
+                setSetupError("");
+                setRetry((n) => n + 1);
+              }}
+            >
+              Retry Thread setup
+            </Button>
+          </>
+        ) : (
+          <Text>Setting up notifications…</Text>
+        ))}
+      {readError && (
+        <Text role="alert">
+          {thread ? "Last seen · " : ""}
+          {readError}
+        </Text>
+      )}
+      {thread && (
+        <>
+          {!messages.length && (
+            <Text c="dimmed">
+              Only messages you and the agent post appear here. Inspect Session shows the agent’s work.
+            </Text>
+          )}
+          <VirtualizedHistory
+            scopeId={"authored:" + id}
+            label="Thread messages"
+            showJumpToLatest
+            earlier={{
+              available: !readError && (messages[0]?.position ?? 1n) > 1n,
+              loading: !readError && messages.length > 0 && messages.length < limit && messages[0].position > 1n,
+              load: () => setLimit(messages.length + 50),
+            }}
+            rows={messages.map((m) => ({ key: m.messageId, revision: m.revision.toString(), value: m }))}
+            renderRow={(m) => {
+              const edited = m.revision > 1n && (
+                <Button size="compact-xs" variant="subtle" onClick={() => void previous(m)}>
+                  Edited · v{m.revision.toString()}
+                </Button>
+              );
+              return (
+                <Stack gap="xs" opacity={readError ? 0.6 : 1}>
+                  {m.agent ? (
+                    <>
+                      {edited}
+                      <Markdown source={m.body} openLinksInNewTab />
+                    </>
+                  ) : (
+                    <UserMessage
+                      aside={edited}
+                      bubbleAttributes={{ className: "authored-bubble", tabIndex: -1 }}
+                      overlay={
+                        <ActionIcon
+                          className="authored-edit"
+                          size="sm"
+                          variant="subtle"
+                          aria-label="Edit"
+                          title="Edit"
+                          disabled={!!body || sending || !!readError}
+                          onClick={() => updateEdit(m.body, m)}
+                        >
+                          <IconPencil />
+                        </ActionIcon>
+                      }
+                    >
+                      <VerbatimText text={m.body} />
+                    </UserMessage>
+                  )}
+                </Stack>
+              );
+            }}
+          />
+          {thread.revoked && <Text c="orange">Agent access revoked</Text>}
+          <Stack gap="xs" py="sm">
+            {edit && (
+              <Group>
+                <Text>Editing v{edit.revision.toString()}</Text>
+                <Button disabled={sending} variant="subtle" onClick={() => updateEdit("", null)}>
+                  Cancel edit
+                </Button>
+              </Group>
+            )}
+            {conflict && (
+              <>
+                <Text role="alert">Message changed. Review the latest text before replacing it: {latest.body}</Text>
+                <Button variant="light" onClick={() => updateEdit(body, latest)}>
+                  Keep draft and edit v{latest.revision.toString()}
+                </Button>
+              </>
+            )}
+
+            <Textarea
+              autosize
+              minRows={COMPOSER_MIN_ROWS}
+              maxRows={8}
+              aria-label="Message"
+              placeholder={
+                edit
+                  ? "Enter saves, Shift+Enter for a new line"
+                  : "Message " + (thread.agent?.name ?? "agent") + "… Enter sends, Shift+Enter for a new line"
+              }
+              value={body}
+              readOnly={edit ? sending : !drafts.verified}
+              onChange={(event) => {
+                if (edit) updateEdit(event.currentTarget.value, edit);
+                else {
+                  setError("");
+                  drafts.change(event.currentTarget.value);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                )
+                  return;
+                event.preventDefault();
+                if (!event.repeat && canSend) void send();
+              }}
+            />
+            <Group justify="flex-end" gap="xs" wrap="nowrap">
+              {!edit && <DraftPicker drafts={drafts} />}
+              <ComposerActions
+                activeTurn={activeTurn}
+                onInterrupt={(turn) =>
+                  void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
+                }
+                canSend={canSend}
+                sending={sending}
+                label={edit ? "Save edit" : "Send"}
+                onSend={() => void send()}
+              />
+            </Group>
+            <VisuallyHidden role="status">{sending ? "Sending…" : null}</VisuallyHidden>
+            {error && <Text role="alert">{error}</Text>}
+          </Stack>
+        </>
+      )}
+      <Modal opened={!!prior} onClose={() => setPrior(null)} title={"Revision " + (prior?.revision.toString() ?? "")}>
+        {prior && (
+          <Stack>
+            {prior.agent ? <Markdown source={prior.body} openLinksInNewTab /> : <VerbatimText text={prior.body} />}
+            {prior.revision > 1n && <Button onClick={() => void previous(prior)}>Earlier revision</Button>}
+          </Stack>
+        )}
+      </Modal>
+    </Stack>
+  );
+}

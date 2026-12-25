@@ -1,5 +1,0 @@
-members:
-  - name: payload
-    selector: { binding: { name: readable } }
-  - selector: { binding: { name: result } }
-  - selector: { binding: { name: call } }

@@ -1,0 +1,40 @@
+imports: [{ module: compose/resolve_block_scalar }, { module: nodes/Scalar }, { module: compose/resolve_end }]
+source_matches:
+  - match: |
+      function resolveFlowScalar(scalar, strict, onError) {
+        STMT_LIST;
+        let pos = offset + source.length, end = resolveEnd(tokens, pos, strict, onError);
+        return { value: value, type: type, comment: end.comment, range: EXPR };
+      }
+    bindings: [resolveFlowScalar]
+  - match: |
+      function plainValue(source, onError) {
+        STMT_LIST;
+        return EXPR && onError(0, "BAD_SCALAR_START", EXPR), unfoldLines(source);
+      }
+    bindings: [plainValue, unfoldLines]
+  - match: |
+      function singleQuotedValue(source, onError) {
+        return EXPR, unfoldLines(source.slice(1, -1)).replace(ARGS);
+      }
+    bindings: [singleQuotedValue]
+  - match: |
+      function doubleQuotedValue(source, onError) {
+        STMT_LIST;
+        return EXPR && onError(source.length, "MISSING_CHAR", EXPR), value;
+      }
+    bindings: [doubleQuotedValue]
+  - match: |
+      function foldNewline(source, offset) {
+        STMT_LIST;
+        return EXPR, { fold: fold, offset: offset };
+      }
+    bindings: [foldNewline]
+  - match: 'var escapeCodes = { ANYTHING, "/": "/", ANYTHING };'
+    bindings: [escapeCodes]
+  - match: |
+      function parseCharCode(source, offset, length, onError) {
+        STMT_LIST;
+        try { return String.fromCodePoint(code); } catch { STMT_LIST; }
+      }
+    bindings: [parseCharCode]

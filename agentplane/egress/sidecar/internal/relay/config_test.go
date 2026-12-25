@@ -48,7 +48,7 @@ postgres_listen_address: 127.0.0.1:15432
 	if limits.HandshakeTimeout != 17*time.Second || limits.MaxRefusalBodyBytes != 4096 {
 		t.Fatalf("CONNECT limits = %+v", limits)
 	}
-	server := (&sidecar{config: config}).newProxyServer(nil)
+	server := (&routing{config: config}).newProxyServer(nil)
 	if server.ReadHeaderTimeout != 7*time.Second || server.IdleTimeout != 42*time.Second {
 		t.Fatalf("workload proxy timeouts: header = %v, idle = %v", server.ReadHeaderTimeout, server.IdleTimeout)
 	}
@@ -94,7 +94,7 @@ func TestLoadConfigReadsDurations(t *testing.T) {
 			if err := validate(config); err != nil {
 				t.Fatal(err)
 			}
-			server := (&sidecar{config: config}).newProxyServer(nil)
+			server := (&routing{config: config}).newProxyServer(nil)
 			if got := connectLimits(config.GetProxy()).HandshakeTimeout; got != 17*time.Second || server.ReadHeaderTimeout != 7*time.Second || server.IdleTimeout != 42*time.Second {
 				t.Fatalf("handshake %v, header %v, idle %v", got, server.ReadHeaderTimeout, server.IdleTimeout)
 			}
@@ -123,7 +123,7 @@ func TestValidateRejectsInvalidDurationSettings(t *testing.T) {
 }
 
 func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t *testing.T) {
-	s := &sidecar{config: &sidecarconfig.Settings{Proxy: &sidecarconfig.Proxy{ConnectHandshakeTimeout: durationpb.New(17 * time.Second)}}}
+	s := &routing{config: &sidecarconfig.Settings{Proxy: &sidecarconfig.Proxy{ConnectHandshakeTimeout: durationpb.New(17 * time.Second)}}}
 	before := time.Now()
 	ctx, cancel := s.routeEstablishmentContext(context.Background())
 	defer cancel()
@@ -182,9 +182,9 @@ platform_routes:
       upstream: egress-admin.agentplane.svc.cluster.local:8081
       transport: {tls_connect: {server_uri: spiffe://agentplane/egress-proxy}}
 workload_routes:
-  'notifications.agentplane.svc.cluster.local:8080':
-    upstream: notifications.agentplane.svc.cluster.local:8443
-    server_uri: spiffe://agentplane/notifications
+  'github-observer.agentplane.svc.cluster.local:8080':
+    upstream: github-observer.agentplane.svc.cluster.local:8443
+    server_uri: spiffe://agentplane/github-observer
 `)
 	config, err := loadConfig(path)
 	if err != nil {
@@ -203,8 +203,8 @@ workload_routes:
 	if transport := route.GetTransport(); transport.GetTlsConnect().GetServerUri() != peertls.EgressProxyURI {
 		t.Fatalf("Rules route transport = %v, want TLS CONNECT pinned to %q", transport, peertls.EgressProxyURI)
 	}
-	workloadRoute := config.GetWorkloadRoutes()["notifications.agentplane.svc.cluster.local:8080"]
-	if workloadRoute.GetUpstream() != "notifications.agentplane.svc.cluster.local:8443" || workloadRoute.GetServerUri() != "spiffe://agentplane/notifications" {
+	workloadRoute := config.GetWorkloadRoutes()["github-observer.agentplane.svc.cluster.local:8080"]
+	if workloadRoute.GetUpstream() != "github-observer.agentplane.svc.cluster.local:8443" || workloadRoute.GetServerUri() != "spiffe://agentplane/github-observer" {
 		t.Fatalf("notification workload route = %v", workloadRoute)
 	}
 }

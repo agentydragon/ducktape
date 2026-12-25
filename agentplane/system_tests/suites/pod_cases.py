@@ -1,6 +1,5 @@
 """Pod scenario bindings with fresh Sessions and explicit runner ownership."""
 
-import asyncio
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -8,16 +7,17 @@ import pytest
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.harness_pair import run_harness_pair, run_harness_pair_in_own_sandboxes
+from agentplane.system_tests.driver.harness_pair import run_harness_pair
 from agentplane.system_tests.driver.native_platform import sandbox_harness_host
 from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
-    agent_messaging,
-    dispatcher_workload,
+    dispatcher_roll,
     egress,
+    idle_resume,
     launch_presets,
-    runner_credentials,
+    orchestration,
     suspend_resume,
 )
 from agentplane.system_tests.suites.pod_worker import Worker
@@ -25,23 +25,24 @@ from agentplane.system_tests.suites.pod_worker import Worker
 type Scenario = Callable[[Worker], Awaitable[None]]
 
 
-async def an_agent_messages_another_which_reads_and_acknowledges_it(worker: Worker) -> None:
+async def a_live_session_continues_through_a_dispatcher_roll(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await agent_messaging.an_agent_messages_another_which_reads_and_acknowledges_it(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
-        )
-
-
-async def a_policy_granted_after_the_sandbox_is_running_takes_effect(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        harness = session_pb2.HARNESS_CLAUDE
+        harness = session_pb2.HARNESS_CODEX
         models = await models_offered_for(case.client, [harness])
-        await egress.a_policy_granted_after_the_sandbox_is_running_takes_effect(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
+        await dispatcher_roll.a_live_session_continues_through_a_dispatcher_roll(
+            worker.cluster,
+            worker.base_url,
+            worker.token,
+            case.client,
+            worker.dispatcher,
+            case.sandboxes,
+            harness,
+            models[harness],
+            worker.scripted,
         )
 
 
-async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
+async def the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_effect(worker: Worker) -> None:
     async with worker.reused_sandbox() as case:
         await run_harness_pair(
             case.client,
@@ -49,14 +50,29 @@ async def the_model_call_itself_goes_through_the_proxy(worker: Worker) -> None:
                 worker.cluster, case.client, worker.dispatcher, case.sandbox, harness, model, worker.scripted
             ),
         )
-
-
-async def sandbox_cli_reaches_the_dispatcher_with_its_workload_svid(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        harness = session_pb2.HARNESS_CODEX
+        # Last on this Sandbox: the grant changes what it may reach until the binding is deleted.
+        harness = session_pb2.HARNESS_CLAUDE
         models = await models_offered_for(case.client, [harness])
-        await dispatcher_workload.sandbox_cli_denies_create_but_lists_its_identity_session(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, harness, models[harness], worker.scripted
+        await egress.a_policy_granted_after_the_sandbox_is_running_takes_effect(
+            worker.cluster, case.client, worker.dispatcher, case.sandbox, harness, models[harness], worker.scripted
+        )
+
+
+async def a_launcher_drives_only_the_sandbox_it_launched(worker: Worker) -> None:
+    # The launched Sandbox's harness does not matter to the orchestration Actions; the harness suites cover both.
+    harness = session_pb2.HARNESS_CODEX
+    async with worker.fresh_sandboxes() as case, PolicyObjects(worker.cluster) as policies:
+        models = await models_offered_for(case.client, [harness])
+        await orchestration.launcher_drives_only_the_sandbox_it_launched(
+            worker.cluster,
+            case.client,
+            worker.dispatcher,
+            case.sandboxes,
+            harness,
+            models[harness],
+            worker.scripted,
+            policies,
+            "systest-launcher",
         )
 
 
@@ -64,27 +80,6 @@ async def a_preset_launches_an_initialized_editable_codex_thread(worker: Worker)
     async with worker.fresh_sandboxes() as case:
         await launch_presets.a_preset_launches_an_initialized_editable_codex_thread(
             case.client, worker.dispatcher, case.sandboxes, worker.scripted
-        )
-
-
-async def pod_mtls_session_survives_replacement_and_keeps_history(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        async with asyncio.timeout(600):
-            await run_harness_pair_in_own_sandboxes(
-                worker.cluster,
-                case.client,
-                lambda harness, model, sandboxes: (
-                    runner_credentials.pod_mtls_session_survives_replacement_and_keeps_history(
-                        worker.cluster, case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
-                    )
-                ),
-            )
-
-
-async def codex_standing_instructions_after_suspend_and_compact(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case, sandbox_harness_host(worker.cluster) as control:
-        await suspend_resume.codex_standing_instructions_after_suspend_and_compact(
-            worker.cluster, case.client, worker.dispatcher, control, case.sandboxes, worker.scripted
         )
 
 
@@ -103,35 +98,25 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(wo
 
 async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await suspend_resume.operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
-            worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
-        )
-
-
-async def an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case:
-        await suspend_resume.an_identity_creates_a_native_session_only_with_an_explicit_binding_grant(
+        await idle_resume.operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control(
             worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
         )
 
 
 SCENARIOS = (
-    pytest.param(the_model_call_itself_goes_through_the_proxy, marks=pytest.mark.scripted_model),
+    # Exclusive: the roll replaces the Dispatcher Pod that every other case's Sessions use.
+    pytest.param(
+        a_live_session_continues_through_a_dispatcher_roll,
+        marks=[pytest.mark.scripted_model, pytest.mark.exclusive_case, pytest.mark.case_timeout(600)],
+    ),
+    pytest.param(
+        the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_effect, marks=pytest.mark.scripted_model
+    ),
     pytest.param(
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
     ),
-    pytest.param(
-        an_identity_creates_a_native_session_only_with_an_explicit_binding_grant, marks=pytest.mark.scripted_model
-    ),
-    pytest.param(an_agent_messages_another_which_reads_and_acknowledges_it, marks=pytest.mark.scripted_model),
-    pytest.param(a_policy_granted_after_the_sandbox_is_running_takes_effect, marks=pytest.mark.scripted_model),
-    pytest.param(sandbox_cli_reaches_the_dispatcher_with_its_workload_svid, marks=pytest.mark.scripted_model),
     pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
-    pytest.param(
-        pod_mtls_session_survives_replacement_and_keeps_history,
-        marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
-    ),
-    pytest.param(codex_standing_instructions_after_suspend_and_compact, marks=pytest.mark.scripted_model),
+    pytest.param(a_launcher_drives_only_the_sandbox_it_launched, marks=pytest.mark.scripted_model),
     pytest.param(two_harness_threads_keep_their_context_after_sandbox_suspend_resume, marks=pytest.mark.scripted_model),
 )

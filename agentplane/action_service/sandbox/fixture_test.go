@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,16 +12,14 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -48,7 +47,7 @@ func TestMain(m *testing.M) {
 		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
 			server = started
 			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme} {
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme} {
 				if err := add(scheme); err != nil {
 					return err
 				}
@@ -157,7 +156,7 @@ func (f fixture) create(t *testing.T, inventory *Inventory, caller Identity, nam
 }
 
 // leaf is the certificate the registration's Secret holds.
-func (f fixture) leaf(t *testing.T, record *workloadapi.WorkloadCredential) *x509.Certificate {
+func (f fixture) leaf(t *testing.T, record registration.Registration) *x509.Certificate {
 	t.Helper()
 	secret, err := server.Clientset.CoreV1().Secrets(f.binding.Namespace).Get(t.Context(), record.Status.SecretName, metav1.GetOptions{})
 	if err != nil {
@@ -190,7 +189,7 @@ func one[T any](t *testing.T, items []T, matches func(T) bool) T {
 }
 
 // record is the box's registration.
-func (f fixture) record(t *testing.T, caller Identity, name string) *workloadapi.WorkloadCredential {
+func (f fixture) record(t *testing.T, caller Identity, name string) registration.Registration {
 	t.Helper()
 	return f.identities.Workload(t, f.binding.Namespace, objectName(caller, name))
 }
@@ -198,8 +197,7 @@ func (f fixture) record(t *testing.T, caller Identity, name string) *workloadapi
 // revoked fails t unless the registration named name is gone.
 func (f fixture) revoked(t *testing.T, name string) {
 	t.Helper()
-	err := f.identities.WorkloadRecords().Get(t.Context(), types.NamespacedName{Namespace: f.binding.Namespace, Name: name}, &workloadapi.WorkloadCredential{})
-	if !apierrors.IsNotFound(err) {
+	if _, err := f.identities.WorkloadRecords().Get(t.Context(), f.binding.Namespace, name); !errors.Is(err, registration.ErrNotFound) {
 		t.Errorf("registration %s survived: %v", name, err)
 	}
 }

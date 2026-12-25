@@ -253,3 +253,29 @@ func TestSnapshotKeepsRelatedReadsConsistent(t *testing.T) {
 		t.Fatalf("write in snapshot returned %v, want read_only_sql_transaction", err)
 	}
 }
+
+func TestTransactionRollsBackBeforePanicEscapes(t *testing.T) {
+	db := fixture.Open(t, database.Clone(t))
+	db.SetMaxOpenConns(1)
+	cause := errors.New("abort projection")
+	func() {
+		defer func() {
+			if got := recover(); got != cause {
+				t.Fatalf("panic = %v, want %v", got, cause)
+			}
+		}()
+		err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(t.Context(), "INSERT INTO transaction_probe VALUES (42)"); err != nil {
+				return err
+			}
+			panic(cause)
+		})
+		t.Fatalf("transaction returned: %v", err)
+	}()
+	if n := db.Stats().InUse; n != 0 {
+		t.Fatalf("%d connections still held after panic", n)
+	}
+	if got := fixture.Count(t, db, "SELECT count(*) FROM transaction_probe WHERE id=42"); got != 0 {
+		t.Fatalf("found %d rows after rollback", got)
+	}
+}

@@ -1,0 +1,397 @@
+module
+
+import Cli.Application.RunAuthored
+import Cli.Application.RunLog
+import Cli.Args
+import Cli.Reporting.Refusal
+import Cli.Reporting.Guarantee
+import Checker.Deployment.Request
+import Checker.FreshGlobal
+import Checker.Receipt
+import Request.Fields
+import Request.Parse
+import EsmSplit.ModuleFiles
+
+public section
+
+open Debundle.Request Debundle.Checker
+
+open Lean (Json)
+open EsmSplit.ModuleFiles
+
+namespace Debundle.Cli
+
+private def writeVerdict (value : Json) : IO Unit := IO.println value.compress
+
+/-- Certified mode requires exact equivalence and normal entry execution.
+Exit codes: 0 when every operation is accepted, 2 when `--keep-going`
+published the accepted operations and refused others, 1 when nothing was
+published (a refused input, operation log or output, or every operation refused).
+
+An authored placement with a `startup` deployment section also requires
+normal startup and matching observations in that deployment before publication.
+Its evidence is reported only after the output passes readback. -/
+private def runOne (flagged : Flags) (args : List String)
+    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false)
+    (proposalIndex : Option Nat := none) (emit : Json → IO Unit := writeVerdict) : IO UInt32 := do
+  let kept ← IO.mkRef ({} : Receipt.History)
+  let refusal ← IO.mkRef (none : Option LogRefusal)
+  let selectorFailure ← IO.mkRef (none : Option Json)
+  let selectorSelection ← IO.mkRef (none : Option Json)
+  let reported ← IO.mkRef (none : Option Report)
+  let authored := args.head? == some "--spec-config"
+  let emitFinding (kind : String) (claims : Json) : IO Unit := do
+    let event := Json.mkObj <| [("event", .str "finding"), ("kind", .str kind), ("claims", claims)] ++
+      proposalIndex.toList.map fun index => ("index", Lean.toJson index)
+    IO.eprintln event.compress
+    (← IO.getStderr).flush
+  if trial.isSome && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
+      flagged.maxImportDepth.isSome) then
+    emitFinding "refusal" (Json.mkObj [("reason", .str
+      "trials require --equivalence-only and an authored spec without publication or report flags")])
+    emit (verdict "rejected" [("reason", .str
+      "trials require --equivalence-only and an authored spec without publication or report flags")])
+    return 1
+  -- Use the non-startup checker, but require full physical readback and
+  -- exact machine evidence before the staging directory can be promoted.
+  if (flagged.goal == .equivalence) && (flagged.emptyMap || flagged.keepGoing ||
+      flagged.deployment.isSome ||
+      flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
+      !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
+    emitFinding "refusal" (Json.mkObj [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only or host configuration")])
+    emit (verdict "rejected" [("reason", .str
+      "--equivalence-only requires atomic file output without --placement-only, a deployment or reference settings")])
+    return 1
+  if flagged.errorRealm.isSome && flagged.deployment.isSome then
+    emit (verdict "rejected" [("reason", .str "--reference-error-realm conflicts with --deployment")])
+    return 1
+  let deployment ← try
+    match flagged.deployment with
+    | none => pure (Deployment.reference flagged.errorRealm flagged.allowCompilation flagged.freshGlobals flagged.absentGlobals)
+    | some file =>
+      let json ← readJson file
+      let deployment ← IO.ofExcept ((Deployment.parse json).mapError fun error => s!"{file}: {error}")
+      if let .window window := deployment then
+        if flagged.host.given.contains CoreJS.HostPromise.ecmascriptGlobal then
+          throw (IO.userError "ecmascript-global conflicts with the Window deployment globalThis binding")
+        let facts := CoreJS.HostPromise.premisesFor (flagged.host.entries.map Prod.fst)
+        IO.ofExcept (window.checkPromises facts)
+      pure deployment
+    catch e =>
+      emit (verdict "rejected" [("reason", .str e.toString)])
+      return 1
+  unless flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty do
+    if flagged.deployment.isSome || !FreshGlobal.compatible
+        flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
+      emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
+      return 1
+  let { keepGoing, host, emptyMap, staticResolve, hostModules, baseUrl, .. } := flagged
+  let standIns := flagged.goal == .preview && flagged.standIns
+  let frameMap ← IO.mkRef (none : Option Json)
+  let warnings ← IO.mkRef ([] : List Json)
+  let guarantees : ReportSink :=
+    { budgetMs := flagged.referenceBudgetMs, report := reported, warnings
+      frameMap := if flagged.frameMap then some frameMap else none
+      goal := flagged.goal,
+      deployment,
+      finding := emitFinding }
+  let promises := host.given
+  let report (fields : List (String × Json)) : IO (List (String × Json)) := do
+    let fields := fields ++ [("mode", .str flagged.goal.label)]
+    let fields := if flagged.absentGlobals.isEmpty then fields else
+        fields ++ [("referenceAbsentGlobals", Lean.toJson flagged.absentGlobals)]
+    let fields := if flagged.freshGlobals.isEmpty then fields else
+        fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
+    let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let warned ← warnings.get
+    let fields := if warned.isEmpty then fields else fields ++ [("warnings", .arr warned.toArray)]
+    let fields := if flagged.allowCompilation then
+        fields ++ [("referenceStringCompilation", .bool true)] else fields
+    let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>
+      ("referenceErrorRealm", Json.str (match snapshot with
+        | .node => "node" | .standard => "standard" | .chromium => "chromium"))
+    let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
+    let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
+    let fields := if staticResolve then fields ++ [("staticImportMetaResolve", .bool true)] else fields
+    let fields := if hostModules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson hostModules)]
+    let fields := fields ++ baseUrl.toList.map fun url => ("baseUrl", .str url)
+    let checked ← kept.get
+    let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
+      (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
+    let fields := fields ++ refusalField "refusal" (← refusal.get)
+    let selectorFailureFields := match ← selectorFailure.get with
+      | none => []
+      | some diagnostics => [("selectorFailure", diagnostics)]
+    let fields := fields ++ selectorFailureFields
+    let fields := fields ++ (← selectorSelection.get).toList.map fun selection =>
+      ("selection", selection)
+    let fields := fields ++ checked.fields keepGoing
+    let fields := if args.head? == some "--spec-config" then
+        fields ++ [("renameMembers", .bool (flagged.renames.getD false))] else fields
+    let fields := match ← reported.get with
+      | none => fields
+      | some { proved, reference, entry, promised, startupBlocker } =>
+        fields ++ startupBlocker.toList.map (fun b => ("startupBlocker", Json.str b)) ++
+          [("entry", .str entry), ("guarantee", .str "all-outcomes"), ("hostPromisesUsed", .bool promised),
+            ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++ reference.toList.map (("reference", ·))
+    return fields
+  let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
+    let refusedAny := !(← kept.get).refused.isEmpty
+    let scope := if physical then "files" else "ast"
+    let agreement := if guarantees.goal.skipStartup then
+        if physical then "all-budget-runs" else "placement"
+      else if physical then "all-budget-checkpoints" else "reference-checkpoint"
+    let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
+        !EsmSplit.hostModuleName name)),
+      ("scope", .str scope), ("agreement", .str agreement),
+      ("presentation", .str "common-display")]
+    let fields := if guarantees.goal == .equivalence then fields else
+      fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
+    let evidence := if strict : guarantees.goal.skipStartup = false then
+        [("certificateStartup", (done.startup strict).val)]
+      else []
+    let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
+    emit (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence)))
+    return if refusedAny then 2 else 0
+  try
+    if staticResolve && flagged.goal != .equivalence then
+      throw (IO.userError "--static-import-meta-resolve requires --equivalence-only")
+    if let .nodeVm _ := deployment then
+      unless promises.contains .ecmascript && promises.contains .ecmascriptGlobal do
+        throw (IO.userError "node-isolated-vm requires ecmascript and ecmascript-global")
+      if flagged.allowCompilation || promises.contains .windowStartup || emptyMap then
+        throw (IO.userError "node-isolated-vm conflicts with --reference-string-compilation and browser settings")
+    if let .nodeNativeSource _ := deployment then
+      if promises.contains .ecmascriptGlobal then
+        throw (IO.userError "node-native-source conflicts with the isolated ecmascript-global realm")
+      if promises.contains .windowStartup then
+        throw (IO.userError "node-native-source conflicts with the window-startup promise")
+    if let .standalone := deployment then
+      unless host.entries.isEmpty do
+        throw (IO.userError "standalone-ecmascript has writable globals and does not accept --host-promise")
+      if emptyMap then throw (IO.userError "standalone-ecmascript does not assume a browser import map")
+      if flagged.goal.skipStartup then throw (IO.userError "standalone-ecmascript requires certified startup")
+    unless (CoreJS.HostPromise.globalAbsentRootKeys promises).isEmpty || promises.contains .ecmascriptGlobal do
+      throw (IO.userError "global-property-undefined requires --host-promise ecmascript-global")
+    if promises.contains .ecmascriptGlobal && !promises.contains .ecmascript then
+      throw (IO.userError "ecmascript-global requires --host-promise ecmascript")
+    if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
+      throw (IO.userError "--reference-string-compilation requires --host-promise ecmascript-global")
+    if args.head? == some "--spec-config" then
+      if keepGoing then throw (IO.userError "--keep-going is only available for raw operation logs")
+      let (rawOptions, rest) ← IO.ofExcept (resolvedArgs {} args)
+      let (entry, out) ← match rest, trial with
+        | [entry, out], none => pure (entry, some out)
+        | [entry], some _ => pure (entry, none)
+        | _, _ => throw (IO.userError usage)
+      let options ← IO.ofExcept (ResolvedArgs.validate rawOptions)
+      if deployment.startup?.isSome && standIns then
+        throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
+      let mut bound : Std.HashMap String String := {}
+      for pair in options.chunks do
+        let [id, file] := pair.splitOn "=" | throw (IO.userError s!"expected --chunk ID=MODULE, got {pair}")
+        if bound.contains id then throw (IO.userError s!"chunk {id} is bound twice")
+        bound := bound.insert id file
+      let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
+      -- A chunk binding names its module for authored `chunk:` import entries.
+      let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
+      let renameMembers := flagged.renames.getD false
+      let done ← IO.FS.withTempDir fun work => do
+        let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
+        runAuthored promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate entry flagged.graphRoot) (outDir.getD work) work tree chunkModules standIns
+          flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
+      match done with
+      | some result => return ← finish result []
+      | none =>
+        emit (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))]))
+        return 0
+    if deployment.startup?.isSome then
+      throw (IO.userError "deployment startup replay requires an authored selector spec")
+    if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
+    let (sourcePath, operationPath, output) ←
+      match args with
+      | [ast, op] => pure (ast, op, none)
+      | [js, op, out] => pure (js, op, some out)
+      | _ => throw (IO.userError usage)
+    let log ← readJson operationPath
+    let requests ← IO.ofExcept (Operation.parseLog log)
+    let rows := match log with
+      | .arr rows => rows
+      | _ => #[]
+    let record (refused : List LogRefusal) : IO Unit := do
+      kept.set {
+        checks := (requests.zipIdx 1).filterMap fun (request, n) =>
+          if refused.any (·.operation == n) then none else some ⟨[n], request⟩
+        refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
+    let done ← IO.FS.withTempDir fun work =>
+      match (motive := (path : Option String) → IO (Completion guarantees.toCheckContext path.isSome)) output with
+      | none => do
+        if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
+        if keepGoing then throw (IO.userError "--keep-going needs an output directory")
+        if flagged.graphRoot.isSome then throw (IO.userError "--graph-root needs a JavaScript entry")
+        let ast ← readProgram sourcePath
+        let some module := requests.head?.bind (·.modules.head?) |
+          throw (IO.userError "expected at least one operation")
+        -- The AST has no file path. The first operation's module names the input.
+        let file ← IO.ofExcept (GraphModule.fromAST module ast)
+        let graph : GraphInput := {
+          absentKeys := CoreJS.HostPromise.importMetaAbsentKeys promises
+          emptyMap
+          profile := deployment.profile }
+        let input ← IO.ofExcept (graph.push file)
+        let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        return ⟨graph.val.checked.program, nofun, fun strict =>
+          ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
+      | some path => do
+        let out ← IO.ofExcept (outputDirectory path)
+        runSource promises hostModules baseUrl emptyMap staticResolve (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
+          flagged.maxImportDepth refusal guarantees record
+    let single := match requests with
+      | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
+      | _ => []
+    finish done single
+  catch e =>
+    if (← refusal.get).isNone then
+      guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])
+    emit (verdict "rejected" (← report [("reason", .str e.toString)]))
+    pure 1
+
+private structure ReplTry where
+  id : Json
+  spec : String
+  modules : String
+  manifest : Option String
+  chunks : Array String
+
+private def replResult (id : Json) (snapshot status : String)
+    (fields : List (String × Json) := []) : Json :=
+  Json.mkObj ([ ("event", .str "result"), ("id", id), ("snapshot", .str snapshot),
+    ("status", .str status) ] ++ fields)
+
+private def decodeReplTry (json : Json) (snapshot : String) : Except String ReplTry := do
+  RequestFields.checkFields "REPL request" "try"
+    ["id", "op", "snapshot", "spec", "modules", "manifest", "chunks"] json
+  let id ← json.getObjValAs? String "id"
+  let op ← json.getObjValAs? String "op"
+  unless op == "try" do throw s!"unknown operation {repr op}"
+  let suppliedSnapshot ← json.getObjValAs? String "snapshot"
+  unless suppliedSnapshot == snapshot do throw "stale snapshot"
+  let spec ← json.getObjValAs? String "spec"
+  let modules ← json.getObjValAs? String "modules"
+  let chunks ← json.getObjValAs? (Array String) "chunks"
+  let manifest ← RequestFields.optionalField "try" json "manifest" (Lean.fromJson? (α := String))
+  return { id := .str id, spec, modules, manifest, chunks }
+
+private def replSettingsAllowed (flagged : Flags) : Bool :=
+  flagged.goal != .preview && !flagged.frameMap && !flagged.keepGoing &&
+    flagged.deployment.isNone &&
+    flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
+    !flagged.allowCompilation && !flagged.emptyMap && flagged.maxImportDepth.isNone
+
+private def executeReplTry (flagged : Flags) (entry snapshot : String)
+    (cache : IO.Ref (Option TrialInput)) (request : ReplTry) : IO Json := do
+  let args := ["--spec-config", request.spec, "--modules-root", request.modules] ++
+    (request.manifest.toList.flatMap fun path => ["--modules-manifest", path]) ++
+    (request.chunks.toList.flatMap fun chunk => ["--chunk", chunk]) ++ [entry]
+  let emitted ← IO.mkRef (none : Option Json)
+  let _ ← runOne flagged args (some cache) false none (fun result => emitted.set (some result))
+  let some checkerVerdict ← emitted.get |
+    return replResult request.id snapshot "error" [("reason", .str "checker returned no verdict")]
+  let status := (checkerVerdict.getObjValAs? String "status").toOption.getD ""
+  unless status == "provisional" || status == "rejected" do
+    return replResult request.id snapshot "error" [("reason", .str "unexpected trial verdict")]
+  return replResult request.id snapshot status [("verdict", checkerVerdict)]
+
+/-- Keep the loaded graph alive for one JSONL session. The ready event commits
+to the entry and all of its transitive dependencies. -/
+private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
+  if flagged.staticResolve then
+    throw (IO.userError "--static-import-meta-resolve is unavailable with --repl")
+  unless replSettingsAllowed flagged do
+    throw (IO.userError "--repl requires equivalence trials without deployment, reference or publication flags")
+  let load ← prepareAuthoredInput (← EntryFile.locate entry flagged.graphRoot) flagged.host.given .openWorldReferences
+    (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules) (baseUrl := flagged.baseUrl)
+  let cache ← IO.mkRef (some (← load []))
+  let nonce ← IO.monoNanosNow
+  let snapshot := s!"snapshot-{nonce}"
+  IO.println (Json.mkObj [
+    ("event", .str "ready"), ("version", Lean.toJson (1 : Nat)), ("snapshot", .str snapshot)
+  ]).compress
+  (← IO.getStdout).flush
+  let stdin ← IO.getStdin
+  let replFlags := { flagged with goal := .equivalence }
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let response ← match Json.parse line with
+      | .error why => pure <| replResult Json.null snapshot "error" [("reason", .str why)]
+      | .ok value => do
+        match decodeReplTry value snapshot with
+        | .error why =>
+          let id := (value.getObjValAs? String "id").toOption.map Json.str |>.getD Json.null
+          pure <| replResult id snapshot "error" [("reason", .str why)]
+        | .ok request => executeReplTry replFlags entry snapshot cache request
+    IO.println response.compress
+    (← IO.getStdout).flush
+  return 0
+
+/-- Every proposal starts from the original linked graph for this invocation
+and gets its own receipt, candidate link and proof. -/
+def main (args : List String) : IO UInt32 := do
+  try
+    let (options, rest) ← IO.ofExcept (flags {} args)
+    match rest with
+    | "--repl" :: tail =>
+      try
+        let [entry] := tail | throw (IO.userError "expected --repl ENTRY")
+        runRepl options entry
+      catch e =>
+        IO.eprintln e.toString
+        return 1
+    | "--trial-only" :: spec => runOne options spec (some (← IO.mkRef none))
+    | "--trial-batch" :: tail | "--selector-batch" :: tail =>
+      let mode := rest.headD ""
+      let [file, entry] := tail | throw (IO.userError s!"expected {mode} FILE ENTRY")
+      let rows ← IO.ofExcept (← readJson file).getArr?
+      if rows.isEmpty then throw (IO.userError "expected a nonempty array of trial arguments")
+      let cache ← IO.mkRef (none : Option TrialInput)
+      let mut code : UInt32 := 0
+      for (row, index) in rows.zipIdx 1 do
+        let started ← IO.monoNanosNow
+        let mut status : UInt32 := 1
+        match Lean.fromJson? (α := List String) row with
+        | .error why =>
+          IO.eprintln (Json.mkObj [
+            ("event", .str "finding"), ("kind", .str "refusal"),
+            ("index", Lean.toJson index),
+            ("claims", Json.mkObj [("reason", .str why)])]).compress
+          (← IO.getStderr).flush
+          IO.println (verdict "rejected" [("reason", .str why)]).compress
+          code := 1
+        | .ok spec =>
+          status ← runOne options (spec ++ [entry]) (some cache) (mode == "--selector-batch") (some index)
+          if status != 0 then code := 1
+        let elapsedMs := ((← IO.monoNanosNow) - started) / 1000000
+        let event := Json.mkObj [
+          ("event", .str "proposal"),
+          ("index", Lean.toJson index),
+          ("status", .str (if status == 0 then "provisional" else "rejected")),
+          ("elapsedMs", Lean.toJson elapsedMs)]
+        IO.eprintln event.compress
+        (← IO.getStderr).flush
+        (← IO.getStdout).flush
+      return code
+    | _ => runOne options rest none
+  catch e =>
+    IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
+    return 1
+
+end Debundle.Cli
+
+/-- Exit explicitly: a reference run given up after its budget may still be running. -/
+def main (args : List String) : IO UInt32 := do
+  let code ← Debundle.Cli.main args
+  (← IO.getStdout).flush
+  IO.Process.exit code.toUInt8
+end

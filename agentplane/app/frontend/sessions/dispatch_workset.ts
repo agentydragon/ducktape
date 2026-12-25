@@ -1,15 +1,15 @@
-import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   DeliveryState,
   DispatchWorksetItemSchema,
-  WatchDispatchesResponseSchema,
   type Dispatch,
   type DispatchWorkset,
   type DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { displayableError, HttpError } from "../transport/client";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { displayableError } from "../transport/client";
+import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { WatchStreamError } from "../transport/watch_stream";
 import { batchGetDispatches } from "./client";
 
 const LEASE_RENEWAL_GRACE_MS = 3_000;
@@ -68,12 +68,6 @@ export async function readSelectedDispatchReceipts(
   );
 }
 
-function decodeFrame(result: JsonValue) {
-  const frame = fromJson(WatchDispatchesResponseSchema, result, { ignoreUnknownFields: true });
-  if (!frame.resumeToken) throw new Error("Dispatcher omitted the watch checkpoint");
-  return frame;
-}
-
 function checkWorkset(snapshot: DispatchWorkset, sessionId: string): void {
   if (snapshot.sessionId !== sessionId) throw new Error("Dispatcher returned another Session's workset");
   const ids = new Set<string>();
@@ -110,13 +104,12 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
     view = next;
     publish(view);
   };
-  const stop = sessionDispatcherClient.watchDispatches(
-    () => new URLSearchParams({ worksetSessionId: sessionId, ...(token && { resumeToken: token }) }),
+  const stop = followConnect(
+    (options) => sessionDispatcherClient.watchDispatches({ worksetSessionId: sessionId, resumeToken: token }, options),
     {
       initialFrameTimeoutMs: INITIAL_WORKSET_TIMEOUT_MS,
-      onOpen: () => undefined,
-      onFrame: (result) => {
-        const frame = decodeFrame(result);
+      onFrame: (frame) => {
+        if (!frame.resumeToken) throw new Error("Dispatcher omitted the watch checkpoint");
         if (frame.frame.case !== "workset") throw new Error("Dispatcher omitted the Session workset");
         checkWorkset(frame.frame.value, sessionId);
         token = frame.resumeToken;
@@ -136,7 +129,7 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
         }
       },
       onError: (reason) => {
-        if (!(reason instanceof WatchStreamError || reason instanceof HttpError) || reason.code !== 11) return;
+        if (!(reason instanceof ConnectError) || reason.code !== Code.OutOfRange) return;
         connectionScope?.abort();
         connectionScope = undefined;
         token = "";

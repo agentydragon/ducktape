@@ -1,5 +1,0 @@
-source_matches:
-  - match: "var symbols = [symbolCircle, symbolCross, ARRAY_ELEMENTS];"
-    bindings: [symbols]
-  - match: "function symbol() { STMT_LIST; return SEQ_EXPRS, draw.size = EXPR, SEQ_EXPRS; }"
-    bindings: [symbol]

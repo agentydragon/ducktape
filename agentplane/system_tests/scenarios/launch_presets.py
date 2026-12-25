@@ -6,31 +6,27 @@ from __future__ import annotations
 import asyncio
 from uuid import uuid4
 
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying
 
 from agentplane.app.testing.client import Client
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import environment_lifecycle_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import launch_preset
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, Agent
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ShellCall, Text
 
 INSTRUCTIONS = "Test instructions that override the preset's for this session."
 
 
 def _polling(seconds: float) -> AsyncRetrying:
-    return AsyncRetrying(
-        stop=stop_after_delay(seconds),
-        wait=wait_fixed(0.2),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    )
+    return assertion_attempts(timeout=seconds, interval=0.2, reraise=True)
 
 
 async def a_preset_launches_an_initialized_editable_codex_thread(

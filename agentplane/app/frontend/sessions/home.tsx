@@ -19,7 +19,7 @@ export function Home(): JSX.Element {
         </Title>
       </TopbarTitle>
       <TopbarActions>
-        <Button component={Link} to="/sandboxes" size="xs" variant="light" leftSection={<IconPlus size={14} />}>
+        <Button component={Link} to="/sandboxes" size="xs" variant="light" leftSection={<IconPlus />}>
           New sandbox
         </Button>
       </TopbarActions>

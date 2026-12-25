@@ -14,12 +14,6 @@ browser-cache growth is a deferred desire, not an open gate.
   536,506,368 bytes and file cache grew from 56.3 to 561.6 MB. This finite probe
   does not establish a container-wide bound, post-compaction behavior or a
   long-running bound.
-- **E5 live traffic:** the current whole-thread shape can carry rows the browser
-  discards, and opening a new window shape can replay overlap. Live traffic for
-  updates outside the selected window while the reader is away from a busy tail
-  has not been measured on Electric; archive/SSE measurements do not close this
-  gate. See [the implementation limits](../docs/thread_view_sync.md#reuse-the-synchronization-engine).
-- **Electric availability and scale:** the recorded test used two app processes
-  sharing one Electric fixture. The last cited staging snapshot had two app
-  replicas and one Electric replica; it does not establish Electric failover or
-  horizontal Electric scaling.
+- **Open and reload cost:** the bytes and time to a usable tail on a phone, for a
+  fresh open and a reload from a stale cache, are unmeasured on staging. The
+  [budget sizes](../docs/thread_view_sync.md#reads) are estimates from fold rows.

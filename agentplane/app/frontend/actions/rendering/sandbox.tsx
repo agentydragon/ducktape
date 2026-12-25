@@ -1,7 +1,7 @@
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { Badge, Code, Group, Stack, Table, Text } from "@mantine/core";
 import { stringify } from "yaml";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ShellCommandView, ShellCommandSummary, OutputBlock } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";

@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      STMT_LIST_HEAD;
-      export const top = STR_LITERAL_MATCHING_RE("^Style-top-[A-Z][0-9]$");
-      STMT_LIST_MIDDLE;
-      export const bottom = STR_LITERAL_MATCHING_RE("^Style-end-[A-Z][0-9]$");
-      STMT_LIST_TAIL;
-    bindings: [top, bottom]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import AsyncIterator, Mapping
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
@@ -22,11 +23,15 @@ from agentplane.egress.sidecar.config_pb2 import (
     Proxy,
     ProxyAuth,
     ProxyTransport,
+    RouteTransport,
     Settings,
     WorkloadRoute,
 )
 from agentplane.egress.sidecar_config import CONFIG_FILE_ENV, READINESS_PATH
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
+from agentplane.testing.connect_proxy import loopback_connect
 from agentplane.testing.go_process import HttpReadiness, go_process
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, server_tls_context
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener, listen_tcp
 
@@ -115,3 +120,34 @@ async def sidecar_process(
             # listeners stop accepting once the child exits.
             listeners.close()
             yield sidecar
+
+
+@asynccontextmanager
+async def workload_cli_origin(
+    *, ca: CertificateAuthority, ca_file: Path, workload_uri: str, target: str, server_uri: str, service_prefix: str
+) -> AsyncIterator[str]:
+    """Serve one CLI gRPC route through the real sidecar and a loopback CONNECT proxy."""
+    with TemporaryDirectory(prefix="workload-cli-") as directory:
+
+        def leaf(name: str, uri: str) -> tuple[Path, Path]:
+            path = Path(directory) / name
+            path.mkdir()
+            return issue_workload_leaf(ca, uri, path, dns_name="localhost")
+
+        proxy_tls = server_tls_context(*leaf("proxy", EGRESS_PROXY_URI))
+        proxy_tls.load_verify_locations(cafile=str(ca_file))
+        proxy_tls.verify_mode = ssl.CERT_REQUIRED
+        route = PlatformRoute(
+            service_prefixes=[service_prefix],
+            upstream=target,
+            transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=server_uri)),
+        )
+        async with (
+            loopback_connect(target, port=int(target.rsplit(":", 1)[1]), proxy_tls=proxy_tls) as address,
+            sidecar_process(
+                proxy=sidecar_proxy(address, ca_file=ca_file, certificate=leaf("workload", workload_uri)),
+                platform_routes={"service": route},
+            ) as sidecar,
+        ):
+            listener = sidecar.platform_route_listener
+            yield f"http://{listener.host}:{listener.port}"

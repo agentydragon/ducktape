@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -75,18 +75,18 @@ func resolvedPeer(id workloadid.ID, response *policypb.ResolveWorkloadCredential
 	if identity.GetName() == "" || identity.GetUid() == "" || identity.GetNamespace() == "" {
 		return resolver.Peer{}, malformed
 	}
-	peer := resolver.Peer{Workload: id, Subject: resolver.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}}
+	peer := resolver.Peer{Workload: id, Subject: registration.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}}
 	switch binding := response.GetAcceptedBinding().(type) {
 	case *policypb.ResolveWorkloadCredentialResponse_PodUid:
 		if binding.PodUid == "" {
 			return resolver.Peer{}, malformed
 		}
-		peer.Binding = &workloadapi.Binding{PodUID: types.UID(binding.PodUid)}
+		peer.Binding = registration.PodIncarnation{UID: types.UID(binding.PodUid)}
 	case *policypb.ResolveWorkloadCredentialResponse_VmiUid:
 		if binding.VmiUid == "" {
 			return resolver.Peer{}, malformed
 		}
-		peer.Binding = &workloadapi.Binding{VMIUID: types.UID(binding.VmiUid)}
+		peer.Binding = registration.VMIIncarnation{UID: types.UID(binding.VmiUid)}
 	}
 	if owner := response.GetOwner(); owner != nil {
 		if !owner.GetController() || owner.GetApiVersion() == "" || owner.GetKind() == "" || owner.GetName() == "" ||
@@ -100,10 +100,11 @@ func resolvedPeer(id workloadid.ID, response *policypb.ResolveWorkloadCredential
 	}
 	if pod := response.GetPod(); pod != nil {
 		uid := types.UID(pod.GetUid())
-		if pod.GetName() == "" || uid == "" || peer.Binding == nil || (peer.Binding.PodUID != "" && peer.Binding.PodUID != uid) {
+		bound, onPod := peer.Binding.(registration.PodIncarnation)
+		if pod.GetName() == "" || uid == "" || peer.Binding == nil || (onPod && bound.UID != uid) {
 			return resolver.Peer{}, malformed
 		}
-		peer.Pod = &workloadapi.PodRef{Name: pod.GetName(), UID: uid}
+		peer.Pod = &registration.Pod{Name: pod.GetName(), UID: uid}
 	}
 	return peer, nil
 }

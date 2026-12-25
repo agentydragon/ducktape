@@ -1,0 +1,5 @@
+imports: []
+members:
+  - name: offset
+    selector:
+      binding: { name: offset, kind: variable_declarator }

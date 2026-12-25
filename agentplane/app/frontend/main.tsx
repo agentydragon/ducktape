@@ -7,6 +7,7 @@ import { initializeBrowserTracing } from "./observability/tracing";
 import { ThemeProvider } from "./shell/theme";
 
 import App from "./shell/app";
+import { threadSync } from "./sessions/history_sync/sync";
 
 const container = document.getElementById("root");
 if (!container) throw new Error("missing #root");
@@ -21,7 +22,7 @@ void initializeBrowserTracing()
 
     createRoot(container).render(
       <ThemeProvider>
-        <App />
+        <App threadSync={threadSync} />
       </ThemeProvider>
     );
   });

@@ -51,6 +51,9 @@ message Settings {
     not_in: [0]
   }];
   agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
+  // Relays the Responses WebSockets a delegating central sampler opens on `/v1/responses`. Absent, the
+  // ingress removes every caller's `Upgrade` and forwards the handshake as a plain request.
+  WebSockets websockets = 17;
 
   // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
   reserved 13 to 15;
@@ -61,6 +64,15 @@ message Settings {
   // Retired flag; a non-empty central_sampler_services grants the delegation.
   reserved 5;
   reserved central_sampler_identity_callers;
+}
+
+message WebSockets {
+  // Open sockets at once. A socket holds one LiteLLM connection for its whole life, outside the
+  // request forwarding slots.
+  int32 max_connections = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // Agentplane client policy for an exposed route, not verified provider capacity.

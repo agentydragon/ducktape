@@ -1,0 +1,72 @@
+imports:
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/scopeflags
+  - module: acorn/src/state
+  - module: acorn/src/parseutil
+  - module: acorn/src/tokencontext
+source_matches:
+  - match: |
+      function isLocalVariableAccess(node) {
+        return node.type === "Identifier" || EXPR && isLocalVariableAccess(node.expression);
+      }
+    bindings: [isLocalVariableAccess]
+  - match: |
+      function isPrivateFieldAccess(node) {
+        return EXPR || node.type === "ChainExpression" && isPrivateFieldAccess(node.expression) || EXPR;
+      }
+    bindings: [isPrivateFieldAccess]
+  - match: |
+      var expressionProto = Parser.prototype;
+      expressionProto.checkPropClash = EXPR;
+    bindings: [expressionProto]
+  - { match: "expressionProto.checkPropClash = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExpression = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseMaybeAssign = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseMaybeConditional = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprOps = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprOp = EXPR;", claim_statement: true }
+  - { match: "expressionProto.buildBinary = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseMaybeUnary = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprSubscripts = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseSubscripts = EXPR;", claim_statement: true }
+  - { match: "expressionProto.shouldParseAsyncArrow = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseSubscriptAsyncArrow = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseSubscript = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprAtom = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprAtomDefault = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprImport = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseDynamicImport = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseImportMeta = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseLiteral = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseParenExpression = EXPR;", claim_statement: true }
+  - { match: "expressionProto.shouldParseArrow = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseParenAndDistinguishExpression = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseParenItem = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseParenArrowList = EXPR;", claim_statement: true }
+  - match: |
+      var emptyArguments = [];
+      expressionProto.parseNew = EXPR;
+    bindings: [emptyArguments]
+  - { match: "expressionProto.parseNew = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseTemplateElement = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseTemplate = EXPR;", claim_statement: true }
+  - { match: "expressionProto.isAsyncProp = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseObj = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseProperty = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseGetterSetter = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parsePropertyValue = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parsePropertyName = EXPR;", claim_statement: true }
+  - { match: "expressionProto.initFunction = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseMethod = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseArrowExpression = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseFunctionBody = EXPR;", claim_statement: true }
+  - { match: "expressionProto.isSimpleParamList = EXPR;", claim_statement: true }
+  - { match: "expressionProto.checkParams = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseExprList = EXPR;", claim_statement: true }
+  - { match: "expressionProto.checkUnreserved = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseIdent = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseIdentNode = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parsePrivateIdent = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseYield = EXPR;", claim_statement: true }
+  - { match: "expressionProto.parseAwait = EXPR;", claim_statement: true }

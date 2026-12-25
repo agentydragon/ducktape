@@ -16,7 +16,15 @@ from cdk8s_plus_34 import k8s
 from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import cilium, disruption_budget, namespaces, node_scheduling, piraeus_storage, pod_policy
+from cluster.cdk8s import (
+    cilium,
+    disruption_budget,
+    namespaces,
+    node_scheduling,
+    piraeus_storage,
+    pod_policy,
+    public_web_pki,
+)
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
@@ -209,7 +217,11 @@ def _web_deployment(chart: Chart) -> None:
             k8s.EnvVar(name=env_name(WebSettings, "control_base_url"), value=CONTROL_SERVICE.url),
             k8s.EnvVar(name=env_name(WebSettings, "port"), value=str(WEB_SERVICE.pod_port)),
             *(_OIDC.key(env_name(WebSettings, field)).env_var(env_name(WebSettings, field)) for field in _OIDC_FIELDS),
+            # OIDC discovery runs on httpx2, which verifies against the system trust store.
+            public_web_pki.SSL_CERT_FILE,
         ],
+        volumes=[public_web_pki.VOLUME],
+        volume_mounts=[public_web_pki.VOLUME_MOUNT],
     )
 
 

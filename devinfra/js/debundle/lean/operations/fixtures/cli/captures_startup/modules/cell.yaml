@@ -1,3 +1,0 @@
-members:
-  - selector: { binding: { name: calls } }
-  - selector: { binding: { name: twice } }

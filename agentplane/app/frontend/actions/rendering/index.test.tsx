@@ -1,5 +1,7 @@
 /// <reference types="node" />
 // @vitest-environment happy-dom
+import { OperatorActionService } from "../../../../action_service/api/contracts/operator_action_service_pb";
+import { rpcRoute } from "../../testing/connect_fetch";
 import { env } from "node:process";
 import { describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -11,7 +13,7 @@ import {
   type ActionIdentity,
 } from "../../../../action_service/api/contracts/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
-import { answerApi, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
+import { installActionRpc, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
 import { executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
@@ -434,12 +436,14 @@ describe("Action presentation slots", () => {
     async (name) => {
       const action = identity("gmail", name);
       const requestId = "70000000-0000-4000-8000-000000000007";
-      const path = `/upstream/actions/v1/operator/action-requests/${requestId}/gmail-resource-summaries`;
-      const sent = answerApi((request) =>
-        request.path === path
-          ? Response.json({ labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] })
-          : undefined
-      );
+
+      const sent: string[] = [];
+      installActionRpc([
+        rpcRoute(OperatorActionService.method.getGmailResourceSummaries, (request) => {
+          sent.push(request.requestId);
+          return { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] };
+        }),
+      ]);
       const message = { id: "message-1", labelIds: ["INBOX", "Label_19", "Label_99"] };
       const value = name === "messages_get" ? message : { id: "thread-1", messages: [message] };
       const args = { id: value.id };
@@ -453,27 +457,24 @@ describe("Action presentation slots", () => {
         await vi.waitFor(() => expect(view.textContent).toContain("Inbox, Deployments/Reviewed, Label_99"));
         expect(view.textContent).not.toContain("Label_19");
       }
-      expect(sent.map((request) => [request.method, request.path, request.query.toString(), request.body])).toEqual([
-        ["GET", path, "", undefined],
-        ["GET", path, "", undefined],
-      ]);
+      expect(sent).toEqual([requestId, requestId]);
     }
   );
 
   it("fetches saved Gmail labels after a cached pending message review becomes a receipt", async () => {
     const action = identity("gmail", "messages_get");
     const requestId = "70000000-0000-4000-8000-000000000007";
-    const path = `/upstream/actions/v1/operator/action-requests/${requestId}/gmail-resource-summaries`;
+
     let completed = false;
-    const sent = answerApi((request) =>
-      request.path === path
-        ? Response.json(
-            completed
-              ? { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] }
-              : { messages: [{ id: "message-1", title: "Deployment approval" }] }
-          )
-        : undefined
-    );
+    const sent: string[] = [];
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.getGmailResourceSummaries, (request) => {
+        sent.push(request.requestId);
+        return completed
+          ? { labels: [{ id: "Label_19", title: "Deployments/Reviewed" }] }
+          : { messages: [{ id: "message-1", title: "Deployment approval" }] };
+      }),
+    ]);
     const args = { id: "message-1" };
     const receipt: CallToolResult = {
       content: [],
@@ -495,7 +496,7 @@ describe("Action presentation slots", () => {
     completed = true;
     await act(async () => button(view, "Show receipt").click());
     await vi.waitFor(() => expect(view.textContent).toContain("Deployments/Reviewed"));
-    expect(sent.map((request) => request.path)).toEqual([path, path]);
+    expect(sent).toEqual([requestId, requestId]);
   });
 
   it("shows a Gmail filter's exceptions and forwarding destination before approval", async () => {
@@ -746,10 +747,14 @@ describe("Action presentation slots", () => {
 
   it("resolves pending Grocy targets by saved request and keeps an unresolved ID link", async () => {
     const id = "70000000-0000-4000-8000-000000000007";
-    const path = `/upstream/actions/v1/operator/action-requests/${id}/grocy-reference-summaries`;
-    const sent = answerApi((request) =>
-      request.path === path ? Response.json({ references: [{ key: "products/11", name: "Coffee" }] }) : undefined
-    );
+
+    const sent: string[] = [];
+    installActionRpc([
+      rpcRoute(OperatorActionService.method.getGrocyReferenceSummaries, (request) => {
+        sent.push(request.requestId);
+        return { references: [{ key: "products/11", name: "Coffee" }] };
+      }),
+    ]);
     const action = identity("grocy_sf", "products_merge");
     const args = { productIdToKeep: 11, productIdToRemove: 22 };
     const receipt = await mount(appActionRendering.renderDetailsArguments(action, args, id));
@@ -764,9 +769,7 @@ describe("Action presentation slots", () => {
       "Product #22"
     );
     expect(view.textContent).not.toContain("Product #11");
-    expect(sent.map((request) => [request.method, request.path, request.query.toString(), request.body])).toEqual([
-      ["GET", path, "", undefined],
-    ]);
+    expect(sent).toEqual([id]);
   });
 
   it.each([
@@ -1765,8 +1768,22 @@ describe("card decision buttons capability", () => {
     ["sessions", "get_session", { session_id: "session-1" }],
     ["sessions", "list_sessions", { limit: 0 }],
     ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
+    [
+      "history",
+      "read_session_events",
+      {
+        session_id: "session-1",
+        items: { item_ids: ["item-1"], after_cursor: "4" },
+        limit: 50,
+        kinds: ["EVENT_KIND_ITEM_COMPLETED"],
+        view: {
+          bodies: [{ field: "BODY_FIELD_TOOL_OUTPUT", max_bytes: 4096, prefix_bytes: 512 }],
+          window_context: true,
+        },
+      },
+    ],
+    ["history", "list_session_turns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
     ["sessions", "get_dispatch", { command_id: "command-1" }],
-    ["history", "read_turns", { session_id: "session-1", count: 5, page_cursor: "next" }],
     ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
     ["history", "get_session_summary", { session_id: "session-1" }],
     ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],

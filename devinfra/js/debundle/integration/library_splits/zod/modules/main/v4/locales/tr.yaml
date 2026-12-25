@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/tk
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var trErrorMap = AST_CONTAINS_STRING("kredi kartı numarası");
+      function localeTr() { return { localeError: trErrorMap() }; }
+    bindings: [trErrorMap, localeTr]

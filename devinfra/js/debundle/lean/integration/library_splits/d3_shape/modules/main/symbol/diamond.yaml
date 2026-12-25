@@ -1,5 +1,0 @@
-source_matches:
-  - match: "var tan30 = Math.sqrt(EXPR), twiceTan30 = tan30 * 2, DECLARATORS;"
-    bindings: [tan30, twiceTan30]
-  - match: "var symbolDiamond = AST_CONTAINS_BINDING(twiceTan30);"
-    bindings: [symbolDiamond]

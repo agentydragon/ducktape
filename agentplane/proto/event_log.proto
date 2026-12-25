@@ -9,6 +9,8 @@ message EventOrigin {
   string source_id = 1;
   // Dense source-local sequence assigned by that original source.
   uint64 sequence = 2;
+  // Placement that originally produced this native entry, even when relayed.
+  int64 placement_generation = 3;
 }
 
 message EventEntry {

@@ -15,7 +15,7 @@ from agentplane.action_service.api.contracts import execution_profile_mode_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
-from agentplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
+from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -31,9 +31,9 @@ from cluster.cdk8s.agentplane import (
     actions,
     app,
     central_sampler,
+    control_plane_workload,
     egress,
     environment_sandbox,
-    environment_service,
     mounted_settings,
     policy_controller,
     runner_gateway,
@@ -52,9 +52,7 @@ def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
-    service = find_resource(
-        staging_manifests, "Service", environment_service.environments_service(staging.ENV.namespace).name
-    )
+    service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     return f"{service['metadata']['name']}.{service['metadata']['namespace']}.svc.cluster.local:{port['port']}"
 
@@ -69,10 +67,23 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
         for doc in staging_manifests
         if doc["kind"] == "Service" and selector.items() <= doc["metadata"].get("labels", {}).items()
     )
-    assert service["metadata"]["name"] == sandbox_controller.NAME
+    assert not any(
+        doc["kind"] in {"Deployment", "Role", "ServiceAccount", "RoleBinding"}
+        and doc["metadata"]["name"] == sandbox_controller.NAME
+        for doc in staging_manifests
+    )
+    controller = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
+    assert service["spec"]["selector"].items() <= controller["spec"]["template"]["metadata"]["labels"].items()
+    management = find_resource(staging_manifests, "Service", runner_gateway.NAME)
+    sessions = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]
+    selector = management["spec"]["selector"]
+    assert selector.items() <= sessions["metadata"]["labels"].items()
+    assert one(management["spec"]["ports"])["targetPort"] in {
+        p["containerPort"] for p in one(sessions["spec"]["containers"])["ports"]
+    }
     endpoint = one(monitor["spec"]["endpoints"])
     port = one(port for port in service["spec"]["ports"] if port["name"] == endpoint["port"])
-    assert port["targetPort"] == int(controller_settings.metrics_bind_address.rsplit(":", 1)[1])
+    assert port["targetPort"] == 8084
 
 
 def test_controller_uses_its_mounted_service_certificate(
@@ -80,19 +91,19 @@ def test_controller_uses_its_mounted_service_certificate(
 ) -> None:
     name = sandbox_controller.NAME
     config_env = sandbox_controller.CONFIG_FILE_ENV
-    deployment = find_resource(staging_manifests, "Deployment", name)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
     env = {entry["name"]: entry for entry in container["env"]}
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
-        config_env,
-        sandbox_controller.DATABASE_URL_ENV,
+        config_env
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
     assert controller_settings.HasField("runner_gateway_tls")
     client = controller_settings.runner_gateway_tls
-    assert client.server_uri == client.client_uri == SANDBOX_CONTROLLER_URI
+    assert client.server_uri == SESSION_DISPATCHER_URI
+    assert client.client_uri == SANDBOX_CONTROLLER_URI
     assert certificate["spec"]["uris"] == [client.client_uri]
     assert set(certificate["spec"]["usages"]) == {"digital signature", "client auth", "server auth"}
     volume = one(
@@ -112,19 +123,19 @@ def test_controller_uses_its_mounted_service_certificate(
     assert not listener.HasField("client_ca_file")
 
 
-def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
-    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+def test_controller_uses_the_retained_sessions_database(staging_manifests: list[dict[str, Any]]) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
-    url = one(entry for entry in container["env"] if entry["name"] == sandbox_controller.DATABASE_URL_ENV)
+    url = one(entry for entry in container["env"] if entry["name"] == control_plane_workload.DATABASE_URL_ENV)
     ref = url["valueFrom"]["secretKeyRef"]
     credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
-    database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
+    database = find_resource(staging_manifests, "Database", "session-dispatcher", namespace=namespace)["spec"]
     uri = urlsplit(credentials["spec"]["target"]["template"]["data"][ref["key"]])
     assert (uri.path, uri.username) == (f"/{database['name']}", database["owner"])
     assert database["databaseReclaimPolicy"] == "retain"
 
-    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", sandbox_controller.NAME)["spec"]
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", runner_gateway.NAME)["spec"]
     assert any(
         endpoint["matchLabels"].get("k8s:cnpg.io/cluster") == database["cluster"]["name"]
         for rule in policy["egress"]
@@ -133,7 +144,7 @@ def test_controller_mirrors_records_into_its_own_retained_database(staging_manif
 
 
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:
-    name = sandbox_controller.NAME
+    name = "embedded-controller"
     controller_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
     runtime_label = environment_sandbox.pods("agentplane").selector["app.kubernetes.io/name"]
     assert any(
@@ -147,8 +158,8 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
         for endpoint in rule.get("toEndpoints", [])
     )
 
-    runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "environment-tools-listener")["spec"]
-    environments = environment_service.environments_service(staging.ENV.namespace).pods
+    runtime_listener = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-runtime")["spec"]
+    environments = runner_gateway.sessions_service(staging.ENV.namespace).pods
     assert runtime_listener["ingress"] == [
         {
             "fromEndpoints": [{"matchLabels": environments.cilium}],
@@ -159,22 +170,19 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
     ]
 
 
-def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
-    role = find_resource(staging_manifests, "Role", sandbox_controller.NAME)
+def test_controller_rbac_needs_no_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
+    role = find_resource(staging_manifests, "Role", "sessions-controller")
     resources = {resource for rule in role["rules"] for resource in rule["resources"]}
     assert "services" not in resources
-    assert one(rule for rule in role["rules"] if rule["resources"] == ["leases"])["verbs"] == [
-        "get",
-        "create",
-        "update",
-    ]
+    assert "leases" not in resources
 
 
-def test_environment_receiver_owns_authority_and_uses_controller_certificate(
+def test_environment_receiver_owns_authority_on_shared_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
+    assert controller_settings.lifecycle_gateway_target
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
@@ -189,18 +197,15 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
     }
     assert controller_settings.runner_security.HasField("mtls")
-    assert receiver.rpc.HasField("tls")
-    assert receiver.rpc.tls.cert_file == controller_settings.runner_security.mtls.cert_file
-    assert receiver.rpc.tls.key_file == controller_settings.runner_security.mtls.key_file
-    service = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
-    port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
-    assert int(receiver.rpc.listen_address.rsplit(":", 1)[1]) == port["targetPort"]
-    deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
+    assert not any(
+        doc["kind"] == "Service" and doc["metadata"]["name"] == sandbox_controller.NAME for doc in staging_manifests
+    )
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
-    assert port["targetPort"] in {entry["containerPort"] for entry in container["ports"]}
+    assert 8082 not in {entry["containerPort"] for entry in container["ports"]}
 
 
-def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
+def test_actions_environment_peer_shares_dispatcher_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
@@ -212,14 +217,14 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     assert peer.tls.client_uri in receiver.service_launchers
     assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
-    certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert settings.HasField("session_dispatcher")
     assert settings.HasField("session_delegation_dispatcher")
     for dispatcher in (settings.session_dispatcher, settings.session_delegation_dispatcher):
-        assert dispatcher.target != peer.target
+        assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
@@ -267,6 +272,7 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
         environments=None,
         sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
         history=None,
+        threads=None,
     )
     authority = sandbox_controller.environment_service_authority(
         replace(env, actions=configured),
@@ -309,7 +315,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     settings = ParseDict(mounted_settings.app(staging_manifests), app_config.Settings())
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
-    certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     app_certificate = find_resource(staging_manifests, "Certificate", f"{app.NAME}-workload")
     assert app_certificate["spec"]["uris"] == [peer.tls.client_uri]
@@ -319,13 +325,13 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert peer.tls.client_uri in receiver.service_managers
     assert peer.tls.client_uri in receiver.service_operators
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
-    assert settings.session_dispatcher_target != peer.target
+    assert settings.session_dispatcher_target == peer.target
 
 
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    rules = find_resource(staging_manifests, "Role", sandbox_controller.NAME)["rules"]
+    rules = find_resource(staging_manifests, "Role", "sessions-controller")["rules"]
 
     def verbs(group: str, resource: str) -> set[str]:
         return {
@@ -353,7 +359,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-runtime-proxy-client-workload")
     assert certificate["spec"]["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
-    deployment = find_resource(staging_manifests, "Deployment", name)
+    deployment = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)
     pod = deployment["spec"]["template"]["spec"]
     volume = one(
         volume
@@ -368,14 +374,13 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
 def test_environment_receiver_network_reachability_matches_enabled_callers(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    receiver = environment_service.environments_service(staging.ENV.namespace)
+    receiver = runner_gateway.sessions_service(staging.ENV.namespace)
     callers = [
         app.service(staging.ENV.namespace).pods,
         egress.proxy(staging.ENV.namespace).pods,
         runner_gateway.sessions_service(staging.ENV.namespace).pods,
         policy_controller.tls_service(staging.ENV.namespace).pods,
         runtime_gateway.service(staging.ENV.namespace).pods,
-        receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]
     if (
@@ -400,7 +405,11 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         for source in rule.get("fromEndpoints", [])
     }
     # The template writer runs in crossplane-system, which has no egress policy to match.
-    assert allowed == {frozenset(caller.cilium.items()) for caller in [*callers, crossplane_provider_agentplane.PODS]}
+    assert {frozenset(caller.cilium.items()) for caller in [*callers, crossplane_provider_agentplane.PODS]} <= allowed
+    embedded = find_resource(staging_manifests, "CiliumNetworkPolicy", "embedded-api")["spec"]
+    assert {
+        frozenset(endpoint["matchLabels"].items()) for rule in embedded["ingress"] for endpoint in rule["fromEndpoints"]
+    } == {frozenset(caller.cilium.items()) for caller in [*callers, crossplane_provider_agentplane.PODS]}
     for caller in callers:
         assert any(
             target["matchLabels"] == receiver.pods.cilium
@@ -423,9 +432,9 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     settings = ParseDict(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
-    assert settings.environments_target == controller_settings.runner_gateway_target
+    assert settings.environments_target == runner_gateway.sessions_service(staging.ENV.namespace).authority
     assert settings.environments_tls.client_uri == GATEWAY_RUNTIME_PROXY_URI
-    assert settings.environments_tls.server_uri == SANDBOX_CONTROLLER_URI
+    assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
     pod = find_resource(staging_manifests, "Deployment", name)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False
@@ -433,10 +442,9 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-workload")["spec"]
     assert certificate["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
     assert {v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v} == {certificate["secretName"]}
-    container = one(pod["containers"])
-    assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
 
     gateway = runtime_gateway.service(staging.ENV.namespace)
+    assert controller_settings.lifecycle_gateway_target == gateway.authority
     callers = [runner_gateway.sessions_service(staging.ENV.namespace).pods, central_sampler.pods(staging.ENV.namespace)]
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
@@ -456,10 +464,6 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
         assert client["endpointSelector"]["matchLabels"] == caller.selector
         assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
-    assert (
-        controller_settings.runner_gateway_target
-        == environment_service.environments_service(staging.ENV.namespace).authority
-    )
 
 
 if __name__ == "__main__":

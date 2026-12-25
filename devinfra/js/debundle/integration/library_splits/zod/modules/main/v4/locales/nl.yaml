@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/ne
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var nlErrorMap = AST_CONTAINS_STRING("creditcardnummer");
+      function localeNl() { return { localeError: nlErrorMap() }; }
+    bindings: [nlErrorMap, localeNl]

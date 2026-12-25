@@ -40,37 +40,52 @@ let
     text = builtins.readFile ./provision_llama_router_models.sh;
   };
 
-  modelPresets = lib.mapAttrsToList (section: profile: {
-    inherit section;
-    inherit (profile) alias;
-    modelArtifact = profile.model_artifact;
-    projectorArtifact = profile.projector_artifact or null;
-  }) artifactManifest.profiles;
-  profilePreset = profile: ''
-    [${profile.section}]
-    alias = ${profile.alias}
-    model = ${artifactBlobPath profile.modelArtifact}
-    ${lib.optionalString (
-      profile.projectorArtifact != null
-    ) "mmproj = ${artifactBlobPath profile.projectorArtifact}"}
-  '';
+  profilePreset =
+    section:
+    let
+      profile = artifactManifest.profiles.${section};
+    in
+    ''
+      [${section}]
+      alias = ${profile.alias}
+      model = ${artifactBlobPath profile.model_artifact}
+      ${lib.optionalString (
+        profile ? projector_artifact
+      ) "mmproj = ${artifactBlobPath profile.projector_artifact}"}
+    '';
+  gemmaLongProfile = "rugged-gemma4-e2b-it-qat-long-128k-b128";
+  qwenLongProfile = "rugged-qwen35-0.8b-256k";
+  qwen9bProfile = "rugged-qwen35-9b-128k";
+  miniCPMProfile = "rugged-minicpm5-15b-160k";
+  flintProfile = "rugged-flint11-40b-160k";
   baseModelPresets = lib.concatMapStringsSep "\n" profilePreset (
-    builtins.filter (
-      profile:
-      profile.section != "rugged-gemma4-e2b-it-qat-long-128k-b128"
-      && profile.section != "rugged-qwen35-0.8b-256k"
-      && profile.section != "rugged-qwen35-9b-128k"
-    ) modelPresets
+    builtins.attrNames (
+      builtins.removeAttrs artifactManifest.profiles [
+        gemmaLongProfile
+        qwenLongProfile
+        qwen9bProfile
+        miniCPMProfile
+        flintProfile
+      ]
+    )
   );
-  gemmaLongProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-gemma4-e2b-it-qat-long-128k-b128") modelPresets
-  );
-  qwenLongProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-qwen35-0.8b-256k") modelPresets
-  );
-  qwen9bProfile = builtins.head (
-    builtins.filter (profile: profile.section == "rugged-qwen35-9b-128k") modelPresets
-  );
+
+  # Qwen drops thinking blocks at the next user message, invalidating
+  # the cached prefix. Keep replayed reasoning when llama.cpp requests
+  # it and preserve the empty blocks used with thinking disabled.
+  qwen9bTemplate =
+    pkgs.runCommand "rugged-qwen35-9b.jinja"
+      {
+        src = pkgs.fetchurl {
+          url = "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/c202236235762e1c871ad0ccb60c8ee5ba337b9a/chat_template.jinja";
+          hash = "sha256-pK7or88uBxGULPhIiZvmYBb40UqIn/nt4HvKCZwo9xU=";
+        };
+      }
+      ''
+        substitute "$src" "$out" --replace-fail \
+          '{%- if loop.index0 > ns.last_query_index %}' \
+          '{%- if loop.index0 > ns.last_query_index or (preserve_thinking and reasoning_content) or (enable_thinking is defined and not enable_thinking) %}'
+      '';
 
   modelPreset = pkgs.writeText "rugged-llama-router-models.ini" ''
     version = 1
@@ -106,12 +121,42 @@ let
 
     ${profilePreset qwen9bProfile}
     ctx-size = 139264
+    reasoning = on
+    chat-template-file = ${qwen9bTemplate}
+    # Read weights into GPU buffers without also populating the file cache.
+    load-mode = dio
     batch-size = 256
     ubatch-size = 256
     cache-type-k = q4_0
     cache-type-v = q4_0
     flash-attn = on
     fit = off
+
+    ${profilePreset miniCPMProfile}
+    ctx-size = 163840
+    load-mode = dio
+    batch-size = 512
+    ubatch-size = 512
+    cache-type-k = q4_0
+    cache-type-v = q4_0
+    flash-attn = on
+    fit = off
+
+    ${profilePreset flintProfile}
+    ctx-size = 163840
+    load-mode = dio
+    warmup = false
+    cache-ram = 0
+    ctx-checkpoints = 4
+    cache-type-k = q4_0
+    cache-type-v = q4_0
+    flash-attn = on
+    fit = off
+    reasoning = auto
+    temp = 1.0
+    top-p = 0.95
+    top-k = 20
+    min-p = 0
   '';
 in
 {

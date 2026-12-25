@@ -13,37 +13,21 @@ from typing import Self
 from uuid import UUID
 
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 # gazelle:include_dep @pypi//asyncpg
 # gazelle:include_dep @pypi//protobuf
-
-
-def summary_attachment(attached: session_pb2.Attached) -> session_pb2.Attached:
-    """`attached` as History's summary stores it: without the retiring placement environment name.
-
-    Mirrors the strip in `history_service/internal/projection/lifecycle.go`.
-    """
-    stored = session_pb2.Attached()
-    stored.CopyFrom(attached)
-    placement = stored.spec.placement
-    match placement.WhichOneof("kind"):
-        case "environment_hosted":
-            placement.environment_hosted.environment.ClearField("name")
-        case "central_sampler_v1":
-            placement.central_sampler_v1.executor_environment.ClearField("name")
-    return stored
 
 
 class History:
@@ -64,7 +48,9 @@ class History:
         """Bind the Session to the test writer unless a writer already pushed it."""
         if await self._writer(session_id) is not None:
             return
-        writer = WRITER if sandbox_name is None else ServiceAccountRef(namespace=WRITER.namespace, name=sandbox_name)
+        writer = self.service.default_writer
+        if sandbox_name is not None:
+            writer = ServiceAccountRef(namespace=writer.namespace, name=sandbox_name)
         if sandbox_name is not None and sandbox_namespace is not None:
             writer = await self._associate_writer_with_sandbox(writer, sandbox_name, sandbox_namespace)
         self._writers[session_id] = writer
@@ -74,7 +60,8 @@ class History:
         self, writer: ServiceAccountRef, sandbox_name: str, sandbox_namespace: str
     ) -> ServiceAccountRef:
         """Give scripted writers the live Sandbox identity when a fixture Sandbox exists."""
-        if await self.service.policy_controllers.sandbox_records.get(sandbox_namespace, sandbox_name) is None:
+        site = await self.service.writer_site(sandbox_namespace)
+        if await site.find(sandbox_name) is None:
             return writer
         writer = ServiceAccountRef(namespace=sandbox_namespace, name=sandbox_name)
         await self.service.writer_channel_credentials(writer)
@@ -99,13 +86,6 @@ class History:
             session_id, entries, writer=await self._bound_writer(session_id), attached=attached
         )
         await self._folded(session_id, committed, attached)
-
-    async def record_unmodeled(self, session_id: UUID, entries: Sequence[event_log_pb2.EventEntry]) -> None:
-        """Push `entries` the fold cannot model and return once it has reported that it stalled on them."""
-        await self.service.push(
-            session_id, entries, writer=await self._bound_writer(session_id), attached=self._attached.get(session_id)
-        )
-        await self.service.until(lambda: self._operational_status_is_failed(session_id))
 
     async def set_attached(self, session_id: UUID, attached: session_pb2.Attached) -> None:
         """Announce the runner's snapshot. A snapshot ahead of the Session's entries is stored once they cover it."""
@@ -139,20 +119,8 @@ class History:
             if error_cursor is not None:
                 operational.feed_error.cursor = error_cursor
             operational.feed_error.message = error
-            row.state = thread_entity_state_json(view)
+            row.state = thread_entity_state_bytes(view)
             await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
-
-    @staticmethod
-    async def fence_fold(session: AsyncSession, session_id: UUID) -> None:
-        """Hold the Session's projection lease row until `session`'s transaction ends, as the fold's writes do.
-
-        The fold runs a cycle every 50 ms and, under that lock, rewrites the Session's operational state and
-        summary from the summary it read. A test that writes those rows takes the lock before reading them, so
-        a cycle that read before the test's commit cannot write over it afterwards.
-        """
-        await session.execute(
-            text("SELECT 1 FROM session_projection_lease WHERE session_id = :id FOR UPDATE"), {"id": session_id}
-        )
 
     @asynccontextmanager
     async def fence_ingress(self, session_id: UUID) -> AsyncIterator[None]:
@@ -184,25 +152,6 @@ class History:
             raise ValueError("record the Session first")
         return writer
 
-    async def _operational_status_is_failed(self, session_id: UUID) -> bool:
-        response = await self.service.reader.read_thread_entities(
-            history_service_pb2.ReadThreadEntitiesRequest(
-                session_id=str(session_id),
-                keys=history_service_pb2.EntityKeys(
-                    keys=[
-                        history_service_pb2.EntityKey(
-                            entity_kind=history_service_pb2.THREAD_ENTITY_KIND_VIEW_STATE, entity_id="current"
-                        )
-                    ]
-                ),
-            )
-        )
-        return any(
-            entity.HasField("view_state")
-            and entity.view_state.operational.status == history_service_pb2.THREAD_FEED_STATUS_FAILED
-            for entity in response.entities
-        )
-
     async def _folded(self, session_id: UUID, committed: int, attached: session_pb2.Attached | None) -> None:
         """Wait for the summary to show the entries through `committed` and, once they cover it, `attached`."""
 
@@ -213,7 +162,7 @@ class History:
                 return True
             # The summary's snapshot is the runner's with the entries after it applied.
             if attached.last_cursor == committed:
-                return summary.attached == summary_attachment(attached)
+                return summary.attached == attached
             return summary.attached.last_cursor == committed
 
         await self.service.settled(session_id, shows)

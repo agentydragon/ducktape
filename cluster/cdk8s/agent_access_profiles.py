@@ -12,10 +12,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
-    KubernetesRoleSetSpecForProviderRules,
-    KubernetesRoleSetSpecForProviderRulesRoleKind,
-)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRules,
     PolicySetSpecForProviderRulesMethods,
@@ -32,7 +28,6 @@ from cluster.cdk8s.agentplane.kubernetes_grants import (
 )
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
 from cluster.cdk8s.plaid_mcp import db, spend
-from cluster.cdk8s.providers.agentplane.kubernetes_role_set import KubernetesRule
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 
 # Aliased: a bare `cluster` would shadow the top-level `cluster` package name.
@@ -157,34 +152,6 @@ def policy_set_grants() -> dict[str, tuple[KubernetesGrant, ...]]:
     return {name: tuple(_GRANTS[grant] for grant in grants) for name, grants in POLICY_SETS.items()}
 
 
-def _bindings_for_grants(grants: Sequence[KubernetesGrant]) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
-    """The grants as (role kind, role name, namespaces) RoleBinding groups and bound ClusterRoles."""
-    namespaces: defaultdict[tuple[str, str], set[str]] = defaultdict(set)
-    cluster_roles: set[str] = set()
-    for grant in grants:
-        if isinstance(grant, RoleBindingGrant):
-            namespaces[(grant.role_ref.kind, grant.role_ref.name)].add(grant.namespace)
-        else:
-            cluster_roles.add(grant.role_ref.name)
-    return [(kind, name, sorted(namespaces[(kind, name)])) for kind, name in sorted(namespaces)], sorted(cluster_roles)
-
-
-def role_set_rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[KubernetesRoleSetSpecForProviderRules]:
-    """Render Kubernetes grants as the rules a KubernetesRoleSet materializes."""
-    role_kinds = {
-        "Role": KubernetesRoleSetSpecForProviderRulesRoleKind.ROLE,
-        "ClusterRole": KubernetesRoleSetSpecForProviderRulesRoleKind.CLUSTER_ROLE,
-    }
-    role_bindings, cluster_roles = _bindings_for_grants(grants)
-    return [
-        *(
-            KubernetesRule.role_binding(kind=role_kinds[kind], name=name, namespaces=namespaces)
-            for kind, name, namespaces in role_bindings
-        ),
-        *(KubernetesRule.cluster_role_binding(cluster_role=name) for name in cluster_roles),
-    ]
-
-
 def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
     """SeaweedFS topology, volume status and metrics reads; part of the cluster diagnostics PolicySet.
 
@@ -249,7 +216,7 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
     ]
 
 
-# The KubernetesRoleSets each launch account holds. Sets with egress rules also
+# The static profiles each launch account holds. Sets with egress rules also
 # supply those rules to the preset's Identity in the selected catalog mode.
 _PUBLIC_ROLE_SETS = (SHARED_DIAGNOSTICS_POLICY, "public-inventory", CLUSTER_DIAGNOSTICS_POLICY)
 PRESET_ROLE_SETS = {
@@ -304,8 +271,26 @@ def role_ref(grant: str) -> k8s.RoleRef:
     return k8s.RoleRef(api_group=RBAC_GROUP, kind=ref.kind, name=ref.name)
 
 
-def cleanup_namespaces() -> list[str]:
-    # Retained cleanup scopes are intentionally independent of current selections.
-    return sorted(
-        {"haku-sandbox", "haku-console", "ducktape-flux", *(NAMESPACE_DIAGNOSTICS.keys() - {"agentplane-staging"})}
-    )
+def bind_accounts(scope: Construct, namespace: str, accounts: dict[str, Sequence[KubernetesGrant]]) -> None:
+    """Own a single binding per role and scope, independent of any agent's lifetime."""
+    holders: defaultdict[KubernetesGrant, list[k8s.Subject]] = defaultdict(list)
+    for account, grants in sorted(accounts.items()):
+        subject = Subject("ServiceAccount", account, namespace).k8s()
+        for grant in dict.fromkeys(grants):
+            holders[grant].append(subject)
+    for grant, subjects in holders.items():
+        ref = grant.role_ref
+        role = k8s.RoleRef(api_group=RBAC_GROUP, kind=ref.kind, name=ref.name)
+        name = f"agentplane-accounts-{ref.name}"
+        if isinstance(grant, RoleBindingGrant):
+            k8s.KubeRoleBinding(
+                scope,
+                f"{grant.namespace}-{name}",
+                metadata=k8s.ObjectMeta(name=name, namespace=grant.namespace),
+                role_ref=role,
+                subjects=subjects,
+            )
+        else:
+            k8s.KubeClusterRoleBinding(
+                scope, name, metadata=k8s.ObjectMeta(name=name), role_ref=role, subjects=subjects
+            )

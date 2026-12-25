@@ -1,36 +1,48 @@
-import { fromJson } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
+import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { Box, Stack, Text, Title } from "@mantine/core";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
-import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { CredentialSchema, Target_Method, type Credential } from "../../../egress/api/rules/egress_rules_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/resourcev1/policy_types_pb";
 import { mount } from "../testing/mount";
 import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import "@mantine/core/styles.css";
 
+function actionNameLists(values: Record<string, string[]>): Record<string, ListValue> {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, names]) => [
+      key,
+      create(ListValueSchema, {
+        values: names.map((value) => create(ValueSchema, { kind: { case: "stringValue", value } })),
+      }),
+    ])
+  );
+}
+
 const credentials: ReadonlyMap<string, Credential> = new Map([
   [
     "test-api-credential",
-    fromJson(CredentialSchema, {
+    create(CredentialSchema, {
       name: "test-api-credential",
       description: "Test-only API credential metadata; no secret value.",
-      targets: [{ method: "METHOD_SCHEME_TOKEN", header: "Authorization", scheme: "Bearer" }],
+      targets: [{ method: Target_Method.SCHEME_TOKEN, header: "Authorization", scheme: "Bearer" }],
     }),
   ],
   [
     "test-git-credential",
-    fromJson(CredentialSchema, {
+    create(CredentialSchema, {
       name: "test-git-credential",
       description: "Test-only Git credential metadata; no secret value.",
-      targets: [{ method: "METHOD_BASIC_PASSWORD", header: "Authorization" }],
+      targets: [{ method: Target_Method.BASIC_PASSWORD, header: "Authorization" }],
     }),
   ],
   [
     "test-postgres-credential",
-    fromJson(CredentialSchema, {
+    create(CredentialSchema, {
       name: "test-postgres-credential",
       description: "Read-only login for the Agentplane test database; no secret value.",
-      targets: [{ method: "METHOD_POSTGRES_PASSWORD" }],
+      targets: [{ method: Target_Method.POSTGRES_PASSWORD }],
     }),
   ],
 ]);
@@ -44,7 +56,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Egress with scoped credential",
         egressResolution: "resolves for egress",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "egress",
           hosts: ["api.test.example"],
           methods: ["GET", "POST"],
@@ -56,33 +68,33 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Egress with wildcard host and no credential",
         egressResolution: "does not grant egress",
-        rule: fromJson(RuleSchema, { type: "egress", hosts: ["*"] }),
+        rule: create(RuleSchema, { type: "egress", hosts: ["*"] }),
       },
       {
         title: "Exact Actions",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
-          policy: { type: "exact_actions", actions: { test_calendar: ["list_events", "get_event"] } },
+          policy: { type: "exact_actions", actions: actionNameLists({ test_calendar: ["list_events", "get_event"] }) },
         }),
       },
       {
         title: "Execution profile scoped Actions",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
           policy: {
             type: "exact_actions",
             executionProfileId: "action_service",
-            actions: { test_calendar: ["create_event"] },
+            actions: actionNameLists({ test_calendar: ["create_event"] }),
           },
         }),
       },
       {
         title: "Action argument schema",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
           policy: {
             type: "argument_schema",
-            actions: { test_storage: ["write_value"] },
+            actions: actionNameLists({ test_storage: ["write_value"] }),
             schema: {
               type: "object",
               required: ["key", "value"],
@@ -93,11 +105,11 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "GitHub repository scope",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
           policy: {
             type: "github_repository",
-            actions: { test_github: ["search_code"] },
+            actions: actionNameLists({ test_github: ["search_code"] }),
             owner: "test-owner",
             repository: "test-repo",
           },
@@ -105,19 +117,22 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "GitHub public repository scope",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
-          policy: { type: "github_public_repository", actions: { test_github: ["search_repositories"] } },
+          policy: {
+            type: "github_public_repository",
+            actions: actionNameLists({ test_github: ["search_repositories"] }),
+          },
         }),
       },
       {
         title: "Home Assistant entity scope",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "action_auto_approve",
           policy: {
             type: "home_assistant_entity_control",
-            actions: { test_home_assistant: ["call_service"] },
-            entities: { "light.test_room": ["turn_on", "turn_off"], "switch.test_lamp": ["toggle"] },
+            actions: actionNameLists({ test_home_assistant: ["call_service"] }),
+            entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"], "switch.test_lamp": ["toggle"] }),
           },
         }),
       },
@@ -128,7 +143,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Inbox access to named Sandbox and inbox tag",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "session_inbox_access",
           operations: ["send_message"],
           targets: {
@@ -139,7 +154,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Inbox access to all current and future Sandboxes",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "session_inbox_access",
           operations: ["send_message"],
           targets: { allSandboxes: true },
@@ -147,7 +162,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Environment access with alternate selectors",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "environment",
           operations: ["resume", "bind_session"],
           environments: [
@@ -158,7 +173,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "Environment access for a named bound Identity",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "environment",
           operations: ["resume"],
           environments: [{ boundIdentity: { name: "test-identity" } }],
@@ -171,7 +186,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Role binding in explicit namespaces",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "kubernetes_role_binding",
           role: { kind: "Role", name: "test-reader" },
           namespaces: ["test-apps", "test-tools"],
@@ -179,7 +194,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "ClusterRole binding",
-        rule: fromJson(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
+        rule: create(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
       },
     ],
   },
@@ -188,7 +203,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Git Smart HTTP fetch and branch creation",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "gitSmartHttp",
           credentialRef: { name: "test-git-credential" },
           gitSmartHttp: {
@@ -200,7 +215,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "GitHub pull request operations",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "githubApi",
           credentialRef: { name: "test-git-credential" },
           githubApi: {
@@ -218,7 +233,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       },
       {
         title: "GitHub read-only rule",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "githubApi",
           credentialRef: { name: "test-git-credential" },
           githubApi: { repository: "test-owner/test-read-only", pullRequests: { read: true } },
@@ -232,7 +247,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Database login with an internal endpoint",
         egressResolution: "resolves for egress",
-        rule: fromJson(RuleSchema, {
+        rule: create(RuleSchema, {
           type: "postgres",
           credentialRef: { name: "test-postgres-credential" },
           postgres: {
@@ -248,7 +263,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
   },
 ];
 
-function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
+function RuleCard({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <Box
       data-rule-card={title}
@@ -262,27 +277,7 @@ function RuleCard({ title, rule }: { title: string; rule: Rule }): JSX.Element {
         <Text fw={600} size="sm">
           {title}
         </Text>
-        <PolicyRuleRenderer rule={rule} credentials={credentials} />
-      </Stack>
-    </Box>
-  );
-}
-
-function RulePreviewCard({ title, rule, egressResolution }: RuleExample): JSX.Element {
-  return (
-    <Box
-      data-rule-card={title}
-      style={{
-        border: "1px solid var(--mantine-color-default-border)",
-        borderRadius: "var(--mantine-radius-sm)",
-        padding: "var(--mantine-spacing-sm)",
-      }}
-    >
-      <Stack gap="xs">
-        <Text fw={600} size="sm">
-          {title}
-        </Text>
-        <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
+        {children}
       </Stack>
     </Box>
   );
@@ -307,7 +302,9 @@ function RuleGallery(): JSX.Element {
             {groups
               .flatMap((group) => group.rules)
               .map(({ title, rule, egressResolution }) => (
-                <RulePreviewCard key={title} title={title} rule={rule} egressResolution={egressResolution} />
+                <RuleCard key={title} title={title}>
+                  <PolicyRulePreview rule={rule} egressResolution={egressResolution} />
+                </RuleCard>
               ))}
           </Stack>
         </Box>
@@ -318,7 +315,9 @@ function RuleGallery(): JSX.Element {
                 {group.name}
               </Title>
               {group.rules.map(({ title, rule }) => (
-                <RuleCard key={title} title={title} rule={rule} />
+                <RuleCard key={title} title={title}>
+                  <PolicyRuleRenderer rule={rule} credentials={credentials} />
+                </RuleCard>
               ))}
             </Stack>
           </Box>

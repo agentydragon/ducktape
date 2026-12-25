@@ -8,19 +8,20 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestResolveSeparatesMissingRefusedAndGranting(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-web", 2))
-	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{UID: "uid-test-broken", Name: "test-broken", Generation: 7},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: testRuleType}}},
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity:   &policypb.PolicyResourceIdentity{Uid: "uid-test-broken", Name: "test-broken"},
+		Generation: 7,
+		Spec:       &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: testRuleType}}},
 	})
 	got := index.Resolve([]string{"test-web", "test-late", "test-broken"})
 	if got.Rules() != 2 || !slices.Equal(got.Missing, []string{"test-late"}) || len(got.Refused) != 1 ||
@@ -43,27 +44,27 @@ func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
 	// Another reader's rule sits beside this reader's, and keeps its position in the numbering.
-	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{UID: "uid-test-mixed", Name: "test-mixed"},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-mixed", Name: "test-mixed"},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
 			{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}, testRule(),
 		}},
 	})
-	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{UID: "uid-test-other-reader", Name: "test-other-reader"},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
+		Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
 	})
-	other := policyapi.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
+	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
 	// An Identity subject never answers a ServiceAccount lookup.
-	identity := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: "test-uid"}}
-	for name, binding := range map[string]policyapi.PolicyBindingSpec{
+	identity := &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}
+	for name, binding := range map[string]*resourcepb.PolicyBindingSpec{
 		"test-b":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-mixed", "test-missing", "test-own")},
 		"test-a":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-own")},
 		"test-other-sets":  {Subject: bindingSubject, PolicySetRefs: testRefs("test-other-reader")},
 		"test-other-agent": {Subject: other, PolicySetRefs: testRefs("test-own")},
 		"test-identity":    {Subject: identity, PolicySetRefs: testRefs("test-own")},
 	} {
-		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: binding})
+		index.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: binding})
 	}
 
 	var got []string
@@ -82,28 +83,29 @@ func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
 func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{UID: "uid-test-other-reader", Name: "test-other-reader", Generation: 3},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity:   &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
+		Generation: 3,
+		Spec:       &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
 	})
-	index.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{UID: "uid-test-broken", Name: "test-broken"},
-		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: testRuleType}}},
+	index.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-broken", Name: "test-broken"},
+		Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: testRuleType}}},
 	})
-	other := policyapi.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
+	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
 	// An Identity subject never answers a ServiceAccount lookup.
-	identity := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: "test-uid"}}
-	for name, binding := range map[string]policyapi.PolicyBindingSpec{
+	identity := &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}
+	for name, binding := range map[string]*resourcepb.PolicyBindingSpec{
 		"test-b":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-broken", "test-own", "test-missing")},
 		"test-a":           {Subject: bindingSubject, PolicySetRefs: testRefs("test-other-reader")},
 		"test-other-agent": {Subject: other, PolicySetRefs: testRefs("test-own")},
 		"test-identity":    {Subject: identity, PolicySetRefs: testRefs("test-own")},
 	} {
-		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: binding})
+		index.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: name}, Spec: binding})
 	}
 
 	got := index.Bindings(subject)
-	if len(got) != 2 || got[0].Binding.Name != "test-a" || got[1].Binding.Name != "test-b" {
+	if len(got) != 2 || got[0].Binding.GetIdentity().GetName() != "test-a" || got[1].Binding.GetIdentity().GetName() != "test-b" {
 		t.Fatalf("Bindings = %+v", got)
 	}
 	if got := index.Bindings(ServiceAccount{}); len(got) != 0 {
@@ -113,13 +115,13 @@ func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.
 	if sets := got[0].Sets; len(sets) != 1 || sets[0].Name != "test-other-reader" || sets[0].Generation != 3 || len(sets[0].Rules) != 0 {
 		t.Errorf("a binding of another reader's set: %+v", got[0])
 	}
-	if b := got[1]; len(b.Sets) != 1 || b.Sets[0].Name != "test-own" || !slices.Equal(b.Missing, []string{"test-missing"}) ||
+	if b := got[1]; len(b.Sets) != 1 || b.Sets[0].Name != "test-own" || !slices.Equal(b.Missing, []string{"uid-test-missing"}) ||
 		len(b.Refused) != 1 || b.Refused[0].Set != "test-broken" {
 		t.Errorf("a binding of a set that parses, one that is missing and one that is refused: %+v", b)
 	}
 	// What a reader gets is its own copy.
-	got[1].Binding.Spec.PolicySetRefs[0].Name = "test-changed"
-	if again := index.Bindings(subject); again[1].Binding.Spec.PolicySetRefs[0].Name != "test-broken" {
+	got[1].Binding.Spec.PolicySetRefs[0].Uid = "test-changed"
+	if again := index.Bindings(subject); again[1].Binding.Spec.PolicySetRefs[0].Uid != "uid-test-broken" {
 		t.Errorf("changing a returned binding changed the index: %+v", again[1].Binding)
 	}
 }
@@ -131,15 +133,15 @@ func TestExpiredBindingStopsGrantingWithoutADelete(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	index.now = func() time.Time { return now }
 	index.PutPolicySet(testSet("test-own", 1))
-	expiresAt := metav1.NewTime(now.Add(time.Hour))
-	index.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-expiring"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own"), ExpiresAt: &expiresAt},
+	expiresAt := timestamppb.New(now.Add(time.Hour))
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-expiring"},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own"), ExpiresAt: expiresAt},
 	})
 	if got := index.Grants(subject); len(got) != 1 || len(index.Bindings(subject)) != 1 {
 		t.Fatalf("before expiry: Grants = %+v", got)
 	}
-	now = expiresAt.Add(time.Second)
+	now = expiresAt.AsTime().Add(time.Second)
 	if got := index.Grants(subject); len(got) != 0 {
 		t.Errorf("after expiry: Grants = %+v, want none", got)
 	}
@@ -152,17 +154,13 @@ func TestExpiredBindingStopsGrantingWithoutADelete(t *testing.T) {
 func TestExpiryNotifiesWatchers(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	expiresAt := metav1.NewTime(time.Now().Add(100 * time.Millisecond))
-	index.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-expiring"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own"), ExpiresAt: &expiresAt},
+	expiresAt := timestamppb.New(time.Now().Add(100 * time.Millisecond))
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-expiring"},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: testRefs("test-own"), ExpiresAt: expiresAt},
 	})
 	changed := index.Changed()
-	select {
-	case <-changed:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no change at the binding's expiresAt")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, changed, "binding expiry notification")
 	if got := index.Grants(subject); len(got) != 0 {
 		t.Errorf("Grants after the expiry notification = %+v, want none", got)
 	}
@@ -175,23 +173,19 @@ func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 	index.PutPolicySet(testSet("test-own", 1))
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
 	index.PutIdentity(auth.Identity(agent))
-	expiresAt := metav1.NewTime(time.Now().Add(time.Second))
-	index.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-expiring"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name, UID: agent.UID}},
-			PolicySetRefs: testRefs("test-own"), ExpiresAt: &expiresAt,
+	expiresAt := timestamppb.New(time.Now().Add(time.Second))
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-expiring"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: agent.UID}},
+			PolicySetRefs: testRefs("test-own"), ExpiresAt: expiresAt,
 		},
 	})
 	changed := index.Changed()
 	if got := index.Grants(agent); len(got) != 1 {
 		t.Fatalf("before expiry: Grants = %+v", got)
 	}
-	select {
-	case <-changed:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no change at the binding's expiresAt")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, changed, "binding expiry notification")
 	if got := index.Grants(agent); len(got) != 0 {
 		t.Errorf("after expiry: Grants = %+v, want none", got)
 	}
@@ -203,10 +197,10 @@ func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 func TestAnIdentityChangeSignalsReaders(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	index.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-identity"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent", UID: "test-uid"}}, PolicySetRefs: testRefs("test-own"),
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-identity"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}, PolicySetRefs: testRefs("test-own"),
 		},
 	})
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
@@ -232,8 +226,8 @@ func closed(changed <-chan struct{}) bool {
 	}
 }
 
-func testSet(name string, rules int) *policyapi.PolicySet {
-	set := &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID("uid-" + name)}}
+func testSet(name string, rules int) *policypb.PolicySet {
+	set := &policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: "uid-" + name}, Spec: &resourcepb.PolicySetSpec{}}
 	for range rules {
 		set.Spec.Rules = append(set.Spec.Rules, testRule())
 	}
@@ -245,13 +239,14 @@ func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	index.PutPolicySet(testSet("test-own", 1))
 	original := Identity{Name: "test-agent", UID: "first-identity"}
 	index.PutIdentity(auth.Identity(original))
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-launcher", OwnerReferences: []metav1.OwnerReference{
-			{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Sandbox", Name: "target", UID: "target-uid"},
-			{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: original.Name, UID: types.UID(original.UID)},
-		}},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: original.Name, UID: original.UID}}, PolicySetRefs: testRefs("test-own"),
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-launcher"},
+		OwnerReferences: []*kubernetespb.OwnerReference{
+			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Sandbox", Name: "target", Uid: "target-uid"},
+			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Identity", Name: original.Name, Uid: original.UID},
+		},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: original.UID}}, PolicySetRefs: testRefs("test-own"),
 		},
 	}
 	index.PutBinding(binding)
@@ -270,10 +265,11 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	index.PutPolicySet(testSet("test-own", 1))
 	original := Identity{Name: "test-agent", UID: "first-identity"}
 	index.PutIdentity(auth.Identity(original))
-	index.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-grant", Labels: map[string]string{policyapi.IdentityUIDLabel: original.UID}},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: original.Name, UID: original.UID}}, PolicySetRefs: testRefs("test-own"),
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
+		Labels:   map[string]string{resolution.IdentityUIDLabel: original.UID},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: original.UID}}, PolicySetRefs: testRefs("test-own"),
 		},
 	})
 	if len(index.Grants(original)) != 1 {
@@ -286,6 +282,38 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	}
 }
 
+func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	agent := Identity{Name: "agent", UID: "original"}
+	index.PutIdentity(auth.Identity(agent))
+	set := testSet("test-own", 1)
+	index.PutPolicySet(set)
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: agent.UID}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: string(set.GetIdentity().GetUid())}},
+		},
+	}
+	index.PutBinding(binding)
+	if len(index.Grants(agent)) != 1 {
+		t.Fatal("live UID-only binding did not grant")
+	}
+	replacement := Identity{Name: agent.Name, UID: "replacement"}
+	index.PutIdentity(auth.Identity(replacement))
+	if len(index.Grants(replacement)) != 0 || len(index.Grants(agent)) != 0 {
+		t.Fatal("grant survived subject replacement")
+	}
+	index.PutIdentity(auth.Identity(agent))
+	original := string(set.GetIdentity().GetUid())
+	set.Identity.Uid = "new-set"
+	index.PutPolicySet(set)
+	found := index.Bindings(agent)
+	if len(index.Grants(agent)) != 0 || len(found) != 1 || len(found[0].Missing) != 1 || found[0].Missing[0] != original {
+		t.Fatalf("replacement resolution: %v", found)
+	}
+}
+
 func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) {
 	original := Identity{Name: "test-agent", UID: "identity-uid"}
 	for _, test := range []struct {
@@ -295,35 +323,30 @@ func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) 
 		apiVersion string
 		wantGrant  bool
 	}{
-		{name: "matching synthetic reference", ownerName: original.Name, ownerUID: original.UID, apiVersion: policyapi.SchemeGroupVersion.String(), wantGrant: true},
-		{name: "conflicting Identity UID", ownerName: original.Name, ownerUID: "previous-identity-uid", apiVersion: policyapi.SchemeGroupVersion.String()},
-		{name: "missing Identity UID", ownerName: original.Name, apiVersion: policyapi.SchemeGroupVersion.String()},
-		{name: "wrong Identity name", ownerName: "other-agent", ownerUID: original.UID, apiVersion: policyapi.SchemeGroupVersion.String()},
+		{name: "matching synthetic reference", ownerName: original.Name, ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
+		{name: "conflicting Identity UID", ownerName: original.Name, ownerUID: "previous-identity-uid", apiVersion: resolution.IdentityOwnerAPIVersion},
+		{name: "missing Identity UID", ownerName: original.Name, apiVersion: resolution.IdentityOwnerAPIVersion},
+		{name: "wrong Identity name", ownerName: "other-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion},
 		{name: "malformed Identity API version", ownerName: original.Name, ownerUID: original.UID, apiVersion: "v1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			watchBinding := &policypb.PolicyBinding{
 				Identity: &policypb.PolicyResourceIdentity{Namespace: "policies", Name: "test-launcher", Uid: "binding-uid"},
-				Labels:   map[string]string{policyapi.IdentityUIDLabel: original.UID},
+				Labels:   map[string]string{resolution.IdentityUIDLabel: original.UID},
 				OwnerReferences: []*kubernetespb.OwnerReference{{
 					ApiVersion: test.apiVersion, Kind: "Identity", Name: test.ownerName, Uid: test.ownerUID,
 				}},
 				Spec: &resourcepb.PolicyBindingSpec{
-					Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: original.Name, Uid: original.UID}},
-					PolicySetRefs: []*resourcepb.SetReference{{Name: "test-own", Uid: "uid-test-own"}},
+					Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: original.UID}},
+					PolicySetRefs: []*resourcepb.SetReference{{Uid: "uid-test-own"}},
 				},
 			}
-			// This is the PolicyBinding wire shape emitted by the PolicyService watch. Feed it through
-			// the same conversion the live reader uses before asking the index for authorization.
-			fed, err := policyBinding(watchBinding)
-			if err != nil {
-				t.Fatal(err)
-			}
-
+			// This is the PolicyBinding wire shape emitted by the PolicyService watch, which the live
+			// reader puts as it arrives.
 			index := NewIndex(testRuleType, parseHosts)
 			index.PutPolicySet(testSet("test-own", 1))
 			index.PutIdentity(auth.Identity(original))
-			index.PutBinding(fed.value)
+			index.PutBinding(watchBinding)
 			if got := len(index.Grants(original)) == 1; got != test.wantGrant {
 				t.Fatalf("grant from watch binding = %v, want %v", got, test.wantGrant)
 			}
@@ -343,27 +366,30 @@ func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
 	caller := Identity{Name: "agent", UID: "first"}
 	index.PutIdentity(auth.Identity(caller))
 	set := testSet("web", 1)
-	set.UID = "old"
+	set.Identity.Uid = "old"
 	index.PutPolicySet(set)
 	sibling := testSet("sibling", 1)
-	sibling.UID = "kept"
+	sibling.Identity.Uid = "kept"
 	index.PutPolicySet(sibling)
-	index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: "grant"}, Spec: policyapi.PolicyBindingSpec{
-		Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}},
-		PolicySetRefs: []policyapi.SetReference{{Name: "web", UID: "old"}, {Name: "sibling", UID: "kept"}, {Name: "late"}},
-	}})
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: caller.UID}},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: "old"}, {Uid: "kept"}, {Name: "late"}},
+		},
+	})
 	if grants := index.Grants(caller); len(grants) != 1 || len(grants[0].Sets) != 2 {
 		t.Fatalf("initial grants: %+v", grants)
 	}
-	set.UID = "replacement"
+	set.Identity.Uid = "replacement"
 	index.PutPolicySet(set)
 	late := testSet("late", 1)
-	late.UID = "new"
+	late.Identity.Uid = "new"
 	index.PutPolicySet(late)
 	if grants := index.Grants(caller); len(grants) != 1 || len(grants[0].Sets) != 1 || grants[0].Sets[0].Name != "sibling" {
 		t.Fatalf("after replacement: %+v", grants)
 	}
-	if bindings := index.Bindings(caller); len(bindings) != 1 || !slices.Equal(bindings[0].Missing, []string{"web", "late"}) {
+	if bindings := index.Bindings(caller); len(bindings) != 1 || !slices.Equal(bindings[0].Missing, []string{"old", "late"}) {
 		t.Fatalf("diagnostics: %+v", bindings)
 	}
 	index.PutIdentity(auth.Identity{Name: caller.Name, UID: "second"})
@@ -372,10 +398,10 @@ func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
 	}
 }
 
-func testRefs(names ...string) []policyapi.SetReference {
-	refs := make([]policyapi.SetReference, len(names))
+func testRefs(names ...string) []*resourcepb.SetReference {
+	refs := make([]*resourcepb.SetReference, len(names))
 	for i, name := range names {
-		refs[i] = policyapi.SetReference{Name: name, UID: "uid-" + name}
+		refs[i] = &resourcepb.SetReference{Uid: "uid-" + name}
 	}
 	return refs
 }
@@ -387,19 +413,21 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 	index.PutPolicySet(testSet("web", 1))
 	for _, tc := range []struct {
 		subject string
-		refs    []policyapi.SetReference
+		refs    []*resourcepb.SetReference
 	}{
 		{"", testRefs("web")},
+		{caller.UID, []*resourcepb.SetReference{{Name: "web", Uid: "uid-web"}}},
 		{caller.UID, nil},
-		{caller.UID, []policyapi.SetReference{}},
-		{caller.UID, []policyapi.SetReference{{Name: "web"}}},
-		{caller.UID, []policyapi.SetReference{{Name: "web", UID: policyapi.UnresolvedCredentialUID}}},
-		{caller.UID, []policyapi.SetReference{{Name: "web", UID: "stale"}}},
+		{caller.UID, []*resourcepb.SetReference{}},
+		{caller.UID, []*resourcepb.SetReference{{Name: "web"}}},
+		{caller.UID, []*resourcepb.SetReference{{Uid: resolution.UnresolvedCredentialUID}}},
+		{caller.UID, []*resourcepb.SetReference{{Uid: "stale"}}},
 	} {
-		index.PutBinding(&policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: "binding", Labels: map[string]string{policyapi.IdentityUIDLabel: caller.UID}},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: tc.subject}},
+		index.PutBinding(&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Name: "binding"},
+			Labels:   map[string]string{resolution.IdentityUIDLabel: caller.UID},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: tc.subject}},
 				PolicySetRefs: tc.refs,
 			},
 		})

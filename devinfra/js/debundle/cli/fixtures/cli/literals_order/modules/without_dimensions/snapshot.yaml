@@ -1,0 +1,4 @@
+source_matches:
+  - match: "const saved = size;"
+    bindings: [saved]
+imports: [{ chunk: main }]

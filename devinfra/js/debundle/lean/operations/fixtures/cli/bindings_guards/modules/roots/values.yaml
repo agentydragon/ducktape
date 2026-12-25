@@ -1,5 +1,0 @@
-source_matches:
-  - match: "function first() { return 1; }"
-    bindings: [first]
-  - match: "function second() { return 2; }"
-    bindings: [second]

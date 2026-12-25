@@ -9,12 +9,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -158,27 +159,23 @@ func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.Sampler
 	return result, nil
 }
 
-type protectionQueryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func readJournalProtectionState(ctx context.Context, q protectionQueryer, sessionID, destination string) (journalProtectionState, error) {
+func readJournalProtectionState(ctx context.Context, db sqlcdb.DBTX, sessionID, destination string) (journalProtectionState, error) {
 	var state journalProtectionState
-	session := Session{ID: sessionID}
-	err := q.QueryRowContext(ctx, `
-		SELECT ss.configuration, ss.source_id, ss.cursor, COALESCE(cp.cursor, 0),
-			p.destination, p.store_id, p.writer_service_uri, p.binding,
-			COALESCE(p.verified_through, 0), COALESCE(p.reclaimed_through, 0)
-		FROM sampler_session ss
-		LEFT JOIN sampler_journal_protection p ON p.session_id=ss.id
-		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$2
-		WHERE ss.id=$1`, sessionID, destination).Scan(&session.Configuration, &session.SourceID, &state.tail, &state.checkpoint,
-		&state.destination, &state.storeID, &state.writer, &state.pinnedBinding, &state.verified, &state.reclaimed)
+	row, err := sqlcdb.New(db).JournalProtectionState(ctx, destination, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, protocol.ErrMissing
 	}
 	if err != nil {
 		return state, err
+	}
+	session := Session{ID: sessionID, Configuration: row.Configuration, SourceID: row.SourceID}
+	state = journalProtectionState{
+		pinnedBinding: row.Binding, destination: row.Destination, writer: nullString(row.WriterServiceURI),
+		tail: uint64(row.Cursor), checkpoint: uint64(row.Checkpoint), verified: uint64(row.VerifiedThrough),
+		reclaimed: uint64(row.ReclaimedThrough),
+	}
+	if row.StoreID != nil {
+		state.storeID = uuid.NullUUID{UUID: *row.StoreID, Valid: true}
 	}
 	config, err := session.configurationWithIdentity()
 	if err != nil {
@@ -236,9 +233,8 @@ func lockJournalProtectionState(ctx context.Context, tx *sql.Tx, initial journal
 		initial.verified != current.verified || initial.reclaimed != current.reclaimed {
 		return ErrJournalBatchChanged
 	}
-	var checkpoint uint64
-	err = tx.QueryRowContext(ctx, `SELECT cursor FROM sampler_export_checkpoint WHERE session_id=$1 AND destination=$2 FOR SHARE`,
-		initial.binding.GetSessionId(), destination).Scan(&checkpoint)
+	stored, err := sqlcdb.New(tx).ExportCheckpointForShare(ctx, initial.binding.GetSessionId(), destination)
+	checkpoint := uint64(stored)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (checkpoint < through || checkpoint > current.tail)) {
 		return ErrJournalBatchChanged
 	}
@@ -254,10 +250,10 @@ func (s *Store) pinJournalProtection(ctx context.Context, initial journalProtect
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_journal_protection
-			(session_id, destination, store_id, verified_through, writer_service_uri, binding)
-			VALUES ($1, $2, $3, 0, $4, $5)`, initial.binding.GetSessionId(), destination, id, peertls.CentralSamplerURI, binding)
-		return err
+		return sqlcdb.New(tx).InsertJournalProtection(ctx, sqlcdb.InsertJournalProtectionParams{
+			SessionID: initial.binding.GetSessionId(), Destination: destination, StoreID: id.String(),
+			WriterServiceURI: peertls.CentralSamplerURI, Binding: binding,
+		})
 	})
 	return err
 }
@@ -277,47 +273,28 @@ func (s *Store) recordJournalProtection(ctx context.Context, initial journalProt
 		}) {
 			return ErrJournalBatchChanged
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE sampler_journal_protection SET verified_through=$2 WHERE session_id=$1`, sessionID, verified)
-		return err
+		return sqlcdb.New(tx).SetJournalVerifiedThrough(ctx, int32(verified), sessionID)
 	})
 	return err
 }
 
-func journalProofSources(ctx context.Context, q journalQueryer, id string, first, last uint64) ([]repackStorage, error) {
-	// Bound transfer even when an ordinary row predates the current size limits.
-	// Read block and standalone metadata together so overlaps cannot pass.
-	rows, err := q.QueryContext(ctx, `
-		WITH storage AS (
-			SELECT sequence AS first_sequence, sequence AS last_sequence, entry AS payload, FALSE AS is_block
-			FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3
-			UNION ALL
-			SELECT first_sequence, last_sequence, payload, TRUE
-			FROM sampler_event_block WHERE `+overlappingJournalBlocks+`
-		), sized AS (
-			SELECT *, sum(octet_length(payload)) OVER (ORDER BY first_sequence, last_sequence, is_block ROWS UNBOUNDED PRECEDING) AS bytes
-			FROM storage
-		)
-		SELECT first_sequence, last_sequence, CASE WHEN bytes<=$5 THEN payload END, is_block
-		FROM sized ORDER BY first_sequence, last_sequence, is_block`, id, first, last, earliestJournalBlockStart(first), eventblock.MaxStoredBytes)
+func journalProofSources(ctx context.Context, db sqlcdb.DBTX, id string, first, last uint64) ([]repackStorage, error) {
+	window := journalRange(id, first, last)
+	rows, err := sqlcdb.New(db).JournalProofSources(ctx, sqlcdb.JournalProofSourcesParams{
+		SessionID: window.SessionID, First: window.First, Last: window.Last, Earliest: window.Earliest, MaxBytes: eventblock.MaxStoredBytes,
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var sources []repackStorage
 	next := first
-	for rows.Next() {
-		var source repackStorage
-		if err := rows.Scan(&source.first, &source.last, &source.payload, &source.block); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		source := repackStorage{first: uint64(row.FirstSequence), last: uint64(row.LastSequence), payload: row.Payload, block: row.IsBlock}
 		if max(first, source.first) != next || source.last < source.first {
 			return nil, fmt.Errorf("gap or overlap in local journal at cursor %d", next)
 		}
 		next = source.last + 1
 		sources = append(sources, source)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	if next <= last {
 		return nil, fmt.Errorf("missing local journal at cursor %d", next)
@@ -325,7 +302,7 @@ func journalProofSources(ctx context.Context, q journalQueryer, id string, first
 	return sources, nil
 }
 
-func prepareJournalProofPage(ctx context.Context, q journalQueryer, binding *ingresspb.SamplerJournalBinding, first, last uint64) (journalProofPage, error) {
+func prepareJournalProofPage(ctx context.Context, q sqlcdb.DBTX, binding *ingresspb.SamplerJournalBinding, first, last uint64) (journalProofPage, error) {
 	var page journalProofPage
 	var err error
 	page.sources, err = journalProofSources(ctx, q, binding.GetSessionId(), first, last)

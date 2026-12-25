@@ -1,0 +1,37 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "errors.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["errors.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "patch.mjs",
+    "units": [1],
+    "importOrder": ["errors.mjs"],
+    "imports": { "entry.mjs": ["errors.mjs", "patch.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "span.mjs",
+    "units": [2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["errors.mjs", "patch.mjs", "span.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "point.mjs",
+    "units": [3],
+    "importOrder": ["span.mjs"],
+    "imports": { "entry.mjs": ["errors.mjs", "patch.mjs", "span.mjs", "point.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "failure.mjs",
+    "units": [4],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["errors.mjs", "patch.mjs", "span.mjs", "point.mjs", "failure.mjs"] }
+  }
+]

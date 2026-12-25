@@ -1,0 +1,8 @@
+imports: [{ module: noop }, { module: curve/cardinal }]
+members:
+  - selector: { export: curveCardinalClosed }
+source_matches:
+  - match: "CardinalClosed.prototype = { areaStart: noop, ANYTHING, point: AST_CONTAINS_BINDING(cardinalPoint) };"
+    bindings: [CardinalClosed]
+  - match: "CardinalClosed.prototype = EXPR;"
+    claim_statement: true

@@ -3,7 +3,7 @@
 **Storage design follow-up, requested 2026-11-12.** Reduce the physical cost of retaining
 Agentplane activity, including the several representations of the same content in central sampler,
 History and hosted harnesses. The broader content ownership and sharing work remains a design
-follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
+follow-up. Staging finished the inline HTTP cleanup. The WAL investigation continues.
 This plan does not select a shared storage service or authorize a data reset.
 
 **Current operator direction, December 17, 2026.** Agentplane backups have been disabled and
@@ -152,7 +152,7 @@ No prefix has durable History protection or approval for deletion.
 
 **Staging, December 15 at 22:20 UTC.** A read-only `LIMIT 0` query against `session_history`
 accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` and
-`sandbox_uid` failed on the first column. [History migration 36](../history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
+`sandbox_uid` failed on the first column. [History migration 36](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
 dropped all three. [#25031](https://github.com/agentydragon/ducktape/pull/25031) changed
 the [binding query](../sampler/internal/sessionstore/journal_audit.go) to match
 `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
@@ -167,8 +167,8 @@ reclaimable bytes. This verified the shared query for the current writer. The fo
 writer was checked separately with its original ServiceAccount namespace, name and UID.
 
 A later preview with a 4,096-entry tail found 112 quiescent Sessions and 14,732,988,555
-encoded candidate bytes. None had protection. Repeat the exact comparison after the HTTP
-scans because these estimates do not check individual entries.
+encoded candidate bytes. None had protection. Repeat the exact comparison because neither the
+checkpoint estimates nor the HTTP scans compare individual journal entries.
 
 ### Avoid writing History events twice
 
@@ -199,9 +199,8 @@ is deferred until debugging needs those details.
 
 #### Complete the historical HTTP body migration
 
-Keep the old cleanup images pinned until all inline `provider_wire/received` fragments have
-been replaced by digest references. Preserve the original journal cursors, timestamps,
-identities and source links. The detached tables can then be dropped without rewriting blocks.
+Sampler and History replaced the historical `provider_wire/received` fragments with digest
+references. The migration preserves journal cursors, timestamps, identities and source links.
 
 The former-writer preview, apply and verification finished separately. The first History
 pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutoff. It saved
@@ -210,51 +209,51 @@ pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutof
 and 218,337 blocks. It replaced 1,079,976 bodies (14,349,614,268 inline bytes), saving
 3,227,143,253 stored payload bytes. One Session accounted for all 1,441 busy bodies.
 On December 19 UTC the two retries of that Session replaced 1,436 and 5 bodies. This
-reconciles the initial retained count. The retries overlapped, so verify the final state
-independently in both stores.
+reconciles the initial retained count. In total, the current-writer passes removed
+2,282,489 bodies and saved 4,806,354,264 stored payload bytes. Filesystem space recovery
+requires a separate measurement.
 
-1. **Review the full dry runs.** The staging `http-body-prune` Job runs `history-retry`
-   in apply mode, then `sampler` and `history` in dry-run mode at 4 MiB/s each. Inspect
-   each container's logs and termination status. Sampler runs as an init container while
-   the Pod still shows Pending. Save the summaries and skipped ranges before removing
-   any Job. Never replay the whole Job as a read-only check.
-   - Sampler logs counts per Session. Sum eligible and pending fragments, oversized
-     sources and unfit blocks. Check failed Sessions and export progress. A dry run
-     estimates coverage from checkpoints. Applying the current writer's prune needs a
-     live History acknowledgement.
-   - History reports loose rows, packed blocks, bodies and skip counters. Reconcile
-     other writers with the intended scope and prior former-writer verification.
-     Investigate missing Sessions and every retained, malformed, oversized, changed,
-     busy or block-limited range. Require no unresolved fragments in either store.
-2. **Prune any remainder.** Preserve the pinned [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
-   Confirm all previous workers have stopped and recheck primary, WAL, replication
-   and disk headroom. Resolve the cause first. Scope guarded retries to affected
-   Sessions at 1 MiB/s with the 88 GiB archive guard. Recheck the affected ranges
-   in preview mode and confirm unchanged cursors, source links and digests.
-3. **Retire the legacy path.** Check that serving and rollback images accept the
-   current ConfigMaps without capture or handoff. Verify reader grants no longer
-   name the tables. Under a bounded lock, abort each migration on any detached row.
-   Verify `sampler_http_body` and `session_http_body` are gone and an old digest
-   still replays. Keep the [journal guard](../journalmaintenance/README.md) and
-   its monitor access. Backups stay disabled. Leave journal entries in place.
+**Final staging verification, December 19 UTC.** The Sampler dry runs covered all 163
+Sessions in the 07:54 inventory. We reused 121 results with unchanged opening cursors and
+reclaimed floors and scanned the 14 advanced and 28 unfinished Sessions individually.
+Across 175,866,326 events through the opening cursors, no eligible or pending fragments,
+oversized sources, unfit blocks or scan errors remained.
 
-#### Check space after HTTP pruning
+The History dry run finished at 14:16. It found no inline bodies, skipped body ranges,
+missing Sessions or failures across 163 Sampler Sessions. The 299 writer exclusions
+reconcile with the 18:22 replica check. A separate dry run found no remaining bodies
+in 29 former-Sampler Sessions. The other 270 Sessions had no boundary records in
+ordinary rows or packed blocks.
 
-Measure `sampler_event` and `sampler_event_block` in Sampler and `session_event` and
-`session_event_block` in History, including their TOAST relations and indexes. Check
-`pg_stat_user_tables`, `pg_stat_all_tables` for TOAST, and `pg_stat_progress_vacuum`.
-Record dead tuple estimates and vacuum times. Check old snapshots and slot horizons
-if dead tuples persist. Let an active vacuum finish. If autovacuum has caught up,
-skip the manual pass. Otherwise run ordinary `VACUUM (ANALYZE)` on affected tables
-one at a time with bounded lock waits. Watch WAL, replica lag, free space and append latency.
+The caught-up replica showed zero rows in both detached tables and no reader grants on
+either. PostgreSQL still allocated 1,744,896 bytes to Sampler’s table and 339,582,976 to History’s.
+The recipe route backfill was complete. We matched the controller UIDs, saved the evidence
+and removed all five completed HTTP maintenance Jobs and their five Pods.
+The shared Job name was free at 18:30. Keep the [journal guard](../journal/maintenance/README.md)
+and its monitor access. This cleanup did not issue journal protection or remove entries.
 
-Compare relation sizes and PVC free space on each replica before and after maintenance.
-Where available, use the free space map to estimate reusable pages. Separate
-the bytes released by dropping detached tables from space reusable inside journal
-relations. Payload savings and dead tuple counts do not measure filesystem recovery.
-Escalate a rewrite or `VACUUM FULL` separately with its lock, headroom and recovery
-plan. Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
-separately if archived objects were deleted. PostgreSQL vacuum does not compact S3 volumes.
+**Staging rollout, December 19 UTC.** Both replicas of each service ran `7783b31`
+with [the guarded retirement](https://github.com/agentydragon/ducktape/pull/26443) by
+18:50. The caught-up replica confirmed Sampler migration 0071 and History migration 00037
+had run and both detached tables were absent. History returned the same digest-only
+event at its original cursor before and after rollout. Keep rollback images compatible
+with typed recipe routes and capture-free operation.
+
+At 18:53, all 164 Sampler Sessions exported through their opening cursors within a
+six-second observation. Two advanced during that interval, leaving 60 newer events
+to export. No idle Session was behind. An existing Session applied a new command
+after rollout. This check establishes export progress. The
+[exact journal comparison](task_dag.md#sampler_journal_audit--verify-exported-prefixes)
+remains separate.
+
+#### Return journal space to the disk
+
+The [December 20 sizes](../debug/2026_11_25_staging_storage.md#after-the-journal-rewrites-december-20)
+show the HTTP and Code Mode rewrites' space reusable inside the journal tables but not returned
+to the volume. [`JOURNAL_TABLE_SQUEEZE`](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk)
+rewrites them. PostgreSQL rewrites do not compact S3 volumes: check
+[SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
+separately for deleted archive objects.
 
 #### Measure steady-state WAL production
 
@@ -627,8 +626,8 @@ recoverability. Do not re-enable backups as part of this work. The separate clea
 report safe current disk and replication readings without proving that a database backup can be
 restored.
 
-**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../journalmaintenance/metrics.go)
-show two volume servers below the [bulk Job's 88 GiB threshold](../journalmaintenance/README.md).
+**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../journal/maintenance/metrics.go)
+show two volume servers below the [bulk Job's 88 GiB threshold](../journal/maintenance/README.md).
 The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and each backing pool.
 
 | HDD node | SeaweedFS available above reserve (GiB) | LINSTOR pool free (GiB) |
@@ -738,17 +737,22 @@ breakdown.
 
 #### Minimize completed results
 
-See the [current inventory and readers](../debug/2026_12_18_sampler_storage.md). In an earlier staging sample, all 15 completed Responses attempts repeated the terminal object in
-`response.completed` and the result event. The [successful audit](../sampler/providers/responses/responses.go)
-also carries that object into the intent. Measure what remains after compression. Compare retaining
-one body per store with recording only the outcome, usage and source references where those
-satisfy readers. A reference must survive as long as its reader needs the body. An expiring
-HTTP fragment or a reclaimed Sampler journal entry cannot back a durable result.
+**Operator decision, December 22.** Sampler and History keep response summaries, not full
+responses or request echoes ([provider recording](../docs/adr_provider_recording.md)). New writes
+record the summary. Existing rows still hold full objects: in the December 22 staging sample, the
+final copies were 35% of Sampler journal block bytes and the `response.created` and
+`response.in_progress` echoes another 21.5%.
+
+Sampler's `response_summary_*` [background migrations](../sampler/README.md#provider-http-diagnostics)
+rewrite its journal entries and `sampler_intent.result_json` to the writer's summary bytes, and
+leave failure evidence and multi-fragment records whole. History's `response_summary_{rows,blocks}`
+apply the same `responsesummary.Record` to `session_event` and `session_event_block`, so the two
+stores stay comparable. Remaining: run both, count the multi-fragment records left whole, then
+`VACUUM FULL` of `sampler_event_block` when staging is idle.
 
 Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost
-reply. A completed attempt must stay distinguishable from pending work even after its
-diagnostics expire. Check sampling and compaction separately, including retry ancestry,
-partial streams and tool results. Keep History reads independent of Sampler availability.
+reply. A completed attempt must stay distinguishable from pending work. Check sampling and
+compaction separately, including retry ancestry, partial streams and tool results.
 
 #### Previous reductions and follow-up measurements
 
@@ -766,7 +770,7 @@ verified and removed 1,623 History audit arrays and 38 sampler audit arrays with
 or source links; full vacuum reclaimed about 26.5 MB across both databases. Fresh provider/tool use,
 compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
-and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
+and the [current Sampler and History baselines](../postgres/migrate/README.md#postgresql-baselines).
 
 #### Verify Codex response exclusions
 
@@ -806,25 +810,15 @@ evaluate removing repeated breakdowns under the [provider inventory](../debug/20
 ### Can we send less context on each Responses call?
 
 The sampler [stores references](../sampler/internal/sessionstore/provider_request.go) to shared
-items and a request profile. It [posts](../sampler/providers/responses/provider.go) the full
-active context over HTTP. Measure request bytes separately from retained evidence. Asking the
-provider to store a response does not by itself shorten the next request or remove a local copy.
+items and a request profile. Measure request bytes separately from retained evidence. Asking
+the provider to store a response does not by itself shorten the next request or remove a local copy.
 
-A route can set [`responses.store`](../sampler/config.proto); none does on staging. Confirm the
-deployment permits provider retention of earlier turns before opting in. Continuation work is
-tracked in the [incremental input plan](../sampler/plans/incremental_input.md), as is
-[Anthropic's equivalent](../sampler/plans/incremental_input.md#anthropic-message-threads).
-
-Compare [Responses WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
-on direct and subscription routes. The pinned CLIProxyAPI Codex
-[translator](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
-sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/runtime/executor/codex_executor_stream.go#L90)
-removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
-can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
-removes `Upgrade`. In a two-call test with a mock upstream, LiteLLM 1.112.1 relayed the
-incremental input but dropped the Responses Lite and exclusion headers during the WebSocket
-handshake. Verify both headers, authorization and usage attribution for each turn before
-relying on that path.
+Staging uses [stored HTTP continuation](../sampler/plans/incremental_input.md#routes) on
+direct OpenAI routes. Confirm provider retention is acceptable before enabling
+`responses.store` elsewhere. ChatGPT subscription routes instead continue on a
+[WebSocket through LLM ingress](../sampler/plans/incremental_input.md#websocket-path)
+without provider storage. Direct Anthropic routes use
+[message threads](../sampler/plans/incremental_input.md#anthropic-message-threads).
 
 Test a tool round trip using only the new items and the last response ID. Compare the input
 actually forwarded upstream, returned usage detail and retained bytes with a full replay.
@@ -872,7 +866,7 @@ into one object or mistake better compression for eliminating duplicate bodies.
 
 Review raw-receipt capture and retention separately from normalized observations. Consider dropping
 unused envelope fields or sharing repository/sender subobjects where full receipt fidelity remains
-useful. In [normalized commit storage](../notification_service/internal/sources/github/state/commit.go),
+useful. In [normalized commit storage](../github_observer/internal/sources/github/state/commit.go),
 evaluate having current state reference its immutable event instead of copying its payload.
 Account for event expiry: a current-state reference must retain its target or materialize the
 required current value before that target expires. Subscription/inbox lifetimes remain independent.
@@ -898,8 +892,7 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Verify both HTTP scans, resolve residual bodies and follow the
-   [retirement and vacuum tasks](task_dag.md#http_body_migration--verify-both-stores-and-prune-residual-http-bodies).
+1. [Return the emptied journal space to the disk](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk).
    Review redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.

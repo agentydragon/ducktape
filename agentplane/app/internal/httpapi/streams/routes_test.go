@@ -11,7 +11,10 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
 
 func TestConsoleRelayFlushesBinaryOutputIncludingBytesReturnedWithEOF(t *testing.T) {
@@ -44,33 +47,72 @@ func TestConsoleRelayReportsUnavailableAsJSONString(t *testing.T) {
 	}
 }
 
-type streamTestUpstream struct {
-	forward func(http.ResponseWriter, *http.Request, context.Context, string, string) error
+type recordedRoute struct {
+	handler      http.Handler
+	operatorOnly bool
 }
 
-func (f *streamTestUpstream) ForwardHTTP(w http.ResponseWriter, request *http.Request, ctx context.Context, path, bearer string) error {
-	return f.forward(w, request, ctx, path, bearer)
+type routeRecorder struct{ routes map[string]recordedRoute }
+
+func (r *routeRecorder) RegisterRawRoute(pattern string, handler http.Handler, operatorOnly bool) {
+	r.routes[pattern] = recordedRoute{handler: handler, operatorOnly: operatorOnly}
+}
+
+func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
+	environment := Upstream{
+		environmentpb.EnvironmentService_GetEnvironment_FullMethodName: {},
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:    {OperatorOnly: true},
+	}
+	action := Upstream{"/test.actions.v1.ActionService/ListActionGroups": {OperatorOnly: true}}
+	history := Upstream{"/test.history.v1.HistoryService/ReadThreadEntities": {}}
+	sampler := Upstream{"/test.migrations.v1.MigrationService/WatchMigrations": {OperatorOnly: true}}
+	registrar := &routeRecorder{routes: make(map[string]recordedRoute)}
+	RegisterRoutes(registrar, nil, Dependencies{
+		EnvironmentHTTP: environment,
+		ActionHTTP:      action,
+		HistoryHTTP:     history,
+		SamplerHTTP:     sampler,
+	})
+
+	want := map[string]bool{
+		"POST /upstream/environments" + environmentpb.EnvironmentService_GetEnvironment_FullMethodName: false,
+		"POST /upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName:    true,
+		"POST /upstream/actions/test.actions.v1.ActionService/ListActionGroups":                        true,
+		"POST /upstream/history/test.history.v1.HistoryService/ReadThreadEntities":                     false,
+		"POST /upstream/sampler/test.migrations.v1.MigrationService/WatchMigrations":                   true,
+		"GET /environment-uids/{uid}/console/stream":                                                   true,
+	}
+	if len(registrar.routes) != len(want) {
+		t.Fatalf("registered routes = %v, want only %v", registrar.routes, want)
+	}
+	for pattern, operatorOnly := range want {
+		got, ok := registrar.routes[pattern]
+		if !ok || got.operatorOnly != operatorOnly || got.handler == nil {
+			t.Errorf("route %q = %#v, present=%t; want operatorOnly=%t", pattern, got, ok, operatorOnly)
+		}
+	}
 }
 
 func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.T) {
 	var bodyText string
 	var gotMethod, gotPath, gotQuery, gotBearer string
-	upstream := &streamTestUpstream{forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
-		gotMethod, gotPath, gotQuery, gotBearer = request.Method, path, request.URL.RawQuery, bearer
+	upstream := func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		gotMethod, gotPath, gotQuery, gotBearer = request.Method, request.URL.Path, request.URL.RawQuery, bearer
 		requestBody, err := io.ReadAll(request.Body)
 		if err != nil {
 			return err
 		}
 		bodyText = string(requestBody)
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/proto")
 		w.WriteHeader(http.StatusAccepted)
 		_, err = io.WriteString(w, `{"ok":true}`)
 		return err
-	}}
-	request := httptest.NewRequest(http.MethodPost, "/upstream/actions/v1/items?x=1", strings.NewReader("streamed request"))
-	request.SetPathValue("path", "v1/items")
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
+	}
+	request := httptest.NewRequest(http.MethodPost, "/upstream/actions/test.actions.v1.ActionService/Call?x=1", strings.NewReader("streamed request"))
+
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	request.Header.Set("Accept", "application/proto")
 	request.Header.Set("User-Agent", "stream-test")
 	request.Header.Set("Cookie", "must-not-forward")
 	response := httptest.NewRecorder()
@@ -78,16 +120,16 @@ func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.
 	if response.Code != http.StatusAccepted || response.Body.String() != `{"ok":true}` {
 		t.Fatalf("action facade response = %d %q", response.Code, response.Body.String())
 	}
-	if gotMethod != http.MethodPost || gotPath != "v1/items" || gotQuery != "x=1" || gotBearer != "federated-token" || bodyText != "streamed request" {
+	if gotMethod != http.MethodPost || gotPath != "/upstream/actions/test.actions.v1.ActionService/Call" || gotQuery != "x=1" || gotBearer != "federated-token" || bodyText != "streamed request" {
 		t.Fatalf("facade request = %s %s?%s bearer=%q body=%q", gotMethod, gotPath, gotQuery, gotBearer, bodyText)
 	}
-	if response.Header().Get("Content-Type") != "application/json" {
+	if response.Header().Get("Content-Type") != "application/proto" {
 		t.Fatalf("facade response headers = %#v", response.Header())
 	}
 
-	failed := &streamTestUpstream{forward: func(http.ResponseWriter, *http.Request, context.Context, string, string) error {
+	failed := func(http.ResponseWriter, *http.Request, context.Context, string) error {
 		return context.DeadlineExceeded
-	}}
+	}
 	failedResponse := httptest.NewRecorder()
 	forwardUpstream(failedResponse, request, context.Background(), failed, "token")
 	var failedBody struct {
@@ -106,33 +148,38 @@ func TestUpstreamRouteForwardersPreserveFacadeAndDispatcherResponses(t *testing.
 	}
 
 	var dispatcherPath, dispatcherQuery string
-	dispatcher := &streamTestUpstream{forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
-		dispatcherPath, dispatcherQuery = path, request.URL.RawQuery
+	dispatcher := func(w http.ResponseWriter, request *http.Request, _ context.Context, bearer string) error {
+		dispatcherPath, dispatcherQuery = request.URL.Path, request.URL.RawQuery
 		if bearer != "" {
 			t.Errorf("dispatcher forward bearer = %q", bearer)
 		}
 		w.WriteHeader(http.StatusPartialContent)
 		_, err := io.WriteString(w, "dispatcher bytes")
 		return err
-	}}
-	dispatcherRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/sessions?cursor=3", nil)
-	dispatcherRequest.SetPathValue("path", "v1/sessions")
+	}
+	dispatcherRequest := httptest.NewRequest(http.MethodPost, "/upstream/dispatcher/test.dispatcher.v1.Service/List?cursor=3", nil)
+
+	dispatcherRequest.Header.Set("Content-Type", "application/proto")
+	dispatcherRequest.Header.Set("Connect-Protocol-Version", "1")
 	dispatcherResponse := httptest.NewRecorder()
 	forwardUpstream(dispatcherResponse, dispatcherRequest, context.Background(), dispatcher, "")
-	if dispatcherPath != "v1/sessions" || dispatcherQuery != "cursor=3" || dispatcherResponse.Code != http.StatusPartialContent || dispatcherResponse.Body.String() != "dispatcher bytes" {
+	if dispatcherPath != "/upstream/dispatcher/test.dispatcher.v1.Service/List" || dispatcherQuery != "cursor=3" || dispatcherResponse.Code != http.StatusPartialContent || dispatcherResponse.Body.String() != "dispatcher bytes" {
 		t.Fatalf("dispatcher forwarding = %q?%q -> %d %q", dispatcherPath, dispatcherQuery, dispatcherResponse.Code, dispatcherResponse.Body.String())
 	}
 }
 
 func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 	entered := make(chan struct{})
-	upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
+	upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
 		close(entered)
 		<-ctx.Done()
 		return ctx.Err()
-	}}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	request := httptest.NewRequest(http.MethodGet, "/upstream/actions/v1/items", nil)
+	request := httptest.NewRequest(http.MethodPost, "/upstream/actions/example.v1.Service/Call", nil)
+
+	request.Header.Set("Content-Type", "application/proto")
+	request.Header.Set("Connect-Protocol-Version", "1")
 	response := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
@@ -146,56 +193,41 @@ func TestUpstreamFacadeForwarderPassesCancellation(t *testing.T) {
 		t.Fatal("upstream was not called")
 	}
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("upstream forwarder did not return after request cancellation")
-	}
+	channeltest.ClosedWithin(t, time.Second, done, "upstream forwarder cancellation")
 }
 
-// A History summaries watch and an Electric live shape must end at drain, not at the HTTP
-// server's shutdown timeout.
-func TestHistoryAndElectricStreamsEndAtDrain(t *testing.T) {
-	cases := map[string]func(*streamingRoutes, http.ResponseWriter, *http.Request, chan<- struct{}){
-		"history": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			upstream := &streamTestUpstream{forward: func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _, _ string) error {
-				close(entered)
-				<-ctx.Done()
-				return ctx.Err()
-			}}
-			request.SetPathValue("path", "v1/session-summaries:watch")
-			routes.historyFacade(w, request, upstream)
-		},
-		"electric": func(routes *streamingRoutes, w http.ResponseWriter, request *http.Request, entered chan<- struct{}) {
-			routes.deps.Electric = http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
-				close(entered)
-				<-request.Context().Done()
-			})
-			routes.electric(w, request)
-		},
+// A History summaries watch must end at drain, not at the HTTP server's shutdown timeout.
+func TestHistoryStreamEndsAtDrain(t *testing.T) {
+	drain := make(chan struct{})
+	routes := newStreamingRoutes(drain, Dependencies{})
+	entered := make(chan struct{})
+	upstream := func(_ http.ResponseWriter, _ *http.Request, ctx context.Context, _ string) error {
+		close(entered)
+		<-ctx.Done()
+		return ctx.Err()
 	}
-	for name, serve := range cases {
-		t.Run(name, func(t *testing.T) {
-			drain := make(chan struct{})
-			routes := newStreamingRoutes(drain, Dependencies{})
-			request := httptest.NewRequest(http.MethodGet, "/stream", nil)
-			entered := make(chan struct{})
-			done := make(chan struct{})
-			go func() {
-				serve(routes, httptest.NewRecorder(), request, entered)
-				close(done)
-			}()
-			select {
-			case <-entered:
-			case <-time.After(time.Second):
-				t.Fatal("stream was not opened")
-			}
-			close(drain)
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("stream outlived drain")
-			}
-		})
+	done := make(chan struct{})
+	go func() {
+		routes.callerFacade(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/stream", nil), upstream)
+		close(done)
+	}()
+	channeltest.ClosedWithin(t, time.Second, entered, "stream open")
+	close(drain)
+	channeltest.ClosedWithin(t, time.Second, done, "stream termination during drain")
+}
+
+func TestConnectFederationRefusal(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/upstream/actions/example.Service/Decide", nil)
+
+	req.Header.Set("Content-Type", "application/proto")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	response := httptest.NewRecorder()
+	writeFederationError(response, req, &federation.FederationError{Status: http.StatusBadGateway, Code: "operator_federation_exchange_failed"})
+	var body struct{ Code, Message string }
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Code != "unavailable" || body.Message != `{"detail":{"code":"operator_federation_exchange_failed"}}` {
+		t.Fatalf("unexpected Connect refusal: %s", response.Body)
 	}
 }

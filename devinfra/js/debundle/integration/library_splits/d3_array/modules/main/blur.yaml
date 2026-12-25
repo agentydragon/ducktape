@@ -1,0 +1,32 @@
+imports: []
+private_helpers: true
+members:
+  - selector: { export: blur }
+  - selector: { export: blur2 }
+  - selector: { export: blurImage }
+source_matches:
+  - match: |
+      function makeBlur(kernel) {
+        return function(image, rx, ry = rx) {
+          if (EXPR) throw new RangeError("invalid rx");
+          STMT_LIST;
+        };
+      }
+    bindings: [makeBlur]
+  - match: |
+      function blurRows(kernel, input, output, width, height) {
+        for (let DECLARATORS; EXPR;) kernel(input, output, EXPR, EXPR, 1);
+      }
+    bindings: [blurRows]
+  - match: |
+      function blurColumns(kernel, input, output, width, height) {
+        for (let DECLARATORS; EXPR; EXPR) kernel(input, output, EXPR, EXPR, width);
+      }
+    bindings: [blurColumns]
+  - match: |
+      function blurKernel(radius) {
+        const integer = Math.floor(radius);
+        if (integer === radius) return EXPR;
+        STMT_LIST;
+      }
+    bindings: [blurKernel]

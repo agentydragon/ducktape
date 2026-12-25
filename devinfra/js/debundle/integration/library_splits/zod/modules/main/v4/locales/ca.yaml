@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/bn
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var caErrorMap = AST_CONTAINS_STRING("número de targeta de crèdit");
+      function localeCa() { return { localeError: caErrorMap() }; }
+    bindings: [caErrorMap, localeCa]

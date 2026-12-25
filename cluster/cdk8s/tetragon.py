@@ -12,12 +12,12 @@ from cdk8s import App, Chart
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
 NAME = "tetragon"
 NAMESPACE = "tetragon"
-OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
+OUTPUT_DIR = f"{PARKED_ROOT}/tetragon"
 
 
 def _values() -> dict[str, object]:
@@ -46,14 +46,11 @@ def _values() -> dict[str, object]:
             "exportDenyList": '{"health_check":true}',
             # Command lines can carry tokens and passwords; a program inventory needs only the
             # binary. Dropping `arguments` also cuts event size.
-            # Gotcha: every event also carries `node_labels`, the node's whole label set (about
-            # 5.7 of 6.8 KB on rugged), and a field filter cannot remove it: filters apply only to
-            # the event payload, and Tetragon copies `node_name`, `time`, `cluster_name` and
-            # `node_labels` through unchanged (pkg/fieldfilters/fields.go, v1.8.0; observed on the
-            # cluster: the filter was applied and every event still had the field). Left as is.
-            # If Loki ingest or stored size becomes a problem, strip the object in Alloy for the
-            # export-stdout stream, or ask upstream for an option to omit it.
+            # Before resuming, use a release with https://github.com/cilium/tetragon/pull/6232
+            # and exclude node_labels here. Alloy strips them only after local disk writes.
             "fieldFilters": '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}',
+            # TODO: raise the memory request. Agents used about 273 MiB each on 9 nodes (`kubectl top`,
+            # 2026-12-18), so 128Mi under-reserves for the scheduler. Pick the value from a busy day.
             "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}},
         },
         "export": {

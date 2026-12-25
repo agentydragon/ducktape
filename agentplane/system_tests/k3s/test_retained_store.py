@@ -123,6 +123,8 @@ def test_clean_image_store_reuse_and_rejected_reuse_paths(runfiles: Runfiles, k3
         stop_cleanly(cold, cold_process)
 
         warm = _new_k3s(work_root / "warm", k3s_binary, data_dir)
+        # A recycled action can inherit the old kubeconfig along with the image store.
+        shutil.copyfile(cold.kubeconfig, warm.kubeconfig)
         warm_retainable = warm.image_store_is_retainable()
         assert warm_retainable, "clean same-binary image store was rejected on the RBE worker"
         warm_process = _start(warm, preserve_image_store=warm_retainable)

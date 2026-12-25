@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      register(classicSchemas, {ZodAny: EXPR, ZodArray: EXPR, ANYTHING});
-    bindings: [classicSchemas]
-  - match: |
-      register(classicSchemas, EXPR);
-    claim_statement: true

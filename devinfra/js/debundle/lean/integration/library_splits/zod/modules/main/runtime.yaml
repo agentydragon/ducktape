@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var ObjectDefineProperty = Object.defineProperty;
-    bindings: [ObjectDefineProperty]
-  - match: |
-      var register = (target, exports) => {
-        for (var key in exports) ObjectDefineProperty(target, key, {get: exports[key], enumerable: EXPR});
-      };
-    bindings: [register]

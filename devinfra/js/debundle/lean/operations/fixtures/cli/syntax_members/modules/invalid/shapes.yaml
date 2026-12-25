@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      const factory = (options) => ({ANYTHING: "widget", ANYTHING, render: EXPR});
-    bindings: [factory]

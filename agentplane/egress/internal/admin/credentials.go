@@ -7,9 +7,10 @@ import (
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/rules"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -17,8 +18,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// WatchCredentials sends an initial snapshot followed by redacted resource changes.
-// It ends on loss of cache health or authorization; healthy streams have no fixed lease.
+// WatchCredentials opens with an upsert of each redacted credential, then caught_up, then sends changes. It ends
+// with reconnect_required when the service drains, and fails on loss of cache health or authorization; healthy
+// streams have no fixed lease.
 func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, stream grpc.ServerStreamingServer[egressadminpb.WatchCredentialsResponse]) error {
 	ctx := stream.Context()
 	if s.credentials == nil {
@@ -50,31 +52,29 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 		}
 		credentials := s.credentials.Credentials()
 		next := make(map[string]*egressrulespb.Credential, len(credentials))
-		snapshot := make([]*egressrulespb.Credential, 0, len(credentials))
+		items := make([]*egressrulespb.Credential, 0, len(credentials))
 		for _, credential := range credentials {
-			if credential.UID == "" || credential.UID == policyapi.UnresolvedCredentialUID {
+			if credential.UID == "" || credential.UID == resolution.UnresolvedCredentialUID {
 				return status.Error(codes.Unavailable, "credential identity unavailable")
 			}
 			item, err := rules.CredentialOf(credential)
 			if err != nil {
-				return status.Error(codes.Internal, "credential metadata invalid")
+				return rpcerror.Fail(ctx, codes.Internal, "credential metadata invalid", err)
 			}
 			next[item.Name] = item
-			snapshot = append(snapshot, item)
+			items = append(items, item)
 		}
 		if last == nil {
-			for len(snapshot) > 0 {
-				n := min(len(snapshot), 128)
-				if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_Snapshot{Snapshot: &egressadminpb.CredentialSnapshot{Credentials: snapshot[:n]}}}); err != nil {
+			for _, item := range items {
+				if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_Upsert{Upsert: item}}); err != nil {
 					return err
 				}
-				snapshot = snapshot[n:]
 			}
-			if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}); err != nil {
+			if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 				return err
 			}
 		} else {
-			for _, item := range snapshot {
+			for _, item := range items {
 				if previous, ok := last[item.Name]; !ok || !proto.Equal(previous, item) {
 					if err := send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_Upsert{Upsert: item}}); err != nil {
 						return err
@@ -94,7 +94,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
 		case <-s.draining.Done():
-			return nil
+			return send(&egressadminpb.WatchCredentialsResponse{Frame: &egressadminpb.WatchCredentialsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changed:
 		case <-healthChanged:
 		case <-ticker.C:

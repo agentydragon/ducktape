@@ -97,57 +97,6 @@ spec:
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: electric
-  namespace: agentplane-staging
-spec:
-  resourcePolicy:
-    containerPolicies:
-      - containerName: electric
-        controlledResources:
-          - cpu
-          - memory
-        controlledValues: RequestsOnly
-        minAllowed:
-          memory: 448Mi
-      - containerName: "*"
-        mode: "Off"
-  targetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: electric
-  updatePolicy:
-    minReplicas: 1
-    updateMode: Recreate
----
-apiVersion: autoscaling.k8s.io/v1
-kind: VerticalPodAutoscaler
-metadata:
-  name: environments
-  namespace: agentplane-staging
-spec:
-  resourcePolicy:
-    containerPolicies:
-      - containerName: environments
-        controlledResources:
-          - cpu
-          - memory
-        controlledValues: RequestsOnly
-        maxAllowed:
-          memory: 112Mi
-        minAllowed:
-          memory: 64Mi
-      - containerName: "*"
-        mode: "Off"
-  targetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: environments
-  updatePolicy:
-    updateMode: Recreate
----
-apiVersion: autoscaling.k8s.io/v1
-kind: VerticalPodAutoscaler
-metadata:
   name: frontend
   namespace: agentplane-staging
 spec:
@@ -248,12 +197,12 @@ spec:
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: notifications
+  name: github-observer
   namespace: agentplane-staging
 spec:
   resourcePolicy:
     containerPolicies:
-      - containerName: notifications
+      - containerName: github-observer
         controlledResources:
           - cpu
           - memory
@@ -267,7 +216,7 @@ spec:
   targetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: notifications
+    name: github-observer
   updatePolicy:
     updateMode: Recreate
 ---

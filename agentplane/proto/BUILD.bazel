@@ -8,6 +8,28 @@ load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 proto_library(
+    name = "browser_access_proto",
+    srcs = ["browser_access.proto"],
+    visibility = ["//visibility:public"],
+    deps = ["@protobuf//:descriptor_proto"],
+)
+
+ts_proto_library(
+    name = "browser_access_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":browser_access_proto",
+    visibility = ["//visibility:public"],
+)
+
+go_proto_library(
+    name = "browser_access_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb",
+    proto = ":browser_access_proto",
+    visibility = ["//visibility:public"],
+)
+
+proto_library(
     name = "identity_proto",
     srcs = ["identity.proto"],
     visibility = ["//visibility:public"],
@@ -32,6 +54,27 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/proto/identity",
     proto = ":identity_proto",
     visibility = ["//visibility:public"],
+)
+
+proto_library(
+    name = "backoff_proto",
+    srcs = ["backoff.proto"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "backoff_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/proto/backoff",
+    proto = ":backoff_proto",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
 )
 
 proto_library(
@@ -323,32 +366,29 @@ go_proto_library(
 )
 
 proto_library(
-    name = "journal_stats_proto",
-    srcs = ["journal_stats.proto"],
+    name = "migrations_proto",
+    srcs = ["migrations.proto"],
     deps = [
-        "@protobuf//:empty_proto",
+        ":browser_access_proto",
         "@protobuf//:timestamp_proto",
     ],
 )
 
+ts_proto_library(
+    name = "migrations_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":migrations_proto",
+    deps = [":browser_access_pb"],
+)
+
 go_proto_library(
-    name = "journal_stats_go_proto",
+    name = "migrations_go_proto",
     compilers = [
         "@io_bazel_rules_go//proto:go_proto",
         "@io_bazel_rules_go//proto:go_grpc_v2",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb",
-    proto = ":journal_stats_proto",
-)
-
-ts_proto_library(
-    name = "journal_stats_pb",
-    copy_files = False,
-    node_modules = "//:node_modules",
-    proto = ":journal_stats_proto",
-)
-
-py_proto_library_with_mypy_stubs(
-    name = "journal_stats_pb2",
-    deps = [":journal_stats_proto"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/proto/migrationspb",
+    proto = ":migrations_proto",
+    deps = [":browser_access_go_proto"],
 )

@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function arrayEach(array, iteratee) {
+        for (var index = EXPR, length = EXPR; ++index < length && iteratee(array[index], index, array) !== EXPR;);
+        return array;
+      }
+    bindings: [arrayEach]

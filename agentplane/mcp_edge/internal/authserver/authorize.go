@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
+
 	"github.com/google/uuid"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -61,7 +63,7 @@ func (s *Server) Authorize(ctx context.Context, r *op.ClientRequest[oidc.AuthReq
 		state = &request.State
 	}
 	var handle string
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		var expiresAt time.Time
 		var err error
 		handle, expiresAt, err = s.connections.CreateEnrollment(ctx, tx, connections.NewEnrollment{
@@ -72,13 +74,10 @@ func (s *Server) Authorize(ctx context.Context, r *op.ClientRequest[oidc.AuthReq
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO oauth_authorization (id, client_id, redirect_uri, code_challenge, state, expires_at,
-				upstream_state_hash, upstream_verifier)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			id, request.ClientID, request.RedirectURI, request.CodeChallenge, state, expiresAt, digest(upstreamState),
-			upstreamVerifier)
-		return err
+		return tx.CreateAuthorization(ctx, sqlcdb.CreateAuthorizationParams{
+			ID: id, ClientID: request.ClientID, RedirectURI: request.RedirectURI, CodeChallenge: request.CodeChallenge,
+			State: state, ExpiresAt: expiresAt, UpstreamStateHash: digest(upstreamState), UpstreamVerifier: upstreamVerifier,
+		})
 	})
 	var refused connections.Refusal
 	switch {
@@ -108,17 +107,8 @@ const (
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	query := r.URL.Query()
-	var (
-		id                            uuid.UUID
-		redirectURI, upstreamVerifier string
-		state                         *string
-		expiresAt                     time.Time
-	)
-	err := s.db.QueryRowContext(
-		ctx, `
-		SELECT id, redirect_uri, state, expires_at, upstream_verifier FROM oauth_authorization
-		WHERE upstream_state_hash = $1 AND code_hash IS NULL`, digest(query.Get("state")),
-	).Scan(&id, &redirectURI, &state, &expiresAt, &upstreamVerifier)
+	q := s.queries
+	pending, err := q.PendingAuthorization(ctx, digest(query.Get("state")))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.Error(w, "The sign-in matches no authorization in progress.", http.StatusBadRequest)
@@ -129,13 +119,13 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	refuse := func(refusal *oidc.Error) {
-		if state != nil {
-			refusal.State = *state
+		if pending.State != nil {
+			refusal.State = *pending.State
 		}
-		slog.WarnContext(ctx, "authorization refused at the upstream callback", "authorization", id, "error", refusal)
-		s.redirectToClient(w, r, redirectURI, refusal)
+		slog.WarnContext(ctx, "authorization refused at the upstream callback", "authorization", pending.ID, "error", refusal)
+		s.redirectToClient(w, r, pending.RedirectURI, refusal)
 	}
-	if !expiresAt.After(time.Now()) {
+	if !pending.ExpiresAt.After(time.Now()) {
 		refuse(oidc.ErrAccessDenied().WithDescription(authorizationExpiry))
 		return
 	}
@@ -143,7 +133,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		refuse(oidc.ErrAccessDenied().WithDescription(upstreamRefused))
 		return
 	}
-	signedIn, err := s.upstream.signIn(ctx, query.Get("code"), upstreamVerifier)
+	signedIn, err := s.upstream.signIn(ctx, query.Get("code"), pending.UpstreamVerifier)
 	switch {
 	case errors.Is(err, errUpstreamDown):
 		refuse(temporarilyUnavailable(err))
@@ -156,23 +146,23 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := rand.Text()
-	result, err := s.db.ExecContext(ctx, `
-		UPDATE oauth_authorization SET code_hash = $2, signed_in_at = $3, upstream_expires_at = $4,
-			upstream_refresh_token = $5
-		WHERE id = $1 AND code_hash IS NULL`, id, digest(code), time.Now(), signedIn.expiresAt, signedIn.refreshToken)
+	hash, at := digest(code), time.Now()
+	issued, err := q.IssueCode(ctx, sqlcdb.IssueCodeParams{
+		ID: pending.ID, CodeHash: &hash, SignedInAt: &at, UpstreamExpiresAt: &signedIn.expiresAt, UpstreamRefreshToken: signedIn.refreshToken,
+	})
 	if err != nil {
 		refuse(temporarilyUnavailable(err))
 		return
 	}
-	if issued, err := result.RowsAffected(); err != nil || issued != 1 {
+	if issued != 1 {
 		http.Error(w, "The sign-in matches no authorization in progress.", http.StatusBadRequest)
 		return
 	}
 	response := &op.CodeResponseType{Code: code}
-	if state != nil {
-		response.State = *state
+	if pending.State != nil {
+		response.State = *pending.State
 	}
-	s.redirectToClient(w, r, redirectURI, response)
+	s.redirectToClient(w, r, pending.RedirectURI, response)
 }
 
 // redirectToClient sends the browser to the client's redirect URI with the authorization response, and iss.

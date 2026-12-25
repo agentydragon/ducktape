@@ -1,0 +1,10 @@
+imports:
+  - module: commonjs
+  - module: internal/constants
+  - module: internal/debug
+  - module: internal/re
+  - module: internal/parse-options
+  - module: internal/identifiers
+source_matches:
+  - match: var requireSemVer = __commonJS(AST_CONTAINS_STRING("Invalid major version"));
+    bindings: [requireSemVer]

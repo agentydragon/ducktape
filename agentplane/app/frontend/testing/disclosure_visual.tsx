@@ -10,7 +10,7 @@ import { ItemKind } from "../../../proto/event_pb";
 import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/chronological_debug";
 import { HistoryRowView } from "../sessions/history_row_views";
 import { historyRows } from "../sessions/history_rows";
-import { revealEvidenceOnTap } from "../sessions/thread_evidence";
+import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/thread_evidence";
 import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { ThreadSyncContext } from "../sessions/thread_sync";
@@ -33,17 +33,20 @@ function HistoryRowVisual({
     <QueryClientProvider client={client}>
       <ChronologicalDebugProvider threadId={IDLE_THREAD}>
         <ThreadSyncContext.Provider value={serving(bodies)}>
-          <RetainedDisclosureProvider>
-            <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
-              {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
-              {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
-              <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
-                <div data-testid="history-row">
-                  <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+          {/* The thread page provides its Session summary's epoch; the rows' stands in for it. */}
+          <ProjectionEpochContext.Provider value={row.entities[0].projectionEpoch}>
+            <RetainedDisclosureProvider>
+              <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
+                {/* Keep the shell's side gutters and leave room for the keyboard focus outline. */}
+                {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
+                <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
+                  <div data-testid="history-row">
+                    <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+                  </div>
                 </div>
               </div>
-            </div>
-          </RetainedDisclosureProvider>
+            </RetainedDisclosureProvider>
+          </ProjectionEpochContext.Provider>
         </ThreadSyncContext.Provider>
       </ChronologicalDebugProvider>
     </QueryClientProvider>
@@ -237,6 +240,26 @@ function Summary({ title }: { title: string }): JSX.Element {
   );
 }
 
+function Paragraphs({
+  copy,
+  targetIndex,
+  target,
+}: {
+  copy: readonly string[];
+  targetIndex: number;
+  target: string | undefined;
+}): JSX.Element {
+  return (
+    <Stack gap="md">
+      {copy.map((paragraph, index) => (
+        <Text key={index} component="p" data-demo-target={index === targetIndex ? target : undefined} size="sm" m={0}>
+          {paragraph}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
 /** An app-free phone specimen for the shared Disclosure's Control, Panel, and nested stack behavior. */
 export interface DisclosureVisualProps {
   nested?: boolean;
@@ -332,19 +355,7 @@ export function DisclosureVisual({
                     <>
                       {beforeOutput && (
                         <DisclosureBody>
-                          <Stack gap="md">
-                            {TOOL_OUTPUT_BEFORE_COPY.map((paragraph, index) => (
-                              <Text
-                                key={index}
-                                component="p"
-                                data-demo-target={index === 3 ? "before-output" : undefined}
-                                size="sm"
-                                m={0}
-                              >
-                                {paragraph}
-                              </Text>
-                            ))}
-                          </Stack>
+                          <Paragraphs copy={TOOL_OUTPUT_BEFORE_COPY} targetIndex={3} target="before-output" />
                         </DisclosureBody>
                       )}
                       <Disclosure
@@ -358,86 +369,26 @@ export function DisclosureVisual({
                         defaultOpen={outputOpen}
                       >
                         <ClampedBlock maxHeightRem={8} expansion={[true, () => undefined]} stickyCollapse={false}>
-                          <Stack gap="md">
-                            {TOOL_OUTPUT.map((paragraph, index) => (
-                              <Text
-                                key={index}
-                                component="p"
-                                data-demo-target={index === 6 ? "output-paragraph" : undefined}
-                                size="sm"
-                                m={0}
-                              >
-                                {paragraph}
-                              </Text>
-                            ))}
-                          </Stack>
+                          <Paragraphs copy={TOOL_OUTPUT} targetIndex={6} target="output-paragraph" />
                         </ClampedBlock>
                       </Disclosure>
                       {afterOutput && (
                         <DisclosureBody>
-                          <Stack gap="md">
-                            {TOOL_OUTPUT_FOLLOWING_COPY.map((paragraph, index) => (
-                              <Text
-                                key={index}
-                                component="p"
-                                data-demo-target={index === 4 ? "following-output" : undefined}
-                                size="sm"
-                                m={0}
-                              >
-                                {paragraph}
-                              </Text>
-                            ))}
-                          </Stack>
+                          <Paragraphs copy={TOOL_OUTPUT_FOLLOWING_COPY} targetIndex={4} target="following-output" />
                         </DisclosureBody>
                       )}
                     </>
                   ) : (
                     <DisclosureBody>
-                      <Stack gap="md">
-                        {NESTED_COPY.map((paragraph, index) => (
-                          <Text
-                            key={index}
-                            component="p"
-                            data-demo-target={index === 6 ? "nested-paragraph" : undefined}
-                            size="sm"
-                            m={0}
-                          >
-                            {paragraph}
-                          </Text>
-                        ))}
-                      </Stack>
+                      <Paragraphs copy={NESTED_COPY} targetIndex={6} target="nested-paragraph" />
                     </DisclosureBody>
                   )}
                 </Disclosure>
                 <DisclosureBody>
-                  <Stack gap="md">
-                    {NESTED_FOLLOWING_COPY.map((paragraph, index) => (
-                      <Text
-                        key={index}
-                        component="p"
-                        data-demo-target={index === 5 ? "following-nested" : undefined}
-                        size="sm"
-                        m={0}
-                      >
-                        {paragraph}
-                      </Text>
-                    ))}
-                  </Stack>
+                  <Paragraphs copy={NESTED_FOLLOWING_COPY} targetIndex={5} target="following-nested" />
                 </DisclosureBody>
               </Disclosure>
-              <Stack gap="md">
-                {outsideCopy.map((paragraph, index) => (
-                  <Text
-                    key={index}
-                    component="p"
-                    data-demo-target={index === 5 ? "following-outer" : undefined}
-                    size="sm"
-                    m={0}
-                  >
-                    {paragraph}
-                  </Text>
-                ))}
-              </Stack>
+              <Paragraphs copy={outsideCopy} targetIndex={5} target="following-outer" />
             </>
           ) : (
             <>
@@ -450,35 +401,15 @@ export function DisclosureVisual({
                   </DisclosureBody>
                 ) : (
                   <DisclosureBody>
-                    <Stack gap="md">
-                      {LONG_COPY.map((paragraph, index) => (
-                        <Text
-                          key={index}
-                          component="p"
-                          data-demo-target={index === 6 ? "long-paragraph" : undefined}
-                          size="sm"
-                          m={0}
-                        >
-                          {paragraph}
-                        </Text>
-                      ))}
-                    </Stack>
+                    <Paragraphs copy={LONG_COPY} targetIndex={6} target="long-paragraph" />
                   </DisclosureBody>
                 )}
               </Disclosure>
-              <Stack gap="md">
-                {(followingSection ? FOLLOWING_COPY : outsideCopy).map((paragraph, index) => (
-                  <Text
-                    key={index}
-                    component="p"
-                    data-demo-target={followingSection && index === 5 ? "following-disclosure" : undefined}
-                    size="sm"
-                    m={0}
-                  >
-                    {paragraph}
-                  </Text>
-                ))}
-              </Stack>
+              <Paragraphs
+                copy={followingSection ? FOLLOWING_COPY : outsideCopy}
+                targetIndex={5}
+                target={followingSection ? "following-disclosure" : undefined}
+              />
             </>
           )}
         </Stack>

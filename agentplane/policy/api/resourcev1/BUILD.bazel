@@ -1,0 +1,35 @@
+load("@aspect_rules_ts//ts:proto.bzl", "ts_proto_library")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+proto_library(
+    name = "policy_types_proto",
+    srcs = ["policy_types.proto"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@protobuf//:struct_proto",
+        "@protobuf//:timestamp_proto",
+    ],
+)
+
+go_proto_library(
+    name = "policy_types_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1",
+    proto = ":policy_types_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = [
+        "@org_golang_google_protobuf//types/known/structpb",
+        "@org_golang_google_protobuf//types/known/timestamppb",
+    ],
+)
+
+ts_proto_library(
+    name = "policy_types_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":policy_types_proto",
+    visibility = ["//agentplane:__subpackages__"],
+)

@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function baseClamp(number, lower, upper) {
-        return number === number && (upper !== void 0 && (number = EXPR), lower !== void 0 && (number = EXPR)), number;
-      }
-    bindings: [baseClamp]

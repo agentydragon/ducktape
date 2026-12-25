@@ -1,6 +1,6 @@
 import { Code, Stack } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { grocyTitles } from "../schemas/grocy_titles";
 import { Line } from "../../ui/line";

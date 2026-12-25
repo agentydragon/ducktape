@@ -11,7 +11,10 @@ import {
 } from "./client";
 import { displayableError } from "../transport/client";
 import { watchDispatches } from "./dispatch_watch";
-import { DeliveryState, type Dispatch } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import {
+  DeliveryState,
+  type Dispatch,
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type { LocalCommands, LocalCommand, LocalCommandSnapshot, PendingCommand } from "./local_commands";
 import type { ThreadDeliveryState } from "./thread_delivery";
 import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
@@ -30,10 +33,10 @@ interface ThreadCommands {
   local: LocalCommandSnapshot;
   errors: ReadonlyMap<string, CommandIssue>;
   submissionError: string | null;
-  submitInput: (text: string, commandId?: string) => boolean;
-  changeModel: (model: string) => boolean;
-  changeReasoningEffort: (effort: string) => boolean;
-  interruptTurn: (turnId: string) => boolean;
+  submitInput: (text: string, commandId?: string) => Promise<boolean>;
+  changeModel: (model: string) => Promise<boolean>;
+  changeReasoningEffort: (effort: string) => Promise<boolean>;
+  interruptTurn: (turnId: string) => Promise<boolean>;
   deliver: (value: LocalCommand) => Promise<void>;
   store: LocalCommands;
 }
@@ -68,7 +71,7 @@ export function useThreadCommands(
       ),
     [entities]
   );
-  useEffect(() => store.observeCommandIds(effectedCommandIds), [effectedCommandIds, store]);
+  useEffect(() => void store.observeCommandIds(effectedCommandIds), [effectedCommandIds, store]);
 
   const deliver = useCallback(
     async (value: LocalCommand): Promise<void> => {
@@ -93,7 +96,7 @@ export function useThreadCommands(
           const receipt = await getDispatch(threadId, id, signal);
           if (signal.aborted) return;
           if (receipt?.command) {
-            store.acknowledgeDispatch(value.command, receipt);
+            await store.acknowledgeDispatch(value.command, receipt);
             settle(null);
             return;
           }
@@ -107,7 +110,7 @@ export function useThreadCommands(
           // Only a missing live receipt for a Session-addressed command permits an exact retry.
           // Dispatcher serializes the command ID and fences admission on the Session's immutable Sandbox UID.
         }
-        if (!store.markAttempted(id, value.attempted ? value.command : undefined)) return;
+        if (!(await store.markAttempted(id, value.attempted ? value.command : undefined)) || signal.aborted) return;
         const operation = value.command.operation;
         const commandId = value.command.commandId;
         let result: Dispatch;
@@ -127,7 +130,7 @@ export function useThreadCommands(
           default:
             throw new Error("Unknown retained operation");
         }
-        store.acknowledgeDispatch(value.command, result);
+        await store.acknowledgeDispatch(value.command, result);
         settle(null);
       } catch (reason) {
         if (!signal.aborted)
@@ -148,9 +151,11 @@ export function useThreadCommands(
   useEffect(() => {
     let stopped = false;
     const recover = async () => {
+      await store.ready;
+      if (stopped || store.getSnapshot().error) return;
       const checks: LocalCommand[] = [];
       for (const value of store.getSnapshot().commands) {
-        if (value.admission || value.dispatch || value.interruptResult) continue;
+        if (value.admission || value.dispatch) continue;
         if (value.attempted) checks.push(value);
         else void deliver(value);
       }
@@ -185,9 +190,9 @@ export function useThreadCommands(
     }
     return watchDispatches(store, threadId, watched.split(","));
   }, [store, threadId, watched]);
-  function submit(value: PendingCommand): boolean {
+  async function submit(value: PendingCommand): Promise<boolean> {
     try {
-      void deliver(store.remember(value));
+      void deliver(await store.remember(value));
       setSubmissionError(null);
       return true;
     } catch (reason) {

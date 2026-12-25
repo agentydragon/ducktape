@@ -12,8 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 )
 
 const (
@@ -70,11 +70,6 @@ func (c Config) validate() error {
 		"action_federation.target.jwks_uri": federation.GetTarget().GetJwksUri(),
 	} {
 		if err := validateHTTPURL(name, raw); err != nil {
-			return err
-		}
-	}
-	if s.ElectricUrl != nil {
-		if err := validateHTTPURL("electric_url", s.GetElectricUrl()); err != nil {
 			return err
 		}
 	}

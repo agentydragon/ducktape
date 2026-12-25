@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function arrayMap(array, iteratee) {
-        for (var index = EXPR, length = EXPR, result = Array(length); ANYTHING;)
-          result[index] = iteratee(array[index], index, array);
-        return result;
-      }
-    bindings: [arrayMap]

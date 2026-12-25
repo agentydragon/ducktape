@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+source_matches:
+  - match: |
+      var requireRcompare = __commonJS((exports, module) => {
+        STMT_LIST;
+        var compare = requireCompare(), reverse = (left, right, options) => compare(right, left, options);
+        STMT_LIST;
+      });
+    bindings: [requireRcompare]

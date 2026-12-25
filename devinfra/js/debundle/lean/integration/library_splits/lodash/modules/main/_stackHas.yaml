@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function readData(key) { return this.__data__.get(key); }
-      var getAlias = readData;
-      function stackHas(key) { return this.__data__.has(key); }
-    bindings: [stackHas]

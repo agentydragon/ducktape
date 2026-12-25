@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
-	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-
 	managementpb "github.com/agentydragon/ducktape/agentplane/env/firecracker/managementpb"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -214,13 +215,9 @@ func assertNoSynchronizeRequest(t *testing.T, service *guestManagementService) {
 	}
 }
 
-func waitForSignal(t *testing.T, signal <-chan struct{}) {
+func waitForSignal(t *testing.T, signal <-chan struct{}, what string) {
 	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(3 * time.Second):
-		t.Fatal("guest management service did not receive GetStatus")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, signal, what)
 }
 
 func TestConnectGuestWaitsForStartupAndUsesDirectVsock(t *testing.T) {
@@ -303,11 +300,11 @@ func TestConnectGuestDeadlineDoesNotSendCredentials(t *testing.T) {
 		result <- err
 	}()
 
-	waitForSignal(t, service.statusStarted)
+	waitForSignal(t, service.statusStarted, "guest management GetStatus start")
 	if err := <-result; status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("ConnectGuest error = %v, want DeadlineExceeded", err)
 	}
-	waitForSignal(t, service.statusCanceled)
+	waitForSignal(t, service.statusCanceled, "guest management GetStatus cancellation")
 	assertNoSynchronizeRequest(t, service)
 }
 
@@ -324,12 +321,12 @@ func TestConnectGuestCancellationDoesNotSendCredentials(t *testing.T) {
 		result <- err
 	}()
 
-	waitForSignal(t, service.statusStarted)
+	waitForSignal(t, service.statusStarted, "guest management GetStatus start")
 	cancel()
 	if err := <-result; !errors.Is(err, context.Canceled) && status.Code(err) != codes.Canceled {
 		t.Fatalf("ConnectGuest error = %v, want Canceled", err)
 	}
-	waitForSignal(t, service.statusCanceled)
+	waitForSignal(t, service.statusCanceled, "guest management GetStatus cancellation")
 	assertNoSynchronizeRequest(t, service)
 }
 

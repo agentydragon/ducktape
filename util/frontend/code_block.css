@@ -80,7 +80,7 @@
   color: var(--mantine-color-orange-3);
 }
 
-/* Mutually exclusive surface policies serve both the lazy placeholder and mounted editor. */
+/* Mutually exclusive surface policies serve the placeholder, the plain text and the mounted editor. */
 .ui-code-surface-framed {
   --ui-code-surface-background: var(--mantine-color-body);
   --ui-code-surface-border: 1px solid var(--mantine-color-default-border);
@@ -104,6 +104,31 @@
   background-color: var(--ui-code-surface-background, transparent);
   border: var(--ui-code-surface-border, 0);
   border-radius: var(--ui-code-surface-radius, 0);
+}
+
+/* The plain text a CodeBlock shows until its editor chunk loads, in the editor themes' box and type. */
+.ui-code-text {
+  box-sizing: border-box;
+  margin: 0;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ui-code-text-block {
+  background-color: var(--ui-code-surface-background);
+  border: var(--ui-code-surface-border);
+  border-radius: var(--ui-code-surface-radius);
+  color: var(--mantine-color-text);
+  font-family: var(--ui-code-font-family, var(--mantine-font-family-monospace));
+  font-size: var(--mantine-font-size-sm);
+  padding: var(--ui-code-surface-padding);
+}
+
+.ui-code-text-muted {
+  color: var(--mantine-color-dimmed);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
 }
 
 /* Inline code is the same highlight without an editor view: tokens are classed rather than styled. */

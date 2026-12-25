@@ -110,6 +110,29 @@ use_repo(
     buildbuddy_k8s_client_go = "io_k8s_client_go",
 )
 
+# The Attic provider's graph is isolated the same way. It needs no shared gRPC runtime: it speaks
+# plain HTTP to Attic.
+attic_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
+attic_provider_deps.from_file(go_mod = "//cluster/providers/attic:go.mod")
+attic_provider_deps.gazelle_override(
+    build_file_generation = "clean",
+    directives = ["gazelle:proto disable_global"],
+    path = "github.com/crossplane/crossplane-runtime/v2",
+)
+use_repo(
+    attic_provider_deps,
+    attic_controller_runtime = "io_k8s_sigs_controller_runtime",
+    attic_controller_tools = "io_k8s_sigs_controller_tools",
+    attic_crossplane_apis = "com_github_crossplane_crossplane_apis_v2",
+    attic_crossplane_runtime = "com_github_crossplane_crossplane_runtime_v2",
+    attic_crossplane_tools = "com_github_crossplane_crossplane_tools",
+    attic_go_logr = "com_github_go_logr_logr",
+    attic_jwt = "com_github_golang_jwt_jwt_v5",
+    attic_k8s_api = "io_k8s_api",
+    attic_k8s_apimachinery = "io_k8s_apimachinery",
+    attic_k8s_client_go = "io_k8s_client_go",
+)
+
 # The Identity provider's Crossplane/Kubernetes graph is isolated the same way; the PolicyService
 # client, its mutual-TLS credentials and the settings loader (`agentplane/protosettings`) come from
 # the first-party graph, so it shares gRPC, protobuf and YAML with it.
@@ -570,6 +593,7 @@ use_repo(
     "cc_mvdan_garble",
     "cc_mvdan_sh_v3",
     "co_honnef_go_tools",
+    "com_connectrpc_connect",
     "com_github_anthropics_anthropic_sdk_go_v2",
     "com_github_aymanbagabas_go_osc52_v2",
     "com_github_beorn7_perks",

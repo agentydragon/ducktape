@@ -1,7 +1,6 @@
-import { fromJson } from "@bufbuild/protobuf";
+import { egress } from "../transport/egress_client";
 import { useMemo } from "react";
 
-import { WatchCredentialsResponseSchema, type CredentialSnapshot } from "../../../egress/api/admin/egress_admin_pb";
 import type { Credential } from "../../../egress/api/rules/egress_rules_pb";
 import {
   useWatchCollection,
@@ -9,10 +8,10 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
-import { followWatch } from "../transport/watch_stream";
+import { followConnect } from "../transport/connect";
 
 type CredentialIdentity = Pick<Credential, "name" | "uid">;
-type CredentialFrame = CollectionFrame<Credential, CredentialSnapshot, CredentialIdentity>;
+type CredentialFrame = CollectionFrame<Credential, CredentialIdentity>;
 
 const CREDENTIALS: CollectionConfig<Credential, CredentialIdentity> = {
   kind: "Credential",
@@ -24,20 +23,15 @@ const CREDENTIALS: CollectionConfig<Credential, CredentialIdentity> = {
 };
 
 function followCredentials(handlers: CollectionWatchHandlers<CredentialFrame>): () => void {
-  return followWatch("/upstream/egress/v1/credentials:watch", {
+  return followConnect((options) => egress.watchCredentials({}, options), {
     ...handlers,
-    onFrame: (json) => {
-      const { frame } = fromJson(WatchCredentialsResponseSchema, json);
-      handlers.onFrame(frame);
-    },
+    onFrame: ({ frame }) => handlers.onFrame(frame),
   });
 }
 
-const credentialItems = (chunk: CredentialSnapshot): readonly Credential[] => chunk.credentials;
-
 /** Public metadata is independent of the policy resources and may be unavailable. */
 export function useCredentialMetadata(): ReadonlyMap<string, Credential> | null {
-  const { items } = useWatchCollection(CREDENTIALS, followCredentials, credentialItems, true);
+  const { items } = useWatchCollection(CREDENTIALS, followCredentials, true);
   return useMemo(
     () => (items === null ? null : new Map(items.map((credential) => [credential.name, credential] as const))),
     [items]

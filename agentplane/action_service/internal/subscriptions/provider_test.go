@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
-	npb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	npb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -40,8 +40,8 @@ func (r *receiver) DeliverProviderObservation(_ context.Context, req *pb.Deliver
 	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{{SubscriptionId: req.SubscriptionIds[0], Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED, Cursor: int64(len(r.requests))}}}, nil
 }
 
-func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...grpc.CallOption) (*pb.CaughtUp, error) {
-	return &pb.CaughtUp{}, nil
+func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...grpc.CallOption) (*pb.ReportProviderStatusResponse, error) {
+	return &pb.ReportProviderStatusResponse{}, nil
 }
 
 func seedHistory(t *testing.T) (string, string, *pb.ProviderSubscription) {

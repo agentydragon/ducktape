@@ -9,12 +9,12 @@ runs Bazel, and Bazel schedules individual test actions on remote executors. PRs
 targets, while devel pushes and graph-wide changes select the full CI target set. A cached test
 result can satisfy either selection.
 
-| Tests                                                                   | Executor and reason                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ordinary tests, including the Agentplane Pod, dispatcher and MCP suites | BuildBuddy-managed executors. These tests run without nested hardware virtualization.                                                                                                                                                                                                                                                               |
-| `//agentplane/system_tests/suites:test_vm`                              | Self-hosted `kvm-vm` pool. The cluster runs the BuildBuddy workers as KubeVirt VMs. Each worker exposes `/dev/kvm` to the Docker test action, so the inner KubeVirt guests for the Claude and Codex scenarios boot with hardware acceleration. The test requires KVM. The measured configuration permits recycling the K3s fixture between actions. |
-| `//agentplane/system_tests/suites:test_firecracker`                     | The same hosted pool supplies the KVM device needed to boot Firecracker guests.                                                                                                                                                                                                                                                                     |
-| `//agentplane/system_tests/suites:test_vm_tcg`                          | Managed BuildBuddy with QEMU software emulation. Run explicitly to compare the same VM cases with the hosted KVM suite.                                                                                                                                                                                                                             |
+| Tests                                                                   | Executor and reason                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary tests, including the Agentplane Pod, dispatcher and MCP suites | BuildBuddy-managed executors. These tests run without nested hardware virtualization.                                                                                                                                                                                                                                               |
+| `//agentplane/system_tests/suites:test_vm`                              | Self-hosted `kvm-vm` pool. The cluster runs the BuildBuddy workers as KubeVirt VMs. Each worker exposes `/dev/kvm` to the Docker test action, so the inner KubeVirt guests for the Claude and Codex scenarios boot with hardware acceleration. The test requires KVM. Recycled Docker runners keep the image store and restart K3s. |
+| `//agentplane/system_tests/suites:test_firecracker`                     | The same self-hosted pool supplies the KVM device. A recycled Docker runner can retain a running K3s baseline. The fixture checks compatibility, health and cleanliness before reuse.                                                                                                                                               |
+| `//agentplane/system_tests/suites:test_vm_tcg`                          | Managed BuildBuddy with QEMU software emulation. Run explicitly to compare the same VM cases with the hosted KVM suite.                                                                                                                                                                                                             |
 
 The hosted VM route was faster and had fewer first-attempt failures in paired runs of the same
 source revisions. The [latency report](https://agentydragon.github.io/ducktape/latency/#vm-shadow)
@@ -40,24 +40,13 @@ The publisher moved with its code to <../pr_visuals/README.md>.
 
 ## `artifact_targets.json`
 
-Single source of truth for Bazel targets, released filenames, and release
-grouping for every artifact pinned in `nix/artifact-pins.json` (except `bb`,
-which is an external buildbuddy-io binary). Consumed by:
-
-- <../../.github/workflows/release.yml> — publishes each release group. Its
-  `matrix` job builds nothing: `plan_releases.py` turns this file into a
-  `matrix.include` of only the groups whose content changed, reading what
-  bazel-ci already built. How that works, and what was rejected on the way:
-  <docs/publish_planning.md>.
-- <../../.github/workflows/nix-wheel-check.yml> — the PR-time nix
-  imports-check gate. Rebuilds artifacts from PR source and feeds them into
-  `nix build .#packages.x86_64-linux.<pin>` via `DUCKTAPE_ARTIFACT_OVERRIDES`
-  (see `flake.nix`). Also builds the pinned public bootstrap closures from
-  `atticPushTargets.x86_64-linux.public`, which the Attic publisher shares.
+[Artifact roster](artifact_targets.json) for releases and the [Nix imports check](../../.github/workflows/nix-wheel-check.yml).
+Deployable skills have a [separate roster](../../skills/skills_registry.json). The external BuildBuddy
+`bb` binary has a pin only. [Publication planning and downloads](docs/publish_planning.md)
 
 ### Schema
 
-Two tables, symmetric on pins:
+The `pins` table maps each asset to a row in `releases`.
 
 ```text
 pins:
@@ -68,8 +57,8 @@ pins:
 ```
 
 Every published pin corresponds 1:1 to a same-named entry in `nix/artifact-pins.json`. A new
-release can be listed here before its first publish; PR-time source overrides build and check the
-new package, then `sync-pins.yml` adds its pin after the release is reachable from `devel`.
+release can be listed before its first publish. The PR gate checks packages with `nixPackage` enabled.
+`sync-pins.yml` adds the pin after the release is reachable from `devel`.
 `//devinfra/ci:test_artifact_pins` requires existing Ducktape pins to use canonical asset URLs for
 the registered release group and filename in the `release/<group>/sha256-<hash>` namespace.
 
@@ -81,20 +70,13 @@ releases:
                        for the release's package (see nix/flake/artifact-checks.nix)
 ```
 
-Every pin assigned to a release has equal standing. `release-artifact` hashes
-the complete, filename-addressed asset set to build the release tag suffix and
-uploads every asset. The identity uses the unstamped build; for a one-asset
-release it is that build's SHA-256. Uploaded stamped assets may hash differently.
+All pins assigned to a release ship together. [Release identity](docs/publish_planning.md#which-bytes-count)
+uses unstamped bytes. The uploaded files can differ after stamping.
 
-`release_assets.py` resolves each asset path from the build event stream by target
-label and checks its basename against `filename`. The planner uses the same
-target/name pair to derive release identities; uncertain results stay in the
-matrix for the asset job to resolve after building.
-
-`nixPackage: false` means release.yml still publishes it but the PR gate
-skips it — typical for binary drops (bbapi, claude-hook, debundle,
-skills) whose nix package is a trivial `install`/`autoPatchelfHook`;
-bazel-ci already rebuilds them from source so the gate would be redundant.
+The PR gate supplies source-built paths
+through `DUCKTAPE_ARTIFACT_OVERRIDES` and also builds the pinned public bootstrap closures shared
+with the Attic publisher (`atticPushTargets.x86_64-linux.public`). Binary drops such as `bbapi`
+and `claude-hook` still publish with `nixPackage: false`.
 
 ### Automatic pin selection
 

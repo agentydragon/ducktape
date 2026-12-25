@@ -26,7 +26,7 @@ Standing under it:
   Decision, automatic at-most-one Execution, a namespaced Action catalog with MCP executors, and
   Action policies that auto-approve within reviewed scope.
 - Submission is non-blocking. Agents can follow Decision/result events through an SA-authorized
-  Session mailbox and machine notices from the [Dispatcher](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+  Session mailbox and machine notices from the [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 - [External access](task_freezer.md#access--delegated-versus-brokered-external-access) (deferred): delegated identity where the target's RBAC can
   express the boundary, brokered credential where it cannot, agent-requested grants, and the
   revocation gate (placeholder token, substitution only while the ledger and the apiserver agree).
@@ -81,7 +81,7 @@ Standing under it:
   not follow every native frame.
 - Messaging in any topology: a `session_inbox_access` rule grants one direction of sends to tagged
   or named Sandboxes, independently of transcript reads
-  ([API](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
+  ([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 Missing:
 
@@ -129,7 +129,7 @@ Missing:
   asked to be woken, is the same delivery path as an approval decision; the batcher makes a burst
   of results one input.
 - **Every agent-addressed event in the inbox.** The
-  [notification service](../notification_service/README.md) inbox is the queue an agent reads
+  [notification service](../github_observer/README.md) inbox is the queue an agent reads
   and explicitly acknowledges, with a notice telling it the inbox is non-empty; it receives Action
   and GitHub events and peer messages. A sandbox dying and a turn completing are not sources yet.
 - **Cross-transcript reads for the orchestrator**, tier-scoped, so Haku can read what a specialist
@@ -172,7 +172,7 @@ paragraph that led to it. One agent writes the interaction surface it is then dr
 
 Standing under it:
 
-- The [notification service](../notification_service/README.md): a UI event
+- The [notification service](../github_observer/README.md): a UI event
   can later be another source-owned subscription. Events go to a runner-session inbox; a batched automated
   user-message notice tells the agent to retrieve them. UI providers and automatic wake are not v1.
 - Haku already owns a deployed UI: it authors the `haku/ui` repository on Forgejo, the image is

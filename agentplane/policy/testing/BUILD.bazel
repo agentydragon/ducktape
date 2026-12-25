@@ -1,0 +1,105 @@
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2_grpc //agentplane/controlplane/environments/v1:environment_service_pb2_grpc
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "policy_client",
+    srcs = ["policy_client.py"],
+    deps = [
+        "//agentplane/grpc:calls",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "policy_controller_process",
+    srcs = ["policy_controller_process.py"],
+    data = ["//agentplane/policy/cmd:policy-controller"],
+    deps = [
+        ":policy_client",
+        "//agentplane/controlplane/environments/testing:environment_service_endpoint",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/identity/auth:listener_pb2",
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy:config_pb2",
+        "//agentplane/policy:settings",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/testing:certificate_crd",
+        "//agentplane/testing:go_process",
+        "//agentplane/testing:tls",
+        "//util:net",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "workload_registrations",
+    srcs = ["workload_registrations.py"],
+    deps = [
+        ":policy_controller_process",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/testing:kubernetes",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:retry",
+        "//agentplane/testing:tls",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    deps = [
+        ":policy_controller_process",
+        "//agentplane/controlplane/environments/testing:environment_service_endpoint",
+        "//agentplane/controlplane/environments/testing:environment_service_process",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2_grpc",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:postgres_url",
+        "//testing:postgres",
+        "@pypi//grpcio",  # keep: generated RPC types
+        "@pypi//protobuf",  # keep: generated RPC types
+        "@pypi//pytest",
+        "@pypi//types_grpcio",  # keep: generated RPC types
+        "@pypi//types_protobuf",  # keep: generated RPC types
+    ],
+)
+
+py_test(
+    name = "test_api_only",
+    size = "medium",
+    srcs = ["test_api_only.py"],
+    requires_docker = True,
+    deps = [
+        ":policy_controller_process",
+        "//:conftest",
+        "//agentplane/grpc:calls",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "//agentplane/testing:postgres_url",
+        "//testing:postgres_fixtures",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//types_grpcio",
+        "@pypi//types_protobuf",
+    ],
+)

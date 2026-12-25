@@ -5,7 +5,7 @@ name pin (`selector.binding.name`, debt) or a reference. § 2 awaits owner
 review; § 3 is the language work beyond it.
 
 Constraints: skeletons, never unit ordinals; nothing bakes output-module
-contiguity in (<../lean/SPEC.md> § "Contiguous modules are not a requirement");
+contiguity in (<../cli/SPEC.md> § "Contiguous modules are not a requirement");
 readable for spec authors.
 
 ## 2. One template language (for owner review)
@@ -14,19 +14,18 @@ readable for spec authors.
 
 Template forms:
 
-| Feature                                  | Excalidraw | Tana web | Claude web | Claude CLI |
-| ---------------------------------------- | ---------: | -------: | ---------: | ---------: |
-| module files                             |         61 |    1,843 |        284 |        151 |
-| `members[].selector.source_match`        |          0 |        0 |          0 |          0 |
-| `members[].selector.binding` (name pin)  |          0 |      279 |          2 |          0 |
-| relational members (retiring)            |          0 |       14 |         55 |          4 |
-| `source_matches[]` entries               |        369 |    6,285 |      1,296 |      1,894 |
-| … `bindings[]` claims                    |        474 |    8,770 |      1,530 |      3,129 |
-| … entries with >1 binding                |         18 |      755 |        116 |        532 |
-| … multi-statement windows                |          4 |      232 |         24 |        326 |
-| `claim_statement` entries, `exact: true` |          0 |      583 |          0 |          0 |
-| `claim_statement` entries, template      |          0 |       55 |          0 |          0 |
-| … with context window                    |          0 |        3 |          0 |          0 |
+| Feature                                 | Excalidraw | Tana web | Claude web | Claude CLI |
+| --------------------------------------- | ---------: | -------: | ---------: | ---------: |
+| module files                            |         61 |    1,843 |        284 |        151 |
+| `members[].selector.source_match`       |          0 |        0 |          0 |          0 |
+| `members[].selector.binding` (name pin) |          0 |      279 |          2 |          0 |
+| relational members (retiring)           |          0 |       14 |         55 |          4 |
+| `source_matches[]` entries              |        369 |    6,285 |      1,296 |      1,894 |
+| … `bindings[]` claims                   |        474 |    8,770 |      1,530 |      3,129 |
+| … entries with >1 binding               |         18 |      755 |        116 |        532 |
+| … multi-statement windows               |          4 |      232 |         24 |        326 |
+| `claim_statement` entries, template     |          0 |       55 |          0 |          0 |
+| … with context window                   |          0 |        3 |          0 |          0 |
 
 Holes (occurrences, labelled spellings included; multi-statement detection is
 a depth-0 `;`/`}` count, approximate):
@@ -133,10 +132,8 @@ Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
 gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 `DUCKTAPE_COMMIT`). Usage per feature: § Census.
 
-1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../docs/selector_resolution.md>).
-   Equivalence = canonical `resolve_placement` JSON and outcome JSON
-   byte-identical before/after for every spec, including the Excalidraw selector
-   oracle.
+1. **Oracle:** Lean selector outcomes and placements unchanged before/after
+   for every spec.
 2. **Expand (Ducktape PR):** parser accepts `ANYTHING_RUN`, `AST_CONTAINS`,
    `@Name`, comment-labels, hole gensym pre-pass,
    alongside old spellings. Implicit references still on.
@@ -152,13 +149,9 @@ gaffer-private (Tana web, Claude web, Claude CLI; pinned by
    passes step 4; the alias period is exactly that window (STYLE.md §
    General, parallel change). Same PR rewrites <../docs/selectors.md>
    § Syntactic holes, § Naming other entities and <../SPEC.md> § Matching.
-6. **Exact-mode burn-down** (583 Tana `exact: true` statements): separate, per-entity, the
-   only step allowed to change placements, and only from `exact` to a
-   structural template that resolves to the same unit.
-
-Steps 2–5 preserve placements by construction: labels are cosmetic, the
-rewriter emits the same matcher hole, and it converts exactly the resolver's
-`reference` names; the oracle checks it. Only step 6 may move a placement.
+   Steps 2–5 preserve placements by construction: labels are cosmetic, the
+   rewriter emits the same matcher hole, and it converts exactly the resolver's
+   `reference` names; the oracle checks it.
 
 ## 3. Language work beyond this plan
 

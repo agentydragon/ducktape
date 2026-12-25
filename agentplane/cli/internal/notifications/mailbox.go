@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
@@ -218,11 +218,11 @@ await acknowledgement: wait, do not send more).`,
 		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
 			message := &dispatcherpb.MailboxMessage{IdempotencyKey: key, Body: body}
 			if bodyFile != "" {
-				text, err := a.readBody(bodyFile)
+				text, err := a.ReadFile("--body-file", bodyFile)
 				if err != nil {
 					return err
 				}
-				message.Body = text
+				message.Body = string(text)
 			}
 			if fromSession == "" && a.Getenv("AGENTPLANE_SESSION_ID") != "" {
 				own, err := a.notificationSessionID("")

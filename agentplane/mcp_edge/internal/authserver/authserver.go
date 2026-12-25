@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	httphelper "github.com/zitadel/oidc/v3/pkg/http" // its package name, http, is net/http's
@@ -65,6 +66,7 @@ type Config struct {
 type Server struct {
 	op.UnimplementedServer
 	db          *sql.DB
+	queries     *sqlcdb.Queries
 	connections *connections.Store
 	issuer      string
 	// resource is the one protected resource (RFC 8707) every token is for.
@@ -95,7 +97,7 @@ func New(ctx context.Context, config Config, db *sql.DB, store *connections.Stor
 	documents := *config.DocumentClient
 	documents.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Server{
-		db: db, connections: store, issuer: config.Issuer, resource: config.Issuer + resourcePath,
+		db: db, queries: sqlcdb.New(db), connections: store, issuer: config.Issuer, resource: config.Issuer + resourcePath,
 		consentURL: strings.TrimRight(config.ConsentURL, "/"), approver: config.Approver, upstream: upstream,
 		documents: &documents, encoder: issuerEncoder{issuer: config.Issuer, encoder: oidc.NewEncoder()},
 	}, nil
@@ -240,6 +242,6 @@ func (s *Server) requireResource(requested []string) error {
 	return oidc.ErrInvalidTarget().WithDescription("resource must be %s", s.resource)
 }
 
-func (s *Server) transaction(ctx context.Context, f func(*sql.Tx) error) error {
-	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, f)
+func (s *Server) transaction(ctx context.Context, f func(sqlcdb.Tx) error) error {
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error { return f(s.queries.Bind(tx)) })
 }

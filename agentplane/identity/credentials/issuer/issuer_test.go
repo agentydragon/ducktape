@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/testing/memoryrecords"
@@ -32,8 +32,8 @@ const (
 	subjectUID     = "00000000-0000-4000-8000-0000000000a1"
 )
 
-func requestedIdentity() requester.Identity {
-	return requester.Identity{Name: subjectAccount, UID: types.UID(subjectUID)}
+func requestedIdentity() registration.Identity {
+	return registration.Identity{Name: subjectAccount, UID: types.UID(subjectUID)}
 }
 
 // world is one test's registrations, its Certificates and Secrets, and the issuer over them. The
@@ -70,7 +70,7 @@ func (w *world) provision(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, record := range records {
-		if _, err := w.issuer.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&record)}); err != nil {
+		if _, err := w.issuer.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: record.Namespace, Name: record.Name}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,9 +96,9 @@ func owner(name string) requester.Owner {
 
 func (w *world) requester() requester.Requester { return requester.ForRecords(w.records) }
 
-func (w *world) get(t *testing.T, name string) *workloadapi.WorkloadCredential {
+func (w *world) get(t *testing.T, name string) registration.Registration {
 	t.Helper()
-	record, err := w.records.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: name})
+	record, err := w.records.Get(t.Context(), testNamespace, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +106,9 @@ func (w *world) get(t *testing.T, name string) *workloadapi.WorkloadCredential {
 }
 
 // observed provisions until the issuer has computed status for the record's current generation.
-func (w *world) observed(t *testing.T, name string) *workloadapi.WorkloadCredential {
+func (w *world) observed(t *testing.T, name string) registration.Registration {
 	t.Helper()
-	var record *workloadapi.WorkloadCredential
+	var record registration.Registration
 	w.eventually(t, "the issuer to observe "+name, func() (bool, string) {
 		record = w.get(t, name)
 		return record.Status.ObservedGeneration == record.Generation && record.Status.CredentialID != "", fmt.Sprintf("%+v", record.Status)
@@ -142,7 +142,7 @@ func (w *world) awaitCertificate(t *testing.T, name string) *unstructured.Unstru
 
 // issue does what cert-manager would for the Certificate named in the record's status: marks it
 // Ready and writes its Secret, labelled from secretTemplate.
-func (w *world) issue(t *testing.T, record *workloadapi.WorkloadCredential) {
+func (w *world) issue(t *testing.T, record registration.Registration) {
 	t.Helper()
 	ctx := t.Context()
 	issued := w.awaitCertificate(t, record.Status.SecretName)
@@ -221,7 +221,7 @@ func (subjectView) GetIdentityUID(_ context.Context, name string) (string, bool,
 
 func (w *world) resolver(t *testing.T) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(w.records.Reader(), []string{testNamespace}, subjectView{})
+	resolves, err := resolver.New(w.records, []string{testNamespace}, subjectView{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +240,8 @@ func TestARequestIsIssued(t *testing.T) {
 	}
 	record := w.observed(t, "test-issued")
 	id := record.Status.CredentialID
-	if !validCredentialID(id) || record.Status.URI != "spiffe://agentplane/"+testNamespace+"/test-issued/"+id ||
-		record.Status.SecretName != "svid-test-issued-"+id || record.Status.AcceptedBinding != nil {
+	uri := "spiffe://agentplane/" + testNamespace + "/test-issued/" + id
+	if !validCredentialID(id) || record.Status.SecretName != "svid-test-issued-"+id || record.Status.Accepted != nil {
 		t.Fatalf("status %+v", record.Status)
 	}
 	if credential, err := requests.Ensure(t.Context(), request); err != nil || credential.(requester.Pending).Reason != "CertificatePending" {
@@ -249,14 +249,14 @@ func TestARequestIsIssued(t *testing.T) {
 	}
 	issued := w.awaitCertificate(t, record.Status.SecretName)
 	spec, _, _ := unstructured.NestedMap(issued.Object, "spec")
-	if uris := spec["uris"].([]interface{}); len(uris) != 1 || uris[0] != record.Status.URI ||
+	if uris := spec["uris"].([]interface{}); len(uris) != 1 || uris[0] != uri ||
 		spec["issuerRef"].(map[string]interface{})["name"] != testIssuer || len(issued.GetOwnerReferences()) != 0 ||
-		issued.GetAnnotations()[RegistrationOwnerAnnotation] != string(record.UID) ||
-		issued.GetLabels()[RecordUIDLabel] != string(record.UID) || issued.GetLabels()[CredentialIDLabel] != id {
+		issued.GetAnnotations()[RegistrationOwnerAnnotation] != record.UID.String() ||
+		issued.GetLabels()[RecordUIDLabel] != record.UID.String() || issued.GetLabels()[CredentialIDLabel] != id {
 		t.Fatalf("Certificate %+v", issued.Object)
 	}
 	w.issue(t, record)
-	if got := w.ensureIssued(t, requests, request); got != (requester.Issued{ID: id, URI: record.Status.URI, SecretName: record.Status.SecretName}) {
+	if got := w.ensureIssued(t, requests, request); got != (requester.Issued{ID: id, URI: uri, SecretName: record.Status.SecretName}) {
 		t.Fatalf("issued %+v", got)
 	}
 }
@@ -277,13 +277,13 @@ func TestAFreshIDOnlyWhenTheBindingChanges(t *testing.T) {
 	started := w.ensureIssued(t, requests, request)
 
 	firstPod := types.UID("11111111-1111-4111-8111-111111111111")
-	request.Binding = requester.Pod{Name: "test-pod", UID: firstPod}
+	request.Binding = registration.Pod{Name: "test-pod", UID: firstPod}
 	accepted := w.ensureIssued(t, requests, request)
 	if accepted.ID != started.ID || !accepted.Accepted {
 		t.Fatalf("the first binding did not accept the ID it was started with: %+v then %+v", started, accepted)
 	}
 	firstLeaf := w.leaf(t, accepted.SecretName)
-	if peer, err := resolves.Resolve(ctx, firstLeaf); err != nil || peer.Binding.PodUID != firstPod {
+	if peer, err := resolves.Resolve(ctx, firstLeaf); err != nil || peer.Binding != (registration.PodIncarnation{UID: firstPod}) {
 		t.Fatalf("resolved %+v, %v", peer, err)
 	}
 
@@ -299,7 +299,7 @@ func TestAFreshIDOnlyWhenTheBindingChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleared := w.observed(t, "test-rotation")
-	if cleared.Status.CredentialID == accepted.ID || cleared.Status.AcceptedBinding != nil {
+	if cleared.Status.CredentialID == accepted.ID || cleared.Status.Accepted != nil {
 		t.Fatalf("clearing the binding kept the ID: %+v", cleared.Status)
 	}
 	if _, err := resolves.Resolve(ctx, firstLeaf); err == nil {
@@ -319,16 +319,16 @@ func TestAFreshIDOnlyWhenTheBindingChanges(t *testing.T) {
 	}
 
 	// Replacing the binding with another Pod rotates too, and the new Pod accepts the fresh ID.
-	request.Binding = requester.Pod{Name: "test-pod", UID: "22222222-2222-4222-8222-222222222222"}
+	request.Binding = registration.Pod{Name: "test-pod", UID: "22222222-2222-4222-8222-222222222222"}
 	if accepted := w.ensureIssued(t, requests, request); accepted.ID != restarted.ID || !accepted.Accepted {
 		t.Fatalf("binding after a fresh ID: %+v", accepted)
 	}
-	request.Binding = requester.Pod{Name: "test-pod", UID: "33333333-3333-4333-8333-333333333333"}
+	request.Binding = registration.Pod{Name: "test-pod", UID: "33333333-3333-4333-8333-333333333333"}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}
 	replaced := w.observed(t, "test-rotation")
-	if replaced.Status.CredentialID == restarted.ID || replaced.Status.AcceptedBinding == nil || replaced.Status.AcceptedBinding.PodUID != "33333333-3333-4333-8333-333333333333" {
+	if replaced.Status.CredentialID == restarted.ID || replaced.Status.Accepted != (registration.PodIncarnation{UID: "33333333-3333-4333-8333-333333333333"}) {
 		t.Fatalf("replacing the binding: %+v", replaced.Status)
 	}
 }
@@ -341,7 +341,7 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 	requests := w.requester()
 	resolves := w.resolver(t)
 	request := requester.Request{
-		Owner:   requester.Owner{Namespace: testNamespace, Name: "test-ownerless-box", Holder: requester.Unowned{Labels: map[string]string{"test-caller": "first"}}},
+		Owner:   requester.Owner{Namespace: testNamespace, Name: "test-ownerless-box", Holder: registration.ActionBox{Caller: requestedIdentity()}},
 		Subject: requestedIdentity(),
 	}
 	if _, err := requests.Ensure(ctx, request); err != nil {
@@ -352,7 +352,7 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 	mountedLeaf := w.leaf(t, started.SecretName)
 
 	firstPod := types.UID("55555555-5555-4555-8555-555555555555")
-	request.Binding = requester.Pod{Name: "test-box-pod", UID: firstPod}
+	request.Binding = registration.Pod{Name: "test-box-pod", UID: firstPod}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -364,14 +364,14 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 	if !accepted.Accepted {
 		t.Fatalf("first Pod did not accept its mounted credential: %+v", accepted)
 	}
-	if peer, err := resolves.Resolve(ctx, mountedLeaf); err != nil || peer.Binding.PodUID != firstPod {
+	if peer, err := resolves.Resolve(ctx, mountedLeaf); err != nil || peer.Binding != (registration.PodIncarnation{UID: firstPod}) {
 		t.Fatalf("the mounted credential resolved %+v, %v", peer, err)
 	}
 	if err := w.objects.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: started.SecretName}, &corev1.Secret{}); err != nil {
 		t.Fatalf("the first Pod's mounted Secret disappeared: %v", err)
 	}
 
-	request.Binding = requester.Pod{Name: "test-box-pod", UID: "66666666-6666-4666-8666-666666666666"}
+	request.Binding = registration.Pod{Name: "test-box-pod", UID: "66666666-6666-4666-8666-666666666666"}
 	if _, err := requests.Ensure(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 	}
 	w.issue(t, cleared)
 	restarted := w.ensureIssued(t, requests, request)
-	request.Binding = requester.Pod{Name: "test-box-pod", UID: "77777777-7777-4777-8777-777777777777"}
+	request.Binding = registration.Pod{Name: "test-box-pod", UID: "77777777-7777-4777-8777-777777777777"}
 	if rebound := w.ensureIssued(t, requests, request); rebound.ID != restarted.ID || rebound.SecretName != restarted.SecretName || !rebound.Accepted {
 		t.Fatalf("the next Pod's first binding changed its mounted credential: %+v then %+v", restarted, rebound)
 	}
@@ -413,9 +413,8 @@ func TestAnOwnerlessBoxKeepsItsMountedSecretUntilTheBindingChanges(t *testing.T)
 func TestAStandingWorkloadKeepsItsCredential(t *testing.T) {
 	ctx := t.Context()
 	w := newWorld(t)
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-standing"},
-		Spec:       workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subjectAccount, UID: types.UID(subjectUID)}}},
+	record := registration.Registration{
+		Namespace: testNamespace, Name: "test-standing", Holder: registration.Standing{DeclarationUID: "test-declaration-uid"}, Subject: requestedIdentity(),
 	}
 	if err := w.records.Create(ctx, record); err != nil {
 		t.Fatal(err)
@@ -428,8 +427,8 @@ func TestAStandingWorkloadKeepsItsCredential(t *testing.T) {
 	w.issue(t, w.get(t, "test-standing"))
 	w.eventually(t, "the standing record to be Ready", func() (bool, string) {
 		current := w.get(t, "test-standing")
-		ready := current.Status.Conditions
-		return len(ready) == 1 && ready[0].Status == metav1.ConditionTrue && current.Status.CredentialID == issued.Status.CredentialID, fmt.Sprintf("%+v", current.Status)
+		ready := current.Status.Ready
+		return ready != nil && ready.True && current.Status.CredentialID == issued.Status.CredentialID, fmt.Sprintf("%+v", current.Status)
 	})
 	if _, err := w.resolver(t).Resolve(ctx, w.leaf(t, "svid-test-standing")); err != nil {
 		t.Fatal(err)
@@ -448,7 +447,7 @@ func TestRevokingDeletesTheRecordAndItsSecret(t *testing.T) {
 	}
 	w.issue(t, w.observed(t, "test-revoked"))
 	w.ensureIssued(t, requests, request)
-	request.Binding = requester.Pod{Name: "test-pod", UID: "44444444-4444-4444-8444-444444444444"}
+	request.Binding = registration.Pod{Name: "test-pod", UID: "44444444-4444-4444-8444-444444444444"}
 	accepted := w.ensureIssued(t, requests, request)
 	revokedLeaf := w.leaf(t, accepted.SecretName)
 	resolves := w.resolver(t)

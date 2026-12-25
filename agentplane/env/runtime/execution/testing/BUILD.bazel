@@ -10,9 +10,9 @@ py_library(
         "//agentplane/native/codex:pinned_cli",  # keep: pinned Codex process mounted by the fixture
     ],
     visibility = [
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/sampler:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
     ],
     deps = [
         "//agentplane/env/e2e/testing:launches",
@@ -34,8 +34,8 @@ py_library(
     name = "process_output",
     srcs = ["process_output.py"],
     visibility = [
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
         "//agentplane/env/e2e:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
     ],
     deps = [
         "//agentplane/env/runtime/execution:executor_pb2",

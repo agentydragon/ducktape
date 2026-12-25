@@ -5,18 +5,22 @@ import (
 	"context"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
@@ -29,14 +33,20 @@ type IdentityReader interface {
 type Peers struct {
 	Environment environmentpb.EnvironmentServiceClient
 	Dispatcher  dispatcherpb.SessionDispatcherClient
+	Threads     threadspb.ThreadServiceClient
 	History     historypb.HistoryServiceClient
 	Identities  IdentityReader
+
+	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
+	Observations readspb.GitHubObservationsClient
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
 type ServicePeerRequirements struct {
+	CallerOnly  bool
 	Environment bool
 	Dispatcher  bool
+	Threads     bool
 	History     bool
 	Identities  bool
 }
@@ -74,7 +84,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.CallerIdentity:
 		return true
 	case executionprofile.ActionService:
-		return (!needs.Environment || e.service.Environment != nil) &&
+		return !needs.CallerOnly && !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
 			(!needs.History || e.service.History != nil) &&
 			(!needs.Identities || e.service.Identities != nil)
@@ -122,7 +132,11 @@ func Attempt[Backend any](
 	case err != nil:
 		return store.ExecutionOutcome{}, err
 	default:
-		return worker.Succeeded(result, nil)
+		outcome, err := worker.Succeeded(result, nil)
+		if typed, ok := result.(*actionresult.RPCResult); ok && err == nil {
+			outcome.RPCResult = typed
+		}
+		return outcome, err
 	}
 }
 

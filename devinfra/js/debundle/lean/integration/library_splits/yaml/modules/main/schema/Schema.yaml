@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var sortMapEntriesByKey = (a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
-          Schema = class Self {
-            ANYTHING;
-            clone() { STMT_LIST; return copy.tags = this.tags.slice(), copy; }
-          };
-    bindings: [sortMapEntriesByKey, Schema]

@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function baseTimes(count, iteratee) {
+        for (var index = EXPR, result = Array(count); ANYTHING;) result[index] = iteratee(index);
+        return result;
+      }
+    bindings: [baseTimes]

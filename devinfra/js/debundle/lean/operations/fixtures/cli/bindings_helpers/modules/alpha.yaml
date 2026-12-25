@@ -1,5 +1,0 @@
-source_matches:
-  - match: 'const result = decorate("A");'
-    bindings: [{ local: decorate, name: alphaDecorator }]
-  - match: 'var prefix = "b", suffix = "?", helper = EXPR;'
-    bindings: [{ local: prefix, name: alphaPrefix }, { local: suffix, name: alphaSuffix }]

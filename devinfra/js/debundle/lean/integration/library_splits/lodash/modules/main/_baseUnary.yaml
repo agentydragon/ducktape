@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function baseUnary(func) { return function(value) { return func(value); }; }
-    bindings: [baseUnary]

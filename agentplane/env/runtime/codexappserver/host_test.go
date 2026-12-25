@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/oneoff"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -262,11 +263,7 @@ func TestDesiredChangeWakesHostWithoutStatusWrite(t *testing.T) {
 	initialStatusObserved := make(chan struct{})
 	var observedOnce sync.Once
 	f := newFixtureWithOnChange(t, func() { observedOnce.Do(func() { close(initialStatusObserved) }) })
-	select {
-	case <-initialStatusObserved:
-	case <-time.After(5 * time.Second):
-		t.Fatal("initial app-server status was not observed")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, initialStatusObserved, "initial app-server status")
 	f.host.mu.Lock()
 	f.host.initializing = oneoff.New(f.ctx)
 	f.host.initializing.Cancel()

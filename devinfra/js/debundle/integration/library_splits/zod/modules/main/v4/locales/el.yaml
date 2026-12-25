@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/de
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var elErrorMap = AST_CONTAINS_STRING("αριθμός πιστωτικής κάρτας");
+      function localeEl() { return { localeError: elErrorMap() }; }
+    bindings: [elErrorMap, localeEl]

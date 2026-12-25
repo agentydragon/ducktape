@@ -1,0 +1,7 @@
+members:
+  - selector: { binding: { name: trace } }
+  - selector: { binding: { name: record } }
+source_matches:
+  - match: 'record("before");'
+    claim_statement: true
+imports: []

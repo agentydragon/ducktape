@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import re
 
-from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
-
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
@@ -20,6 +18,7 @@ from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.guest_logs import check_boot, systemd_supervision_passed
 from agentplane.system_tests.vm.host_qemu import observe_active_turn
 from agentplane.system_tests.vm.supervision import session_setup_is_supervised
+from agentplane.testing.retry import exception_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 PING = "Run a shell command, then say exactly PING."
@@ -57,7 +56,7 @@ async def vm_sandbox_turn(
     assert view.kubernetes_diagnostics.HasField("pod")
     identity = await runner_identity.check_vm_runner_certificate(cluster, view)
     if template == SUPERVISION_TEMPLATE:
-        async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.1), reraise=True):
+        async for attempt in exception_attempts(timeout=10, interval=0.1):
             with attempt:
                 check_boot()
                 assert systemd_supervision_passed(view.kubernetes_diagnostics.pod.uid), (

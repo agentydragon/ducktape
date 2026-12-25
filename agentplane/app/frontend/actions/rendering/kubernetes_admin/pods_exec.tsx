@@ -1,6 +1,6 @@
 import { Code, Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type ActionPresentation, expandsForRejectedArguments } from "../presentation";
 import { argvText } from "../../../ui/argv_text";

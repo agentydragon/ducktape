@@ -1,37 +1,19 @@
-import { create, fromJson, fromJsonString, toJsonString } from "@bufbuild/protobuf";
-import { fetchText, fetchWithLogin, type Fetcher } from "../../transport/client";
+import { operatorActions } from "../../transport/actions_client";
+import { fetchWithLogin, type Fetcher } from "../../transport/client";
 import { required } from "../../transport/response_fields";
 import type { StreamConnection } from "../../transport/stream_reader";
-import { followWatch } from "../../transport/watch_stream";
+import { followConnect } from "../../transport/connect";
 import {
-  DisconnectMcpServerResponseSchema,
-  StartMcpServerLinkageRequestSchema,
-  StartMcpServerLinkageResponseSchema,
-  WatchMcpServersResponseSchema,
   type McpServerLinkage,
   type WatchMcpServersResponse,
 } from "../../../../action_service/api/contracts/operator_action_service_pb";
-
-const ACTION_FACADE = "/upstream/actions";
 
 export async function startMcpLinkage(
   serverId: string,
   scopes: string[],
   fetcher: Fetcher = fetchWithLogin
 ): Promise<string> {
-  const request = create(StartMcpServerLinkageRequestSchema, { scopes });
-  const response = fromJsonString(
-    StartMcpServerLinkageResponseSchema,
-    await fetchText(
-      `${ACTION_FACADE}/v1/operator/mcp-servers/${encodeURIComponent(serverId)}/linkage/start`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: toJsonString(StartMcpServerLinkageRequestSchema, request),
-      },
-      fetcher
-    )
-  );
+  const response = await operatorActions(fetcher).startMcpServerLinkage({ serverId, scopes });
   const url = required(response.authorizationUrl, "linkage authorization URL");
   if (url === "") throw new Error("The Action Service returned an empty linkage authorization URL.");
   return url;
@@ -41,14 +23,7 @@ export async function disconnectMcpLinkage(
   serverId: string,
   fetcher: Fetcher = fetchWithLogin
 ): Promise<McpServerLinkage> {
-  const response = fromJsonString(
-    DisconnectMcpServerResponseSchema,
-    await fetchText(
-      `${ACTION_FACADE}/v1/operator/mcp-servers/${encodeURIComponent(serverId)}/linkage/disconnect`,
-      { method: "POST" },
-      fetcher
-    )
-  );
+  const response = await operatorActions(fetcher).disconnectMcpServer({ serverId });
   return required(response.linkage, "disconnected MCP linkage");
 }
 
@@ -57,10 +32,9 @@ export function followMcpLinkages(handlers: {
   onFrame: (frame: WatchMcpServersResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  return followWatch(`${ACTION_FACADE}/v1/operator/mcp-servers:watch`, {
+  return followConnect((options) => operatorActions().watchMcpServers({}, options), {
     ...handlers,
-    onFrame: (result) => {
-      const response = fromJson(WatchMcpServersResponseSchema, result);
+    onFrame: (response) => {
       if (response.frame.case === undefined)
         throw new Error("The Action Service returned an empty MCP linkage watch frame.");
       handlers.onFrame(response.frame);

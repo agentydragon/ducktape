@@ -1,9 +1,0 @@
-source_matches:
-  - match: "var wyeCos = EXPR, wyeSin = Math.sqrt(3) / 2, DECLARATORS;"
-    bindings: [wyeCos, wyeSin]
-  - match: "var wyeK = 1 / Math.sqrt(12);"
-    bindings: [wyeK]
-  - match: "var wyeArea = (wyeK / 2 + 1) * 3;"
-    bindings: [wyeArea]
-  - match: "var symbolWye = AST_CONTAINS_BINDING(wyeArea);"
-    bindings: [symbolWye]

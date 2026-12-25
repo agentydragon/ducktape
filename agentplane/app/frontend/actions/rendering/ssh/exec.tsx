@@ -2,7 +2,7 @@
 // it, the target and the exact command, and what came back, the exit code and the output.
 import { Badge, Code, Group, Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
-import type { z } from "zod";
+import type * as z from "zod";
 
 import type { ActionPresentation } from "../presentation";
 import { ShellCommandView, ShellCommandSummary, OutputBlock } from "../../../ui/shell_command_view";

@@ -1,0 +1,14 @@
+source_matches:
+  - match: |
+      const DECLARATORS_BEFORE,
+            left = STR_LITERAL_MATCHING_RE("^Token-left-[0-9]+$"),
+            right = STR_LITERAL_MATCHING_RE("^Token-right-[0-9]+$"),
+            DECLARATORS_AFTER;
+    bindings: [left, right]
+  - match: |
+      const ANYTHING = ANYTHING, first = "Token-left-42", second = "Token-right-53", ANYTHING = ANYTHING;
+      function combine() { return first + ":" + second; }
+    bindings: [combine]
+  - match: 'const ANYTHING = "stable", last = 10;'
+    bindings: [last]
+imports: []

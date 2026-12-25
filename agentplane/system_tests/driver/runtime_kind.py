@@ -7,7 +7,7 @@ from enum import StrEnum
 # gazelle:include_dep @pypi//protobuf
 from google.protobuf.json_format import MessageToDict
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 
 
 class RunnerCredentialKind(StrEnum):

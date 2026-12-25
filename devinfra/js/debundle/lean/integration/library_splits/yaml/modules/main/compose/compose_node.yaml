@@ -1,9 +1,0 @@
-source_matches:
-  - match: "var CN = { composeNode: composeNode, composeEmptyNode: composeEmptyNode };"
-    bindings: [CN, composeNode, composeEmptyNode]
-  - match: |
-      function composeAlias({ options: options }, { offset: offset, source: source, end: end }, onError) {
-        let alias = new Alias(source.substring(1));
-        STMT_LIST;
-      }
-    bindings: [composeAlias]

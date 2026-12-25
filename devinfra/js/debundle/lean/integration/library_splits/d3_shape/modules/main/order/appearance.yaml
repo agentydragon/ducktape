@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      function peak(series) {
-        for (var DECLARATORS, maximum = -1 / 0; EXPR;) STMT;
-        return EXPR;
-      }
-    bindings: [peak]
-  - match: "function stackOrderAppearance(series) { var peaks = series.map(peak); return EXPR; }"
-    bindings: [stackOrderAppearance]

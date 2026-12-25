@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "describe.mjs",
+    "units": [1],
+    "importOrder": ["entry.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "describe.mjs"] }
+  }
+]

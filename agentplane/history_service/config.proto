@@ -8,6 +8,7 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
+import "agentplane/postgres/background/runner.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -45,6 +46,12 @@ message Settings {
   string policy_namespace = 6;
   // PolicyService serving every Identity this service resolves.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  // Used only by placement-aware native exporters.
+  message JournalPlacement {
+    string target = 1 [(buf.validate.field).string.min_len = 1];
+    agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+  }
+  JournalPlacement journal_placement = 21;
   Ingress ingress = 8 [(buf.validate.field).required = true];
   int32 fold_concurrency = 9 [
     default = 4,
@@ -73,6 +80,8 @@ message Settings {
   ];
   // How long a watch or follow stream lasts before planned renewal. Defaults to 300s.
   google.protobuf.Duration watch_lease = 20 [(buf.validate.field).duration.gt = {}];
+  // Drives this database's background migrations (migrations.Background) on every replica.
+  agentplane.postgres.background.Runner background_migrations = 22 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved 14 to 16;

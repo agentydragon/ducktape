@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'var schemas = new Map([ARRAY_ELEMENTS, ["yaml-1.1", yaml11Schema], ARRAY_ELEMENTS]);'
-    bindings: [yaml11Schema]

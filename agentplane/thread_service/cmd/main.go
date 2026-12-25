@@ -1,0 +1,123 @@
+// Command thread-service serves the authored Thread log.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/servicecmd"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/delivery"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/threadconfig"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+const databaseEnv = "AGENTPLANE_THREAD_SERVICE_DATABASE_URL"
+
+func main() {
+	servicecmd.Command[*threadconfig.Settings]{Name: "thread-service", TelemetryName: "thread-service", DatabaseURLEnv: databaseEnv, Up: migrations.Up, Load: load, Run: run}.Main()
+}
+
+func load() (*threadconfig.Settings, error) {
+	c := new(threadconfig.Settings)
+	if err := protosettings.Load(os.Getenv("AGENTPLANE_THREAD_SERVICE_CONFIG_FILE"), c); err != nil {
+		return nil, protosettings.Redact("Threads", err)
+	}
+	if err := identitycache.PeerFromConfig(c.GetPolicyService()).Validate(peertls.ThreadsURI); err != nil {
+		return nil, err
+	}
+	if os.Getenv(databaseEnv) == "" {
+		return nil, errors.New("missing Threads database URL")
+	}
+	return c, nil
+}
+
+func run(ctx context.Context, c *threadconfig.Settings) error {
+	url := os.Getenv(databaseEnv)
+	if err := migrate.Run(ctx, url, migrations.Up); err != nil {
+		return err
+	}
+	db, err := postgres.Open(ctx, url, int(c.GetConnections()), int(c.GetConnections())/2)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	policy, ids, stop, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(c.GetPolicyService()), identitycache.StandardGrace)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	subjects, err := policyservice.SVIDResolver(policy, c.GetNamespaces())
+	if err != nil {
+		return err
+	}
+	methods, err := rpc.Methods(subjects, ids)
+	if err != nil {
+		return err
+	}
+	security, err := listener.ServerCredentialsWithServices(c.GetRpc(), peertls.ThreadsURI)
+	if err != nil {
+		return err
+	}
+	timeout := c.GetRequestTimeout().AsDuration()
+	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
+	server := grpc.NewServer(opts...)
+	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
+	if err != nil {
+		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
+	}
+	defer changes.Close()
+	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
+	h := health.NewServer()
+	healthpb.RegisterHealthServer(server, h)
+	stopGate := identitycache.GateHealth(ctx, h, ids.WaitCurrent)
+	defer stopGate()
+	l, err := netlistener.Open(c.GetRpc().GetListenAddress())
+	if err != nil {
+		return err
+	}
+	failed := make(chan error, 2)
+	if d := c.GetDispatcher(); d != nil {
+		if d.GetTls().GetClientUri() != peertls.ThreadsURI || d.GetTls().GetServerUri() != peertls.SessionDispatcherURI {
+			return errors.New("dispatcher requires Threads client and Dispatcher server SVIDs")
+		}
+		conn, err := svidclient.Dial(d.GetTarget(), timeout, peertls.ClientTLSFromConfig(d.GetTls()))
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		provider := delivery.Provider{DB: db, Client: notificationprovider.Client{Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn)}}
+		work, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
+		go func() { defer close(done); failed <- provider.Run(work, d.GetReconcileTimeout().AsDuration()) }()
+	}
+	go func() { failed <- server.Serve(l) }()
+	err = graceful.Wait(ctx, failed)
+	h.Shutdown()
+	drain, release := graceful.DrainContext(ctx)
+	defer release()
+	graceful.Stop(drain, server)
+	return err
+}

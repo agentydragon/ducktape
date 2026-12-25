@@ -276,7 +276,7 @@
   padding: 0.35rem 0.5rem;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-body);
+  background: var(--mantine-color-default);
   box-shadow: var(--mantine-shadow-sm);
   color: var(--mantine-color-text);
   font-size: var(--mantine-font-size-xs);

@@ -1,4 +1,4 @@
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
 
 exports_files(
     ["devkit.sh"],
@@ -6,11 +6,28 @@ exports_files(
 )
 
 pkg_files(
-    name = "dbus",
+    name = "dbus_modules",
     srcs = [
         "dbus.js",
         "shellTest.js",
     ],
     strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "dbus_interfaces",
+    srcs = ["dbus/shell-test-common.xml"],
+    prefix = "dbus",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+# What every extension ZIP takes from this package: the modules at the archive root and the
+# interface XML beside the extension's own under `dbus/`.
+pkg_filegroup(
+    name = "dbus",
+    srcs = [
+        ":dbus_interfaces",
+        ":dbus_modules",
+    ],
     visibility = ["//visibility:public"],
 )

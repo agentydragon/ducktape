@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -22,21 +23,14 @@ import (
 func (s *Store) RecoveryStats(ctx context.Context) (samplermetrics.RecoveryStats, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var stats samplermetrics.RecoveryStats
-	var oldestAge sql.NullFloat64
-	err := s.db.QueryRowContext(ctx, `SELECT recoveries, abandoned_intents, abandoned_cells, abandoned_processes,
-		successful_turns, repeated_recoveries, (SELECT count(*) FROM sampler_session WHERE blocked),
-		waiting.sessions, waiting.unknown_age, waiting.oldest_age
-		FROM sampler_native_recovery_totals
-		CROSS JOIN (
-			SELECT count(*) AS sessions, count(*) FILTER (WHERE native_recovery_waiting_since IS NULL) AS unknown_age,
-				EXTRACT(EPOCH FROM statement_timestamp() - min(native_recovery_waiting_since))::double precision AS oldest_age
-			FROM sampler_session WHERE awaiting_native_recovery_turn
-		) waiting`).Scan(&stats.Recoveries, &stats.AbandonedIntents, &stats.AbandonedCells,
-		&stats.AbandonedProcesses, &stats.SuccessfulTurns, &stats.RepeatedRecoveries, &stats.BlockedSessions,
-		&stats.WaitingSessions, &stats.WaitingUnknownAgeSessions, &oldestAge)
-	if oldestAge.Valid {
-		age := max(oldestAge.Float64, 0)
+	row, err := sqlcdb.New(s.db).RecoveryStats(ctx)
+	stats := samplermetrics.RecoveryStats{
+		Recoveries: row.Recoveries, AbandonedIntents: row.AbandonedIntents, AbandonedCells: row.AbandonedCells,
+		AbandonedProcesses: row.AbandonedProcesses, SuccessfulTurns: row.SuccessfulTurns, RepeatedRecoveries: row.RepeatedRecoveries,
+		BlockedSessions: row.BlockedSessions, WaitingSessions: row.WaitingSessions, WaitingUnknownAgeSessions: row.WaitingUnknownAgeSessions,
+	}
+	if row.HasOldestWaiting {
+		age := max(row.OldestWaitingAgeSeconds, 0)
 		stats.OldestWaitingAgeSeconds = &age
 	}
 	return stats, err
@@ -60,7 +54,7 @@ func recordRecoveryOperationFailure(ctx context.Context, operation samplermetric
 }
 
 const (
-	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Recreate required JavaScript state in a new exec cell before relying on it."
+	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Check files and external jobs before repeating work. Rebuild JavaScript state in a new exec cell."
 	codeHostUndispatchedCall = "The JavaScript host was lost before this call was dispatched. No JavaScript cell or executor operation was started for this call. Prior store()/load() values are unavailable; recreate required state in a new exec cell."
 )
 
@@ -83,27 +77,19 @@ func (intent lostIntent) describe() string {
 
 // lostIntents lists the unresolved intents, oldest first, with what each dispatched.
 func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lostIntent, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.id::text,i.generation,`+intentInput+` FROM `+intentInputRows+`
-		WHERE i.conversation_id=$1 AND i.result_json IS NULL ORDER BY i.id FOR UPDATE OF i`, conversationID)
+	rows, err := sqlcdb.New(tx).LockUnresolvedIntents(ctx, conversationID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var intents []lostIntent
-	for rows.Next() {
-		var intent lostIntent
-		var requestWire []byte
-		if err := rows.Scan(&intent.ID, &intent.Generation, &requestWire); err != nil {
-			return nil, err
-		}
-		request, err := decodeIntentPayload(requestWire)
+	for _, row := range rows {
+		request, err := decodeIntentPayload(row.Request)
 		if err != nil {
 			return nil, err
 		}
-		intent.Kind, intent.Operation = request.Kind, request.operation()
-		intents = append(intents, intent)
+		intents = append(intents, lostIntent{ID: row.ID, Generation: int(row.Generation), Kind: request.Kind, Operation: request.operation()})
 	}
-	return intents, rows.Err()
+	return intents, nil
 }
 
 func lostCellCallMessage(nested []lostIntent) string {
@@ -115,7 +101,7 @@ func lostCellCallMessage(nested []lostIntent) string {
 		}
 		message += " Calls it dispatched whose outcome is unknown: " + strings.Join(names, ", ") + "."
 	}
-	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; recreate required state in a new exec cell."
+	return message + " Nothing was replayed; remote effects may have occurred. Prior store()/load() values and live-cell handles are unavailable; check effects before retrying and rebuild JavaScript state in a new exec cell."
 }
 
 // Recovery has no completed cell boundary to cite. Pair the same failure with
@@ -160,24 +146,17 @@ func (s *Store) persistRecoveryConversation(ctx context.Context, tx *sql.Tx, con
 	return s.updateConversation(ctx, tx, conversation)
 }
 
-// codeHostState reads recovery prerequisites with the conversation locked.
-func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
-	// An older generation is fenced out, so its unresolved intents and live cells can never
-	// settle on their own; a same-generation host failure likewise orphans them. A provider
-	// attempt an older generation abandoned at its drain deadline waits for this takeover.
-	var previous sql.NullString
-	var staleWork bool
-	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
-			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_session s
-				JOIN sampler_model_step step ON step.conversation_id=s.conversation_id AND step.command_id=s.active_command
-				JOIN sampler_provider_attempt a ON a.step_id=step.step_id
-				JOIN sampler_intent i ON i.id=a.intent_id
-				WHERE s.conversation_id=$1 AND i.generation<$2
-					AND a.failure_class='draining' AND NOT a.has_retry_suppression)
-			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
-	return previous, staleWork, err
+// codeHostState holds recovery prerequisites read with the conversation locked.
+type codeHostState struct {
+	previous  *string
+	staleWork bool
+	// settleableBlock reports a block that no outside effect keeps; see settleableBlock.
+	settleableBlock bool
+}
+
+func readCodeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (codeHostState, error) {
+	row, err := sqlcdb.New(tx).CodeHostState(ctx, int32(owner.Generation), settledSetupStates, owner.ConversationID)
+	return codeHostState{previous: row.CodeHostInstance, staleWork: row.StaleWork, settleableBlock: row.SettleableBlock}, err
 }
 
 // ReconcileCodeHostLoss runs before any next model step. When the recorded JavaScript host is
@@ -187,9 +166,10 @@ func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString
 // retained cursor and output, pending model tool calls get truthful outputs paired to their exact
 // call IDs, the JavaScript epoch advances and a model-visible notice is appended. Nothing is
 // replayed; the turn then continues so the model decides. A Session blocked on this state is
-// unblocked in the same transaction. With nothing lost, the stale host marker is cleared with the
-// notice as before; unrelated (non-model) tool calls stay with their ordinary dispatcher and the
-// notice follows once they settle.
+// unblocked in the same transaction, as is one on the current host whose block only a provider
+// sampling request keeps (settleableBlock); one with nothing left unresolved is just unblocked.
+// With nothing lost, the stale host marker is cleared with the notice as before; unrelated
+// (non-model) tool calls stay with their ordinary dispatcher and the notice follows once they settle.
 func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding) (bool, error) {
 	if _, err := uuid.Parse(instanceID); err != nil {
 		recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, protocol.ErrInvalid)
@@ -201,12 +181,13 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if err != nil {
 			return err
 		}
-		previous, staleWork, err := codeHostState(ctx, tx, owner)
+		state, err := readCodeHostState(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		hostLost := previous.Valid && previous.String != instanceID
-		if !hostLost && !staleWork {
+		previous, staleWork := state.previous, state.staleWork
+		hostLost := previous != nil && *previous != instanceID
+		if !hostLost && !staleWork && !state.settleableBlock {
 			return nil
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
@@ -216,17 +197,34 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// Provider failures recover through their durable attempts. If unconfirmed executor
 		// cleanup blocked this Session while its original host is still alive, wait for
 		// host replacement or explicit operator recovery.
-		if !hostLost && session.Blocked {
+		if !hostLost && session.Blocked && !state.settleableBlock {
+			return nil
+		}
+		if !hostLost && !staleWork {
+			// A claim fences every earlier intent into an older generation, so a settleable block
+			// without stale work has none left: an earlier release blocked the Session without a
+			// remaining cause. Undispatched calls stay with their ordinary dispatcher.
+			if unresolved, err := hasUnresolvedIntent(ctx, tx, conversation.ID, ""); err != nil || unresolved {
+				return err
+			}
+			if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_RECOVERY, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
+				"status": "block_without_unresolved_work_cleared", "automatic_replay": false,
+			}); err != nil {
+				return err
+			}
+			session.Blocked, session.BlockedReason = false, nil
+			if err := persistSession(ctx, tx, session); err != nil {
+				return err
+			}
+			changed = true
+			slog.Info("central sampler cleared a block without unresolved work", "session_id", session.ID,
+				"conversation_id", conversation.ID, "generation", owner.Generation)
 			return nil
 		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
 		if (hostLost || staleWork) && session.ActiveCommand != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_provider_attempt a
-				SET retry_not_before=NULL,retry_suppression='host_loss',has_retry_suppression=TRUE
-				FROM sampler_model_step s WHERE a.step_id=s.step_id
-					AND s.conversation_id=$1 AND s.command_id=$2
-					AND (a.retry_not_before IS NOT NULL OR a.failure_class='draining')`, conversation.ID, *session.ActiveCommand); err != nil {
+			if err := sqlcdb.New(tx).SuppressHostLossRetries(ctx, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
@@ -313,11 +311,11 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if err := appendRecoveryNotice(ctx, tx, conversation, notice); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET code_session_epoch=code_session_epoch+1,code_host_instance=NULL WHERE id=$1`, conversation.ID); err != nil {
+			if err := sqlcdb.New(tx).ResetCodeHost(ctx, conversation.ID); err != nil {
 				return err
 			}
 			if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_CODE_HOST_LOSS, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
-				"previous_instance": previous.String, "next_instance": instanceID, "host_lost": hostLost, "stale_generation_work": staleWork,
+				"previous_instance": deref(previous), "next_instance": instanceID, "host_lost": hostLost, "stale_generation_work": staleWork,
 				"javascript_state_reset": true, "automatic_replay": false, "remote_outcome": NestedUnknown,
 				"abandoned_intents": abandonedIntents, "abandoned_cells": abandonedCells, "abandoned_processes": abandonedProcesses,
 				"unblocked": session.Blocked,
@@ -336,7 +334,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if settled {
 			slog.Info("central sampler settled lost JavaScript host work", "session_id", session.ID, "conversation_id", conversation.ID,
 				"generation", owner.Generation, "host_lost", hostLost, "stale_generation_work", staleWork, "abandoned_intents", len(intents),
-				"abandoned_cells", len(abandonedCells), "abandoned_processes", len(abandonedProcesses), "previous_instance", previous.String, "instance", instanceID)
+				"abandoned_cells", len(abandonedCells), "abandoned_processes", len(abandonedProcesses), "previous_instance", deref(previous), "instance", instanceID)
 		}
 		if contextChanged {
 			return s.persistRecoveryConversation(ctx, tx, conversation)
@@ -352,39 +350,24 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 
 // abandonHandles retires local handles without claiming the underlying processes exited.
 func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]string, []map[string]any, error) {
-	cellRows, err := tx.QueryContext(ctx, `UPDATE sampler_cell SET status='abandoned' WHERE conversation_id=$1 AND status='live' RETURNING id`, conversation.ID)
+	q := sqlcdb.New(tx)
+	abandonedCells, err := q.AbandonLiveCells(ctx, conversation.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	var abandonedCells []string
-	for cellRows.Next() {
-		var id string
-		if err := cellRows.Scan(&id); err != nil {
-			cellRows.Close()
-			return nil, nil, err
-		}
-		abandonedCells = append(abandonedCells, id)
-	}
-	if err := cellRows.Err(); err != nil {
-		cellRows.Close()
-		return nil, nil, err
-	}
-	cellRows.Close()
 	for _, id := range abandonedCells {
 		if err := s.recordEvidence(ctx, tx, conversation, session, id, eventpb.ExecutionProgress_KIND_CELL, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{}); err != nil {
 			return nil, nil, err
 		}
 	}
-	processRows, err := tx.QueryContext(ctx, `UPDATE sampler_process SET status='abandoned'
-			WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') RETURNING `+processColumns, conversation.ID)
+	rows, err := q.AbandonLiveProcesses(ctx, conversation.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 	var abandonedProcesses []map[string]any
-	for processRows.Next() {
-		process, err := scanProcess(processRows)
+	for _, row := range rows {
+		process, err := processResult(row, nil)
 		if err != nil {
-			processRows.Close()
 			return nil, nil, err
 		}
 		abandonedProcesses = append(abandonedProcesses, map[string]any{
@@ -392,11 +375,6 @@ func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Co
 			"automatic_replay": false, "buffered_bytes": len(process.BufferedOutput), "omitted_bytes": process.OmittedBytes,
 		})
 	}
-	if err := processRows.Err(); err != nil {
-		processRows.Close()
-		return nil, nil, err
-	}
-	processRows.Close()
 	for _, evidence := range abandonedProcesses {
 		if err := s.recordEvidence(ctx, tx, conversation, session, evidence["process_id"].(string), eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, evidence); err != nil {
 			return nil, nil, err
@@ -467,9 +445,9 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 		if session.Cursor != expectedCursor || !session.Blocked {
 			return protocol.ErrPrecondition
 		}
-		var activeLease bool
-		if err := tx.QueryRowContext(ctx, `SELECT owner IS NOT NULL AND lease_until IS NOT NULL AND lease_until>clock_timestamp()
-			FROM sampler_conversation WHERE id=$1`, conversation.ID).Scan(&activeLease); err != nil {
+		q := sqlcdb.New(tx)
+		activeLease, err := q.ConversationLeaseActive(ctx, conversation.ID)
+		if err != nil {
 			return err
 		}
 		if activeLease {
@@ -490,46 +468,25 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			id   string
 			kind IntentKind
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT i.id::text,`+intentInput+` FROM `+intentInputRows+`
-			WHERE i.conversation_id=$1 AND i.result_json IS NULL ORDER BY i.id FOR UPDATE OF i`, conversation.ID)
+		lost, err := lostIntents(ctx, tx, conversation.ID)
 		if err != nil {
 			return err
 		}
 		var unresolved []unresolvedIntent
 		pendingIntentFound := conversation.Pending == nil
-		for rows.Next() {
-			var intentID string
-			var requestWire []byte
-			if err := rows.Scan(&intentID, &requestWire); err != nil {
-				rows.Close()
-				return err
-			}
-			request, err := decodeIntentPayload(requestWire)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			kind := request.Kind
+		for _, intent := range lost {
+			kind := intent.Kind
 			if kind != IntentCell && kind != IntentTool && kind != IntentExecutor && kind != IntentSampling {
-				rows.Close()
 				return protocol.ErrPrecondition
 			}
 			if kind == IntentCell || kind == IntentSampling {
-				if conversation.Pending == nil || intentID != conversation.Pending.ID ||
+				if conversation.Pending == nil || intent.ID != conversation.Pending.ID ||
 					conversation.Pending.Kind != PendingIntentKind(kind) || pendingIntentFound {
-					rows.Close()
 					return protocol.ErrPrecondition
 				}
 				pendingIntentFound = true
 			}
-			unresolved = append(unresolved, unresolvedIntent{id: intentID, kind: kind})
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
+			unresolved = append(unresolved, unresolvedIntent{id: intent.ID, kind: kind})
 		}
 		rejectedCallID, rejectionReason := "", ""
 		if !pendingIntentFound {
@@ -621,11 +578,10 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			return err
 		}
 
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_cell SET status='abandoned' WHERE conversation_id=$1 AND status='live'`, conversation.ID); err != nil {
+		if _, err := q.AbandonLiveCells(ctx, conversation.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET status='abandoned'
-			WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned')`, conversation.ID); err != nil {
+		if _, err := q.AbandonLiveProcesses(ctx, conversation.ID); err != nil {
 			return err
 		}
 
@@ -641,7 +597,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET configuration=$2 WHERE id=$1`, session.ID, wire); err != nil {
+			if err := q.SetSessionConfiguration(ctx, wire, session.ID); err != nil {
 				return err
 			}
 			session.Configuration = wire
@@ -653,8 +609,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 		if err := s.updateConversation(ctx, tx, conversation); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET generation=generation+1,code_session_epoch=code_session_epoch+1,
-			owner=NULL,lease_until=NULL WHERE id=$1`, conversation.ID); err != nil {
+		if err := q.FenceOperatorRecovery(ctx, conversation.ID); err != nil {
 			return err
 		}
 		recoveryEvidence := map[string]any{
@@ -685,7 +640,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 	return recovered, err
 }
 
-const lostExecutorSessionNotice = "The retained exec-server session was definitively lost. Its live process handles have been abandoned; their remote state is unknown unless explicitly reported, and no mutation was replayed. A fresh executor session is being opened. Recreate any required process state before continuing; old process handles cannot be reused."
+const lostExecutorSessionNotice = "The retained exec-server session was definitively lost. A fresh executor session is being opened; old process handles cannot be reused. Commands may still be running and no mutation was replayed. Check their effects before restarting them."
 
 // RetireLostExecutorSession records that a retained exec-server session was definitively absent.
 // It abandons process handles without claiming they exited, clears the stale binding, and adds a
@@ -751,7 +706,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET configuration=$2,workspace_prepared=false WHERE id=$1`, session.ID, wire); err != nil {
+		if err := sqlcdb.New(tx).RebindSessionConfiguration(ctx, wire, session.ID); err != nil {
 			return err
 		}
 		session.Configuration = wire
@@ -761,7 +716,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		}); err != nil {
 			return err
 		}
-		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Persistent workspace files may remain, but verify any required process or temporary state before continuing.", previousUID, replacementUID, sandboxUID)
+		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, sandboxUID)
 		if err := s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, notice); err != nil {
 			return err
 		}
@@ -777,33 +732,21 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 	if conversation.ExecutorSession != nil {
 		sessionID = *conversation.ExecutorSession
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+processColumns+` FROM sampler_process
-		WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') FOR UPDATE`, conversation.ID)
+	q := sqlcdb.New(tx)
+	rows, err := q.LockLiveProcesses(ctx, conversation.ID)
 	if err != nil {
 		return err
 	}
-	var processes []*RemoteProcess
-	for rows.Next() {
-		process, err := scanProcess(rows)
+	for _, row := range rows {
+		process, err := processResult(row, nil)
 		if err != nil {
-			rows.Close()
 			return err
 		}
-		processes = append(processes, process)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, process := range processes {
 		outcome := NestedUnknown
 		if process.ID == notDispatchedProcessID && process.Status == executionstate.ProcessStarting {
 			outcome = NestedNotDispatched
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET status='abandoned' WHERE id=$1 AND conversation_id=$2`, process.ID, conversation.ID); err != nil {
+		if err := q.AbandonProcess(ctx, process.ID, conversation.ID); err != nil {
 			return err
 		}
 		if err := s.recordEvidence(ctx, tx, conversation, session, process.ID, eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{
@@ -832,12 +775,8 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 		// Leave the source context untouched during compaction and any frozen retry.
 		frozen := pendingMatches(conversation.Pending, "", PendingIntentCompaction)
 		if !frozen && session.ActiveCommand != nil {
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_model_step step
-				JOIN sampler_provider_attempt a ON a.step_id=step.step_id
-				WHERE step.conversation_id=$1 AND step.command_id=$2 AND a.retry_not_before IS NOT NULL
-				AND step.kind='compaction'
-				AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id))`,
-				conversation.ID, *session.ActiveCommand).Scan(&frozen); err != nil {
+			var err error
+			if frozen, err = q.FrozenCompactionRetry(ctx, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
@@ -862,17 +801,8 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 }
 
 func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {
-	var id string
-	// Provider requests have no executor mutation to replay. The current owner separately
-	// abandons their fenced intent before creating a budgeted successor; native effects
-	// must still be reconciled before any command can continue.
-	err := tx.QueryRowContext(ctx, `SELECT id::text FROM sampler_intent
-		WHERE conversation_id=$1 AND generation<>$2 AND result_json IS NULL
-		AND effect_kind NOT IN ('sampling','compaction') LIMIT 1`, owner.ConversationID, owner.Generation).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	unresolved, err := sqlcdb.New(tx).HasEarlierUnresolvedEffect(ctx, owner.ConversationID, int32(owner.Generation))
+	if err != nil || !unresolved {
 		return err
 	}
 	return &protocol.UnknownEffectError{Reason: "earlier owner left an unresolved effect"}
@@ -885,6 +815,43 @@ func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 		}
 		return s.checkRecovery(ctx, tx, owner)
 	})
+}
+
+type recoveryDecision struct {
+	eligible        bool
+	interrupted     bool
+	rejectedCall    string
+	rejectionReason string
+}
+
+// classifyPendingResult decides what the retained evidence lets recovery
+// report. An unresolved intent can be abandoned as uncertain, never replayed.
+// Only explicit negative dispatch evidence proves a cell had no effects.
+func classifyPendingResult(intent *Intent) recoveryDecision {
+	if len(intent.ResultWire) == 0 {
+		return recoveryDecision{eligible: true}
+	}
+	var result struct {
+		RejectedCellResult
+		CleanupComplete *bool `json:"cleanup_complete"`
+	}
+	if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
+		return recoveryDecision{}
+	}
+	switch {
+	case result.CleanupComplete != nil && !*result.CleanupComplete:
+		// Interrupt acknowledgement can commit before FinishCommand.
+		return recoveryDecision{eligible: true, interrupted: true}
+	case result.Status != IntentResultRejected:
+		return recoveryDecision{}
+	case intent.Kind != IntentCell:
+		// A known provider rejection can coexist with uncertain native work.
+		return recoveryDecision{eligible: true}
+	case result.Dispatched != nil && !*result.Dispatched:
+		return recoveryDecision{eligible: true, rejectedCall: intent.CallID, rejectionReason: result.Reason}
+	default:
+		return recoveryDecision{}
+	}
 }
 
 // recoverExecution runs under the failing owner's row lock. A false result leaves the
@@ -909,7 +876,7 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 			return false, nil
 		}
 	}
-	var rejectedCall, rejectionReason string
+	var decision recoveryDecision
 	if pending := conversation.Pending; pending != nil {
 		intent, err := intentFor(ctx, tx, pending.ID)
 		if errors.Is(err, protocol.ErrMissing) {
@@ -921,27 +888,11 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 		if intent.ConversationID != conversation.ID || intent.Kind != IntentKind(pending.Kind) {
 			return false, nil
 		}
-		if len(intent.ResultWire) != 0 {
-			// Interrupt acknowledgement commits before FinishCommand. Keep that
-			// result intact, including on takeover between those transactions.
-			var result struct {
-				RejectedCellResult
-				CleanupComplete *bool `json:"cleanup_complete"`
-			}
-			if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
-				return false, nil
-			}
-			switch {
-			case result.CleanupComplete != nil && !*result.CleanupComplete:
-				interrupted = true
-			case result.Status == IntentResultRejected && intent.Kind != IntentCell:
-				// A known provider rejection can coexist with uncertain native work.
-			case result.Status == IntentResultRejected && result.Dispatched != nil && !*result.Dispatched:
-				rejectedCall, rejectionReason = intent.CallID, result.Reason
-			default:
-				return false, nil
-			}
+		decision = classifyPendingResult(intent)
+		if !decision.eligible {
+			return false, nil
 		}
+		interrupted = interrupted || decision.interrupted
 	}
 	calls, err := recoveryPendingCalls(ctx, tx, conversation)
 	if err != nil {
@@ -965,8 +916,8 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	}
 	for _, call := range calls {
 		message := "Execution stopped before a result was confirmed. Effects may have occurred. The call was not replayed."
-		if call.CallID == rejectedCall {
-			message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
+		if call.CallID == decision.rejectedCall {
+			message = "Tool call rejected before dispatch: " + decision.rejectionReason + ". No runtime or executor operation was dispatched for this call."
 		}
 		if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
 			return false, err
@@ -997,16 +948,14 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	}); err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET recoveries=recoveries+1,
-		abandoned_intents=abandoned_intents+$1, abandoned_cells=abandoned_cells+$2, abandoned_processes=abandoned_processes+$3,
-		repeated_recoveries=repeated_recoveries+$4::boolean::integer`,
-		len(intents), len(cells), len(processes), session.awaitingNativeRecoveryTurn); err != nil {
+	q := sqlcdb.New(tx)
+	if err := q.CountAutomaticRecovery(ctx, sqlcdb.CountAutomaticRecoveryParams{
+		Intents: int64(len(intents)), Cells: int64(len(cells)), Processes: int64(len(processes)), Repeated: session.awaitingNativeRecoveryTurn,
+	}); err != nil {
 		return false, err
 	}
 	session.awaitingNativeRecoveryTurn = true
-	// Fence late completions before queued input can run on a fresh logical host.
-	if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET generation=generation+1,code_session_epoch=code_session_epoch+1,
-		code_host_instance=NULL,owner=NULL,lease_until=NULL WHERE id=$1`, conversation.ID); err != nil {
+	if err := q.FenceAutomaticRecovery(ctx, conversation.ID); err != nil {
 		return false, err
 	}
 	return true, notifyWork(ctx, tx)

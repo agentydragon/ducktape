@@ -191,7 +191,7 @@ shared fixture still needs these gates:
   ownership metadata. Keep production credentials, workload service keys and registry-write
   authority outside the driver.
   [Fixture chart](fixture_chart.py) · [Fixture lifecycle](stack.py) ·
-  [Runner certificate assertions](../scenarios/runner_credentials.py) ·
+  [Runner certificate assertions](../scenarios/runner_identity.py) ·
   [Kubernetes RBAC guidance](https://kubernetes.io/docs/concepts/security/rbac-good-practices/)
 - **Runtime admission.** Enforce approved Pods, VM and VMI shapes and images, including
   independently submitted VMIs. Apply Pod Security and trusted policy that restrict host
@@ -265,7 +265,7 @@ or to a tenant identity. Carry only the required VM cases into the disposable co
    reconciliation mode and scoped RBAC, or keep that controller trusted and record the coverage
    difference. Tenant RBAC and admission must also reject production issuer references.
    [Credential record issuer](../../identity/credentials/issuer/certificate.go) ·
-   [Policy Controller manager](../../policy_controller/cmd/main.go) ·
+   [Policy Controller manager](../../policy/cmd/main.go) ·
    [Certificate admission](../../../cluster/cdk8s/agentplane/workload_certificate_admission.py) ·
    [Policy Controller RBAC](../../../cluster/cdk8s/agentplane/policy_controller_rbac.py)
 4. **Run both existing cases from a Job.** Add a deployment adapter for the existing driver and

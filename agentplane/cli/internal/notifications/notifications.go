@@ -6,8 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,8 +13,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -61,15 +59,9 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 		Long:  "Read a CreateSubscriptionRequest as protobuf JSON from FILE, or - for stdin. Supply sessionId, idempotencyKey and source; retry with the identical request.",
 		Args:  cobra.NoArgs,
 		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, _ []string) error {
-			var data []byte
-			var err error
-			if filename == "-" {
-				data, err = io.ReadAll(a.Stdin())
-			} else {
-				data, err = os.ReadFile(filename)
-			}
+			data, err := a.ReadFile("--request-file", filename)
 			if err != nil {
-				return invocation.UsageFailure("--request-file: %v", err)
+				return err
 			}
 			var request notificationspb.CreateSubscriptionRequest
 			if err := protojson.Unmarshal(data, &request); err != nil {
@@ -278,11 +270,11 @@ func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherp
 
 func (a *commands) subscribePullRequestCommand() *cobra.Command {
 	var events []string
-	var feedback, conflicts, lifecycle, checks bool
+	var feedback, conflicts, lifecycle, checks, pollAfterMerge bool
 	var key, sessionFlag string
 	var lifetime optionalInt
 	command := &cobra.Command{
-		Use:   "pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]...",
+		Use:   "pr OWNER/REPO#NUMBER [--poll-after-merge] [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]...",
 		Short: "Follow a pull request",
 		Long: `SessionDispatcher.CreateSubscription for a GitHub pull request, delivering to the inbox named by
 AGENTPLANE_SESSION_ID or --session ID, which wins.
@@ -318,13 +310,14 @@ lifetime. A cancelled subscription also exits 4, and requires a new --key.`,
 			source := &notificationspb.GitHubSource{
 				Repository: repository,
 				Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
-					PullRequest: &notificationspb.PullRequestSubject{Number: int32(number)},
+					PullRequest: &notificationspb.PullRequestSubject{Number: int32(number), PollAfterMerge: pollAfterMerge},
 				}},
 				Events: filters,
 			}
 			return a.createGitHubSubscription(ctx, svc, source, key, sessionFlag, lifetime)
 		}),
 	}
+	command.Flags().BoolVar(&pollAfterMerge, "poll-after-merge", false, "continue periodic checks after merge; webhooks remain active either way")
 	command.Flags().BoolVar(&feedback, "feedback", false, "include issue comments, reviews and inline review comments")
 	command.Flags().BoolVar(&conflicts, "conflicts", false, "include Agentplane-observed mergeability changes")
 	command.Flags().BoolVar(&lifecycle, "lifecycle", false, "include pull_request lifecycle events")
@@ -469,8 +462,7 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			response, err := svc.GetSubscription(ctx, ref)
+			response, err := svc.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
@@ -494,12 +486,11 @@ default 7). A version that changed in between exits 4: read the subscription and
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			current, err := svc.GetSubscription(ctx, ref)
+			current, err := svc.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: ref, Version: current.GetVersion(), LifetimeDays: lifetime.value}
+			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}, Version: current.GetVersion(), LifetimeDays: lifetime.value}
 			response, err := svc.RenewSubscription(ctx, update)
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -524,8 +515,7 @@ the inbox.`,
 			if err != nil {
 				return err
 			}
-			ref := &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}
-			response, err := svc.CancelSubscription(ctx, ref)
+			response, err := svc.CancelSubscription(ctx, &dispatcherpb.CancelSubscriptionRequest{SessionId: session, SubscriptionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
@@ -534,21 +524,6 @@ the inbox.`,
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
 	return command
-}
-
-// readBody reads --body-file: a file, or stdin for -.
-func (a *commands) readBody(path string) (string, error) {
-	var data []byte
-	var err error
-	if path == "-" {
-		data, err = io.ReadAll(a.Stdin())
-	} else {
-		data, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return "", invocation.UsageFailure("--body-file: %v", err)
-	}
-	return string(data), nil
 }
 
 func subscriptionLine(subscription *notificationspb.Subscription) (string, error) {

@@ -78,7 +78,7 @@ admission nor the continuation database.
 
 ## RPC listeners
 
-`rpc` (or the deprecated `listen_tls`) serves both application services with the sampler's verified workload-CA server SVID. The
+`rpc` serves both application services with the sampler's verified workload-CA server SVID. The
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 
@@ -114,10 +114,13 @@ after the previous step's tool outputs and queued `notify()` outputs, the queued
 commands at the head of the queue join the turn in admission order. Each becomes a user message in
 the conversation, a `HarnessUserMessageConfirmed` with the active turn's ID and an `APPLIED`
 command outcome, in one transaction, so it is recorded exactly once. A turn whose model just
-answered continues instead of ending. Input admitted behind another kind of command waits for a later
-turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
+answered continues instead of ending. Queued `ChangeModel` and `ChangeReasoningEffort` commands join at
+the same step, in admission order with the input (see [model changes](#model-changes)), so the next
+sampling request uses the new model and effort. An effort change joins only a step that samples again: when
+the turn would end there, it applies after the turn, and commands behind it wait. Input admitted behind
+another kind of command waits for a later turn, and a pending interrupt of the turn takes precedence. While the model waits on a running
 `exec` or `wait` observation, queued input asks the host to yield it (`operation/yield`) so the cell
-keeps running and the model reads the input at once. As in Codex, `yield-observation` is offered as an
+keeps running and the model reads the input at once; a model or effort change alone does not. As in Codex, `yield-observation` is offered as an
 optional capability and used only when the host acknowledges it; otherwise the input waits for the
 observation to return. **Deviation:** Codex also cuts an in-flight provider stream for new input; the sampler
 lets the sampling request finish, because a cut stream leaves its intent uncertain. Codex keeps
@@ -221,7 +224,7 @@ through the bounded attempt chain described below.
 
 When `actions` is configured, each replica opens two watches shared across Session identities.
 This assumes common tool visibility. `WatchActionGroups` selects executor kind, availability
-and Actions across all groups. The sampler publishes a replacement only at `snapshot_complete`,
+and Actions across all groups. The sampler publishes a replacement only at `caught_up`,
 then applies upserts by group key. `WatchExecutionProfiles` replaces the profile set on connect.
 The two watches reconnect independently and retain their last complete views across outages.
 A cell never waits for either stream. Before the group snapshot arrives, only native tools are
@@ -287,8 +290,10 @@ Both work scans include accepted commands after the previous turn stopped, inclu
 provider rejection. The conversation's stopped flag prevents further sampling for that turn;
 it does not prevent processing newly admitted input. An idle Session with no pending work is not
 selected. A blocked Session is excluded unless its recorded JavaScript host is not the scanning
-runtime's; such a Session is selected so that its new owner settles and unblocks it (see host loss
-below). Admission and wakeups never clear a blocked Session or replay a rejected or uncertain
+runtime's, or nothing outside the sampler can still change its blocked work: setup finished, no
+cell or process is live, and every unresolved intent is a provider sampling request. Either is selected so
+that its new owner settles and unblocks it (see host loss below), the second even with no other
+pending work. Admission and wakeups never clear a blocked Session or replay a rejected or uncertain
 effect.
 
 Reconciliation is level-triggered: the runtime subscribes before its initial ownership/work scan,
@@ -353,7 +358,7 @@ turn discards them, as Codex does on abort.
 **Deviation:** a failed turn also discards them, because its unresolved intent must precede any
 later output. Boundary evidence records each output as `recorded` or `discarded`.
 
-For routes configured with `exec_encoding: freeform`, the model sees Codex's Code Mode Only
+For routes configured with `exec_tool_encoding: EXEC_ENCODING_FREEFORM`, the model sees Codex's Code Mode Only
 surface at the pinned version: freeform `exec` (Lark grammar,
 optional `// @exec:` pragma with `yield_time_ms` and `max_output_tokens`) described by Codex's
 template with a TypeScript declaration per nested tool, and function `wait` with Codex's schema
@@ -366,18 +371,28 @@ tokens from data URL size rather than decoded duration.
 
 A flat top-level `models` map allowlists public route IDs and reasoning efforts. Each entry binds a
 named `connection`, explicit `provider_model`, `api` (`responses`, `anthropic_messages` or `chat_completions`) and
-`exec_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
+`exec_tool_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
 `anthropic_api_key`). Bearer and Anthropic API key connections require exactly one inline credential
 or rotating credential file. Agentplane ingress accepts that credential mode or, with `tls`, a
 verified LLM ingress server and central sampler client SVID; SVID mode carries the same typed
 Identity and Session delegation without an Authorization header. URLs cannot contain credentials,
-query strings or fragments. Callers cannot select connections. Responses settings declare a
-`lite` or `standard` dialect and may set `store: true` to send the Responses `store` field as
+query strings or fragments. Callers cannot select connections. Responses settings declare an
+`api_dialect` (`RESPONSES_DIALECT_LITE` or `RESPONSES_DIALECT_STANDARD`) and may set `store: true` to send the Responses `store` field as
 true. Stored routes may set `continuation: RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: a sampling request then
 sends `previous_response_id` and only the items after the previous request's input and its response's output,
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
 move, and any other request carry the full context. A continued request the provider refuses before streaming is
-resent once in full within the same attempt. `store` and `continuation` do not affect model-change eligibility.
+resent once in full within the same attempt. With `transport: RESPONSES_TRANSPORT_WEBSOCKET`, each sampling request
+is one `response.create` frame on a Responses WebSocket that the resident Session keeps open. The Session reads the
+socket between calls too, so it answers the provider's pings. `continuation` continues the socket's previous response
+without `store`. The handshake carries the Session's attribution but no
+step or attempt. A Session opens a socket on its first sampling request and replaces it after 50 minutes, after any
+failure other than a refusal, or when the handshake would change; a new socket starts with a full request. A call that
+ends early sends `response.interrupt` for its response and keeps the socket when the provider acknowledges it and ends
+the response within one second; the next request then carries the full context. A socket
+that fails before the response starts after sitting idle gets one full resend on a new socket within the same
+attempt. When the handshake fails, the request goes over HTTP in full. Compaction requests use HTTP. `store`,
+`continuation` and `transport` do not affect model-change eligibility.
 Anthropic settings declare native request features and require JSON exec. With `message_threads: true`, a full
 sampling request also sends `thread: {type: create}` (beta `message-threads-2026-08-12`). The next request sends
 `thread: {type: continue, previous_message_id}` with only the messages after the previous request's messages and its
@@ -409,30 +424,38 @@ Model changes preserve the Session's API and current reasoning effort. Aliases f
 connection, provider model, dialect, exec encoding and provider continuation settings remain
 eligible.
 
-An idle and settled Session can switch between ChatGPT subscription Responses Lite models on the
+A Session can switch between ChatGPT subscription Responses Lite models on the
 same Agentplane ingress connection and tool encoding. Retained sampling and compaction requests
 must match the endpoint, account, API and history projection. This evidence also covers removed
-routes. The switch requires settled tool calls and no pending or queued work. A message queued
-after the switch uses the selected replacement. The sampler sends the active conversation window
+routes. A message queued after the switch uses the selected replacement. The sampler sends the active conversation window
 unchanged, including any opaque compaction, and preserves the full transcript. The provider may
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
 The top-level `context_compatibility_route_groups` map names groups of route IDs from `models`
-(`group: {routes: [...]}`). It replaces the deprecated `context_compatibility_groups` map of plain
-lists; a file sets at most one of them. Each route can appear at most once across the groups. Membership declares that each
+(`group: {routes: [...]}`). Each route can appear at most once across the groups. Membership declares that each
 model can consume the context windows produced by every other member, including retained
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
 
-Chat Completions, Responses and Anthropic Messages support switching between group members in a settled Session.
+Chat Completions, Responses and Anthropic Messages support switching between group members.
 Both routes must share their connection, exec encoding and dialect or chat compaction settings.
 Each recorded sampling and compaction request must also match the endpoint and history projection and come
 from a compatible provider model; Chat Completions history is not exempt, since replayed reasoning text is model-specific. The ChatGPT subscription policy
-above also recognizes historical subscription models. The switch requires no active or queued work.
-A subsequent input uses the replacement model and the existing conversation window.
+above also recognizes historical subscription models. A subsequent input uses the replacement model
+and the existing conversation window.
 
-A removed route can be replaced by a group member when every recorded request came from that group, under the
+A switch applies only when every tool call has its result and no provider or executor intent is
+unresolved. An idle Session must be settled at admission. A switch admitted while an input turn runs
+waits in the queue and joins the turn at its next step: after the step's tool results are recorded,
+before the next sampling request, which uses the replacement. That request sends the active window in
+full, since the previous route's provider continuation does not carry over. A switch behind other
+queued commands applies when the queue reaches it. Until then the Session can still sample on its
+current model and on models named by earlier queued switches, so the target must accept their history
+under the same rules. A switch that reaches the head of the queue while tool calls are still unresolved
+fails.
+
+An idle Session on a removed route can switch to a group member when every recorded request came from that group, under the
 same checks; a Session with no recorded request cannot leave a removed route. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
 `FAILED_PRECONDITION`.
@@ -452,9 +475,9 @@ durable Codex transcript. In standard Responses mode, the sampler rejects explic
 admission and rejects automatic compaction settings at startup.
 
 Streamed `response.output_item.done` items are authoritative for execution and
-continuation, matching Codex. `response.completed.output` is retained as evidence
-but does not replace or supplement them: Antigravity through LiteLLM can rewrite
-reasoning and add terminal-only messages.
+continuation, matching Codex. `response.completed.output` does not replace or supplement them
+and is not retained: Antigravity through LiteLLM can rewrite reasoning and add terminal-only
+messages, which only the proxy's trace keeps ([provider recording](../docs/adr_provider_recording.md)).
 
 Each conversation is pinned to its API and retains its native items or messages. Protocol adapters own input rendering,
 call/result pairing, completion, effort controls, and compaction. They derive generic tool invocations
@@ -537,7 +560,7 @@ A prior handoff alone does not trigger another compaction.
 
 Each model with `chat_compaction` must configure `summary_prompt_template` and `replacement`.
 Both Go text templates receive `.KeepRecentTokens`. The replacement template also receives
-`.Summary` and must include it verbatim. Choose `assistant` or `user` for `replacement.role`.
+`.Summary` and must include it verbatim. Choose `CHAT_ROLE_ASSISTANT` or `CHAT_ROLE_USER` for `replacement.message_role`.
 
 ```yaml
 auto_compact_tokens: 160000
@@ -548,7 +571,7 @@ chat_compaction:
     Write a handoff with the user’s goals, decisions, and open work.
     The continuation receives the same system instructions and tool definitions. Omit restatements of them.
   replacement:
-    role: user
+    message_role: CHAT_ROLE_USER
     template: |
       <handoff>
       {{.Summary}}
@@ -573,7 +596,9 @@ iterations. Context estimates include input, cache-creation, cache-read and outp
 
 With `per_message_effort`, the launch `output_config.effort` stays fixed. Applying an effort command
 stores an inline `role: system`, empty-content output-config control, enabled with
-`mid-conversation-output-config-2026-07-01`. Binding validation uses
+`mid-conversation-output-config-2026-07-01`. Anthropic applies the new level from the next user message
+with new input; a step that sends only tool results keeps the earlier level, so a change during a turn
+takes effect at the turn's next steering input or at the next turn. Binding validation uses
 `thinking-binding-controls-2026-08-01`. Strict `exec` schemas and `eager_input_streaming` are per-tool
 settings; host-side XOR, type and numeric validation remains authoritative before dispatch.
 
@@ -625,8 +650,9 @@ The provider boundary uses a small typed adapter for Codex Responses requests, s
 terminal responses, items and content parts. The public OpenAI SDK types do not model Codex's
 `additional_tools` input item or the private `remote_compaction_v2` request and response items, so
 the sampler constructs those wire shapes directly. Buffered SSE framing retains events as raw
-JSON. Provider-owned fields remain opaque on items, content parts and terminal responses; durable
-continuation preserves image, audio, compaction and reasoning data and numeric precision.
+JSON. Provider-owned fields remain opaque on items and content parts; durable continuation
+preserves image, audio, compaction and reasoning data and numeric precision. Response objects are
+recorded as their [summary](../journal/responsesummary/summary.go), whose usage keeps numeric precision.
 Provider requests ask for `reasoning.summary: "auto"`, as wrapped Codex does for Agentplane's model
 routes; summary text streams to History as the reasoning item's text, its parts joined by newlines.
 Compaction requests carry the same summary and context but no effort.
@@ -684,7 +710,12 @@ opens. A host restart within one Pod rotates that generation. Before the next mo
 owner compares it under the lease fence. If it differs, or an older owner generation left an intent
 or live cell behind without blocking the Session (that generation is fenced and can never settle
 them), the sampler settles the lost work in one transaction and continues; it never blocks the
-Session on it. A retained block from an older image on the current host still requires review. Every unresolved
+Session on it. A block on the current host that only a provider sampling request keeps, such as one left
+by a database stall while a turn failed, settles the same way; a block with no remaining
+unresolved work is cleared with a `RECOVERY` boundary. A block that a cell, process, other
+intent or setup keeps on the current host still requires review. If the settling transaction
+itself exceeds the store's operation timeout, the owner releases the Session with its work intact
+for the next claim instead of failing the turn. Every unresolved
 intent is abandoned as an unknown remote outcome with no automatic replay: nested tool and executor
 intents, the cell intent of the running cell, and a pending provider sampling or compaction
 intent, whose partial stream is not committed as model output (`ConversationReconciled` marks its
@@ -701,8 +732,8 @@ Session an earlier owner had blocked on this state. The turn continues so the mo
 to do. The transaction clears the old host marker, so a retry cannot duplicate the notice. The
 marker is set again only after a logical Session is created on a real host. A first use with no
 marker and an ordinary same-host reacquisition do not add a notice. Work scans select a blocked
-Session whose recorded host is not the scanning runtime's, so a wedge never outlives the host that
-caused it.
+Session whose recorded host is not the scanning runtime's, or whose block only a provider
+sampling request keeps, so a wedge never outlives the host or the failure that caused it.
 
 Invalid `exec`/`wait` arguments and unknown, completed or foreign JavaScript cell handles return
 error text in the matching model tool output without dispatching to the runtime or executor.
@@ -721,8 +752,9 @@ is retried for now, like the other 429 responses it arrives as. No tool from the
 After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
 and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
-the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff` (default 1s) and doubles, honoring
-`Retry-After` up to `provider_retry_max_backoff` (default 30s). A retry has a fresh intent ID, the same accepted command and step,
+the retry due time and window in PostgreSQL. The delay follows `provider_retry` (an `ExponentialBackoff`, default 1s
+doubling to 30s without jitter), raised to `Retry-After` and capped at its `max`; its `max_attempts`, when set, also ends
+retries. A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
 The sampler retries transient failures until `provider_retry_window` has elapsed since the first transient
 failure (default 600s; zero disables retries). An eligible failure before that deadline schedules the next attempt
@@ -876,7 +908,7 @@ repeating work. Recovery keeps the executor incarnation fence and never reissues
 Setup failures remain terminal. Unresolved provider requests require separate stream reconciliation.
 If the sampler cannot validate the pending intent or its ownership, it leaves the Session blocked or
 rejects the transaction. HarnessHost reports persistent blocks in `central_sampler_v1.blocked`.
-A retained block from a previous image may also settle when its recorded JavaScript host is replaced.
+A block that only a provider sampling request keeps settles at the next claim (see host loss above).
 
 An authenticated caller for the same account can
 call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note
@@ -974,8 +1006,9 @@ bounded by the store's database operation timeout and checks the owner lease. A 
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
 records. `ExecutionProgress` preserves code-cell visibility where upstream native APIs lack it.
-Successful sampling and compaction audits retain the terminal response and metadata without an
-embedded `events` array. Their result boundary and individual ordered provider boundaries share the
+Successful sampling and compaction audits retain the terminal response's summary (identity,
+status, model, timestamps, error details, stop reason and usage without `usage.attribution`) and
+HTTP metadata, without an embedded `events` array. Their result boundary and individual ordered provider boundaries share the
 intent ID as `correlation_id` within the Session. Read that stream for the provider events; derived
 observations retain exact fragment references in `source_sequences`. Failure diagnostics may retain
 transient event collections. History exposes this same compact result shape.
@@ -1096,50 +1129,14 @@ settlement and the journal links used for partial-stream recovery. Attempts on t
 the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-For pending [0057](migrations/schema/0057_provider_recipes.sql), the [Go migration](migrations/recipes.go)
-uses the original table and trigger definitions. Databases already at 0057 skip it. While older
-replicas serve, temporary triggers queue changed steps in the writer transaction. Each
-[batch](migrations/recipes_batch.sql) commits its UUID cursor, claimed queue rows and rebuilt
-lineages together. An interrupted startup resumes from committed progress. The final transaction
-briefly locks conversations, intents and requests in writer order and checks the queue again. If a writer committed more work,
-it releases the locks and drains another batch. Only a drained queue permits switching to the
-permanent triggers. To avoid conflicting with live row locks, the migration installs the
-foreign keys to conversations and intents at that switch, then validates historical references
-with writes enabled before admitting readers of the new relations.
+[Intent reads](internal/sessionstore/intents.go) prefer the intent's own input when present.
+This preserves distinct historical inputs and attempts without recipes. Otherwise the linked
+recipe supplies the input. A retry saves the superseded attempt's budget in `budget_at_retry`.
+The frontier uses the step's current budget. Generic intent settlement distinguishes SQL NULL
+from a JSON null result.
 
-[0059](migrations/schema/0059_provider_request_writer.sql) gives the Store a stable database entry
-point for opening a provider attempt. During the roll it writes to the same tables as the older
-binary. Database triggers maintain recipes in that same transaction. The Store and SQL inspection
-use the attempt and recipe relations. After all writers and rollback images support 0059,
-[0060](migrations/schema/0060_provider_request_recipes.sql) replaces the writer entry point and removes
-`sampler_model_request`. A new recipe-backed intent resolves its input from the linked recipe.
-Attempts without recipes retain their original input. [0061](migrations/recipe_input.go) clears
-pre-0060 inputs in bounded transactions only when their bytes match the recipe.
-Reads preserve a distinct historical attempt's input through the generic intent.
-
-[0062](migrations/schema/0062_provider_control_writers.sql) routes lease, retry, settlement
-and budget writes through two updatable views. Both versions still update the original
-intents and project controls in the same transaction. The step owns its current budget.
-A superseded attempt keeps its budget at the time of retry. Deploy this writer on all
-replicas and make it the rollback floor before removing any provider columns.
-
-[0063](migrations/schema/0063_canonical_provider_control.sql) checks the old controls
-against every attempt and step before dropping them. A mismatched or missing row aborts
-the transaction. A retry records the prior attempt's budget in `budget_at_retry`. The
-frontier reads `sampler_model_step.budget`. Intents retain generic effect kind and
-settlement, including the distinction between SQL NULL and JSON null. The current writer
-updates the canonical tables directly. [0064](migrations/schema/0064_retire_provider_writers.sql)
-removes both write views. Deploy 0063 on every replica and make it the oldest supported
-rollback image before applying 0064.
-
-[0065](migrations/schema/0065_provider_recipe_routes.sql) adds the route (API, connection,
-provider model and URL) to each recipe as typed columns, written by a new Store entry point.
-The 0063 entry point remains for 0064 replicas and rollback; their recipes leave the route NULL.
-Deploy 0065 on every replica and make it the oldest supported rollback image before applying
-[0066](migrations/schema/0066_require_recipe_routes.sql), which drops the route-less entry point
-and rejects new recipes without a route. [0067](migrations/recipe_route.go) fills older routes in
-bounded transactions by decoding the request JSON in Go, then makes the columns `NOT NULL`.
-Model-change admission reads every distinct recorded route from these columns.
+[Model-change admission](internal/sessionstore/request_plan.go) checks every distinct recorded
+route (API, connection, provider model and URL) and projection key.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
@@ -1207,7 +1204,9 @@ Compaction atomically verifies the expected active context and lease before repl
 settling its intent/command. It never rewrites the transcript. New responses append to both the
 transcript and active context using shared content records.
 
-The [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines) requires
+For databases older than the [Sampler baseline](../postgres/migrate/README.md#postgresql-baselines),
+follow the previous migration chain, including the [recipe backfills and writer cutovers](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/sampler/SPEC.md#L1109-L1152).
+The [current schema](migrations/schema/00071_baseline.sql) requires
 provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
 write those intents. A schema rollback requires the matching database backup and service image.
 Preserve work accepted since the backup.

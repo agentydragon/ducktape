@@ -16,7 +16,7 @@ from constructs import Construct
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -61,8 +61,8 @@ def history_grpc(namespace: str) -> Route:
 def environments_grpc(namespace: str) -> Route:
     return Route(
         "environments",
-        environment_service.environments_service(namespace),
-        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=SANDBOX_CONTROLLER_URI)),
+        environment_service.peer(namespace),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=environment_service.server_uri())),
         ("/agentplane.environments.v1.EnvironmentService/",),
     )
 

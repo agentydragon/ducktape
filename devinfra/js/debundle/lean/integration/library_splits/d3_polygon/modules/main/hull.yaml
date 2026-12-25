@@ -1,5 +1,0 @@
-members:
-  # Point comparator and upper hull scan in the published 3.0.2 ESM.
-  - selector: { binding: { name: o } }
-  - selector: { binding: { name: e } }
-  - selector: { export: polygonHull }

@@ -1,0 +1,3 @@
+imports: [{ module: defaults }, { module: Lexer }, { module: Parser }]
+members:
+  - selector: { export: Hooks }

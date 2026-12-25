@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var frCAErrorMap = AST_CONTAINS_STRING("adresse courriel");
-      function localeFrCA() { return { localeError: frCAErrorMap() }; }
-    bindings: [frCAErrorMap, localeFrCA]

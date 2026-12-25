@@ -1,3 +1,0 @@
-source_matches:
-  - match: "var slice = EXPR.slice;"
-    bindings: [slice]

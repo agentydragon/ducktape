@@ -1,0 +1,23 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "failure.mjs",
+    "units": [0, 1],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["failure.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "made.mjs",
+    "units": [2],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["failure.mjs", "made.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "box.mjs",
+    "units": [3, 4],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["failure.mjs", "made.mjs", "box.mjs"] }
+  }
+]

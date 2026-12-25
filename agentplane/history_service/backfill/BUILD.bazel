@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/internal/projection",
+        "//agentplane/history_service/internal/sqlcdb",
         "//agentplane/history_service/internal/storage",
         "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
@@ -22,11 +23,11 @@ go_test(
     embed = [":backfill"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/eventblock",
         "//agentplane/history_service/internal/projection",
         "//agentplane/history_service/internal/storage",
         "//agentplane/history_service/testing:integration_migrations",
         "//agentplane/history_service/testing/spans",
+        "//agentplane/journal/eventblock",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/testing/postgres",

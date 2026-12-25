@@ -1,0 +1,13 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "statetest",
+    testonly = True,
+    srcs = ["refresh.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest",
+    visibility = ["//agentplane/github_observer/internal/sources/github:__subpackages__"],
+    deps = [
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/subscriptions/github/model",
+    ],
+)

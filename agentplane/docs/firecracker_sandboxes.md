@@ -86,7 +86,7 @@ relay remain resident. Kubernetes retains the Pod resource requests while suspen
 does not return its scheduling reservation to the cluster. The controller declares stopped only after the supervisor acknowledges the
 checkpoint. Final deletion first resumes the Runtime. The controller discards the pre-suspend
 snapshot and waits for fresh Runtime state from the retained Pod before calling Quiesce.
-[The controller test](../environments/internal/controller/firecracker_test.go) checks that the
+[The controller test](../controlplane/environments/internal/controller/firecracker_test.go) checks that the
 launcher remains present while the controller waits and until it records the seal.
 
 The supervisor holds an exclusive host-side state-PVC `flock` for its lifetime. A checkpoint

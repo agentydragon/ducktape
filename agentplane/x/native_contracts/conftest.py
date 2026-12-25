@@ -1,7 +1,15 @@
 """Production service composition without the app or an in-test Kubernetes cluster."""
 
+from collections.abc import Awaitable, Callable
+
 import pytest
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    create_and_wait,
+)
+from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.proto import session_pb2
 from agentplane.testing.native_service_fixtures import (
     api_server,
@@ -11,7 +19,6 @@ from agentplane.testing.native_service_fixtures import (
     database_clones,
     database_names,
     dispatcher,
-    dispatcher_database_url,
     endpoint,
     gateway_service,
     history_certificate_crd,
@@ -39,3 +46,16 @@ from agentplane.testing.sandbox_fixtures import sandbox
 @pytest.fixture
 def harness() -> session_pb2.Harness:
     return session_pb2.HARNESS_CLAUDE
+
+
+@pytest.fixture
+async def started_session(
+    dispatcher: SessionDispatcherClient,
+    sandbox: SandboxCluster,
+    spec: session_pb2.SessionSpec,
+    start_runtime: Callable[[], Awaitable[RunnerProcess]],
+) -> tuple[RunnerProcess, str]:
+    """Start the standard Runtime and create one Session in the native contract stack."""
+    process = await start_runtime()
+    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    return process, session_id

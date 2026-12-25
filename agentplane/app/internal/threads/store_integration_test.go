@@ -197,7 +197,9 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
 	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
-	root, left, right := uuid.New(), uuid.New(), uuid.New()
+	root := uuid.MustParse("11111111-1111-8111-8111-111100000001")
+	left := uuid.MustParse("11111111-1111-8111-8111-111100000002")
+	right := uuid.MustParse("22222222-2222-8222-8222-222200000001")
 
 	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
 		t.Helper()
@@ -245,7 +247,7 @@ func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("other operator presence=%v, err=%v", ids, err)
 	}
-	write(right, uuid.New(), "  \t\n", false)
+	write(right, uuid.MustParse("22222222-2222-8222-8222-222200000002"), "  \t\n", false)
 	ids, err = store.DraftThreads(ctx, scope.Operator)
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("blank draft presence=%v, err=%v", ids, err)
@@ -280,11 +282,13 @@ func TestCompactDraftReplay(t *testing.T) {
 	write(fork, uuid.New(), "", false)
 	write(root, fork, "stale edit", true)
 	write(uuid.Nil, gap, "unseen offline draft", false)
-	legacy := uuid.New()
-	write(root, legacy, "old tab edit", true)
+	if _, err := store.WriteDraft(ctx, scope, root, uuid.New(), "obsolete save"); err == nil {
+		t.Fatal("accepted a UUIDv4 save from an old writer")
+	}
+	write(root, revision(5), "other tab edit", true)
 	write(root, uuid.New(), "", false)
 	drafts, err := store.ListDrafts(ctx, scope)
-	if err != nil || len(drafts) != 2 || drafts[0].Text != "old tab edit" || drafts[1].Text != "unseen offline draft" {
+	if err != nil || len(drafts) != 2 || drafts[0].Text != "other tab edit" || drafts[1].Text != "unseen offline draft" {
 		t.Fatalf("surviving unsent drafts=%v, err=%v", drafts, err)
 	}
 
@@ -306,7 +310,7 @@ func TestCompactDraftReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if revisions != 1 || ranges != 1 {
-		t.Fatalf("expected the legacy draft and a single compact range, got %d revisions and %d ranges", revisions, ranges)
+		t.Fatalf("expected the other tab draft and a single compact range, got %d revisions and %d ranges", revisions, ranges)
 	}
 	other := scope
 	other.Subject = "another operator"
@@ -469,4 +473,33 @@ func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
 	if drafts, err := store.ListDrafts(ctx, scope); err != nil || len(drafts) != 1 || drafts[0].RevisionID != last {
 		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
 	}
+}
+
+func TestDraftWakeups(t *testing.T) {
+	store, db, url := openStore(t)
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
+	other := scope
+	other.Subject = "other"
+	sibling := scope
+	sibling.ThreadID = uuid.New()
+	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, DraftAccountKey(scope.Operator), DraftKey(scope), DraftAccountKey(other.Operator), DraftKey(other), DraftKey(sibling))
+	write := func(base, id uuid.UUID, text string, changed bool) {
+		t.Helper()
+		woke := observe(func() {
+			if _, err := store.WriteDraft(t.Context(), scope, base, id, text); err != nil {
+				t.Fatal(err)
+			}
+		})
+		for key, got := range woke {
+			want := changed && (key == DraftAccountKey(scope.Operator) || key == DraftKey(scope))
+			if got != want {
+				t.Errorf("draft wakeup %q = %t, want %t", key, got, want)
+			}
+		}
+	}
+	id := uuid.MustParse("11111111-1111-8111-8111-111100000001")
+	write(uuid.Nil, id, "hello", true)
+	write(uuid.Nil, id, "hello", false)
+	write(id, uuid.Nil, "", true)
+	write(id, uuid.Nil, "", false)
 }

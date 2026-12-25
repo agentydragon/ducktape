@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/env/runtime/execution/typedbackend",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
@@ -25,6 +26,7 @@ go_test(
         "//agentplane/env/runtime/execution:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/typedbackend",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

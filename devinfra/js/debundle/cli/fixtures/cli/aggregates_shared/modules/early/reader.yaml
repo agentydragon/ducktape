@@ -1,0 +1,5 @@
+members:
+  - selector: { binding: { name: left } }
+  - selector: { binding: { name: held } }
+  - selector: { binding: { name: read } }
+imports: [{ chunk: main }]

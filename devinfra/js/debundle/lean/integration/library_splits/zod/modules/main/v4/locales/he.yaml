@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var heErrorMap = AST_CONTAINS_STRING("תווים");
-      function localeHe() { return { localeError: heErrorMap() }; }
-    bindings: [heErrorMap, localeHe]

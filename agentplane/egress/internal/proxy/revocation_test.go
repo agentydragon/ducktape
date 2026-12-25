@@ -16,13 +16,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"golang.org/x/net/http2"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing.T) {
@@ -48,16 +48,16 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 	credentialUID := credentialResponse.GetRecord().GetIdentity().GetUid()
 	revocableRule := rule(revokedPath, account)
-	revocableRule.CredentialRef.UID = credentialUID
+	revocableRule.CredentialRef.Uid = credentialUID
 	retainedRule := rule(retainedPath, account)
-	retainedRule.CredentialRef.UID = credentialUID
-	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{revocableRule}})
-	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{retainedRule}})
+	retainedRule.CredentialRef.Uid = credentialUID
+	l.policy.SeedDatabasePolicySet(t, "revocable", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{revocableRule}})
+	l.policy.SeedDatabasePolicySet(t, "retained", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{retainedRule}})
 	identity := l.workload.Subject.Identity
-	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}}
+	subject := &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}
 	retainedSet := l.policy.DatabasePolicySet(t, "retained")
-	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: "retained", UID: string(retainedSet.UID)}},
+	l.policy.SeedDatabasePolicyBinding(t, "a-retained", &resourcepb.PolicyBindingSpec{
+		Subject: subject, PolicySetRefs: []*resourcepb.SetReference{{Uid: string(retainedSet.GetIdentity().GetUid())}},
 	})
 	l.policy.GrantIdentityPolicy(t, identity, "retained", "revocable")
 
@@ -181,14 +181,14 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		eventually.Within(t, settings.PolicyChangeBound, func() (bool, string) {
 			bindings := index.Rules.Bindings(caller)
 			removed := !slices.ContainsFunc(bindings, func(grant reader.BindingResolution[resources.Rule]) bool {
-				return grant.Binding.Name == "a-retained"
+				return grant.Binding.GetIdentity().GetName() == "a-retained"
 			})
 			return index.Health.Available() && removed, fmt.Sprintf("replica %d did not observe deletion with healthy watches", n)
 		})
 	}
 	set := l.policy.DatabasePolicySet(t, "revocable")
 	updatedRule := rule("/other", account)
-	updatedRule.CredentialRef.UID = set.Spec.Rules[0].CredentialRef.UID
+	updatedRule.CredentialRef.Uid = set.Spec.Rules[0].CredentialRef.Uid
 	set.Spec.Rules[0] = updatedRule
 	revocation, stopRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
 	defer stopRevocation()
@@ -245,7 +245,7 @@ func TestActiveRequestRevokedWhenPinnedCredentialUIDChanges(t *testing.T) {
 	credential.UID = "00000000-0000-4000-8000-000000000001"
 	l.index.PutCredential(credential)
 	watchRule := rule("/watch", credential.Name)
-	watchRule.CredentialRef.UID = credential.UID
+	watchRule.CredentialRef.Uid = credential.UID
 	l.allow(watchRule)
 	canceled := make(chan struct{})
 	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -306,12 +306,12 @@ func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
 		t.Fatalf("CONNECT: %s", response.Status)
 	}
 	expires := time.Now().Add(settings.BindingLifetime)
-	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+	l.index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "runner", Namespace: policyNamespace},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}},
 			PolicySetRefs: policytest.SetRefs("egress"),
-			ExpiresAt:     &metav1.Time{Time: expires},
+			ExpiresAt:     timestamppb.New(expires),
 		},
 	})
 	failWatch(l, reader.PolicyBindings)

@@ -242,6 +242,8 @@ spec:
                 secretKeyRef:
                   key: ATTENDANT_ALLOWED_SUBJECT
                   name: attendant-oidc
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant:unset
           imagePullPolicy: Always
           livenessProbe:
@@ -287,6 +289,9 @@ spec:
               name: pvc-profile
             - mountPath: /tmp
               name: tmp
+            - mountPath: /var/run/public-web-pki
+              name: configmap-public-web-pki
+              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -310,6 +315,9 @@ spec:
             readOnly: false
         - emptyDir: {}
           name: tmp
+        - configMap:
+            name: public-web-pki
+          name: configmap-public-web-pki
 ---
 apiVersion: v1
 kind: Service
@@ -326,6 +334,251 @@ spec:
   type: ClusterIP
 ---
 apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  name: platforms
+  namespace: attendant
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 4Gi
+  storageClassName: piraeus-ssd-2-autodiskful
+  volumeMode: Filesystem
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: platforms-owner
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-owner
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-owner
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-owner
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: platforms-evaluation
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-evaluation
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-evaluation
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-evaluation
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: platforms
+  namespace: attendant
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: platforms
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: platforms
+        attendant.allegedly.works/owner-auth: platforms
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - --no-sandbox
+            - --owner-origin
+            - https://attendant.allegedly.works
+            - --state-dir
+            - /data/profiles
+            - --host
+            - 0.0.0.0
+            - --profile
+            - primary
+            - --profile
+            - alternate
+            - --connections
+            - /providers/connections.json
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -eu
+              shopt -s dotglob
+              RUNFILES_DIR=$(mktemp -d)
+              export RUNFILES_DIR
+              ln -s /attendant/service_image_bin.runfiles/* "$RUNFILES_DIR/"
+              exec /attendant/service_image_bin "$@"
+            - attendant
+          env:
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
+            - name: ATTENDANT_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_ISSUER
+                  name: attendant-oidc
+            - name: ATTENDANT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_CLIENT_ID
+                  name: attendant-oidc
+            - name: ATTENDANT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_CLIENT_SECRET
+                  name: attendant-oidc
+            - name: ATTENDANT_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_SESSION_SECRET
+                  name: attendant-oidc
+            - name: ATTENDANT_ALLOWED_SUBJECT
+              valueFrom:
+                secretKeyRef:
+                  key: ATTENDANT_ALLOWED_SUBJECT
+                  name: attendant-oidc
+            - name: ATTENDANT_OWNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-owner
+            - name: ATTENDANT_EVALUATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-evaluation
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime:unset
+          name: platforms
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            limits:
+              cpu: "2"
+              memory: 3Gi
+            requests:
+              cpu: 250m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          startupProbe:
+            failureThreshold: 24
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: public-web-pki
+              readOnly: true
+            - mountPath: /data
+              name: profiles
+            - mountPath: /providers
+              name: providers
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      hostUsers: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      shareProcessNamespace: true
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: public-web-pki
+        - name: profiles
+          persistentVolumeClaim:
+            claimName: platforms
+        - image:
+            pullPolicy: IfNotPresent
+            reference: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-providers:unset
+          name: providers
+        - emptyDir: {}
+          name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: platforms
+  namespace: attendant
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: platforms
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: owner
@@ -337,7 +590,8 @@ spec:
       protocol: TCP
       targetPort: 8080
   selector:
-    attendant.allegedly.works/owner-auth: oidc
+    app.kubernetes.io/name: platforms
+    attendant.allegedly.works/owner-auth: platforms
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -386,3 +640,30 @@ spec:
         - path:
             type: PathPrefix
             value: /owner
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: owner-chunks
+  namespace: attendant
+spec:
+  hostnames:
+    - attendant.allegedly.works
+  parentRefs:
+    - name: cluster-gateway
+      namespace: gateway-system
+      sectionName: https-wildcard
+  rules:
+    - backendRefs:
+        - name: owner
+          port: 8080
+      filters:
+        - responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+          type: ResponseHeaderModifier
+      matches:
+        - path:
+            type: PathPrefix
+            value: /chunks

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import cast
@@ -17,6 +16,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.fake_action_service import FakeActionService, served_action_service
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, SandboxesAccess, app_process
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
@@ -26,7 +27,6 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 ACTION_AUDIENCE = "test-actions"
-ACTION_REQUESTS = "/upstream/actions/v1/action-requests"
 ACTION_POLICY_SUBJECT_NAMESPACE = "action-federation-tests"
 ACTION_POLICY_SUBJECT_NAME = "test-runner"
 ACTION_POLICY_IDENTITY_UID = "635c9d97-4b2e-46e1-9f91-8e195cb0df02"
@@ -38,6 +38,11 @@ class FederationReview:
     service: FakeActionService
     provider: OIDCProviderOptions
     issuer: str
+
+    def browser(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self.app.url, cookies=self.app.cookies, headers={"Origin": self.app.url}, timeout=15
+        )
 
 
 @pytest.fixture
@@ -106,9 +111,14 @@ async def federation_review(
 
 
 async def _list_action_requests(review: FederationReview) -> httpx.Response:
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
-        return await browser.get(
-            ACTION_REQUESTS, params=[("state", "ACTION_STATE_DECISION_PENDING"), ("limit", "3"), ("afterId", "last-id")]
+    async with review.browser() as browser:
+        return await rpc(
+            browser,
+            "actions",
+            "ListActionRequests",
+            action_service_pb2.ListActionRequestsRequest(
+                state=[action_service_pb2.ACTION_STATE_DECISION_PENDING], limit=3, after_id="last-id"
+            ),
         )
 
 
@@ -127,8 +137,8 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     review = federation_review
     assert review.provider.client_assertions == []
 
-    async with httpx.AsyncClient(base_url=review.app.url) as anonymous:
-        assert (await anonymous.get(ACTION_REQUESTS)).status_code == 401
+    async with httpx.AsyncClient(base_url=review.app.url, headers={"Origin": review.app.url}) as anonymous:
+        assert (await rpc(anonymous, "actions", "ListActionRequests")).status_code == 401
 
     response = await _list_action_requests(review)
 
@@ -160,9 +170,12 @@ async def test_action_facade_exchanges_a_signed_login_and_builds_the_rpc(federat
     assert target_claims["sub"] == login_claims["sub"]
     assert call.bearer_token != f"Bearer {review.provider.client_assertions[0]}"
 
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
-        invalid = await browser.get(ACTION_REQUESTS, params={"state": "ACTION_STATE_UNKNOWN"})
+    async with review.browser() as browser:
+        # Connect ignores unknown ProtoJSON enum names. A scalar is invalid for a repeated field.
+        invalid = await rpc(browser, "actions", "ListActionRequests", {"state": "ACTION_STATE_DECISION_PENDING"})
     assert invalid.status_code == 400
+    assert invalid.json()["code"] == "invalid_argument"
+    assert len(review.service.calls) == 1
 
 
 async def test_action_exchange_uses_a_rotated_login_token_once(
@@ -196,7 +209,7 @@ async def test_refused_refresh_requires_a_new_operator_login(
     assert len(review.provider.issued_refresh_tokens) == 1
     assert review.provider.client_assertions == []
     assert review.service.calls == []
-    async with httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies) as browser:
+    async with review.browser() as browser:
         assert (await browser.get("/auth/me")).status_code == 401
 
 
@@ -205,33 +218,31 @@ async def test_action_policy_watch_uses_generated_facade(
     federation_review: FederationReview, select_identity: bool
 ) -> None:
     review = federation_review
-    expected_request = action_service_pb2.GetActionPolicyRequest()
+    expected_request = action_service_pb2.WatchActionPolicyRequest()
     expected_policy = review.service.policy.action_policy
     expected_policy.synced = True
     if select_identity:
-        query = {"identityUid": ACTION_POLICY_IDENTITY_UID}
         expected_request.identity_uid = ACTION_POLICY_IDENTITY_UID
         expected_policy.identity.name = ACTION_POLICY_SUBJECT_NAME
         expected_policy.identity.uid = ACTION_POLICY_IDENTITY_UID
     else:
-        query = {"subject.namespace": ACTION_POLICY_SUBJECT_NAMESPACE, "subject.name": ACTION_POLICY_SUBJECT_NAME}
         expected_request.subject.namespace = ACTION_POLICY_SUBJECT_NAMESPACE
         expected_request.subject.name = ACTION_POLICY_SUBJECT_NAME
         expected_policy.subject.CopyFrom(expected_request.subject)
     async with (
-        httpx.AsyncClient(base_url=review.app.url, cookies=review.app.cookies, timeout=None) as browser,
-        browser.stream("GET", "/upstream/actions/v1/action-policy:watch", params=query) as response,
+        review.browser() as browser,
+        rpc_stream(browser, "actions", "WatchActionPolicy", expected_request) as response,
     ):
         assert response.status_code == 200
-        lines = response.aiter_lines()
-        initial = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.GetActionPolicyResponse())
+        frames = results(response)
+        initial = ParseDict(await anext(frames), action_service_pb2.WatchActionPolicyResponse())
         assert initial.action_policy == expected_policy
-        changed = action_service_pb2.GetActionPolicyResponse()
+        changed = action_service_pb2.WatchActionPolicyResponse()
         changed.CopyFrom(initial)
         changed.action_policy.synced = False
         await review.service.policy_watch_frames.put(changed)
         async with asyncio.timeout(10):
-            frame = ParseDict(json.loads(await anext(lines))["result"], action_service_pb2.GetActionPolicyResponse())
+            frame = ParseDict(await anext(frames), action_service_pb2.WatchActionPolicyResponse())
         assert frame == changed
         calls = [call for call in review.service.calls if call.method == "WatchActionPolicy"]
         assert len(calls) == 1

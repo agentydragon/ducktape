@@ -5,7 +5,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { usePolicyResources, type BindingSelector } from "./watch";
-import { latestOn, stubWatchFetch } from "../testing/watch";
+import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { rpcWatchRoute } from "../testing/rpc_watch";
+import { rpcFetch } from "../testing/connect_fetch";
 
 const selector: BindingSelector = {
   case: "identityUid",
@@ -28,7 +30,9 @@ afterEach(() => {
 
 it("drops stale policy on stream loss and publishes only a completed replacement snapshot", async () => {
   vi.useFakeTimers();
-  const watches = stubWatchFetch().served;
+  const bindings = rpcWatchRoute(PolicyService.method.watchPolicyBindings);
+  const sets = rpcWatchRoute(PolicyService.method.watchPolicySets);
+  vi.stubGlobal("fetch", rpcFetch([bindings.route, sets.route]));
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -41,16 +45,14 @@ it("drops stale policy on stream loss and publishes only a completed replacement
       );
       await vi.advanceTimersByTimeAsync(0);
     });
-    const bindingsPath = "/upstream/policy/v1/policy-bindings:watch";
-    const setsPath = "/upstream/policy/v1/policy-sets:watch";
-    const originalBindings = latestOn(watches, bindingsPath);
-    const originalSets = latestOn(watches, setsPath);
+    const originalBindings = bindings.served.at(-1)!;
+    const originalSets = sets.served.at(-1)!;
     await act(async () => {
       originalBindings.send({
-        snapshot: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "old" } }] },
+        frame: { case: "upsert", value: { identity: { namespace: "policies", name: "grant", uid: "old" } } },
       });
-      originalBindings.send({ snapshotComplete: {} });
-      originalSets.send({ snapshotComplete: {} });
+      originalBindings.send({ frame: { case: "caughtUp", value: {} } });
+      originalSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("old");
@@ -65,20 +67,20 @@ it("drops stale policy on stream loss and publishes only a completed replacement
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
-    const replacementBindings = latestOn(watches, bindingsPath);
-    const replacementSets = latestOn(watches, setsPath);
+    const replacementBindings = bindings.served.at(-1)!;
+    const replacementSets = sets.served.at(-1)!;
     expect(replacementBindings).not.toBe(originalBindings);
     expect(replacementSets).not.toBe(originalSets);
     await act(async () => {
       replacementBindings.send({
-        snapshot: { bindings: [{ identity: { namespace: "policies", name: "grant", uid: "new" } }] },
+        frame: { case: "upsert", value: { identity: { namespace: "policies", name: "grant", uid: "new" } } },
       });
-      replacementBindings.send({ snapshotComplete: {} });
+      replacementBindings.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("loading");
     await act(async () => {
-      replacementSets.send({ snapshotComplete: {} });
+      replacementSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(container.querySelector("output")?.textContent).toBe("new");

@@ -1,0 +1,7 @@
+imports:
+  - module: v4/core/json-schema-processors
+  - module: v4/core/to-json-schema
+source_matches:
+  - match: |
+      register(core, {ANYTHING, JSONSchemaGenerator: () => JSONSchemaGenerator, ANYTHING});
+    bindings: [JSONSchemaGenerator]

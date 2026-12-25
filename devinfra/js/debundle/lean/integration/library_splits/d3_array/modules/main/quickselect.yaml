@@ -1,9 +1,0 @@
-members:
-  - selector: { export: quickselect }
-source_matches:
-  - match: |
-      function swap(values, left, right) {
-        STMT_LIST;
-        values[left] = values[right], values[right] = EXPR;
-      }
-    bindings: [swap]

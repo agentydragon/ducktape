@@ -26,8 +26,8 @@ load("//devinfra/python:defs.bzl", "py_library")
 # gazelle:resolve py agentplane.history_service.api.ingress.session_ingress_pb2_grpc //agentplane/history_service/api/ingress:session_ingress_pb2_grpc
 # gazelle:resolve py agentplane.env.runtime.control.environment_runtime_pb2 //agentplane/env/runtime/control:environment_runtime_pb2
 # gazelle:resolve py agentplane.env.runtime.control.environment_runtime_pb2_grpc //agentplane/env/runtime/control:environment_runtime_pb2_grpc
-# gazelle:resolve py agentplane.session_dispatcher.dispatcher.api.session.session_dispatcher_pb2 //agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2
-# gazelle:resolve py agentplane.session_dispatcher.dispatcher.api.session.session_dispatcher_pb2_grpc //agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc
+# gazelle:resolve py agentplane.controlplane.session_dispatcher.dispatcher.api.session.session_dispatcher_pb2 //agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2
+# gazelle:resolve py agentplane.controlplane.session_dispatcher.dispatcher.api.session.session_dispatcher_pb2_grpc //agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc
 # gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
 # gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2_grpc //agentplane/action_service/api/contracts:action_service_pb2_grpc
 # gazelle:resolve py agentplane.action_service.api.contracts.execution_profile_mode_pb2 //agentplane/action_service/api/contracts:execution_profile_mode_pb2
@@ -35,7 +35,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 # gazelle:resolve py agentplane.action_service.api.contracts.operator_action_service_pb2_grpc //agentplane/action_service/api/contracts:operator_action_service_pb2_grpc
 # gazelle:resolve py agentplane.action_service.api.contracts.operator_action_service_pb2 //agentplane/action_service/api/contracts:operator_action_service_pb2
 # gazelle:resolve py agentplane.mcp_edge.api.connection.connection_service_pb2 //agentplane/mcp_edge/api/connection:connection_service_pb2
-# gazelle:resolve py agentplane.notification_service.api.notifications.notifications_pb2 //agentplane/notification_service/api/notifications:notifications_pb2
+# gazelle:resolve py agentplane.subscriptions.api.notifications_pb2 //agentplane/subscriptions/api:notifications_pb2
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 
 package(default_visibility = ["//agentplane:__subpackages__"])

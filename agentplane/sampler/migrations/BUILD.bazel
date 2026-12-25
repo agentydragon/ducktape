@@ -1,56 +1,57 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
     srcs = [
+        "background.go",
         "migrations.go",
-        "recipe_input.go",
-        "recipe_route.go",
-        "recipes.go",
+        "response_summaries.go",
     ],
-    embedsrcs = [
-        "recipes_batch.sql",
-        "schema/0047_baseline.sql",
-        "schema/0048_http_body.sql",
-        "schema/0049_compressed_http_body.sql",
-        "schema/0050_require_command_admission.sql",
-        "schema/0051_journal_protection.sql",
-        "schema/0052_native_recovery_metrics.sql",
-        "schema/0053_native_recovery_wait.sql",
-        "schema/0054_archived_call.sql",
-        "schema/0055_transcript.sql",
-        "schema/0056_tool_records.sql",
-        "schema/0057_provider_recipes.sql",
-        "schema/0058_canonical_tool_calls.sql",
-        "schema/0059_provider_request_writer.sql",
-        "schema/0060_provider_request_recipes.sql",
-        "schema/0062_provider_control_writers.sql",
-        "schema/0063_canonical_provider_control.sql",
-        "schema/0064_retire_provider_writers.sql",
-        "schema/0065_provider_recipe_routes.sql",
-        "schema/0066_require_recipe_routes.sql",
-        "schema/0068_process_snapshot_index.sql",
-    ],
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
         "//agentplane/history_service/internal/ingress:__pkg__",  # sampler export integration test
         "//agentplane/sampler:__subpackages__",
     ],
     deps = [
+        "//agentplane/journal/eventblock",
+        "//agentplane/journal/responsesummary",
+        "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
+        "//agentplane/proto:event_log_go_proto",
+        "//agentplane/sampler/internal/eventcodec",
+        "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
 go_test(
     name = "migrations_test",
     size = "medium",
-    srcs = ["baseline_integration_test.go"],
+    srcs = [
+        "baseline_integration_test.go",
+        "response_summaries_integration_test.go",
+    ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/journal/eventblock",
+        "//agentplane/postgres/background",
+        "//agentplane/proto:event_go_proto",
+        "//agentplane/proto:event_log_go_proto",
+        "//agentplane/sampler/internal/eventcodec",
         "//agentplane/testing/postgres",
+        "@com_github_lib_pq//:pq",
+        "@org_golang_google_protobuf//proto",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["schema/*.sql"]),
+    probe_table = "sampler_cell",
+    visibility = ["//agentplane/sampler/internal/sqlcdb:__pkg__"],
 )

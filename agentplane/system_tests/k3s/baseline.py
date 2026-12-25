@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -311,6 +312,9 @@ class K3s:
         if os.environ.get("AGENTPLANE_K3S_REQUIRE_KVM") == "1":
             _prepare_docker_namespaces()
         _reset_previous_stack(self.data_dir)
+        # A recycled work directory can still contain the previous server's credentials.
+        # Bootstrap must wait for this server to write its own kubeconfig before probing.
+        self.kubeconfig.unlink(missing_ok=True)
         _shadow_kernel_sysctls()
         if database_in_memory:
             # Control-plane commits must not share the bulk guest-disk write queue.
@@ -1151,6 +1155,29 @@ def _baseline_identity(k3s: K3s, pid: int) -> dict[str, str | int]:
     }
 
 
+@tracer.start_as_current_span("system_test.k3s.baseline.endpoint_controller")
+def _check_endpoint_controller(k3s: K3s) -> None:
+    # An admin read can succeed while a resumed controller has an expired token. A headless
+    # Service with no matching Pods makes the EndpointSlice controller write without starting a Pod.
+    name = f"k3s-reuse-probe-{uuid4().hex}"
+    service = {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {"name": name},
+        "spec": {"clusterIP": "None", "selector": {"k3s-reuse-probe": name}, "ports": [{"port": 80}]},
+    }
+    resource = "endpointslices.discovery.k8s.io"
+    selector = f"kubernetes.io/service-name={name}"
+    controller_selector = f"{selector},endpointslice.kubernetes.io/managed-by=endpointslice-controller.k8s.io"
+    kubectl = partial(k3s.kubectl, "-n", "default", "--request-timeout=5s", timeout=10)
+    kubectl("create", "-f", "-", input_text=json.dumps(service))
+    kubectl("wait", resource, "-l", controller_selector, "--for=create", "--timeout=5s")
+    # Certify that no probe objects remain before reusing the cluster. If any step fails, the
+    # caller rebuilds the dirty baseline and removes the probe with the rest of the old state.
+    kubectl("delete", f"service/{name}", "--cascade=foreground", "--timeout=5s")
+    kubectl("wait", resource, "-l", selector, "--for=delete", "--timeout=5s")
+
+
 def fingerprint(
     binary: Path,
     baseline: list[dict[str, Any]],
@@ -1319,13 +1346,24 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> 
                     logger.warning("retained k3s is unhealthy; rebuilding the owned baseline: %s", exc)
                 else:
                     if current == previous["identity"]:
-                        span.set_attribute("persistence.outcome", "warm")
-                        span.set_attribute("persistence.reason", "reused")
                         previous["state"] = "dirty"
                         write_marker(previous)
-                        return k3s, previous, True
-                    span.set_attribute("persistence.reason", "identity_changed")
-                    logger.warning("retained k3s identity changed; rebuilding the owned baseline")
+                        try:
+                            _check_endpoint_controller(k3s)
+                        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                            span.set_attribute("persistence.reason", "endpoint_controller_probe_failed")
+                            logger.warning("retained k3s endpoint controller check failed; rebuilding: %s", exc)
+                            with contextlib.suppress(OSError):
+                                outputs = undeclared_outputs_dir() / "retained-reuse-failure"
+                                outputs.mkdir(exist_ok=True)
+                                capture_retained_logs(k3s.data_dir, outputs)
+                        else:
+                            span.set_attribute("persistence.outcome", "warm")
+                            span.set_attribute("persistence.reason", "reused")
+                            return k3s, previous, True
+                    else:
+                        span.set_attribute("persistence.reason", "identity_changed")
+                        logger.warning("retained k3s identity changed; rebuilding the owned baseline")
             else:
                 span.set_attribute(
                     "persistence.reason", "dirty" if previous["state"] == "dirty" else "fingerprint_mismatch"

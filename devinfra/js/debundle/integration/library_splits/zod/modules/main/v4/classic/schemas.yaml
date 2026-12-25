@@ -1,0 +1,197 @@
+imports:
+  - module: v4/classic/parse
+  - module: v4/core/util
+  - module: v4/core/core
+  - module: v4/core/parse
+  - module: v4/core/regexes
+  - module: v4/core/checks
+  - module: v4/core/schemas
+  - module: v4/core/memoizer
+  - module: v4/locales/en
+  - module: v4/core/registries
+  - module: v4/core/api
+  - module: v4/core/to-json-schema
+  - module: v4/core/json-schema-processors
+members:
+  - selector: { export: ZodType }
+  - selector: { export: _ZodString }
+  - selector: { export: ZodString }
+  - selector: { export: string }
+  - selector: { export: ZodStringFormat }
+  - selector: { export: ZodISODateTime }
+  - selector: { export: ZodISODate }
+  - selector: { export: ZodISOTime }
+  - selector: { export: ZodISODuration }
+  - selector: { export: ZodEmail }
+  - selector: { export: email }
+  - selector: { export: ZodGUID }
+  - selector: { export: guid }
+  - selector: { export: ZodUUID }
+  - selector: { export: uuid }
+  - selector: { export: uuidv4 }
+  - selector: { export: uuidv6 }
+  - selector: { export: uuidv7 }
+  - selector: { export: ZodURL }
+  - selector: { export: url }
+  - selector: { export: httpUrl }
+  - selector: { export: ZodEmoji }
+  - selector: { export: emoji }
+  - selector: { export: ZodNanoID }
+  - selector: { export: nanoid }
+  - selector: { export: ZodCUID }
+  - selector: { export: cuid }
+  - selector: { export: ZodCUID2 }
+  - selector: { export: cuid2 }
+  - selector: { export: ZodULID }
+  - selector: { export: ulid }
+  - selector: { export: ZodXID }
+  - selector: { export: xid }
+  - selector: { export: ZodKSUID }
+  - selector: { export: ksuid }
+  - selector: { export: ZodIPv4 }
+  - selector: { export: ipv4 }
+  - selector: { export: ZodMAC }
+  - selector: { export: mac }
+  - selector: { export: ZodIPv6 }
+  - selector: { export: ipv6 }
+  - selector: { export: ZodCIDRv4 }
+  - selector: { export: cidrv4 }
+  - selector: { export: ZodCIDRv6 }
+  - selector: { export: cidrv6 }
+  - selector: { export: ZodBase64 }
+  - selector: { export: base64 }
+  - selector: { export: ZodBase64URL }
+  - selector: { export: base64url }
+  - selector: { export: ZodE164 }
+  - selector: { export: e164 }
+  - selector: { export: ZodCreditCard }
+  - selector: { export: creditCard }
+  - selector: { export: ZodIBAN }
+  - selector: { export: iban }
+  - selector: { export: ZodJWT }
+  - selector: { export: jwt }
+  - selector: { export: ZodCustomStringFormat }
+  - selector: { export: stringFormat }
+  - selector: { export: hostname }
+  - selector: { export: hex }
+  - selector: { export: currencyCode }
+  - selector: { export: hash }
+  - selector: { export: ZodNumber }
+  - selector: { export: number }
+  - selector: { export: ZodNumberFormat }
+  - selector: { export: int }
+  - selector: { export: float32 }
+  - selector: { export: float64 }
+  - selector: { export: int32 }
+  - selector: { export: uint32 }
+  - selector: { export: ZodBoolean }
+  - selector: { export: boolean }
+  - selector: { export: ZodBigInt }
+  - selector: { export: bigint }
+  - selector: { export: ZodBigIntFormat }
+  - selector: { export: int64 }
+  - selector: { export: uint64 }
+  - selector: { export: ZodSymbol }
+  - selector: { export: symbol }
+  - selector: { export: ZodUndefined }
+  - selector: { export: undefined }
+  - selector: { export: ZodNull }
+  - selector: { export: "null" }
+  - selector: { export: ZodAny }
+  - selector: { export: any }
+  - selector: { export: ZodUnknown }
+  - selector: { export: unknown }
+  - selector: { export: ZodNever }
+  - selector: { export: never }
+  - selector: { export: ZodVoid }
+  - selector: { export: void }
+  - selector: { export: ZodDate }
+  - selector: { export: date }
+  - selector: { export: ZodArray }
+  - selector: { export: array }
+  - selector: { export: keyof }
+  - selector: { export: ZodObject }
+  - selector: { export: object }
+  - selector: { export: strictObject }
+  - selector: { export: looseObject }
+  - selector: { export: ZodUnion }
+  - selector: { export: union }
+  - selector: { export: ZodXor }
+  - selector: { export: xor }
+  - selector: { export: ZodDiscriminatedUnion }
+  - selector: { export: discriminatedUnion }
+  - selector: { export: ZodIntersection }
+  - selector: { export: intersection }
+  - selector: { export: ZodTuple }
+  - selector: { export: tuple }
+  - selector: { export: ZodRecord }
+  - selector: { export: record }
+  - selector: { export: partialRecord }
+  - selector: { export: looseRecord }
+  - selector: { export: ZodMap }
+  - selector: { export: map }
+  - selector: { export: ZodSet }
+  - selector: { export: set }
+  - selector: { export: ZodEnum }
+  - selector: { export: enum }
+  - selector: { export: nativeEnum }
+  - selector: { export: ZodLiteral }
+  - selector: { export: literal }
+  - selector: { export: ZodFile }
+  - selector: { export: file }
+  - selector: { export: ZodTransform }
+  - selector: { export: transform }
+  - selector: { export: ZodOptional }
+  - selector: { export: optional }
+  - selector: { export: ZodExactOptional }
+  - selector: { export: exactOptional }
+  - selector: { export: ZodNullable }
+  - selector: { export: nullable }
+  - selector: { export: nullish }
+  - selector: { export: ZodDefault }
+  - selector: { export: _default }
+  - selector: { export: ZodPrefault }
+  - selector: { export: prefault }
+  - selector: { export: ZodNonOptional }
+  - selector: { export: nonoptional }
+  - selector: { export: ZodSuccess }
+  - selector: { export: success }
+  - selector: { export: ZodCatch }
+  - selector: { export: catch }
+  - selector: { export: ZodNaN }
+  - selector: { export: nan }
+  - selector: { export: ZodPipe }
+  - selector: { export: pipe }
+  - selector: { export: ZodCodec }
+  - selector: { export: codec }
+  - selector: { export: invertCodec }
+  - selector: { export: ZodPreprocess }
+  - selector: { export: ZodReadonly }
+  - selector: { export: readonly }
+  - selector: { export: ZodTemplateLiteral }
+  - selector: { export: templateLiteral }
+  - selector: { export: ZodLazy }
+  - selector: { export: lazy }
+  - selector: { export: ZodPromise }
+  - selector: { export: promise }
+  - selector: { export: ZodFunction }
+  - selector: { export: _function }
+  - selector: { export: ZodCustom }
+  - selector: { export: check }
+  - selector: { export: custom }
+  - selector: { export: refine }
+  - selector: { export: superRefine }
+  - selector: { export: describe }
+  - selector: { export: meta }
+  - selector: { export: ZodInstanceOf }
+  - selector: { export: instanceof }
+  - selector: { export: stringbool }
+  - selector: { export: json }
+  - selector: { export: preprocess }
+source_matches:
+  - match: |
+      function _ensureDefaultLocale() { globalConfig.localeError || config(EXPR); }
+    bindings: [_ensureDefaultLocale]
+  - match: |
+      function _ensureDefaultMemoizer() { globalConfig.memoizer || config({memoizer: EXPR}); }
+    bindings: [_ensureDefaultMemoizer]

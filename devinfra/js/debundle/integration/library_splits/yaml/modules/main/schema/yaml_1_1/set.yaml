@@ -1,0 +1,14 @@
+imports:
+  - module: schema/yaml_1_1/int
+  - module: nodes/identity
+  - module: nodes/Pair
+  - module: nodes/YAMLMap
+source_matches:
+  - match: |
+      var YAMLSet = class Self extends YAMLMap { ANYTHING; };
+      YAMLSet.tag = "tag:yaml.org,2002:set";
+    bindings: [YAMLSet]
+  - match: 'YAMLSet.tag = "tag:yaml.org,2002:set";'
+    claim_statement: true
+  - match: 'var set = { collection: "map", ANYTHING, nodeClass: YAMLSet, ANYTHING };'
+    bindings: [set]

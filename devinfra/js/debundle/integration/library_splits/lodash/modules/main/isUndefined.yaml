@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function isUndefined(value) { return value === void 0; }
+    bindings: [isUndefined]

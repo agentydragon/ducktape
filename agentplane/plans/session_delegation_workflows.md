@@ -9,7 +9,7 @@ an explicit grant, even for self, plus `bind_session` for placement. A receipt g
 See the [`environments`, `sessions` and `history` Actions](../action_service/session_delegation/README.md),
 the [Session CLI](../docs/agent_cli.md)
 and the maintained [Session delegation guide](../action_service/docs/agents/session_delegation.md),
-over [Dispatcher authorization](../session_dispatcher/dispatcher/SPEC.md), [retained History
+over [Dispatcher authorization](../controlplane/session_dispatcher/dispatcher/SPEC.md), [retained History
 access](../history_service/README.md) and the [delegated authorization contract](../docs/delegated_authorization.md),
 with scripted [acceptance](../action_service/session_delegation/README.md#acceptance).
 
@@ -97,9 +97,10 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
   environment management. Other lifecycle Actions (stop, delete, resize, edit) need their own
   reviewed scope and must account for every Session sharing the environment.
 
-The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) creates a new
-SA and remains a separate legacy capability; its `launcher_drives_only_the_sandbox_it_launched`
-scenario proves that brokered flow, not this interface.
+The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) provisions an
+Environment and Identity. The [launcher scenario](../system_tests/scenarios/orchestration.py)
+exercises brokered launch with explicit `session_create` and `session_control` grants.
+It does not exercise the proposed caller-owned provisioning interface.
 
 ### Sketch: workflow
 

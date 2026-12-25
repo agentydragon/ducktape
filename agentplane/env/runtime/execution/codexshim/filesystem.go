@@ -19,14 +19,9 @@ import (
 )
 
 const (
-	directoryReadBatchSize         = 128
-	defaultMaxReadDirectoryEntries = 50_000
-	defaultMaxReadFileBytes        = 512 << 20
-	defaultMaxWalkDepth            = 64
-	defaultMaxWalkDirectories      = 10_000
-	defaultMaxWalkEntries          = 50_000
-	defaultMaxWalkResponseBytes    = 4 << 20
-	minWalkResponseBytes           = len(`{"entries":[],"errors":[],"truncated":false}`)
+	directoryReadBatchSize = 128
+
+	minWalkResponseBytes = len(`{"entries":[],"errors":[],"truncated":false}`)
 )
 
 func filesystemRPCError(err error) error {
@@ -88,7 +83,7 @@ func filesystem(method string, p params) (any, error) {
 		if !info.Mode().IsRegular() {
 			return nil, rpcError{-32600, fmt.Sprintf("path `%s` is not a file", path)}
 		}
-		return readFileResult(file, info.Size(), p.maxReadFileBytes)
+		return readFileResult(file, info.Size(), p.limits.MaxReadFileBytes)
 	case "fs/writeFile":
 		b, err := decodeFileContents(p.DataBase64)
 		if err != nil {
@@ -109,7 +104,7 @@ func filesystem(method string, p params) (any, error) {
 		}
 		return map[string]any{"path": (&url.URL{Scheme: "file", Path: v}).String()}, nil
 	case "fs/readDirectory":
-		return readDirectory(path, p.maxReadDirectoryEntries)
+		return readDirectory(path, p.limits.MaxReadDirectoryEntries)
 	case "fs/remove":
 		info, err := os.Lstat(path)
 		if err != nil {
@@ -157,7 +152,7 @@ func decodeFileContents(data string) ([]byte, error) {
 }
 
 func readFileResult(file *os.File, size, limit int64) (any, error) {
-	limit = cmp.Or(limit, defaultMaxReadFileBytes)
+	limit = cmp.Or(limit, DefaultLimits().MaxReadFileBytes)
 	tooLarge := rpcError{-32600, fmt.Sprintf("file is too large to read: limit is %d bytes", limit)}
 	if size > limit {
 		return nil, tooLarge
@@ -173,7 +168,7 @@ func readFileResult(file *os.File, size, limit int64) (any, error) {
 }
 
 func readDirectory(path string, limit int) (any, error) {
-	limit = cmp.Or(limit, defaultMaxReadDirectoryEntries)
+	limit = cmp.Or(limit, DefaultLimits().MaxReadDirectoryEntries)
 	dir, err := os.OpenFile(path, os.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
@@ -228,10 +223,11 @@ func walkFiles(root string, p params) (any, error) {
 	if o.MaxDepth < 0 || o.MaxDirectories <= 0 || o.MaxEntries <= 0 {
 		return nil, rpcError{-32600, "filesystem walk limits must be greater than zero"}
 	}
-	depthLimit := cmp.Or(p.maxWalkDepth, defaultMaxWalkDepth)
-	directoryLimit := cmp.Or(p.maxWalkDirectories, defaultMaxWalkDirectories)
-	entryLimit := cmp.Or(p.maxWalkEntries, defaultMaxWalkEntries)
-	responseLimit := cmp.Or(p.maxWalkResponseBytes, defaultMaxWalkResponseBytes)
+	defaults := DefaultLimits()
+	depthLimit := cmp.Or(p.limits.MaxWalkDepth, defaults.MaxWalkDepth)
+	directoryLimit := cmp.Or(p.limits.MaxWalkDirectories, defaults.MaxWalkDirectories)
+	entryLimit := cmp.Or(p.limits.MaxWalkEntries, defaults.MaxWalkEntries)
+	responseLimit := cmp.Or(p.limits.MaxWalkResponseBytes, defaults.MaxWalkResponseBytes)
 	if o.MaxDepth > depthLimit || o.MaxDirectories > directoryLimit || o.MaxEntries > entryLimit {
 		return nil, rpcError{-32600, fmt.Sprintf("filesystem walk limits exceed maximums: depth=%d, directories=%d, entries=%d", depthLimit, directoryLimit, entryLimit)}
 	}

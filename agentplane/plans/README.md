@@ -7,6 +7,9 @@ the [task DAG](task_dag.md) is authoritative for status and dependencies.
 [Maintenance conventions](../docs/task_dag_maintenance.md) distinguish dispatchable phases,
 operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
 
+For the control plane, see [current routing](service_and_storage_boundaries.md#which-deployment-routes-a-session),
+[remaining work](task_dag.md#control-plane-migration) and the [handoff history](control_plane_rollout.md).
+
 Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
 The operator listed the directions without ranking them.
 
@@ -40,14 +43,14 @@ The operator listed the directions without ranking them.
 - [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
   proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
   Sessions before this is treated as an approved prerequisite
-- [Thread sync](thread_sync/README.md) — what is still open on the deployed Electric design (pending-command paging, body compaction, measurement), and the seams and candidates for a second implementation
+- [Thread sync](thread_sync/README.md) — the thread view's open budget questions
 - [Task DAG](task_dag.md) — remaining work and proposed priorities, including unranked future
   harness-capability candidates, deployed acceptance, UI/history, and native recovery
 - [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
   Qwen through LiteLLM, a shared thread operated through tools, and bounded comparative win
   conditions; the eventual history architecture remains open
-- [Thread spike](thread_spike.md) — an off-by-default Thread in Notifications that the operator and a
-  hosted Session act on through the CLI and an app pane; scoped, not released
+- [Thread spike](thread_spike.md) — proposed standalone messenger with Identity participants,
+  an Actions facade and optional Session delivery; scoped, not released
 - [Thread prior art](thread_prior_art.md) — how other agent systems, and this project's coordinator
   chat, route an agent's speech through explicit message tools; for the Thread spike
 - [Sampling outside Sandboxes](sampling_outside_sandboxes.md) — research on running Codex's agent loop in the
@@ -57,6 +60,8 @@ The operator listed the directions without ranking them.
   Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
   versus Runtime translation with where a shared commands layer would live; Runtime translation
   stays by default, no migration planned
+- [Agentplane permissions](permissions.md) — UID references, Session and Environment targets,
+  authorization and migration of existing grants
 - [Identities, workload authentication and Kubernetes accounts](identity_and_kubernetes_accounts.md) —
   open identity-lifetime, grouping and account questions; the decided model is the
   [Identities ADR](../docs/adr_identities.md)
@@ -74,7 +79,7 @@ The operator listed the directions without ranking them.
 - [Persistent agents and scheduled wake](persistent_agents.md) — declaring a managed agent
   (instructions, execution Identity, placement, subscriptions, notice cadence) as a Flux CR applied
   by a new reconciler; declaration path decided, remaining design unscheduled, nothing released
-- [Generated HTTP facades](grpc_http_facade.md) — remaining app contracts, Session-opening
+- [Connect facades](grpc_http_facade.md) — remaining app contracts, Session-opening
   follow-ups, browser error codes, attribution, and direct browser access as a later option
 - [Egress relay rename](egress_relay_rename.md) — deferred rollout for the relay binary,
   image, settings and template names
@@ -96,7 +101,7 @@ The operator listed the directions without ranking them.
 - [Input metadata](notification_presentation.md) — a sequenced follow-up to command admission
 - Notification follow-ups: [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources)
   and [missed-update reliability](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes).
-  Current behavior belongs in the [service docs](../notification_service/README.md).
+  Current behavior belongs in the [service docs](../github_observer/README.md).
 
 ## Other active design and rollout notes
 

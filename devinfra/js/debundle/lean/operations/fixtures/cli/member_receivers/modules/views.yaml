@@ -1,5 +1,0 @@
-source_matches:
-  - match: "class WarmView extends ANYTHING.Warm {}"
-    bindings: [WarmView]
-  - match: "class CoolView extends ANYTHING.Cool {}"
-    bindings: [CoolView]

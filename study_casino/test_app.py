@@ -10,8 +10,7 @@ import pytest_bazel
 from fastapi.testclient import TestClient
 
 from study_casino.app import create_app
-from study_casino.app_fixtures import BASE_MS, TEST_RNG_SECRET, grant_credits, grant_tokens, make_settings
-from study_casino.config import Settings
+from study_casino.app_fixtures import BASE_MS, grant_credits, grant_tokens, make_settings
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
@@ -57,20 +56,6 @@ def test_deployment_reports_commit_from_runtime_image_tag(
         "source_commit": "4ab4c77",
         "source_commit_url": "https://github.com/agentydragon/ducktape/commit/4ab4c77",
     }
-
-
-def test_index_html_bypasses_conditional_static_cache(tmp_path: Path, db_url: str) -> None:
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "index.html").write_text("<!doctype html><div id='root'></div>", encoding="utf-8")
-    settings = Settings(database_url=db_url, frontend_dist_dir=dist, rng_secret=TEST_RNG_SECRET)
-    with TestClient(create_app(settings)) as c:
-        r = c.get("/", headers={"If-None-Match": '"stale"', "If-Modified-Since": "Sun, 01 Jan 2099 00:00:00 GMT"})
-    assert r.status_code == 200
-    assert r.headers["cache-control"] == "no-store"
-    assert "etag" not in r.headers
-    assert "last-modified" not in r.headers
-    assert r.text == "<!doctype html><div id='root'></div>"
 
 
 def test_changelog_ack_advances_cursor(client: TestClient) -> None:

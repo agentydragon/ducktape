@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -63,7 +63,7 @@ func (s *notificationsServer) ListSubscriptions(_ context.Context, request *disp
 	return &dispatcherpb.ListSubscriptionsResponse{Subscriptions: []*dispatcherpb.MailboxSubscription{s.subscription}}, s.err
 }
 
-func (s *notificationsServer) GetSubscription(_ context.Context, request *dispatcherpb.SubscriptionRef) (*dispatcherpb.MailboxSubscription, error) {
+func (s *notificationsServer) GetSubscription(_ context.Context, request *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
 	return s.subscription, s.err
 }
 
@@ -71,7 +71,7 @@ func (s *notificationsServer) RenewSubscription(_ context.Context, request *disp
 	return s.renewed, s.renewErr
 }
 
-func (s *notificationsServer) CancelSubscription(_ context.Context, request *dispatcherpb.SubscriptionRef) (*dispatcherpb.MailboxSubscription, error) {
+func (s *notificationsServer) CancelSubscription(_ context.Context, request *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
 	return s.subscription, s.err
 }
 
@@ -419,7 +419,7 @@ func TestRenewPatchesWithTheVersionJustRead(t *testing.T) {
 	servicer.renewed = pullRequestSubscription(5, false)
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "renew", subscriptionID, "--lifetime-days", "30", "--json")
 	renewals := received[*dispatcherpb.RenewSubscriptionRequest](&servicer.unaryLog)
-	if code != 0 || len(renewals) != 1 || len(received[*dispatcherpb.SubscriptionRef](&servicer.unaryLog)) != 1 {
+	if code != 0 || len(renewals) != 1 || len(received[*dispatcherpb.GetSubscriptionRequest](&servicer.unaryLog)) != 1 {
 		t.Fatalf("exit %d, %d renewals, stdout %q", code, len(renewals), stdout)
 	}
 	if got := renewals[0]; got.GetSubscription().GetSubscriptionId() != subscriptionID || got.GetVersion() != 4 || got.GetLifetimeDays() != 30 {
@@ -442,7 +442,7 @@ func TestRenewOfAStaleVersionExitsConflict(t *testing.T) {
 func TestCancelSubscriptionDeletesIt(t *testing.T) {
 	servicer := &notificationsServer{subscription: pullRequestSubscription(2, true)}
 	code, stdout, _ := invoke(notificationsEnv(serveNotifications(t, servicer)), "notifications", "cancel", subscriptionID, "--json")
-	cancelled := received[*dispatcherpb.SubscriptionRef](&servicer.unaryLog)
+	cancelled := received[*dispatcherpb.CancelSubscriptionRequest](&servicer.unaryLog)
 	if code != 0 || len(cancelled) != 1 || cancelled[0].GetSubscriptionId() != subscriptionID || decodeObject(t, stdout)["cancelled"] != true {
 		t.Errorf("exit %d, cancellations %v, stdout %q", code, cancelled, stdout)
 	}

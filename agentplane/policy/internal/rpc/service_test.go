@@ -1,0 +1,1244 @@
+package rpc
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
+	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+type serviceState struct {
+	policies     *identitystore.Store
+	environments *testEnvironments
+}
+
+type policyClients map[string]policypb.PolicyServiceClient
+
+type identitySeed struct {
+	auth.Identity
+	Description string
+}
+
+func fixture(t *testing.T, objects ...any) (policyClients, *serviceState) {
+	return fixtureWithWriters(t, []string{peertls.AppURI}, objects...)
+}
+
+// newTestService seeds PolicyService's database and the Sandboxes served by testEnvironments.
+func newTestService(t *testing.T, readers, writers []string, objects ...any) (*Service, auth.Methods, *serviceState) {
+	t.Helper()
+	return newTestServiceWithRoles(t, readers, writers, nil, objects...)
+}
+
+func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...any) (*Service, auth.Methods, *serviceState) {
+	t.Helper()
+	store := openListeningStore(t, integrationDatabase.Clone(t))
+	// Create Identities first so standing bindings and registrations can pin the UID.
+	seeded := map[string]types.UID{}
+	for _, value := range objects {
+		if identity, ok := value.(*identitySeed); ok {
+			row, err := store.Create(t.Context(), identity.Name, identity.Description, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity.UID = row.UID.String()
+			seeded[identity.Name] = types.UID(identity.UID)
+		}
+	}
+	environments := newTestEnvironments()
+	for _, value := range objects {
+		switch object := value.(type) {
+		case *identitySeed:
+			// Identities are seeded in PostgreSQL, not represented as Kubernetes objects.
+		case *sandboxRecord:
+			environments.record(object)
+		case *registration.Registration:
+			if ref := &object.Subject; ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
+				ref.UID = seeded[ref.Name]
+			}
+			seedRegistration(t, store, object)
+		case *identitystore.PolicyRecord:
+			seedPolicy(t, store, object)
+		default:
+			t.Fatalf("unsupported fixture seed %T", value)
+		}
+	}
+	service, err := New(policyNS, []string{policyNS, "fake-workloads"}, environments, readers, writers, nil, claimOwners, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, methods, &serviceState{policies: store, environments: environments}
+}
+
+// testStandingHolder holds a registration for a standing workload declaration no test declares.
+var testStandingHolder = registration.Standing{DeclarationUID: "test-other-declaration-uid"}
+
+// seedRegistration stores record as PolicyService's writers leave it: created unissued, then given its issuer
+// status, if any. It sets record to what is stored.
+func seedRegistration(t *testing.T, store *identitystore.Store, record *registration.Registration) {
+	t.Helper()
+	ctx := t.Context()
+	issued := record.Status
+	created := *record
+	created.Status = registration.Status{}
+	stored, err := store.CreateWorkloadRegistration(ctx, created)
+	if err != nil {
+		t.Fatalf("seed registration %s/%s: %v", record.Namespace, record.Name, err)
+	}
+	if issued != (registration.Status{}) {
+		issued.ObservedGeneration = stored.Generation
+		if err := store.ReportWorkloadRegistration(ctx, stored, issued); err != nil {
+			t.Fatalf("seed registration status %s/%s: %v", record.Namespace, record.Name, err)
+		}
+		if stored, err = store.WorkloadRegistration(ctx, record.Namespace, record.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	*record = stored
+}
+
+// registrationURI is the URI of record's issued credential.
+func registrationURI(t *testing.T, record registration.Registration) string {
+	t.Helper()
+	uri, err := record.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uri
+}
+
+// liveRegistration reports whether namespace/name has a live registration.
+func liveRegistration(t *testing.T, store *identitystore.Store, namespace, name string) bool {
+	t.Helper()
+	_, err := store.WorkloadRegistration(t.Context(), namespace, name)
+	if errors.Is(err, registration.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+func fixtureWithWriters(t *testing.T, writers []string, objects ...any) (policyClients, *serviceState) {
+	t.Helper()
+	service, methods, state := newTestService(t, []string{peertls.AppURI}, writers, objects...)
+	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, peertls.AppURI, peertls.GitHubObserverURI)
+	clients := policyClients{}
+	for name, uri := range map[string]string{"app": peertls.AppURI, "unlisted": peertls.GitHubObserverURI} {
+		clients[name] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
+	}
+	return clients, state
+}
+
+func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
+	service, methods, _ := newTestService(t, []string{peertls.ActionsURI}, []string{peertls.EgressProxyURI}, policySet("base"))
+
+	for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
+		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer test-token"))
+		if _, err := methods.AdmitContext(ctx, method.Name, time.Second); status.Code(err) != codes.Unauthenticated {
+			t.Errorf("bearer admission for %s: %v", method.Name, err)
+		}
+	}
+
+	ca := transporttesting.NewCA(t)
+	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
+	serverCredentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{
+		Tls:    &listenerconfig.TLS{CertFile: new(serverSVID.CertFile), KeyFile: new(serverSVID.KeyFile)},
+		Spiffe: &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
+	}, peertls.PolicyControllerURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
+	policypb.RegisterPolicyServiceServer(server, service)
+	address := grpcserver.Serve(t, server)
+
+	dial := func(t *testing.T, tlsConfig *tls.Config) policypb.PolicyServiceClient {
+		t.Helper()
+		connection := grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)))
+		return policypb.NewPolicyServiceClient(connection)
+	}
+	clientTLS := func(serviceID string) *tls.Config {
+		clientSVID := ca.Issue(t, serviceID)
+		config, err := clientSVID.ClientTLSConfig(peertls.PolicyControllerURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return config
+	}
+	readerClient := dial(t, clientTLS(peertls.ActionsURI))
+	names, err := readerClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{})
+	if err != nil || !slices.Equal(names.GetNames(), []string{"base"}) {
+		t.Fatalf("allowlisted service reader: names=%v, error=%v", names.GetNames(), err)
+	}
+	if _, err := readerClient.CreateIdentity(context.Background(), &policypb.CreateIdentityRequest{Name: "service-created", Description: "test"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("read-only service caller created an Identity: %v", err)
+	}
+
+	writerClient := dial(t, clientTLS(peertls.EgressProxyURI))
+	if _, err := writerClient.CreateIdentity(context.Background(), &policypb.CreateIdentityRequest{Name: "service-created", Description: "test"}); err != nil {
+		t.Fatalf("allowlisted service writer: %v", err)
+	}
+	if _, err := writerClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("write-only service caller read PolicySets: %v", err)
+	}
+
+	wrongClient := dial(t, clientTLS(peertls.GitHubObserverURI))
+	if _, err := wrongClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted service caller read PolicySets: %v", err)
+	}
+	if _, err := readerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("service certificate was combined with a bearer: %v", err)
+	}
+
+	bearerTLS, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI}).TLSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bearerClient := dial(t, bearerTLS)
+	if _, err := bearerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("bearer read over TLS: %v", err)
+	}
+
+	untrustedCA := transporttesting.NewCA(t)
+	untrustedSVID := untrustedCA.Issue(t, peertls.ActionsURI)
+	untrustedTLS, err := untrustedSVID.ClientTLSConfig(peertls.PolicyControllerURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrustedClient := dial(t, untrustedTLS)
+	if _, err := untrustedClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); err == nil {
+		t.Fatal("service certificate from an untrusted CA was admitted")
+	}
+}
+
+func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
+	// All identities in this test are allowed the existing reads and writes. That must not
+	// widen the new method scopes.
+	ids := []string{
+		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI,
+		peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI,
+	}
+	service, _, _ := newTestService(t, ids, ids)
+	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}}); err != nil {
+		t.Fatal(err)
+	}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := transporttesting.NewCA(t)
+	for _, id := range ids {
+		files := ca.Issue(t, id)
+		ctx := transporttesting.PeerContext(t, t.Context(), files)
+		for _, name := range []string{policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName} {
+			_, err := methods.AdmitContext(ctx, name, time.Second)
+			if (err == nil) != (id == peertls.SandboxControllerURI || id == peertls.ActionsURI) {
+				t.Errorf("%s admission of %s: %v", name, id, err)
+			}
+		}
+		for _, method := range []struct {
+			name    string
+			allowed []string
+		}{
+			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.SandboxControllerURI}},
+			{policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName, []string{peertls.ActionsURI}},
+		} {
+			_, err := methods.AdmitContext(ctx, method.name, time.Second)
+			if (err == nil) != slices.Contains(method.allowed, id) {
+				t.Errorf("%s admission of %s: %v", method.name, id, err)
+			}
+		}
+		for _, method := range policyMutationMethods {
+			_, err := methods.AdmitContext(ctx, method, time.Second)
+			if (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
+				t.Errorf("%s admission of %s: %v", method, id, err)
+			}
+		}
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
+			t.Errorf("launcher grant admission of %s: %v", id, err)
+		}
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_WatchEgressCredentials_FullMethodName, time.Second); (err == nil) != (id == peertls.EgressProxyURI) {
+			t.Errorf("credential definition watch admission of %s: %v", id, err)
+		}
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_GetEgressCredential_FullMethodName, time.Second); (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
+			t.Errorf("credential definition get admission of %s: %v", id, err)
+		}
+		canReport := id == peertls.SandboxControllerURI || id == peertls.SessionsURI
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
+			t.Errorf("condition report admission of %s: %v", id, err)
+		}
+	}
+}
+
+func tokenContext(t *testing.T, token string) context.Context {
+	t.Helper()
+	return metadata.NewOutgoingContext(testContext(t), metadata.Pairs("authorization", "Bearer "+token))
+}
+
+// binding is a stored grant of sets to the ServiceAccount subject in tools.
+func binding(name, subject string, sets ...string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{Kind: identitystore.Binding, Name: name, UID: uuid.New(), Proto: &recordspb.PolicyBinding{
+		Generation: 1,
+		Spec:       &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: "tools", Name: subject}, PolicySetRefs: requestedSets(sets)},
+	}}
+}
+
+func storedBinding(record *identitystore.PolicyRecord) *recordspb.PolicyBinding {
+	return record.Proto.(*recordspb.PolicyBinding)
+}
+
+func testSandbox(name, uid string) *sandboxRecord {
+	return &sandboxRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
+}
+
+func policySet(name string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
+		Generation: 1, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(nil, "inspect", "write")}},
+	}}
+}
+
+// exactActions auto-approves the named actions of group for the execution profile.
+func exactActions(profile *string, actions ...string) *resourcepb.Rule {
+	names := make([]any, len(actions))
+	for i, action := range actions {
+		names[i] = action
+	}
+	listed, err := structpb.NewList(names)
+	if err != nil {
+		panic(err)
+	}
+	return &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
+		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
+	}}
+}
+
+func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
+	for name, tc := range map[string]struct {
+		writers []string
+		caller  string
+	}{
+		"a caller the allowlist does not name": {[]string{peertls.AppURI}, "unlisted"},
+		"an empty allowlist":                   {nil, "app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := fixtureWithWriters(
+				t, tc.writers,
+				testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
+			)
+			grant := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "agent-worker", IdentityUid: "uid-agent-worker", PolicySets: []string{"base"}}
+			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("grant: %v", err)
+			}
+			revoke := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "sandbox-uid", BindingName: "grant", BindingUid: "binding-uid"}
+			if _, err := api[tc.caller].RevokeSandboxPolicyBinding(testContext(t), revoke); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("revoke: %v", err)
+			}
+		})
+	}
+}
+
+func operatorBinding(sandboxUID string) *identitystore.PolicyRecord {
+	operator := binding("operator-grant", "worker", "base")
+	stored := storedBinding(operator)
+	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+	stored.OwnerReferences = []*kubernetespb.OwnerReference{{
+		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: sandboxUID,
+	}}
+	return operator
+}
+
+func TestRevokeSandboxGrantByUID(t *testing.T) {
+	seed := operatorBinding("sandbox-uid")
+	identity := testIdentity("agent-worker")
+	api, state := fixture(t, testSandbox("worker", "sandbox-uid"), identity)
+	storedBinding(seed).Spec.Subject.Identity = &resourcepb.IdentityRef{Uid: identity.UID}
+	seedPolicy(t, state.policies, seed)
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: seed.UID.String()}
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong owner: %v", err)
+	}
+	req.EnvironmentUid = "sandbox-uid"
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.NotFound {
+		t.Fatalf("deleted binding: %v", err)
+	}
+}
+
+func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		binding    func() *identitystore.PolicyRecord
+		bindingUID string
+	}{
+		{name: "stale binding uid", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-uid") }, bindingUID: uuid.NewString()},
+		{name: "Flux owned", binding: func() *identitystore.PolicyRecord {
+			item := operatorBinding("sandbox-uid")
+			storedBinding(item).Labels = map[string]string{fluxKustomizationNameLabel: "agentplane-staging"}
+			return item
+		}},
+		{name: "Sandbox controller owned", binding: func() *identitystore.PolicyRecord {
+			item := operatorBinding("sandbox-uid")
+			storedBinding(item).OwnerReferences[0].Controller = true
+			return item
+		}},
+		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-old") }},
+		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
+			item := binding("operator-grant", "worker", "base")
+			storedBinding(item).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
+			return item
+		}},
+		{name: "no owner", binding: func() *identitystore.PolicyRecord {
+			item := operatorBinding("sandbox-uid")
+			storedBinding(item).OwnerReferences = nil
+			return item
+		}},
+		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
+			item := operatorBinding("sandbox-uid")
+			storedBinding(item).Spec.Subject.Identity.Name = "other"
+			return item
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			seed := test.binding()
+			api, state := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
+			bindingUID := test.bindingUID
+			if bindingUID == "" {
+				bindingUID = seed.UID.String()
+			}
+			_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{
+				EnvironmentUid: "sandbox-uid", BindingName: "operator-grant", BindingUid: bindingUID,
+			})
+			if status.Code(err) != codes.Aborted {
+				t.Fatalf("revoke result = %v", err)
+			}
+			if _, err := state.policies.Policy(t.Context(), identitystore.Binding, "operator-grant"); err != nil {
+				t.Fatalf("refused binding was deleted: %v", err)
+			}
+		})
+	}
+}
+
+func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
+	for _, check := range []struct {
+		id   *string
+		want codes.Code
+	}{
+		{nil, codes.OK},
+		{new("caller"), codes.OK},
+		{new(""), codes.InvalidArgument},
+		{new("*"), codes.InvalidArgument},
+	} {
+		spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(check.id, "change")}}
+		if err := checkedPolicySet("profile-validation", spec); status.Code(err) != check.want {
+			t.Errorf("profile selector %v: got %v, want %s", check.id, err, check.want)
+		}
+	}
+}
+
+func TestBindingWatchScopeAndChanges(t *testing.T) {
+	api, state := fixture(t, binding("one", "alice", "base"), binding("foreign", "bob", "private"))
+	stream, err := api["app"].WatchPolicyBindings(testContext(t), &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "alice"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := grpcstream.Opening(t, stream); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "one" {
+		t.Fatalf("opening = %v", got)
+	}
+	row, err := state.policies.Policy(t.Context(), identitystore.Binding, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removePolicy(t, state.policies, identitystore.Binding, "one")
+	frame, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.GetRemoved().GetUid() != row.UID.String() {
+		t.Fatalf("removed = %v", frame)
+	}
+	denied, err := api["unlisted"].WatchPolicyBindings(testContext(t), &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "bob"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = denied.Recv(); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("cross-subject read: %v", err)
+	}
+}
+
+func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
+	api, state := fixture(t, policySet("base"))
+	stream, err := api["app"].WatchPolicySets(testContext(t), &policypb.WatchPolicySetsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := grpcstream.Opening(t, stream); len(got) != 1 || got[0].GetIdentity().GetNamespace() != "policies" || got[0].GetIdentity().GetName() != "base" {
+		t.Fatalf("opening = %v", got)
+	}
+	row, err := state.policies.Policy(t.Context(), identitystore.Set, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removePolicy(t, state.policies, identitystore.Set, "base")
+	frame, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.GetRemoved().GetUid() != row.UID.String() {
+		t.Fatalf("removed = %v", frame)
+	}
+}
+
+func TestBindingChangesReachEveryOpenStream(t *testing.T) {
+	api, state := fixture(t, binding("first", "alice", "base"))
+	request := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "alice"}}}
+	var streams []grpc.ServerStreamingClient[policypb.WatchPolicyBindingsResponse]
+	for range 3 {
+		stream, err := api["app"].WatchPolicyBindings(testContext(t), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opening := grpcstream.Opening(t, stream); len(opening) != 1 {
+			t.Fatalf("opening = %v, want the one binding", opening)
+		}
+		streams = append(streams, stream)
+	}
+	for _, name := range []string{"second", "third"} {
+		seedPolicy(t, state.policies, binding(name, "alice", "base"))
+		for _, stream := range streams {
+			if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetName() != name {
+				t.Fatalf("upsert of %s = %v, %v", name, frame, err)
+			}
+		}
+	}
+}
+
+func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
+	api, _ := fixture(t, binding("one", "alice", "base"), policySet("z-private"), policySet("base"), policySet("alpha"))
+
+	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"alpha", "base", "z-private"}; !slices.Equal(response.GetNames(), want) {
+		t.Errorf("names = %v, want %v", response.GetNames(), want)
+	}
+}
+
+func testIdentity(name string) *identitySeed {
+	return &identitySeed{Identity: auth.Identity{Name: name, UID: "uid-" + name}, Description: "Fake agent " + name}
+}
+
+func identityBinding(name, identity string) *identitystore.PolicyRecord {
+	bound := binding(name, "", "base")
+	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity}}
+	return bound
+}
+
+func identityCredential(namespace, name string, identity *identitySeed) *registration.Registration {
+	return &registration.Registration{
+		Namespace: namespace, Name: name, Holder: testStandingHolder,
+		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
+	}
+}
+
+func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
+	storedUID := uuid.New()
+	claimedUID := uuid.New()
+	record := identitystore.PolicyRecord{
+		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
+		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}},
+		}},
+	}
+	message, err := PolicyBindingMessage(record, policyNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.GetSubjectIdentityUid(); got != storedUID.String() {
+		t.Fatalf("subject_identity_uid = %q, want stored UID %q", got, storedUID)
+	}
+	record.IdentityUID = uuid.NullUUID{}
+	message, err = PolicyBindingMessage(record, policyNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.GetSubjectIdentityUid(); got != "" {
+		t.Fatalf("subject_identity_uid without a stored Identity FK = %q, want empty", got)
+	}
+}
+
+func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
+	identity := testIdentity("fake-agent")
+	otherIdentity := testIdentity("other-agent")
+	secondBinding := identityBinding("second-other", otherIdentity.Name)
+	api, _ := fixture(t, identity, otherIdentity,
+		identityBinding("names-agent", identity.Name), identityBinding("names-other", otherIdentity.Name),
+		secondBinding, binding("account", "fake-agent", "base"))
+	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
+	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
+	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
+	every := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{EveryIdentity: true}}
+	account := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "fake-agent"}}}
+	for _, tc := range []struct {
+		request *policypb.WatchPolicyBindingsRequest
+		want    []string
+	}{
+		{byUID, []string{"names-agent"}},
+		{otherUID, []string{"names-other", "second-other"}},
+		{absentUID, nil},
+		{every, []string{"names-agent", "names-other", "second-other"}},
+		{account, []string{"account"}},
+	} {
+		got := bindingWatchSnapshot(t, api["app"], tc.request)
+		var names []string
+		for _, item := range got {
+			names = append(names, item.GetIdentity().GetName())
+			wantUID := map[string]string{
+				"names-agent":  identity.UID,
+				"names-other":  otherIdentity.UID,
+				"second-other": otherIdentity.UID,
+			}[item.GetIdentity().GetName()]
+			if wantUID != "" && item.GetSubjectIdentityUid() != wantUID {
+				t.Errorf("%s subject Identity UID = %q, want %q", item.GetIdentity().GetName(), item.GetSubjectIdentityUid(), wantUID)
+			}
+		}
+		if !reflect.DeepEqual(names, tc.want) {
+			t.Errorf("%v snapshot = %v, want %v", tc.request, names, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		caller  string
+		request *policypb.WatchPolicyBindingsRequest
+		want    codes.Code
+	}{
+		{"unlisted", byUID, codes.PermissionDenied},
+		{"unlisted", every, codes.PermissionDenied},
+		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{}}, codes.InvalidArgument},
+		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{}}, codes.InvalidArgument},
+		{"app", &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: "fake-agent"}}, codes.InvalidArgument},
+		{"app", &policypb.WatchPolicyBindingsRequest{}, codes.InvalidArgument},
+	} {
+		refused, err := api[tc.caller].WatchPolicyBindings(testContext(t), tc.request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := refused.Recv(); status.Code(err) != tc.want {
+			t.Errorf("%s watching %v: %v, want %v", tc.caller, tc.request, err, tc.want)
+		}
+	}
+}
+
+func bindingWatchSnapshot(t *testing.T, client policypb.PolicyServiceClient, request *policypb.WatchPolicyBindingsRequest) []*policypb.PolicyBinding {
+	t.Helper()
+	stream, err := client.WatchPolicyBindings(testContext(t), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return grpcstream.Opening(t, stream)
+}
+
+func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {
+	identity := testIdentity("unreferenced-identity")
+	other := testIdentity("other-identity")
+	api, state := fixture(t, identity, other, identityCredential("fake-workloads", "other-agent", other))
+	if _, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{Namespace: "policies", Name: identity.Name, Uid: string(identity.UID)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.policies.Get(t.Context(), identity.Name); !errors.Is(err, identitystore.ErrNotFound) {
+		t.Fatalf("deleted Identity remains: %v", err)
+	}
+}
+
+func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
+	credentialed := testIdentity("credentialed-identity")
+	both := testIdentity("doubly-referenced-identity")
+	api, state := fixture(
+		t, credentialed, both,
+		identityCredential("fake-workloads", "standing-agent", credentialed),
+		identityCredential("policies", "sandbox-agent", credentialed),
+		identityCredential("fake-workloads", "standing-agent-2", both),
+		identityBinding("standing-grant", "doubly-referenced-identity"),
+	)
+	for _, tc := range []struct {
+		identity *identitySeed
+		want     []string
+	}{
+		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent", "WorkloadCredential/policies/sandbox-agent"}},
+		{both, []string{"WorkloadCredential/fake-workloads/standing-agent-2"}},
+	} {
+		_, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{Namespace: "policies", Name: tc.identity.Name, Uid: string(tc.identity.UID)})
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("%s: %v, want FailedPrecondition", tc.identity.Name, err)
+		}
+		if got := refusalViolations(err); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s refusal names %v, want %v", tc.identity.Name, got, tc.want)
+		}
+	}
+	for _, identity := range []*identitySeed{credentialed, both} {
+		if _, err := state.policies.Get(t.Context(), identity.Name); err != nil {
+			t.Fatalf("refused delete removed %s: %v", identity.Name, err)
+		}
+	}
+}
+
+func TestWorkloadRegistrationRequiresIdentityUID(t *testing.T) {
+	identity := testIdentity("credentialed-identity")
+	api, state := fixture(t, identity)
+	credential := identityCredential("fake-workloads", "standing-agent", identity)
+	credential.Subject.UID = ""
+	if _, err := state.policies.CreateWorkloadRegistration(t.Context(), *credential); err == nil {
+		t.Fatal("created a name-only workload registration")
+	}
+	if _, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{
+		Namespace: "policies", Name: identity.Name, Uid: string(identity.UID),
+	}); err != nil {
+		t.Fatalf("rejected registration still blocked Identity deletion: %v", err)
+	}
+}
+
+func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
+	unreferenced := testIdentity("unreferenced-identity")
+	credentialed := testIdentity("credentialed-identity")
+	api, state := fixture(t, unreferenced, credentialed, identityCredential("fake-workloads", "standing-agent", credentialed))
+	for _, tc := range []struct {
+		identity *identitySeed
+		want     []string
+	}{
+		{unreferenced, nil},
+		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent"}},
+	} {
+		_, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{
+			Namespace: "policies", Name: tc.identity.Name, Uid: string(tc.identity.UID), ValidateOnly: true,
+		})
+		if tc.want == nil && err != nil {
+			t.Errorf("%s: validate-only refused: %v", tc.identity.Name, err)
+		}
+		if tc.want != nil && (status.Code(err) != codes.FailedPrecondition || !reflect.DeepEqual(refusalViolations(err), tc.want)) {
+			t.Errorf("%s: validate-only = %v naming %v, want FailedPrecondition naming %v", tc.identity.Name, err, refusalViolations(err), tc.want)
+		}
+	}
+	for _, identity := range []*identitySeed{unreferenced, credentialed} {
+		if _, err := state.policies.Get(t.Context(), identity.Name); err != nil {
+			t.Fatalf("validate-only removed %s: %v", identity.Name, err)
+		}
+	}
+}
+
+func TestGrantIdentityPolicyBindingRefusesAnotherIncarnationAndUnknownSets(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, _ := fixture(t, identity, policySet("base"))
+	for name, request := range map[string]*policypb.GrantIdentityPolicyBindingRequest{
+		"stale UID":   {IdentityName: "launch-a", IdentityUid: "uid-previous", PolicySets: []string{"base"}},
+		"missing":     {IdentityName: "launch-z", IdentityUid: "uid-launch-z", PolicySets: []string{"base"}},
+		"unknown set": {IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"nope"}},
+		"no sets":     {IdentityName: "launch-a", IdentityUid: string(identity.UID)},
+	} {
+		if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), request); err == nil {
+			t.Errorf("%s: granted", name)
+		}
+	}
+}
+
+func TestRevokeIdentityPolicyBindingChecksIncarnations(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, _ := fixture(t, identity, policySet("base"))
+	grant, err := api["app"].GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: identity.Name, IdentityUid: string(identity.UID), PolicySets: []string{"base"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &policypb.RevokeIdentityPolicyBindingRequest{
+		IdentityName: identity.Name, IdentityUid: string(identity.UID), BindingName: grant.Binding.Identity.Name, BindingUid: grant.Binding.Identity.Uid,
+	}
+	request.IdentityUid = "previous"
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.NotFound {
+		t.Fatalf("stale identity: %v", err)
+	}
+	request.IdentityUid = string(identity.UID)
+	request.BindingUid = "previous"
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale binding: %v", err)
+	}
+	request.BindingUid = grant.Binding.Identity.Uid
+	request.BindingName, request.IdentityName = "", ""
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api["app"].RevokeIdentityPolicyBinding(testContext(t), request); status.Code(err) != codes.NotFound {
+		t.Fatalf("already deleted: %v", err)
+	}
+}
+
+type bindingFrames struct {
+	grpc.ServerStream
+	frames []*policypb.WatchPolicyBindingsResponse
+}
+
+func (s *bindingFrames) Send(frame *policypb.WatchPolicyBindingsResponse) error {
+	s.frames = append(s.frames, frame)
+	return nil
+}
+
+func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
+	ca := transporttesting.NewCA(t)
+	files := ca.Issue(t, peertls.AppURI)
+	ctx := transporttesting.PeerContext(t, t.Context(), files)
+	rule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := auth.Methods{policypb.PolicyService_WatchPolicyBindings_FullMethodName: rule}
+	ctx, err = methods.AdmitContext(ctx, policypb.PolicyService_WatchPolicyBindings_FullMethodName, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &bindingFrames{}
+	frame := &policypb.WatchPolicyBindingsResponse{}
+	if err := send(ctx, stream, frame); err != nil {
+		t.Fatal(err)
+	}
+	remote, ok := peer.FromContext(ctx)
+	if !ok {
+		t.Fatal("peer context missing after admission")
+	}
+	remote.AuthInfo.(credentials.TLSInfo).State.PeerCertificates[0].NotAfter = time.Now().Add(-time.Minute)
+	if err := send(ctx, stream, frame); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("expired watch: %v", err)
+	}
+	if len(stream.frames) != 1 {
+		t.Fatalf("sent %d frames", len(stream.frames))
+	}
+}
+
+// Characters, not bytes; proto3 already refuses a string that is not UTF-8.
+func TestIdempotencyKeyMustBeAtMostTwoHundredCharacters(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, _ := fixture(t, identity, policySet("base"))
+	tooLong := strings.Repeat("é", 201)
+	if _, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-b", Description: "x", IdempotencyKey: tooLong}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("create with 201 characters: %v", err)
+	}
+	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"base"}, IdempotencyKey: tooLong,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("grant with 201 characters: %v", err)
+	}
+	if _, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-b", Description: "x", IdempotencyKey: strings.Repeat("é", 200)}); err != nil {
+		t.Errorf("create with 200 characters: %v", err)
+	}
+}
+
+func identityGrants(t *testing.T, state *serviceState, identity *identitySeed) []string {
+	t.Helper()
+	items, err := state.policies.Policies(t.Context(), identitystore.Binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, item := range items {
+		if item.IdentityUID.Valid && item.IdentityUID.UUID.String() == string(identity.UID) {
+			names = append(names, item.Name)
+		}
+	}
+	return names
+}
+
+func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBinding(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, state := fixture(t, identity, policySet("base"), policySet("extra"))
+	keyed := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"base"}, IdempotencyKey: "test-grant"}
+	first, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyed.IdentityName = ""
+	retried, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
+	if err != nil {
+		t.Fatalf("identical retry: %v", err)
+	}
+	if !proto.Equal(retried.GetBinding(), first.GetBinding()) {
+		t.Fatalf("retry = %v, want the first call's %v", retried.GetBinding(), first.GetBinding())
+	}
+	if grants := identityGrants(t, state, identity); !slices.Equal(grants, []string{first.GetBinding().GetIdentity().GetName()}) {
+		t.Fatalf("Identity grants = %v, want only the first call's", grants)
+	}
+	conflicting := proto.CloneOf(keyed)
+	conflicting.PolicySets = []string{"extra"}
+	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), conflicting); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("the key for other PolicySets: %v, want AlreadyExists", err)
+	}
+}
+
+func TestGrantIdentityPolicyBindingWithoutAKeyCreatesABindingPerCall(t *testing.T) {
+	identity := testIdentity("launch-a")
+	api, state := fixture(t, identity, policySet("base"))
+	request := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"base"}}
+	for range 2 {
+		if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if grants := identityGrants(t, state, identity); len(grants) != 2 {
+		t.Fatalf("Identity grants = %v, want two", grants)
+	}
+}
+
+func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
+	subject := &identitySeed{Name: "agent", Description: "test"}
+	const oldUID = "00000000-0000-0000-0000-000000000011"
+	const newUID = "00000000-0000-0000-0000-000000000012"
+	const sandboxUID = "00000000-0000-0000-0000-000000000013"
+	const boxCredential = "0123456789abcdef0123456789abcdef"
+	sandbox := &sandboxRecord{namespace: "policies", name: "agent", uid: sandboxUID, identity: "agent"}
+	service, _, state := newTestService(t, nil, nil, subject, sandbox)
+	subjectIdentity := registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)}
+	standing := &registration.Registration{Namespace: "policies", Name: "standing", Holder: testStandingHolder, Subject: subjectIdentity}
+	seedRegistration(t, state.policies, standing)
+	box := &registration.Registration{
+		Namespace: "fake-workloads", Name: "agent-box", Holder: registration.ActionBox{Caller: subjectIdentity}, Subject: subjectIdentity,
+		Binding: registration.Pod{Name: "agent-box", UID: "box-pod"}, Status: registration.Status{CredentialID: boxCredential},
+	}
+	seedRegistration(t, state.policies, box)
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}, Standing: []string{"policies"}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers := []string{peertls.ActionsURI, peertls.SandboxControllerURI, peertls.EgressProxyURI, peertls.CrossplaneProviderAgentplaneURI}
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(server *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(server, service)
+	}, peers...)
+	forCaller := func(id string) policypb.PolicyServiceClient {
+		return policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, id))
+	}
+	ctx := testContext(t)
+	provisioner := forCaller(peertls.SandboxControllerURI)
+	boxes := forCaller(peertls.ActionsURI)
+	proxy := forCaller(peertls.EgressProxyURI)
+	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
+	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
+	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
+		Namespace: sandbox.namespace, Name: sandbox.name, EnvironmentUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
+	}}
+	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
+	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
+	spec.Owner.EnvironmentUid = sandboxUID
+	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
+	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
+	_, err = proxy.EnsureWorkloadRegistration(ctx, spec)
+	wantCode(t, "proxy is not a workload writer", err, codes.PermissionDenied)
+	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
+		t.Fatalf("register existing Sandbox = %v, %v", response, err)
+	}
+	// An old pass must not unbind or revoke an in-place successor.
+	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: spec.Owner}
+	seen, err := provisioner.InspectWorkloadRegistration(ctx, inspect)
+	if err != nil || seen.GetResourceVersion() == "" {
+		t.Fatalf("inspect registration: %v %v", seen, err)
+	}
+	bind := proto.CloneOf(spec)
+	bind.ExpectedRecordUid, bind.ExpectedResourceVersion = seen.RecordUid, seen.ResourceVersion
+	bind.PodName = sandbox.name
+	bind.Binding = &policypb.EnsureWorkloadRegistrationRequest_PodUid{PodUid: newUID}
+	if _, err := provisioner.EnsureWorkloadRegistration(ctx, bind); err != nil {
+		t.Fatal(err)
+	}
+	stale := proto.CloneOf(spec)
+	stale.ExpectedRecordUid, stale.ExpectedResourceVersion = seen.RecordUid, seen.ResourceVersion
+	if _, err := provisioner.EnsureWorkloadRegistration(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	_, err = provisioner.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{Owner: spec.Owner, RecordUid: seen.RecordUid, ExpectedResourceVersion: seen.ResourceVersion})
+	wantCode(t, "stale Sandbox revoke", err, codes.Aborted)
+	if current, err := provisioner.InspectWorkloadRegistration(ctx, inspect); err != nil || current.GetRequestedPodUid() != newUID {
+		t.Fatalf("lost new binding: %v %v", current, err)
+	}
+	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
+	// controller still registers until teardown.
+	state.environments.requestDeletion(sandbox)
+	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
+		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
+	}
+
+	boxOwner := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: box.Name, Subject: identity}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{Owner: boxOwner, RecordUid: oldUID, PodUid: "box-pod", CredentialId: boxCredential}
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale registration revoke = %v, want Aborted", err)
+	}
+	if !liveRegistration(t, state.policies, box.Namespace, box.Name) {
+		t.Fatal("old revoke revoked the successor")
+	}
+	revoke.RecordUid = box.UID.String()
+	wrongPod := proto.CloneOf(revoke)
+	wrongPod.PodUid = "different-pod"
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongPod); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong Pod revoke = %v, want Aborted", err)
+	}
+	wrongCredential := proto.CloneOf(revoke)
+	wrongCredential.CredentialId = "different-credential"
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, wrongCredential); status.Code(err) != codes.Aborted {
+		t.Fatalf("wrong credential revoke = %v, want Aborted", err)
+	}
+	if !liveRegistration(t, state.policies, box.Namespace, box.Name) {
+		t.Fatal("mismatched revoke revoked the box")
+	}
+	if _, err := boxes.RevokeActionBoxWorkloadRegistration(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	if liveRegistration(t, state.policies, box.Namespace, box.Name) {
+		t.Fatal("current revoke did not revoke the box")
+	}
+
+	standingRequest := &policypb.EnsureStandingWorkloadRegistrationRequest{
+		Owner:        &policypb.StandingWorkloadRegistration{Namespace: standing.Namespace, Name: standing.Name, DeclarationUid: sandboxUID},
+		IdentityName: subject.Name,
+	}
+	_, err = provisioner.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "Sandbox writer cannot claim a standing record", err, codes.PermissionDenied)
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "standing writer must provide the Identity UID", err, codes.InvalidArgument)
+	standingRequest.IdentityUid = subject.UID
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "cannot implicitly adopt an undeclared registration", err, codes.AlreadyExists)
+	standingRequest.Owner.Name = "new-standing"
+	standingRequest.IdentityUid = oldUID
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "standing writer cannot pin a replaced Identity", err, codes.FailedPrecondition)
+	standingRequest.IdentityUid = subject.UID
+	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
+		t.Fatal(err)
+	}
+	newStanding, err := state.policies.WorkloadRegistration(ctx, standing.Namespace, "new-standing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newStanding.Subject != subjectIdentity || newStanding.Binding != nil || newStanding.Holder != (registration.Standing{DeclarationUID: sandboxUID}) {
+		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
+	}
+	standingRequest.RecordUid = newUID
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "stale registration UID", err, codes.Aborted)
+	standingRequest.RecordUid = ""
+	standingRequest.IdentityUid = subject.UID
+	view, err := standingWriter.GetStandingWorkloadRegistration(ctx, standingRequest.Owner)
+	if err != nil || view.GetIdentityUid() != subject.UID || view.GetRegistration().GetUid() != newStanding.UID.String() {
+		t.Fatalf("pinned registration view: %v, %v", view, err)
+	}
+	pinned, err := state.policies.WorkloadRegistration(ctx, standing.Namespace, "new-standing")
+	if err != nil || pinned.Generation != 1 || pinned.Subject != subjectIdentity {
+		t.Fatalf("registration lost its Identity UID pin: %+v, %v", pinned, err)
+	}
+	_, err = standingWriter.RevokeStandingWorkloadRegistration(ctx, &policypb.RevokeStandingWorkloadRegistrationRequest{
+		Owner: standingRequest.Owner, RecordUid: newStanding.UID.String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	standingRequest.RecordUid = newStanding.UID.String()
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "stale update cannot recreate a revoked registration", err, codes.Aborted)
+}
+
+func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
+	namespaces := []string{"policies", "standing-workloads", "runner-workloads"}
+	subject := &identitySeed{Identity: auth.Identity{Name: "agent"}}
+	_, _, state := newTestService(t, nil, nil, subject)
+	makeRecord := func(namespace, name, identityName string) *registration.Registration {
+		return &registration.Registration{
+			Namespace: namespace, Name: name, Holder: testStandingHolder,
+			Subject: registration.Identity{Name: identityName, UID: types.UID(subject.UID)},
+			Status:  registration.Status{CredentialID: "0123456789abcdef0123456789abcdef"},
+		}
+	}
+	var records []*registration.Registration
+	for _, namespace := range namespaces {
+		record := makeRecord(namespace, "standing", subject.Name)
+		records = append(records, record)
+		seedRegistration(t, state.policies, record)
+	}
+
+	for _, mode := range []string{"explicit-scopes"} {
+		t.Run(mode, func(t *testing.T) {
+			server, err := New("policies", namespaces, nil, nil, nil, nil, nil, state.policies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes := map[string][]string{
+				peertls.LLMIngressURI:     {"policies"},
+				peertls.ActionsURI:        {"standing-workloads"},
+				peertls.GitHubObserverURI: {"policies"},
+			}
+			scopes[peertls.EgressProxyURI] = namespaces
+			if err := server.ConfigureWorkloadResolution(scopes); err != nil {
+				t.Fatal(err)
+			}
+			methods, err := server.Methods()
+			if err != nil {
+				t.Fatal(err)
+			}
+			uri := registrationURI(t, *records[0])
+			conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(s *grpc.Server) {
+				policypb.RegisterPolicyServiceServer(s, server)
+			}, peertls.EgressProxyURI, peertls.LLMIngressURI, peertls.ActionsURI, peertls.GitHubObserverURI, peertls.AppURI, uri)
+			resolve := func(caller, uri string, code codes.Code) {
+				t.Helper()
+				peer := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, caller))
+				response, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
+				wantCode(t, caller+" resolves "+uri, err, code)
+				if code == codes.OK && response.GetIdentity().GetUid() != subject.UID {
+					t.Fatalf("resolved wrong Identity: %v", response.GetIdentity())
+				}
+			}
+			resolve(peertls.LLMIngressURI, uri, codes.OK)
+			resolve(peertls.LLMIngressURI, registrationURI(t, *records[1]), codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, uri, codes.OK)
+			resolve(peertls.GitHubObserverURI, registrationURI(t, *records[1]), codes.PermissionDenied)
+			resolve(peertls.GitHubObserverURI, registrationURI(t, *records[2]), codes.PermissionDenied)
+			resolve(peertls.ActionsURI, uri, codes.PermissionDenied)
+			resolve(peertls.ActionsURI, registrationURI(t, *records[1]), codes.OK)
+			resolve(peertls.AppURI, uri, codes.PermissionDenied)
+			resolve(uri, uri, codes.Unauthenticated)
+			resolve(peertls.LLMIngressURI, registrationURI(t, *makeRecord("unknown", "standing", subject.Name)), codes.NotFound)
+			for _, record := range records {
+				resolve(peertls.EgressProxyURI, registrationURI(t, *record), codes.OK)
+			}
+		})
+	}
+}
+
+func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
+	const namespace = "fake-workloads"
+	subject := &identitySeed{Name: "agent"}
+	server, _, _ := newTestService(t, nil, nil, subject)
+	kube := fake.NewClientBuilder().Build()
+	if err := server.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Actions: []string{namespace}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := server.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(grpcServer *grpc.Server) {
+		policypb.RegisterPolicyServiceServer(grpcServer, server)
+	}, peertls.ActionsURI, peertls.EgressProxyURI)
+	actions := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.ActionsURI))
+	proxy := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, peertls.EgressProxyURI))
+	ctx := testContext(t)
+	key := types.NamespacedName{Namespace: namespace, Name: "new-from-database"}
+	records := IssuerRecords(server.policies)
+	subjectIdentity := registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)}
+	record := registration.Registration{
+		Namespace: key.Namespace, Name: key.Name, Holder: registration.ActionBox{Caller: subjectIdentity}, Subject: subjectIdentity,
+	}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // The first pass commits the ID before the second pass requests its Certificate.
+		if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, kube, kube, "test-issuer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issued, err := records.Get(ctx, key.Namespace, key.Name)
+	if err != nil || issued.Status.CredentialID == "" || issued.Status.SecretName == "" {
+		t.Fatalf("database registration has no credential: %v, %v", issued, err)
+	}
+	inspect := &policypb.InspectWorkloadRegistrationRequest{
+		Owner: &policypb.WorkloadRegistrationOwner{Namespace: namespace, Name: key.Name, Subject: &identitypb.Identity{
+			Name: subject.Name, Uid: subject.UID,
+		}},
+		ExpectedRecordUid: issued.UID.String(),
+	}
+	view, err := actions.InspectWorkloadRegistration(ctx, inspect)
+	if err != nil || view.GetRecordUid() != issued.UID.String() || view.GetCredentialId() != issued.Status.CredentialID {
+		t.Fatalf("owner did not see issued database registration: %v, %v", view, err)
+	}
+	_, err = proxy.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "receiver cannot inspect lifecycle state", err, codes.PermissionDenied)
+	inspect.Owner.Subject.Uid = "00000000-0000-0000-0000-000000000025"
+	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "different delegated Identity cannot inspect registration", err, codes.NotFound)
+	inspect.Owner.Subject.Uid = subject.UID
+	certKey := types.NamespacedName{Namespace: namespace, Name: issued.Status.SecretName}
+	certificate := issuer.NewCertificate()
+	if err := kube.Get(ctx, certKey, certificate); err != nil {
+		t.Fatal(err)
+	}
+	if len(certificate.GetOwnerReferences()) != 0 || certificate.GetAnnotations()[issuer.RegistrationOwnerAnnotation] != issued.UID.String() {
+		t.Fatal("Certificate has an owner reference or lost registration provenance")
+	}
+	revoke := &policypb.RevokeActionBoxWorkloadRegistrationRequest{
+		Owner: inspect.Owner, RecordUid: issued.UID.String(), PodUid: "box-pod",
+		CredentialId: issued.Status.CredentialID,
+	}
+	wrongCredential := proto.CloneOf(revoke)
+	wrongCredential.CredentialId = "stale-box-credential"
+	_, err = actions.RevokeActionBoxWorkloadRegistration(ctx, wrongCredential)
+	wantCode(t, "stale database box credential is fenced", err, codes.Aborted)
+	if kept, err := records.Get(ctx, key.Namespace, key.Name); err != nil || kept.UID != issued.UID {
+		t.Fatalf("mismatched database revoke changed the registration: %v, %v", kept, err)
+	}
+	if _, err := proxy.RevokeActionBoxWorkloadRegistration(ctx, revoke); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-writer revoked an Action box: %v", err)
+	}
+	if _, err := actions.RevokeActionBoxWorkloadRegistration(ctx, revoke); err != nil {
+		t.Fatal(err)
+	}
+	_, err = actions.InspectWorkloadRegistration(ctx, inspect)
+	wantCode(t, "revoked database registration cannot be inspected", err, codes.NotFound)
+	if err := workloadprovisioner.ReconcileOnce(ctx, records, []string{namespace}, kube, kube, "test-issuer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(ctx, certKey, issuer.NewCertificate()); !apierrors.IsNotFound(err) {
+		t.Fatalf("revoked registration's Certificate remains: %v", err)
+	}
+}

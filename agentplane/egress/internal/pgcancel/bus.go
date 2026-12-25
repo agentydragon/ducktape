@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 )
 
@@ -225,7 +226,7 @@ func (b *Bus) Cancel(ctx context.Context, name, uid string, pid, secret uint32) 
 		return err
 	}
 	payload := b.aead.Seal(nonce, nonce, plain, []byte(cancelChannel))
-	_, err = b.db.ExecContext(bounded, "SELECT pg_notify($1, $2)", cancelChannel, base64.RawStdEncoding.EncodeToString(payload))
+	err = postgres.Notify(bounded, b.db, cancelChannel, base64.RawStdEncoding.EncodeToString(payload))
 	return err
 }
 

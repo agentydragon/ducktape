@@ -44,10 +44,6 @@
     border: 0;
   }
 
-  .agentplane-system-status-table > tbody > .agentplane-system-storage-row {
-    display: block;
-  }
-
   .agentplane-system-status-component {
     grid-area: component;
     overflow-wrap: anywhere;

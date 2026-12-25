@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+source_matches:
+  - match: |
+      var requireEq = __commonJS((exports, module) => {
+        STMT_LIST;
+        var compare = requireCompare(), eq = (left, right, options) => compare(left, right, ARGS) === 0;
+        STMT_LIST;
+      });
+    bindings: [requireEq]

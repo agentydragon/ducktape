@@ -61,13 +61,19 @@ provisioning, and the SeaweedFS tenant grant for the namespace are removed as we
    `@public-coder-agent:allegedly.works` was deactivated and erased on 2026-12-18, and Synapse
    does not reuse deactivated user IDs, so pick a new localpart.
 
-The OpenClaw image workflow and smoke script are parked in
-`cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`:
-port it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths
-added to `.github/workflows/nix-images.yml`), then publish a fresh image before resuming. Ensure
-the rebuilt image contains the gRPC-capable `agentplane` CLI and verify `agentplane egress rules`
-through the sidecar route. Verify model budgets and credentials first; do not change the
-embedding identity.
+Before switching the app on, port the [archived workflow](ci/openclaw-image.yml)
+to the [Nix image roster](../../docs/container-images.md#adding-a-new-container-image)
+as `openclaw-image`. Use the GitLab repository in the [image pins](app/image-pins/kustomization.yaml)
+and restore [pull-secret reflection](../../docs/container-images.md#gitlab-hosted-images)
+for this namespace. The old workflow calls the removed `nix-image.yml`.
+
+The [roster runner](../../../devinfra/ci/nix_images.py) runs `smoke` on the
+host with the built archive at `result`. Port the workflow's Docker wrapper
+so it extracts `openclaw.json5` from the [rendered config](app/app.k8s.yaml)
+and mounts it alongside the [in-container script](ci/smoke-openclaw-image.sh).
+Publish and pin the fresh image. Ensure it contains the gRPC-capable
+`agentplane` CLI and verify `agentplane egress rules` through the sidecar.
+Verify model budgets and credentials first. Keep the embedding identity.
 
 ## Kubernetes API access removed
 

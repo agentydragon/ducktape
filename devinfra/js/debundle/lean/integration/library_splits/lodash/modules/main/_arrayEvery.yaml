@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function arrayEvery(array, predicate) {
-        for (var index = EXPR, length = EXPR; ANYTHING;)
-          if (!predicate(array[index], index, array)) return !1;
-        return EXPR;
-      }
-    bindings: [arrayEvery]

@@ -1,5 +1,0 @@
-source_matches:
-  - match: "function pointX(point) { return point[0]; }"
-    bindings: [pointX]
-  - match: "function pointY(point) { return point[1]; }"
-    bindings: [pointY]

@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function cacheHas(cache, key) { return cache.has(key); }
+    bindings: [cacheHas]

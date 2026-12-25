@@ -22,9 +22,10 @@ from agentplane.net.peertls.config import (
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
+    THREADS_URI,
 )
-from agentplane.policy_controller import config_pb2
-from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
+from agentplane.policy import config_pb2
+from agentplane.policy.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -75,7 +76,6 @@ class PolicyController(Construct):
         id: str,
         env: Environment,
         *,
-        accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
         policy_manager_services: Set[str],
@@ -96,12 +96,12 @@ class PolicyController(Construct):
         settings = config_pb2.Settings(
             policy_namespace=namespace,
             kubernetes=config_pb2.Kubernetes(
-                subject_namespaces=[namespace],
-                accounts_namespace=accounts_namespace,
                 environment_service=config_pb2.EnvironmentServicePeer(
-                    target=environment_service.environments_service(namespace).authority,
+                    target=environment_service.peer(namespace).authority,
                     request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,
-                    tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
+                    tls=workload_tls.service_client_tls(
+                        environment_service.server_uri(), client_uri=POLICY_CONTROLLER_URI
+                    ),
                 ),
                 workload_issuance=config_pb2.WorkloadIssuance(
                     issuer=WORKLOAD_ISSUER.name,
@@ -127,6 +127,7 @@ class PolicyController(Construct):
                     EGRESS_PROXY_URI,
                     GATEWAY_SESSIONS_URI,
                     HISTORY_SERVICE_URI,
+                    *([THREADS_URI] if THREADS_URI in workload_reader_namespaces else []),
                     LLM_INGRESS_URI,
                     MCP_EDGE_URI,
                     SANDBOX_CONTROLLER_URI,
@@ -205,7 +206,7 @@ class PolicyController(Construct):
                 cilium.dns_egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
-                environment_service.environments_service(namespace).egress(),
+                environment_service.peer(namespace).egress(),
             ],
         )
         ServiceMonitor(

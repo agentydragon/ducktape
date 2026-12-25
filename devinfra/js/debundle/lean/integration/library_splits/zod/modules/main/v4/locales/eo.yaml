@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var eoErrorMap = AST_CONTAINS_STRING("kreditkarta numero");
-      function localeEo() { return { localeError: eoErrorMap() }; }
-    bindings: [eoErrorMap, localeEo]

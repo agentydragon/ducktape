@@ -22,6 +22,7 @@ import (
 	"time"
 
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
@@ -131,12 +132,7 @@ func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 	defer cancel()
 	runtime.Wake(session.ID)
 
-	var owner sessionstore.Owner
-	select {
-	case owner = <-claimCommitted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("runtime did not commit its lease claim")
-	}
+	owner := channeltest.ReceiveWithin(t, 5*time.Second, claimCommitted, "lease claim commit")
 	cancel()
 	assertRuntimeWaitsForGate(t, done, "the committed claim to return")
 	close(allowClaimReturn)
@@ -195,12 +191,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 	}
 	cancel()
 
-	var owner sessionstore.Owner
-	select {
-	case owner = <-releaseCommitted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("runtime did not commit its lease release")
-	}
+	owner := channeltest.ReceiveWithin(t, 5*time.Second, releaseCommitted, "lease release commit")
 	assertRuntimeWaitsForGate(t, done, "the committed release to return")
 	close(allowReleaseReturn)
 	waitRuntimeDone(t, done)
@@ -239,11 +230,7 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 	effectCtx := runtime.runCtx
 	runtime.mu.Unlock()
 	cancel()
-	select {
-	case <-runtime.draining:
-	case <-time.After(time.Second):
-		t.Fatal("runtime did not enter drain")
-	}
+	channeltest.ClosedWithin(t, time.Second, runtime.draining, "runtime drain")
 	if err := effectCtx.Err(); err != nil {
 		t.Fatalf("in-flight effect was canceled before drain deadline: %v", err)
 	}
@@ -266,11 +253,7 @@ func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
 		runtime.drivers.Done()
 	}()
 	cancel()
-	select {
-	case <-effectCtx.Done():
-	case <-time.After(3 * time.Second):
-		t.Fatal("drain deadline did not cancel unsettled effect")
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, effectCtx.Done(), "unsettled effect cancellation at the drain deadline")
 	waitRuntimeDone(t, done)
 }
 
@@ -544,17 +527,9 @@ func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
 	}
 	cancel, done := startRuntimeForTest(t, f.runtime)
 	f.runtime.Wake(f.session.ID)
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("host open not reached")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, entered, "host open")
 	cancel()
-	select {
-	case <-f.runtime.draining:
-	case <-time.After(5 * time.Second):
-		t.Fatal("drain not started")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, f.runtime.draining, "runtime drain")
 	f.runtime.codeHost.StopAccepting()
 	close(proceed)
 	waitRuntimeDone(t, done)
@@ -634,7 +609,7 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 		}},
 	}}
 	manager, peers, hostLogDirectory := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
-	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil)
+	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil, true)
 	f.runtime = New(store, settings, manager)
 	f.peers = peers
 	f.hostLogDirectory = hostLogDirectory
@@ -729,17 +704,9 @@ func (f *drainFixture) drainWithDispatchedNestedCommand(t *testing.T, cancel con
 	codeSessionID := execute.Operation.SessionID
 	sendNestedExecCommand(t, peer, codeSessionID, 9001)
 	yieldCell(t, peer, execute.ID)
-	select {
-	case <-f.providerCalled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the owner did not sample the model after the cell yielded")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, f.providerCalled, "model sampling after the cell yielded")
 	cancel()
-	select {
-	case <-f.runtime.draining:
-	case <-time.After(time.Second):
-		t.Fatal("runtime did not enter drain")
-	}
+	channeltest.ClosedWithin(t, time.Second, f.runtime.draining, "runtime drain")
 	close(f.providerRespond)
 	// The driver commits the provider result before issuing the wait. Let the
 	// runtime's drain deadline bound that work, including on a busy database.
@@ -928,5 +895,5 @@ func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsessi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
-	return residentsession.NewCodeModeHost(manager, nil, nil), peers, directory
+	return residentsession.NewCodeModeHost(manager, nil, nil, true), peers, directory
 }

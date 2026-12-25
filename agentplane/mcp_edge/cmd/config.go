@@ -110,12 +110,6 @@ func (c config) validate() error {
 	if err := operator.SettingsFromConfig(s.GetOperatorOidc()).Validate(); err != nil {
 		return err
 	}
-	// CLEANUP(added 2026-12-18): drop with rpc_tls; protovalidate checks rpc.
-	if s.GetRpc() == nil {
-		if err := peertls.ServerTLSListenerFromConfig(s.GetRpcTls()).Validate(); err != nil {
-			return fmt.Errorf("rpc_tls: %w", err)
-		}
-	}
 	if err := auth.ValidateServiceCallers(s.GetOperatorServices()); err != nil {
 		return fmt.Errorf("invalid operator_services: %w", err)
 	}

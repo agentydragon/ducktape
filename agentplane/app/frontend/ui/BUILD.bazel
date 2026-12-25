@@ -20,6 +20,7 @@ ts_library(
     ],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":icon_size_css",
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -60,12 +61,19 @@ data_uri_module(
     tsconfig = "//agentplane/app/frontend:tsconfig",
 )
 
+# Every icon's size (`em`, following its text), loaded by both icon modules.
+js_library(
+    name = "icon_size_css",
+    srcs = ["icon_size.css"],
+)
+
 ts_library(
     name = "brand_icons",
     srcs = ["brand_icons.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         ":brand_icon_data",
+        ":icon_size_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -141,6 +149,7 @@ ts_library(
         "//:node_modules/react",
         "//util/frontend:clamped_block",
         "//util/frontend:code_block",
+        "//util/frontend:code_block_languages",
     ],
 )
 
@@ -164,6 +173,17 @@ ts_library(
         "//util/frontend:code_block",
         "//util/frontend:disclosure",
         "//util/frontend:json_view",
+    ],
+)
+
+ts_library(
+    name = "change_failure",
+    srcs = ["change_failure.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
 )
 

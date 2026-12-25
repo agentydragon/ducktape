@@ -1,9 +1,0 @@
-members:
-  - name: invocations
-    selector: { binding: { name: invocations, kind: variable_declarator } }
-  - name: later
-    selector: { binding: { name: later, kind: variable_declarator } }
-  - name: read
-    selector: { binding: { name: read, kind: variable_declarator } }
-  - name: setLater
-    selector: { binding: { name: setLater, kind: function_declaration } }

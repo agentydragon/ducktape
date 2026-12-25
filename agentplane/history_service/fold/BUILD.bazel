@@ -5,8 +5,7 @@ package(default_visibility = ["//agentplane/history_service:__subpackages__"])
 py_library(
     name = "models",
     srcs = ["models.py"],
-    # The browser syncs these tables through the app's Electric proxy, so app tests read and seed
-    # their rows.
+    # App tests read and seed the fold's rows.
     visibility = [
         "//agentplane/app:__subpackages__",
         "//agentplane/history_service:__subpackages__",
@@ -22,7 +21,7 @@ py_library(
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
-        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
         "@pypi//pytest",

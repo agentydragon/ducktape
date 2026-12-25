@@ -1,0 +1,4 @@
+imports: [{ module: parse/cst_scalar }]
+source_matches:
+  - match: 'var cstStringify = cst => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);'
+    bindings: [cstStringify, stringifyToken, stringifyItem]

@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function baseGt(value, other) { return value > other; }
-    bindings: [baseGt]

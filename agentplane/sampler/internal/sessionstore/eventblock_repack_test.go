@@ -10,16 +10,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -81,8 +82,9 @@ func replaceRowsWithBlock(t *testing.T, store *Store, sessionID string, first, l
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sampler_event WHERE session_id=$1 AND sequence BETWEEN $2 AND $3`, sessionID, first, last); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, insertJournalBlock, sessionID, first, last, payload)
-		return err
+		return sqlcdb.New(tx).InsertJournalBlock(ctx, sqlcdb.InsertJournalBlockParams{
+			SessionID: sessionID, FirstSequence: int32(first), LastSequence: int32(last), Payload: payload,
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -284,13 +286,22 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 
 	readerDB := postgres.Open(t, dsn)
 	reader := New(readerDB, 30*time.Second, nil)
-	postgres.Exec(t, store.DB(), `CREATE FUNCTION delay_repack_delete() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN
-			IF OLD.sequence=1 THEN PERFORM pg_sleep(0.10); END IF;
-			RETURN OLD;
-		END; $$`)
-	postgres.Exec(t, store.DB(), `CREATE TRIGGER delay_repack_delete BEFORE DELETE ON sampler_event
-		FOR EACH ROW EXECUTE FUNCTION delay_repack_delete()`)
+	// Hold the first source row so the repack stalls on DELETE while it owns the Session lock.
+	observer := postgres.Open(t, dsn)
+	gate, err := observer.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	if _, err := gate.ExecContext(t.Context(), `SELECT sequence FROM sampler_event WHERE session_id=$1 AND sequence=1 FOR UPDATE`, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	store.DB().SetMaxOpenConns(1)
+	readerDB.SetMaxOpenConns(1)
+	repackPID := postgres.BackendPID(t, t.Context(), store.DB())
+	livePID := postgres.BackendPID(t, t.Context(), readerDB)
+	gatePID := postgres.BackendPID(t, t.Context(), gate)
+	budget := JournalLockBudget{Wait: DefaultJournalLockWait, Hold: 5 * time.Second}
 
 	type repackOutcome struct {
 		result JournalCompactionResult
@@ -299,42 +310,28 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 	repackDone := make(chan repackOutcome, 1)
 	go func() {
 		result, err := store.CompactJournalWithOptions(t.Context(), session.ID, true, JournalCompactionOptions{
-			ContentionRetries: 2, RetryDelay: 10 * time.Millisecond,
+			LockBudget: budget,
 		})
 		repackDone <- repackOutcome{result: result, err: err}
 	}()
 
-	eventually.Within(t, 5*time.Second, func() (bool, string) {
-		var active bool
-		err := reader.DB().QueryRowContext(t.Context(), `SELECT EXISTS(
-			SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='active'
-			AND query LIKE 'DELETE FROM sampler_event WHERE session_id%')`).Scan(&active)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return active, "repack batch transaction did not enter its bounded lock window"
-	})
-
-	readStart := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), budget.Hold)
+	defer cancel()
+	postgres.WaitForBlocker(t, ctx, observer, repackPID, gatePID)
 	assertFramesEqual(t, eventFrames(t, reader, session.ID, 1, 64), want)
-	if time.Since(readStart) >= 100*time.Millisecond {
-		t.Fatalf("reader was blocked by repack lock for %s", time.Since(readStart))
-	}
 	appendDone := make(chan error, 1)
-	appendStart := time.Now()
 	go func() { appendDone <- appendOneJournalEvent(t.Context(), reader, session.ID) }()
-
-	var outcome repackOutcome
-	select {
-	case outcome = <-repackDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("repack did not finish its bounded lock transaction")
+	postgres.WaitForBlocker(t, ctx, observer, livePID, repackPID)
+	if err := gate.Rollback(); err != nil {
+		t.Fatal(err)
 	}
+
+	outcome := channeltest.ReceiveWithin(t, 5*time.Second, repackDone, "bounded repack transaction")
 	if outcome.err != nil || !outcome.result.Completed {
 		t.Fatalf("concurrent repack result=%+v err=%v", outcome.result, outcome.err)
 	}
-	if outcome.result.LockHoldMax <= 0 || outcome.result.LockHoldMax > DefaultJournalLockHold {
-		t.Fatalf("measured lock hold=%s, limit=%s", outcome.result.LockHoldMax, DefaultJournalLockHold)
+	if outcome.result.LockHoldMax <= 0 || outcome.result.LockHoldMax > budget.Hold {
+		t.Fatalf("measured lock hold=%s, limit=%s", outcome.result.LockHoldMax, budget.Hold)
 	}
 	select {
 	case err := <-appendDone:
@@ -343,9 +340,6 @@ func TestRepackKeepsLiveReadsAndAppendsAvailableDuringBoundedLock(t *testing.T) 
 		}
 	case <-time.After(time.Second):
 		t.Fatal("live append did not complete after the short repack commit")
-	}
-	if time.Since(appendStart) > time.Second {
-		t.Fatalf("live append waited %s for repack", time.Since(appendStart))
 	}
 	current, err := reader.CurrentCursor(t.Context(), session.ID)
 	if err != nil || current != 65 {
@@ -440,7 +434,11 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	unsupported := anotherOwnerSession()
 	appendAPBTestJournalThrough(t, store, unsupported.ID, 4)
 	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1`, unsupported.ID)
-	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, unsupported.ID, 1, 2, []byte("future-block")); err != nil {
+	// Simulate a retained row predating the APB write guard.
+	postgres.Exec(t, store.DB(), "ALTER TABLE sampler_event_block DISABLE TRIGGER set_block_metadata")
+	if err := sqlcdb.New(store.DB()).InsertJournalBlock(t.Context(), sqlcdb.InsertJournalBlockParams{
+		SessionID: unsupported.ID, FirstSequence: 1, LastSequence: 2, Payload: []byte("future-block"),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -471,19 +469,20 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	}
 }
 
-func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
+func TestReplayAndRepackRejectMisplacedSingleton(t *testing.T) {
 	for _, misplaced := range []string{"APB in event row", "event in block row"} {
 		t.Run(misplaced, func(t *testing.T) {
 			store := newTestStore(t)
 			session := openSessionForStore(t, store, "")
 			appendAPBTestJournalThrough(t, store, session.ID, 3)
-			want := eventFrames(t, store, session.ID, 1, 3)
 			if misplaced == "APB in event row" {
 				replaceRowsWithBlock(t, store, session.ID, 2, 2)
 				postgres.Exec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=2 RETURNING payload)
 					INSERT INTO sampler_event(session_id,sequence,entry) SELECT $1,2,payload FROM moved`, session.ID)
 			} else {
+				// Simulate a misplaced row predating the APB write guard.
+				postgres.Exec(t, store.DB(), "ALTER TABLE sampler_event_block DISABLE TRIGGER set_block_metadata")
 				postgres.Exec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event WHERE session_id=$1 AND sequence=2 RETURNING entry)
 					INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload) SELECT $1,2,2,entry FROM moved`, session.ID)
@@ -497,7 +496,9 @@ func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
 			if err != nil || len(inventory.Issues) != 1 || inventory.Issues[0].Classification != journalUnsupported || inventory.Issues[0].First != 2 {
 				t.Fatalf("inventory after repack attempts: %+v, %v", inventory.Issues, err)
 			}
-			assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 3), want)
+			if _, err := journalFrames(t.Context(), store.DB(), session.ID, 1, 3); err == nil {
+				t.Fatal("replayed a misplaced singleton")
+			}
 		})
 	}
 }
@@ -557,7 +558,9 @@ func TestInventoryReportsOverlappingJournalStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), insertJournalBlock, session.ID, 1, 1, payload); err != nil {
+	if err := sqlcdb.New(store.DB()).InsertJournalBlock(t.Context(), sqlcdb.InsertJournalBlockParams{
+		SessionID: session.ID, FirstSequence: 1, LastSequence: 1, Payload: payload,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	inventory, err := store.VerifyJournalInventory(t.Context())
@@ -620,15 +623,7 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const commandID = "split-block-test"
-	admitInput(t, store, session.ID, commandID, "Start")
-	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
-	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
-	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
+	intentID := beginRecoverySampling(t, store, session.ID, owner, commandID)
 	dispatchSequence := func() int {
 		t.Helper()
 		var seq int
@@ -731,11 +726,9 @@ func TestRepackedBlockInventoryColumns(t *testing.T) {
 		t.Fatal("APB block missing from format and size inventory")
 	}
 	// The old classifier inferred a size from the last four bytes of a gzip member.
-	postgres.Exec(t, store.DB(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
-		WHERE session_id=$1 AND first_sequence=1`, session.ID)
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1
-		AND block_format='unknown' AND uncompressed_bytes IS NULL`, session.ID); got != 1 {
-		t.Fatal("gzip payload retained recognized block metadata")
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
+		WHERE session_id=$1 AND first_sequence=1`, session.ID); err == nil {
+		t.Fatal("accepted gzip block")
 	}
 }
 

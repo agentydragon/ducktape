@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var requireSimplifyRange = __commonJS((exports, module) => {
-        STMT_LIST;
-        module.exports = AST_CONTAINS_STRING(" || ");
-      });
-    bindings: [requireSimplifyRange]

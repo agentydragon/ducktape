@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: |
+      var scriptValuesAddedInUnicode = EXPR, DECLARATORS,
+          values = EXPR + " " + scriptValuesAddedInUnicode, scripts = {ANYTHING, 14: values}, DECLARATORS;
+    bindings: [scriptValuesAddedInUnicode]

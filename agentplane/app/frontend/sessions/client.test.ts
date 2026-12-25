@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
+import { Code, ConnectError } from "@connectrpc/connect";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { afterEach, expect, it, vi } from "vitest";
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { connectProtoResponse } from "../testing/connect_proto";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
   archiveThread,
   batchGetDispatches,
-  dispatchFromJson,
   interruptTurn,
   setSessionAdmission,
   changeModel,
@@ -17,16 +19,23 @@ import {
   threadEvidence,
   threadNativeFrames,
   threadObservations,
-  listThreadMetadata,
+  listSessionDispatches,
   selectThreadWindow,
 } from "./client";
 import {
   HistoricalThreadSchema,
+  BatchGetDispatchesResponse_ResultSchema,
+  DispatchSchema,
+  ListSessionDispatchesRequestSchema,
+  ListSessionDispatchesResponseSchema,
+  ListSessionDispatchesResponse_Coverage,
   SessionSchema,
   SessionStatusSchema,
+  SessionDispatcher,
   DeliveryState,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
+  HistoryService,
   FeedStatus,
   EntityKeySchema,
   ReadEntityEvidenceRequestSchema,
@@ -36,6 +45,7 @@ import {
   ThreadEntityKind,
   SessionSummarySchema,
 } from "../../../history_service/api/history/history_service_pb";
+import { Operation } from "../../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { ThreadMetadataSchema } from "../../app_service_pb";
 
@@ -117,37 +127,28 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
-it("reads every App metadata page without a Sandbox filter", async () => {
-  const requests: URL[] = [];
-  vi.stubGlobal("fetch", (input: URL) => {
-    requests.push(input);
-    return Promise.resolve(
-      Response.json(
-        requests.length === 1
-          ? { threads: [{ threadId: "first", name: "Generated name" }], nextPageToken: "next+/=" }
-          : { threads: [{ threadId: "second" }] }
-      )
+it("pages through retained receipts over the Dispatcher Connect proxy", async () => {
+  const fetchPage = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    expect(new URL(request.url).pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessionDispatches"
     );
+    expect(request.headers.get("Connect-Protocol-Version")).toBe("1");
+    expect(fromBinary(ListSessionDispatchesRequestSchema, new Uint8Array(await request.arrayBuffer()))).toMatchObject({
+      sessionId: "session-a",
+      pageToken: "cursor+/=",
+      limit: 5,
+    });
+    const page = create(ListSessionDispatchesResponseSchema, {
+      coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS,
+      nextPageToken: "next",
+    });
+    return connectProtoResponse(toBinary(ListSessionDispatchesResponseSchema, page));
   });
-  const metadata = await listThreadMetadata();
-  expect([...metadata.keys()]).toEqual(["first", "second"]);
-  expect(metadata.get("first")?.name).toBe("Generated name");
-  expect(requests).toHaveLength(2);
-  expect(requests[0]!.pathname).toBe("/upstream/app/v1/threads");
-  expect(requests[0]!.searchParams.get("sandbox_uid")).toBeNull();
-  expect(requests[0]!.searchParams.get("limit")).toBe("200");
-  expect(requests[1]!.searchParams.get("page_token")).toBe("next+/=");
-});
-
-it("rejects incomplete App metadata when page tokens cycle", async () => {
-  const fetch = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
-    .mockResolvedValueOnce(Response.json({ nextPageToken: "b" }))
-    .mockResolvedValueOnce(Response.json({ nextPageToken: "a" }));
-  vi.stubGlobal("fetch", fetch);
-  await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  vi.stubGlobal("fetch", fetchPage);
+  const page = await listSessionDispatches("session-a", { pageToken: "cursor+/=", limit: 5 });
+  expect(page.nextPageToken).toBe("next");
+  expect(fetchPage).toHaveBeenCalledOnce();
 });
 
 it.each([
@@ -260,24 +261,22 @@ it("includes historical archives in search, count and filtering while live Sessi
 });
 
 it.each(["before", "after"] as const)("preserves %s archive cursors above JS integer precision", async (direction) => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    const url = new URL(request.url);
-    const bound = BigInt(url.searchParams.get(`${direction}_cursor`) ?? "0");
-    const cursors =
-      direction === "before"
-        ? Array.from({ length: 30 }, (_, index) => (bound - 30n + BigInt(index)).toString())
-        : [(bound + 1n).toString()];
-    return Promise.resolve(
-      Response.json({
-        lastCursor: (direction === "before" ? bound - 1n : bound + 1n).toString(),
-        observations: cursors.map((cursor) => ({ cursor, kind: "EVENT_KIND_NATIVE" })),
-        settled: [],
-      })
-    );
-  });
+  const requests: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(HistoryService.method.readSessionObservations, (request) => {
+        requests.push(request);
+        const bound = direction === "before" ? request.beforeCursor! : request.afterCursor!;
+        const cursors =
+          direction === "before" ? Array.from({ length: 30 }, (_, index) => bound - 30n + BigInt(index)) : [bound + 1n];
+        return create(HistoryService.method.readSessionObservations.output, {
+          lastCursor: direction === "before" ? bound - 1n : bound + 1n,
+          observations: cursors.map((cursor) => ({ cursor })),
+        });
+      }),
+    ])
+  );
   await threadObservations(
     create(ReadSessionObservationsRequestSchema, {
       sessionId: "test-thread",
@@ -286,11 +285,13 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
       limit: 30,
     })
   );
-  expect(requests).toHaveLength(1);
-  const url = new URL(requests[0]!.url);
-  expect(url.pathname).toBe("/upstream/history/v1/sessions/test-thread/observations");
-  expect(url.searchParams.get(`${direction}_cursor`)).toBe("9007199254740993");
-  expect(url.searchParams.get("limit")).toBe("30");
+  expect(requests).toMatchObject([
+    {
+      sessionId: "test-thread",
+      [direction === "before" ? "beforeCursor" : "afterCursor"]: 9007199254740993n,
+      limit: 30,
+    },
+  ]);
 });
 
 it.each([
@@ -324,7 +325,18 @@ it.each([
 ])(
   "accepts short $label History pages when settlements cover missing cursors",
   async ({ request, observations, settled, cursors }) => {
-    vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ lastCursor: "34", observations, settled })));
+    vi.stubGlobal(
+      "fetch",
+      rpcFetch([
+        rpcRoute(HistoryService.method.readSessionObservations, () =>
+          create(HistoryService.method.readSessionObservations.output, {
+            lastCursor: 34n,
+            observations: observations.map(({ cursor }) => ({ cursor: BigInt(cursor) })),
+            settled: settled.map(({ first, last }) => ({ first: BigInt(first), last: BigInt(last) })),
+          })
+        ),
+      ])
+    );
     const bounds = request as { before?: string; after?: string };
     await expect(
       threadObservations(
@@ -355,7 +367,17 @@ it.each([
     observations: [{ cursor: "1" }, { cursor: "2" }],
   },
 ])("rejects an observation page with $label", async ({ cursor, lastCursor, observations }) => {
-  vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ lastCursor, observations, settled: [] })));
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(HistoryService.method.readSessionObservations, () =>
+        create(HistoryService.method.readSessionObservations.output, {
+          lastCursor: BigInt(lastCursor),
+          observations: observations.map(({ cursor }) => ({ cursor: BigInt(cursor) })),
+        })
+      ),
+    ])
+  );
   const bounds = cursor as { before?: string; after?: string };
   await expect(
     threadObservations(
@@ -370,92 +392,103 @@ it.each([
 });
 
 it("reads one History event with generated requests and keeps the 64-bit cursor exact", async () => {
-  const requests: Request[] = [];
-  const cursor = "9007199254740993";
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    const path = new URL(request.url).pathname;
-    if (path.endsWith("/summary")) {
-      return Promise.resolve(Response.json({ sessionId: "test-thread", foldedThrough: cursor }));
-    }
-    if (path.endsWith("/observations")) {
-      return Promise.resolve(Response.json({ lastCursor: cursor, observations: [], settled: [] }));
-    }
-    return Promise.resolve(
-      Response.json({
-        lastCursor: cursor,
-        entries: [{ cursor, event: {} }],
-        settlements: [],
-        removed: [],
-      })
-    );
-  });
+  const requests: { method: string; request: unknown }[] = [];
+  const cursor = 9007199254740993n;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(HistoryService.method.getSessionSummary, (request) => {
+        requests.push({ method: "GetSessionSummary", request });
+        return create(SessionSummarySchema, { sessionId: "test-thread", foldedThrough: cursor });
+      }),
+      rpcRoute(HistoryService.method.readSessionObservations, (request) => {
+        requests.push({ method: "ReadSessionObservations", request });
+        return create(HistoryService.method.readSessionObservations.output, { lastCursor: cursor });
+      }),
+      rpcRoute(HistoryService.method.readSessionEvents, (request) => {
+        requests.push({ method: "ReadSessionEvents", request });
+        return create(HistoryService.method.readSessionEvents.output, {
+          lastCursor: cursor,
+          entries: [{ cursor, event: {} }],
+        });
+      }),
+    ])
+  );
 
   await expect(
     threadObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: "test-thread",
-        afterCursor: BigInt(cursor) - 1n,
+        select: { case: "afterCursor", value: cursor - 1n },
         limit: 1,
       })
     )
   ).resolves.toMatchObject({
-    lastCursor: BigInt(cursor),
-    entries: [{ cursor: BigInt(cursor) }],
+    lastCursor: cursor,
+    entries: [{ cursor }],
   });
-  expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
-    "/upstream/history/v1/sessions/test-thread/summary",
-    "/upstream/history/v1/sessions/test-thread/observations",
-    "/upstream/history/v1/sessions/test-thread/events",
+  expect(requests.map(({ method }) => method)).toEqual([
+    "GetSessionSummary",
+    "ReadSessionObservations",
+    "ReadSessionEvents",
   ]);
-  const eventUrl = new URL(requests[2]!.url);
-  expect(eventUrl.searchParams.get("after_cursor")).toBe("9007199254740992");
-  expect(eventUrl.searchParams.get("limit")).toBe("1");
+  expect(requests[2]!.request).toMatchObject({
+    sessionId: "test-thread",
+    select: { case: "afterCursor", value: 9007199254740992n },
+    limit: 1,
+  });
 });
 
 it("treats a settled History cursor as an absent observation", async () => {
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    const path = new URL(request.url).pathname;
-    if (path.endsWith("/summary")) return Promise.resolve(Response.json({ foldedThrough: 20 }));
-    if (path.endsWith("/observations")) {
-      return Promise.resolve(Response.json({ lastCursor: 20, observations: [], settled: [] }));
-    }
-    return Promise.resolve(
-      Response.json({
-        lastCursor: 20,
-        entries: [{ cursor: "11", event: {} }],
-        settlements: [{ ranges: [{ first: "10", last: "10" }] }],
-        removed: [],
-      })
-    );
-  });
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(HistoryService.method.getSessionSummary, () => create(SessionSummarySchema, { foldedThrough: 20n })),
+      rpcRoute(HistoryService.method.readSessionObservations, () =>
+        create(HistoryService.method.readSessionObservations.output, { lastCursor: 20n })
+      ),
+      rpcRoute(HistoryService.method.readSessionEvents, () =>
+        create(HistoryService.method.readSessionEvents.output, {
+          lastCursor: 20n,
+          entries: [{ cursor: 11n, event: {} }],
+          settlements: [{ ranges: [{ first: 10n, last: 10n }] }],
+        })
+      ),
+    ])
+  );
 
   await expect(
     threadObservationEntry(
-      create(ReadSessionEventsRequestSchema, { sessionId: "test-thread", afterCursor: 9n, limit: 1 })
+      create(ReadSessionEventsRequestSchema, {
+        sessionId: "test-thread",
+        select: { case: "afterCursor", value: 9n },
+        limit: 1,
+      })
     )
-  ).rejects.toMatchObject({ status: 404 });
+  ).rejects.toMatchObject({ code: Code.NotFound });
 });
 
 it("passes History protobuf evidence and native frame pages through unchanged", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return Promise.resolve(
-      request.url.includes("entity-evidence")
-        ? Response.json({
-            observations: [{ observationCursor: "9007199254740993", hasNative: true }],
-            nextAfterCursor: "9007199254740993",
-          })
-        : Response.json({
-            frames: [{ sourceSequence: "9007199254740994", entry: { cursor: "9007199254740994" } }],
-            nextAfterSequence: "9007199254740994",
-          })
-    );
-  });
+  const requests: { method: string; request: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(HistoryService.method.readEntityEvidence, (request) => {
+        requests.push({ method: "ReadEntityEvidence", request });
+        return create(HistoryService.method.readEntityEvidence.output, {
+          observations: [{ observationCursor: 9007199254740993n, hasNative: true }],
+          nextAfterCursor: 9007199254740993n,
+        });
+      }),
+      rpcRoute(HistoryService.method.readNativeFrames, (request) => {
+        requests.push({ method: "ReadNativeFrames", request });
+        return create(HistoryService.method.readNativeFrames.output, {
+          frames: [{ sourceSequence: 9007199254740994n, entry: { cursor: 9007199254740994n } }],
+          nextAfterSequence: 9007199254740994n,
+        });
+      }),
+    ])
+  );
 
   await expect(
     threadEvidence(
@@ -487,91 +520,128 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
     nextAfterSequence: 9007199254740994n,
   });
 
-  for (const [request, route] of [
-    [requests[0]!, "/upstream/history/v1/sessions/session-id/entity-evidence"],
-    [requests[1]!, "/upstream/history/v1/sessions/session-id/native-frames"],
-  ] as const) {
-    expect(request.method).toBe("POST");
-    expect(new URL(request.url).pathname).toBe(route);
-    const body = await request.clone().json();
-    expect(body).not.toHaveProperty("sessionId");
-    expect(body).toMatchObject({
-      projectionEpoch: "history-v1",
-      limit: 30,
-    });
-    const entity = fromJson(EntityKeySchema, body.entity);
-    expect(entity.entityKind).toBe(ThreadEntityKind.ITEM);
-    expect(entity.entityId).toBe("item-id");
-  }
-  expect(await requests[0]!.clone().json()).toMatchObject({ afterCursor: "9007199254740992" });
-  expect(await requests[1]!.clone().json()).toMatchObject({
-    observationCursor: "9007199254740993",
-    afterSequence: "9007199254740992",
-  });
+  expect(requests).toMatchObject([
+    {
+      method: "ReadEntityEvidence",
+      request: {
+        sessionId: "session-id",
+        projectionEpoch: "history-v1",
+        entity: { entityKind: ThreadEntityKind.ITEM, entityId: "item-id" },
+        afterCursor: 9007199254740992n,
+        limit: 30,
+      },
+    },
+    {
+      method: "ReadNativeFrames",
+      request: {
+        sessionId: "session-id",
+        projectionEpoch: "history-v1",
+        entity: { entityKind: ThreadEntityKind.ITEM, entityId: "item-id" },
+        observationCursor: 9007199254740993n,
+        afterSequence: 9007199254740992n,
+        limit: 30,
+      },
+    },
+  ]);
 });
 const input = { commandId: "immutable-command", text: "keep this input" };
 const target = { environmentUid: "original-uid" };
 
 it.each([
-  [504, 4],
-  [502, 14],
-  [408, undefined],
-  [404, 5],
-  [400, 9],
-  [429, 8],
-])("keeps HTTP %i / gRPC %s without a receipt unconfirmed", async (status, code) => {
-  vi.stubGlobal("fetch", () => Response.json({ code, message: "not confirmed" }, { status }));
+  Code.DeadlineExceeded,
+  Code.Unavailable,
+  Code.Canceled,
+  Code.NotFound,
+  Code.FailedPrecondition,
+  Code.ResourceExhausted,
+])("keeps Dispatcher RPC failure %i without a receipt unconfirmed", async (code) => {
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.submitInput, () => {
+        throw new ConnectError("not confirmed", code);
+      }),
+    ])
+  );
   const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
   expect(failure).not.toBeInstanceOf(CommandSubmissionRefused);
 });
 
-it.each([
-  [400, 3],
-  [409, 6],
-  [403, 7],
-  [403, undefined],
-])("recognizes HTTP %i / gRPC %s invariant or authorization rejection", async (status, code) => {
-  vi.stubGlobal("fetch", () => Response.json({ code, message: "refused" }, { status }));
-  await expect(submitInput("thread", input.commandId, input.text)).rejects.toBeInstanceOf(CommandSubmissionRefused);
+it.each([403, 408, 429])("classifies a plain HTTP %i when no RPC status arrives", async (status) => {
+  vi.stubGlobal("fetch", async () => new Response("proxy failure", { status }));
+  const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure instanceof CommandSubmissionRefused).toBe(status === 403);
 });
+
+it.each([Code.InvalidArgument, Code.AlreadyExists, Code.PermissionDenied])(
+  "recognizes Dispatcher RPC code %i as an invariant or authorization rejection",
+  async (code) => {
+    vi.stubGlobal(
+      "fetch",
+      rpcFetch([
+        rpcRoute(SessionDispatcher.method.submitInput, () => {
+          throw new ConnectError("refused", code);
+        }),
+      ])
+    );
+    await expect(submitInput("thread", input.commandId, input.text)).rejects.toBeInstanceOf(CommandSubmissionRefused);
+  }
+);
 
 it.each([
   {
-    operation: "submitInput",
+    operation: "SubmitInput",
     fields: { text: input.text },
     call: () => submitInput("thread", input.commandId, input.text),
   },
   {
-    operation: "changeModel",
+    operation: "ChangeModel",
     fields: { model: "vendor/model" },
     call: () => changeModel("thread", input.commandId, "vendor/model"),
   },
   {
-    operation: "changeReasoningEffort",
+    operation: "ChangeReasoningEffort",
     fields: { effort: "high" },
     call: () => changeReasoningEffort("thread", input.commandId, "high"),
   },
   {
-    operation: "interruptTurn",
+    operation: "InterruptTurn",
     fields: { turnId: "turn-id" },
     call: () => interruptTurn("thread", input.commandId, "turn-id"),
   },
 ])("uses the generated $operation route and preserves a queued Dispatch", async ({ operation, fields, call }) => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(url, init));
-    return Response.json({
-      dispatch: {
-        commandId: input.commandId,
-        sessionId: "thread",
-        ...target,
-        state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-        reason: "sandbox_resuming",
-        updatedAt: "2026-10-14T12:00:00Z",
-      },
-    });
+  const requests: { operation: string; request: unknown }[] = [];
+  const queued = create(DispatchSchema, {
+    commandId: input.commandId,
+    sessionId: "thread",
+    ...target,
+    state: DeliveryState.QUEUED_IN_DISPATCHER,
+    reason: "sandbox_resuming",
+    updatedAt: timestampFromDate(new Date("2026-10-14T12:00:00Z")),
   });
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.submitInput, (request) => {
+        requests.push({ operation: "SubmitInput", request });
+        return create(SessionDispatcher.method.submitInput.output, { dispatch: queued });
+      }),
+      rpcRoute(SessionDispatcher.method.changeModel, (request) => {
+        requests.push({ operation: "ChangeModel", request });
+        return create(SessionDispatcher.method.changeModel.output, { dispatch: queued });
+      }),
+      rpcRoute(SessionDispatcher.method.changeReasoningEffort, (request) => {
+        requests.push({ operation: "ChangeReasoningEffort", request });
+        return create(SessionDispatcher.method.changeReasoningEffort.output, { dispatch: queued });
+      }),
+      rpcRoute(SessionDispatcher.method.interruptTurn, (request) => {
+        requests.push({ operation: "InterruptTurn", request });
+        return create(SessionDispatcher.method.interruptTurn.output, { dispatch: queued });
+      }),
+    ])
+  );
   const result = await call();
   expect(result).toMatchObject({
     commandId: input.commandId,
@@ -582,80 +652,132 @@ it.each([
     updatedAt: { seconds: BigInt(Date.parse("2026-10-14T12:00:00Z") / 1000), nanos: 0 },
   });
   expect(result.admission).toBeUndefined();
-  expect(requests).toHaveLength(1);
-  expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${operation}`);
-  expect(requests[0]!.method).toBe("POST");
-  expect(await requests[0]!.json()).toEqual({
-    commandId: input.commandId,
-    ...fields,
-  });
+  expect(requests).toMatchObject([
+    {
+      operation,
+      request: {
+        sessionId: "thread",
+        commandId: input.commandId,
+        ...fields,
+      },
+    },
+  ]);
 });
 
 it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(url, init));
-    return Response.json({});
-  });
-  await archiveThread("thread", archived);
-  expect(new URL(requests[0]!.url).pathname).toBe(
-    `/upstream/dispatcher/v1/sessions/thread:${archived ? "archive" : "unarchive"}`
+  const requests: { method: string; request: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.archiveSession, (request) => {
+        requests.push({ method: "ArchiveSession", request });
+        return create(SessionDispatcher.method.archiveSession.output, {});
+      }),
+      rpcRoute(SessionDispatcher.method.unarchiveSession, (request) => {
+        requests.push({ method: "UnarchiveSession", request });
+        return create(SessionDispatcher.method.unarchiveSession.output, {});
+      }),
+    ])
   );
+  await archiveThread("thread", archived);
+  expect(requests).toMatchObject([
+    { method: archived ? "ArchiveSession" : "UnarchiveSession", request: { sessionId: "thread" } },
+  ]);
 });
 
 it.each([true, false])("uses the historical archive route when archived=%s", async (archived) => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(url, init));
-    return Response.json({ thread: { sessionId: "thread", archived } });
-  });
-  const result = await archiveThread("thread", archived, true);
-  expect(new URL(requests[0]!.url).pathname).toBe(
-    `/upstream/dispatcher/v1/historicalThreads/thread:${archived ? "archive" : "unarchive"}`
+  const requests: { method: string; request: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.archiveHistoricalThread, (request) => {
+        requests.push({ method: "ArchiveHistoricalThread", request });
+        return create(SessionDispatcher.method.archiveHistoricalThread.output, {
+          thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
+        });
+      }),
+      rpcRoute(SessionDispatcher.method.unarchiveHistoricalThread, (request) => {
+        requests.push({ method: "UnarchiveHistoricalThread", request });
+        return create(SessionDispatcher.method.unarchiveHistoricalThread.output, {
+          thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
+        });
+      }),
+    ])
   );
+  const result = await archiveThread("thread", archived, true);
+  expect(requests).toMatchObject([
+    {
+      method: archived ? "ArchiveHistoricalThread" : "UnarchiveHistoricalThread",
+      request: { sessionId: "thread" },
+    },
+  ]);
   expect(result).toMatchObject({ sessionId: "thread", archived });
 });
 
 it.each(["close", "reopen"] as const)(
-  "posts a Session %s to the Dispatcher facade and refuses a rejected one",
+  "sends a Session %s to the Dispatcher over Connect and refuses a rejected one",
   async (action) => {
-    const requests: Request[] = [];
-    let status = 200;
-    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-      requests.push(new Request(url, init));
-      return Response.json(status === 200 ? { session: { sessionId: "thread" } } : { code: 9, message: "no" }, {
-        status,
-      });
-    });
+    const requests: { method: string; request: unknown }[] = [];
+    let refused = false;
+    vi.stubGlobal(
+      "fetch",
+      rpcFetch([
+        rpcRoute(SessionDispatcher.method.closeSession, (request) => {
+          requests.push({ method: "CloseSession", request });
+          if (refused) throw new ConnectError("no", Code.InvalidArgument);
+          return create(SessionDispatcher.method.closeSession.output, {
+            session: create(SessionSchema, { sessionId: "thread" }),
+          });
+        }),
+        rpcRoute(SessionDispatcher.method.reopenSession, (request) => {
+          requests.push({ method: "ReopenSession", request });
+          if (refused) throw new ConnectError("no", Code.InvalidArgument);
+          return create(SessionDispatcher.method.reopenSession.output, {
+            session: create(SessionSchema, { sessionId: "thread" }),
+          });
+        }),
+      ])
+    );
     await setSessionAdmission("thread", action);
-    expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${action}`);
-    expect(requests[0]!.method).toBe("POST");
-    status = 400;
+    expect(requests).toMatchObject([
+      { method: action === "close" ? "CloseSession" : "ReopenSession", request: { sessionId: "thread" } },
+    ]);
+    refused = true;
     await expect(setSessionAdmission("thread", action)).rejects.toThrow(`Session ${action} refused`);
   }
 );
 
 it.each([
-  {},
-  { dispatch: { commandId: input.commandId, sessionId: "thread", ...target } },
+  { label: "missing Dispatch", dispatch: undefined },
+  { label: "missing state", dispatch: { commandId: input.commandId, sessionId: "thread", ...target } },
   {
+    label: "wrong command",
     dispatch: {
       commandId: "other-command",
       sessionId: "thread",
       ...target,
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+      state: DeliveryState.QUEUED_IN_DISPATCHER,
     },
   },
   {
+    label: "wrong Session",
     dispatch: {
       commandId: input.commandId,
       sessionId: "other-session",
       ...target,
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+      state: DeliveryState.QUEUED_IN_DISPATCHER,
     },
   },
-])("does not acknowledge a missing or mismatched generated receipt: %j", async (body) => {
-  vi.stubGlobal("fetch", () => Response.json(body));
+])("does not acknowledge a $label generated receipt", async ({ dispatch }) => {
+  const receipt = dispatch ? create(DispatchSchema, dispatch) : undefined;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.submitInput, () =>
+        create(SessionDispatcher.method.submitInput.output, { dispatch: receipt })
+      ),
+    ])
+  );
   const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Error);
   expect(failure).not.toBeInstanceOf(CommandSubmissionRefused);
@@ -663,10 +785,11 @@ it.each([
 
 it("retries the same Session command and payload after a lost transport reply", async () => {
   const requests: Request[] = [];
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     requests.push(new Request(url, init));
     throw new TypeError("connection lost");
   });
+  vi.stubGlobal("fetch", fetcher);
   for (let attempt = 0; attempt < 2; attempt++) {
     const failure: unknown = await submitInput("thread", input.commandId, input.text).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
@@ -674,50 +797,61 @@ it("retries the same Session command and payload after a lost transport reply", 
   }
   expect(requests).toHaveLength(2);
   for (const request of requests) {
-    expect(new URL(request.url).pathname).toBe("/upstream/dispatcher/v1/sessions/thread:submitInput");
-    expect(await request.json()).toEqual(input);
+    expect(new URL(request.url).pathname).toBe(
+      "/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"
+    );
+    expect(fromBinary(SessionDispatcher.method.submitInput.input, new Uint8Array(await request.arrayBuffer()))).toEqual(
+      create(SessionDispatcher.method.submitInput.input, { sessionId: "thread", ...input })
+    );
   }
 });
 
-it("reads the Environment UID of a Dispatch from an older app or local record", () => {
-  const dispatch = dispatchFromJson({
-    commandId: input.commandId,
-    sessionId: "thread",
-    sandbox: "original-sandbox",
-    sandboxUid: "original-uid",
-    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-  });
-  expect(dispatch.environmentUid).toBe("original-uid");
-});
-
 const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";
-const legacyReceipt = {
+const legacyReceipt = create(DispatchSchema, {
   commandId: "legacy",
   sessionId: batchSessionId,
-  operation: "OPERATION_SUBMIT_INPUT",
-  state: "DELIVERY_STATE_UNKNOWN",
+  operation: Operation.SUBMIT_INPUT,
+  state: DeliveryState.UNKNOWN,
   reason: "Original reason from the retained deletion record.",
-  receiptVersion: "9007199254740993",
-};
+  receiptVersion: 9007199254740993n,
+});
 
 it("reads current receipts, legacy deletion receipts, and misses in exact command ID order", async () => {
   const ids = ["current", "legacy", "missing"];
-  const current = { ...legacyReceipt, commandId: "current", environmentUid: "sandbox-id" };
-  const fetch = vi.fn((input: RequestInfo | URL) => {
-    const url = new URL(String(input), window.location.href);
-    expect(url.pathname).toBe(`/upstream/dispatcher/v1/sessions/${batchSessionId}/dispatches:batchGet`);
-    expect(url.searchParams.getAll("commandIds")).toEqual(ids);
-    return Promise.resolve(
-      Response.json({
-        results: [
-          { commandId: "current", dispatch: current },
-          { commandId: "legacy", legacyDeletionReceipt: legacyReceipt },
-          { commandId: "missing", notFound: {} },
-        ],
-      })
-    );
+  const current = create(DispatchSchema, {
+    commandId: "current",
+    sessionId: batchSessionId,
+    environmentUid: "sandbox-id",
+    operation: Operation.SUBMIT_INPUT,
+    state: DeliveryState.UNKNOWN,
+    reason: legacyReceipt.reason,
+    receiptVersion: legacyReceipt.receiptVersion,
   });
-  vi.stubGlobal("fetch", fetch);
+  const requests: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
+        requests.push(request);
+        return create(SessionDispatcher.method.batchGetDispatches.output, {
+          results: [
+            create(BatchGetDispatchesResponse_ResultSchema, {
+              commandId: "current",
+              result: { case: "dispatch", value: current },
+            }),
+            create(BatchGetDispatchesResponse_ResultSchema, {
+              commandId: "legacy",
+              result: { case: "legacyDeletionReceipt", value: legacyReceipt },
+            }),
+            create(BatchGetDispatchesResponse_ResultSchema, {
+              commandId: "missing",
+              result: { case: "notFound", value: {} },
+            }),
+          ],
+        });
+      }),
+    ])
+  );
   const results = await batchGetDispatches(batchSessionId, ids, new AbortController().signal);
   expect(results.map((row) => [row.commandId, row.result.case])).toEqual([
     ["current", "dispatch"],
@@ -726,45 +860,94 @@ it("reads current receipts, legacy deletion receipts, and misses in exact comman
   ]);
   expect(results[1]?.result.value).toMatchObject({
     reason: legacyReceipt.reason,
-    receiptVersion: 9007199254740993n,
+    receiptVersion: legacyReceipt.receiptVersion,
   });
-  expect(fetch).toHaveBeenCalledOnce();
+  expect(requests).toMatchObject([{ sessionId: batchSessionId, commandIds: ids }]);
 });
 
 it.each([
-  { result: {}, error: "Missing Dispatcher result" },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, receiptVersion: undefined } },
+    error: "Missing Dispatcher result",
+    result: create(BatchGetDispatchesResponse_ResultSchema, { commandId: "legacy" }),
+  },
+  {
     error: "Dispatcher omitted a receipt revision",
+    result: create(BatchGetDispatchesResponse_ResultSchema, {
+      commandId: "legacy",
+      result: {
+        case: "legacyDeletionReceipt",
+        value: create(DispatchSchema, {
+          commandId: "legacy",
+          sessionId: batchSessionId,
+          operation: Operation.SUBMIT_INPUT,
+          state: DeliveryState.UNKNOWN,
+          reason: legacyReceipt.reason,
+        }),
+      },
+    }),
   },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, sessionId: "another-session" } },
     error: "mismatched Dispatcher destination or command",
+    result: create(BatchGetDispatchesResponse_ResultSchema, {
+      commandId: "legacy",
+      result: {
+        case: "legacyDeletionReceipt",
+        value: create(DispatchSchema, { ...legacyReceipt, sessionId: "another-session" }),
+      },
+    }),
   },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, environmentUid: "sandbox-id" } },
     error: "Invalid legacy deletion receipt",
+    result: create(BatchGetDispatchesResponse_ResultSchema, {
+      commandId: "legacy",
+      result: {
+        case: "legacyDeletionReceipt",
+        value: create(DispatchSchema, { ...legacyReceipt, environmentUid: "sandbox-id" }),
+      },
+    }),
   },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, commandId: "another-command" } },
     error: "mismatched Dispatcher destination or command",
+    result: create(BatchGetDispatchesResponse_ResultSchema, {
+      commandId: "legacy",
+      result: {
+        case: "legacyDeletionReceipt",
+        value: create(DispatchSchema, { ...legacyReceipt, commandId: "another-command" }),
+      },
+    }),
   },
 ])("rejects a batch whose selected deletion receipt is unconfirmed ($error)", async ({ result, error }) => {
-  vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ results: [{ commandId: "legacy", ...result }] })));
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, () =>
+        create(SessionDispatcher.method.batchGetDispatches.output, { results: [result] })
+      ),
+    ])
+  );
   await expect(batchGetDispatches(batchSessionId, ["legacy"], new AbortController().signal)).rejects.toThrow(error);
 });
 
 it("splits a receipt read when the complete batch exceeds the server's byte limit", async () => {
   const seen: string[][] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
-    const ids = new URL(String(input), window.location.href).searchParams.getAll("commandIds");
-    seen.push(ids);
-    return Promise.resolve(
-      ids.length > 1
-        ? Response.json({ code: 8, message: "Dispatch batch exceeds 4 MiB" }, { status: 429 })
-        : Response.json({ results: ids.map((commandId) => ({ commandId, notFound: {} })) })
-    );
-  });
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
+        seen.push([...request.commandIds]);
+        if (request.commandIds.length > 1)
+          throw new ConnectError("Dispatch batch exceeds 4 MiB", Code.ResourceExhausted);
+        return create(SessionDispatcher.method.batchGetDispatches.output, {
+          results: request.commandIds.map((commandId) =>
+            create(BatchGetDispatchesResponse_ResultSchema, {
+              commandId,
+              result: { case: "notFound", value: {} },
+            })
+          ),
+        });
+      }),
+    ])
+  );
   const results = await batchGetDispatches(batchSessionId, ["first", "second"], new AbortController().signal);
   expect(results.map((row) => row.commandId)).toEqual(["first", "second"]);
   expect(seen).toEqual([["first", "second"], ["first"], ["second"]]);

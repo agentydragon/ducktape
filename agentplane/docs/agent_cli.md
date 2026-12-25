@@ -104,7 +104,8 @@ Send model input separately. For Session reads and turn waits, use
 
 `sessions__get_dispatch` reads the live receipt for one command ID. A receipt whose stored record was
 deleted and whose tombstone was pruned reads as not found, which does not prove the command was never
-delivered. Retained conversation answers separately through `history__read_turns`.
+delivered. Retained conversation answers separately through `history__list_session_turns` and
+`history__read_session_events`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History
@@ -129,7 +130,7 @@ look for an offered service profile and `agentplane guide /actions/session_deleg
 Left out on purpose:
 
 - **Following an Action by subscription,** and operator and cluster-internal routes. The CLI never calls
-  `/v1/operator/...` or the egress `/decisions` read side.
+  operator services such as `OperatorActionService` or `ConnectionService`, or the egress `/decisions` read side.
 - **Selecting rules by host, method or path.** `egress rules` prints the caller's view and `jq` selects
   from it; the matching semantics belong to the proxy, so a CLI-side matcher would be a second copy to
   drift.
@@ -155,7 +156,7 @@ Left out on purpose:
   fields use their generated protobuf value names too (for example, `mcp` becomes `EXECUTOR_KIND_MCP`).
   Dispatcher `Session` JSON is the minimal authorized projection: Session ID, placement, timestamps
   and nested `SessionStatus` with materialization, reason, delivery blocker and wake assessment where
-  present ([contract](../session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
+  present ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-resource)). It contains neither
   the full `SessionSpec` nor instructions. Dispatch JSON retains its
   delivery state, reason and timestamps where present. History commands print the generated History
   responses as ProtoJSON. Composite Session Action results follow the Action result contract.
@@ -170,7 +171,7 @@ Left out on purpose:
   acknowledge. `--after` is exclusive, starts at 0, and can be set to the last cursor you handled.
   Acknowledgement advances the handled prefix across every subscription in the inbox, so pass `--through` only
   after processing every entry up to that cursor. The inbox, send and message commands call the Session Dispatcher
-  (`AGENTPLANE_SESSIONS_URL`), not the Notification Service.
+  (`AGENTPLANE_SESSIONS_URL`), not the GitHub Observer.
 - **`actions groups --json` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line.
 - **Without `--json`** prints concise text, one line per item. Text is not a stable interface; a script
@@ -358,7 +359,7 @@ is omitted without it.
   It is the deadline on each unary RPC and the whole `WatchActionRequest` stream. `--timeout 0` sets no
   deadline; a waiting command then reads once. An agent's shell tool call has its own time limit, so
   longer waits belong to a notification subscription
-  ([subscription guide](../notification_service/docs/agents/subscriptions.md)); the CLI's job is the
+  ([subscription guide](../subscriptions/docs/agents/subscriptions.md)); the CLI's job is the
   short wait.
 - `wait` reads the receipt at once, then opens `WatchActionRequest`; the stream sends the current receipt
   immediately and subsequent committed changes until the condition holds. A deadline ends the stream
@@ -400,7 +401,7 @@ The generated client calls `ActionService.GetActionRequest` for one receipt,
 `ActionService.ListActionRequests` for key lookup and pages, and `ActionService.WatchActionRequest` for
 waiting. The watch starts with the current receipt, emits changes until `WatchUntil` holds, and ends
 when the client deadline expires. A failed watch can be reopened by request ID without missing a state
-change. The proto is the source for the gRPC API and its HTTP/JSON facade
+change. The CLI uses the generated gRPC API
 ([Action Service spec](../action_service/SPEC.md), [proto](../action_service/api/contracts/action_service.proto)).
 
 At the Go service cutover, refresh the runner image/CLI in every existing Sandbox before it resumes.

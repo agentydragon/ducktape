@@ -10,6 +10,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
+
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -251,11 +253,7 @@ func TestSigtermEndsAWatchedRequestAndCancelsNothing(t *testing.T) {
 	c := newCLI(actionsEnv(endpoint), "")
 	exited := make(chan int, 1)
 	go func() { exited <- c.run("actions", "wait", waitedID, "--timeout", "60") }()
-	select {
-	case <-arrived:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the wait never reached WatchActionRequest")
-	}
+	channeltest.ClosedWithin(t, 10*time.Second, arrived, "WatchActionRequest arrival")
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

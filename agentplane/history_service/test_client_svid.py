@@ -38,7 +38,7 @@ async def test_history_unary_and_watch_send_no_bearer_for_service_svid(monkeypat
     client = HistoryServiceClient("unused", request_timeout_s=1, channel_credentials=grpc.ssl_channel_credentials())
 
     await client.get_session_summary("session")
-    watcher = client.watch_session_summaries()
+    watcher = client.watch_session_summary("session", fields=("committed_cursor",))
     with pytest.raises(StopAsyncIteration):
         await anext(watcher)
 

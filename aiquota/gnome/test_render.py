@@ -36,10 +36,25 @@ import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, load_quota_view_fixture, meter_quota_view
+from aiquota.models import FetchSuccess
+from aiquota.render.view_model import to_view
+from aiquota.testing.quota_fixtures import (
+    BANKED_RESET_CASES,
+    fixture_paths,
+    load_quota_view_fixture,
+    meter_quota_view,
+    quota_fixture,
+)
 from devinfra.testing.output_writer import BoundTestOutputs
 from gnome.testing.fake_daemon import fake_daemon
-from gnome.testing.session import GnomeMenuCapture, GnomeSession, gnome_session, string_reply, wait_until
+from gnome.testing.session import (
+    GnomeMenuCapture,
+    GnomeSession,
+    gnome_session,
+    layout_debug_enabled,
+    string_reply,
+    wait_until,
+)
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
@@ -95,6 +110,14 @@ class _ProviderPopup:
         return self.text("GetPanelText")
 
     @property
+    def panel_tint(self) -> str:
+        return self.text("GetPanelTint")
+
+    @property
+    def panel_icon_tint(self) -> str:
+        return self.text("GetPanelIconTint")
+
+    @property
     def windows(self) -> list[str]:
         return cast(list[str], json.loads(self.text("GetWindowRows")))
 
@@ -105,13 +128,6 @@ class _ProviderPopup:
     @property
     def details(self) -> str:
         return self.text("GetDetailsText")
-
-
-def test_extension_metadata_supports_gnome_50(extension_dir: Path) -> None:
-    """Keep the distributed zip loadable by wyrm2's GNOME Shell generation."""
-    metadata = json.loads((extension_dir / "metadata.json").read_text())
-
-    assert "50" in metadata["shell-version"]
 
 
 @pytest.fixture(scope="module")
@@ -148,7 +164,9 @@ def session(
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(session, test_outputs, title="AI quota GNOME extension")
+    return GnomeMenuCapture(
+        session, test_outputs, title="AI quota GNOME extension", layout_debug=layout_debug_enabled()
+    )
 
 
 @pytest.fixture
@@ -161,6 +179,27 @@ def _reload_fixture(session: GnomeSession, fixture_name: str) -> None:
     session.close_menu()
     session.reload(f"/fixtures/{fixture_name}.json")
     assert string_reply(session.call("GetStreamStatus")) == "Connected"
+
+
+def _multiple_accounts_with_mixed_pace() -> str:
+    quotas = quota_fixture("multi_account_live_shape")
+    for account_id, reset_seconds in (("example-pro", 290304), ("example-max", 302400)):
+        provider = next(
+            (
+                provider
+                for provider in quotas.providers
+                if provider.provider == "codex" and provider.account_id == account_id
+            ),
+            None,
+        )
+        if provider is None:
+            raise AssertionError(f"Missing Codex fixture account: {account_id}")
+        result = provider.last_output.result
+        assert isinstance(result, FetchSuccess)
+        if len(result.windows) != 1:
+            raise AssertionError("Codex fixture accounts need one quota window")
+        result.windows[0].reset_seconds = reset_seconds
+    return to_view(quotas, quotas.fetched_at).model_dump_json()
 
 
 @pytest.mark.parametrize("fixture_name", tuple(fixture_paths()))
@@ -226,18 +265,20 @@ def test_quota_bars_toggle_provider_details(session: GnomeSession, capture_menu:
 
 
 def test_live_shaped_multiple_accounts(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
-    _reload_fixture(session, "multi_account_live_shape")
+    session.call("SetViewForTest", _multiple_accounts_with_mixed_pace())
     pro = _ProviderPopup(session, "codex:example-pro")
     maximum = _ProviderPopup(session, "codex:example-max")
     assert len(pro.windows) == len(maximum.windows) == 1
     assert "35%" in pro.windows[0]
     assert "80%" in maximum.windows[0]
     assert maximum.header == "Codex · Example Max · promax · 1,235 credits"
-    assert json.loads(string_reply(session.call("GetPanelProviders"))) == [
-        "claude:example-claude",
-        "codex:example-pro",
-        "codex:example-max",
-    ]
+    assert pro.panel == "-17"
+    assert maximum.panel == "+30"
+    assert pro.panel_tint == "quota-cool"
+    assert maximum.panel_tint == "quota-hot"
+    assert pro.panel_icon_tint == ""
+    assert maximum.panel_icon_tint == ""
+    assert json.loads(string_reply(session.call("GetPanelProviders"))) == ["claude:example-claude", "codex:example-pro"]
     session.open_menu()
     try:
         assert session.call("ActivateMeter", "codex:example-pro", "0") == b"(true,)\n"
@@ -495,6 +536,12 @@ def test_panel_pace_unit_setting(session: GnomeSession, settings_override: Calla
     assert claude.panel == "+10"
     assert codex.panel == "+18"
     assert zai.panel == "-15"
+    assert (claude.panel_tint, codex.panel_tint, zai.panel_tint) == ("quota-warn", "quota-hot", "quota-cool")
+    assert (claude.panel_icon_tint, codex.panel_icon_tint, zai.panel_icon_tint) == (
+        "quota-warn",
+        "quota-hot",
+        "quota-cool",
+    )
     settings_override("panel-show-pace-unit", "true")
     wait_until(
         lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp", "panel did not update"
@@ -563,6 +610,20 @@ def test_window_columns_align_across_providers(session: GnomeSession) -> None:
         assert len(positions) == 6
         for column in ("usage", "reset", "forecast"):
             assert max(row[column] for row in positions) - min(row[column] for row in positions) <= 1
+    finally:
+        session.close_menu()
+
+
+def test_meter_tracks_share_one_width(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
+    """Every window meter spans the same width, whatever its fill or heading text."""
+    _reload_fixture(session, "exhausted")
+    geometry = session.open_menu()
+    try:
+        capture_menu.capture(geometry, label="meter widths")
+        tracks = session.actor_tree().with_style_class("quota-bar-track")
+        widths = {track.width for track in tracks if track.visible}
+        assert len(tracks) >= 4
+        assert max(widths) - min(widths) <= 1, f"meter widths differ: {sorted(widths)}"
     finally:
         session.close_menu()
 

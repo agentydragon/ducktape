@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 type OptionalText = z.ZodOptional<z.ZodString>;
 type PodTarget = { name: z.ZodString; namespace: OptionalText };

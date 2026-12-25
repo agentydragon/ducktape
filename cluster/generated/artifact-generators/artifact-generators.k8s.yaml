@@ -148,6 +148,18 @@ spec:
       name: litellm-crossplane-keys
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-attic/**"
+          to: "@artifact/cluster/generated/crossplane-provider-attic/"
+        - from: "@repo/cluster/k8s/crossplane-provider-attic-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-attic-image-pins/"
+      name: crossplane-provider-attic
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/attic-crossplane/**"
+          to: "@artifact/cluster/generated/attic-crossplane/"
+      name: attic-crossplane
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/crossplane-provider-buildbuddy/**"
           to: "@artifact/cluster/generated/crossplane-provider-buildbuddy/"
         - from: "@repo/cluster/k8s/crossplane-provider-buildbuddy-image-pins/**"
@@ -833,11 +845,6 @@ spec:
         - from: "@repo/cluster/generated/talos-cloud-controller-manager/**"
           to: "@artifact/cluster/generated/talos-cloud-controller-manager/"
       name: talos-cloud-controller-manager
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/tetragon/**"
-          to: "@artifact/cluster/generated/tetragon/"
-      name: tetragon
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/user-agentydragon/**"

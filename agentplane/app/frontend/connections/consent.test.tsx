@@ -2,19 +2,19 @@
 
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { create, toJson } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
 import {
   DecideConnectionEnrollmentResponseSchema,
-  ListConnectionIdentitiesResponseSchema,
-  ListConnectionsResponseSchema,
+  ConnectionService,
   PreviewConnectionEnrollmentResponseSchema,
   type DecideConnectionEnrollmentResponse,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
+import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { ConnectionConsent } from "./consent";
 import type { ConsentPreview } from "./connection_service_client";
 import { sampleConnection } from "./testing/fixture";
@@ -33,41 +33,27 @@ function preview(): ConsentPreview {
   };
 }
 
-const ROOT = "/upstream/connections/v1/operator";
-const PREVIEW = `${ROOT}/connection-enrollments/opaque-handle/preview`;
-const DECISION = `${ROOT}/connection-enrollments/opaque-handle/decision`;
-const CALLERS = `${ROOT}/connection-identities`;
-const CONNECTIONS = `${ROOT}/connections`;
+const CONNECTION_SERVICE = "/upstream/connections/agentplane.mcp_edge.ConnectionService/";
+const PREVIEW = `${CONNECTION_SERVICE}PreviewConnectionEnrollment`;
+const DECISION = `${CONNECTION_SERVICE}DecideConnectionEnrollment`;
+const CALLERS = `${CONNECTION_SERVICE}ListConnectionIdentities`;
+const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
 
-/** Answers the preview with `previewed` and a decision with `decided`; a `Response` answers as an
- * HTTP failure. */
-function serve(previewed: ConsentPreview | Response, decided?: DecideConnectionEnrollmentResponse | Response): Sent[] {
-  return answerConnectionFacade(({ path }) => {
-    if (path === PREVIEW) {
-      if (previewed instanceof Response) return previewed;
-      return toJson(PreviewConnectionEnrollmentResponseSchema, previewed.enrollment);
-    }
-    if (path === CALLERS) {
-      return toJson(
-        ListConnectionIdentitiesResponseSchema,
-        create(ListConnectionIdentitiesResponseSchema, {
-          identities: previewed instanceof Response ? [] : previewed.identities,
-        })
-      );
-    }
-    if (path === CONNECTIONS) {
-      return toJson(
-        ListConnectionsResponseSchema,
-        create(ListConnectionsResponseSchema, {
-          connections: previewed instanceof Response ? [] : previewed.connections,
-        })
-      );
-    }
-    if (path === DECISION) {
-      if (decided instanceof Response || decided === undefined) return decided;
-      return toJson(DecideConnectionEnrollmentResponseSchema, decided);
-    }
-  });
+function serve(previewed: ConsentPreview | ConnectError, decided?: DecideConnectionEnrollmentResponse): Sent[] {
+  const methods = ConnectionService.method;
+  return answerConnectionRPCs((on) => [
+    on(methods.previewConnectionEnrollment, () => {
+      if (previewed instanceof ConnectError) throw previewed;
+      return previewed.enrollment;
+    }),
+    on(methods.listConnectionIdentities, () => ({
+      identities: previewed instanceof ConnectError ? [] : [...previewed.identities],
+    })),
+    on(methods.listConnections, () => ({
+      connections: previewed instanceof ConnectError ? [] : [...previewed.connections],
+    })),
+    on(methods.decideConnectionEnrollment, () => decided),
+  ]);
 }
 
 const decisions = (sent: Sent[]): unknown[] => sent.filter(({ path }) => path === DECISION).map(({ body }) => body);
@@ -136,6 +122,7 @@ describe("ConnectionConsent", () => {
     await decide(container, "Authorize", sent);
     expect(decisions(sent)).toEqual([
       {
+        handle: "opaque-handle",
         expectedVersion: "1",
         allow: {
           identityUid: TEST_CODER.uid,
@@ -163,9 +150,9 @@ describe("ConnectionConsent", () => {
     expect(sent.map(({ path }) => path)).toEqual(expect.arrayContaining([PREVIEW, CALLERS, CONNECTIONS]));
     expect(sent).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ method: "POST", path: PREVIEW, body: {} }),
-        expect.objectContaining({ method: "GET", path: CALLERS }),
-        expect.objectContaining({ method: "GET", path: CONNECTIONS }),
+        expect.objectContaining({ path: PREVIEW, body: { handle: "opaque-handle" } }),
+        expect.objectContaining({ path: CALLERS, body: {} }),
+        expect.objectContaining({ path: CONNECTIONS, body: {} }),
       ])
     );
     expect(sent).toHaveLength(3);
@@ -178,6 +165,7 @@ describe("ConnectionConsent", () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith("https://idp.test/held-authorization"));
     expect(decisions(sent)).toEqual([
       {
+        handle: "opaque-handle",
         expectedVersion: "1",
         allow: {
           identityUid: TEST_CODER.uid,
@@ -197,7 +185,7 @@ describe("ConnectionConsent", () => {
     expect(container.textContent).toContain("No live Identities exist");
     await act(async () => button(container, "Deny").click());
     await vi.waitFor(() => expect(container.textContent).toContain("Connection denied"));
-    expect(decisions(sent)).toEqual([{ expectedVersion: "1", deny: {} }]);
+    expect(decisions(sent)).toEqual([{ handle: "opaque-handle", expectedVersion: "1", deny: {} }]);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -214,7 +202,7 @@ describe("ConnectionConsent", () => {
   });
 
   it("shows expired or refused previews without authorization controls", async () => {
-    serve(Response.json({ detail: "authorization expired" }, { status: 410 }));
+    serve(new ConnectError("authorization expired", Code.FailedPrecondition));
     const container = await render();
     expect(container.textContent).toContain("authorization expired");
     expect(container.querySelector("button")).toBeNull();

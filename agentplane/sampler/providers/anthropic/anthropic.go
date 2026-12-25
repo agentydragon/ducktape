@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -204,8 +205,12 @@ type Response struct {
 // ID is the provider's message ID, which a later request on a message thread continues.
 func (r Response) ID() string { return rawString(messageFields(r.Message), "id") }
 
-func (r Response) Audit() *Audit {
-	return &Audit{Response: r.Message, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}
+func (r Response) Audit() (*Audit, error) {
+	summary, err := responsesummary.JSON(r.Message)
+	if err != nil {
+		return nil, fmt.Errorf("summarize Anthropic message: %w", err)
+	}
+	return &Audit{Response: summary, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}, nil
 }
 
 func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from agentplane.grpc.calls import dial
-from agentplane.policy_controller.testing.policy_client import PolicyClient
+from agentplane.policy.testing.policy_client import PolicyClient
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.native_auth import CROSSPLANE_PROVIDER_TEST_SVID_SECRET

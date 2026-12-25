@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	// snapshotChunk bounds the Connections in one snapshot frame.
-	snapshotChunk = 64
+	// listPage bounds the Connections read from the store at once.
+	listPage = 64
 	// recheckInterval is how often a watch with nothing to send checks its bearer again.
 	recheckInterval = 5 * time.Second
 	// watchWriteTimeout bounds waiting for a watch Send to clear transport backpressure.
@@ -44,7 +44,7 @@ func (s *Service) WatchConnections(_ *pb.WatchConnectionsRequest, stream grpc.Se
 		stopWrites()
 	}()
 	w := watch{service: s, ctx: ctx, writeCtx: writeCtx, stream: stream, shown: map[uuid.UUID]int64{}}
-	if err := w.snapshot(); err != nil {
+	if err := w.open(); err != nil {
 		return failure(ctx, err)
 	}
 	recheck := time.NewTicker(recheckInterval)
@@ -99,36 +99,32 @@ func (w *watch) sendWithin(ctx context.Context, frame *pb.WatchConnectionsRespon
 	return streaming.SendWithinStatus(ctx, watchWriteTimeout, w.stream.Send, frame, "Connection watch write deadline expired")
 }
 
-// snapshot sends every Connection as snapshot frames of at most snapshotChunk, oldest first, then snapshot_complete.
-func (w *watch) snapshot() error {
+// open sends an upsert of every Connection, oldest first, then caught_up.
+func (w *watch) open() error {
 	var after *position
 	for {
-		connections, err := w.service.store.list(w.ctx, after, snapshotChunk)
+		connections, err := w.service.store.list(w.ctx, after, listPage)
 		if err != nil {
 			return err
 		}
-		if len(connections) > 0 {
-			views, err := connectionViews(connections)
-			if err != nil {
-				return err
-			}
-			if err := w.send(&pb.WatchConnectionsResponse{Frame: &pb.WatchConnectionsResponse_Snapshot{
-				Snapshot: &pb.ConnectionChunk{Connections: views},
-			}}); err != nil {
-				return err
-			}
-			for _, c := range connections {
-				w.shown[c.id] = c.version
-			}
+		views, err := connectionViews(connections)
+		if err != nil {
+			return err
 		}
-		if len(connections) < snapshotChunk {
+		for i, view := range views {
+			if err := w.send(&pb.WatchConnectionsResponse{Frame: &pb.WatchConnectionsResponse_Upsert{Upsert: view}}); err != nil {
+				return err
+			}
+			w.shown[connections[i].id] = connections[i].version
+		}
+		if len(connections) < listPage {
 			break
 		}
 		last := connections[len(connections)-1].position()
 		after = &last
 	}
 	return w.send(&pb.WatchConnectionsResponse{
-		Frame: &pb.WatchConnectionsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &pb.WatchConnectionsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

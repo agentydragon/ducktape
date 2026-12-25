@@ -7,25 +7,32 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
-func TestPolicyRoutesArePublishedAndCallerProtected(t *testing.T) {
+func TestPolicyRoutesAreConnectOnlyAndCallerProtected(t *testing.T) {
 	authentication, err := auth.New(auth.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := newHTTPServer(authentication)
-	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{})
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{PolicyHTTP: streamhttp.Upstream{
+		policypb.PolicyService_WatchPolicyBindings_FullMethodName: {OperatorOnly: true},
+	}})
 	handler := server.Handler(authentication)
 
-	for _, request := range []struct{ method, path string }{
-		{http.MethodPost, "/upstream/policy/v1/identities/demo/policy-bindings"},
-		{http.MethodDelete, "/upstream/policy/v1/sandboxes/policies/demo/policy-bindings/grant?sandboxUid=sandbox-uid&bindingUid=binding-uid"},
+	for _, request := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPost, "/upstream/policy" + policypb.PolicyService_WatchPolicyBindings_FullMethodName, http.StatusUnauthorized},
+		{http.MethodGet, "/upstream/policy/v1/policy-bindings:watch", http.StatusNotFound},
+		{http.MethodPost, "/upstream/policy/v1/identities/demo/policy-bindings", http.StatusNotFound},
 	} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(request.method, request.path, nil))
-		if recorder.Code != http.StatusUnauthorized {
-			t.Errorf("%s %s status = %d, want 401; body: %s", request.method, request.path, recorder.Code, recorder.Body.String())
+		if recorder.Code != request.want {
+			t.Errorf("%s %s status = %d, want %d; body: %s", request.method, request.path, recorder.Code, request.want, recorder.Body.String())
 		}
 	}
 }

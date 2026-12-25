@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function isArrayLikeObject(value) { return EXPR(value) && EXPR(value); }
-    bindings: [isArrayLikeObject]

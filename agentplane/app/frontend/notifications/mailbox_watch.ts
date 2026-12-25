@@ -1,16 +1,14 @@
-import { fromJson } from "@bufbuild/protobuf";
-
-import {
-  WatchMailboxResponseSchema,
-  WatchMailboxStatusResponseSchema,
-  type MailboxEntry,
-  type MailboxStatus,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
-import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";
+import { Code, ConnectError } from "@connectrpc/connect";
+import type {
+  MailboxEntry,
+  MailboxStatus,
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { followConnect } from "../transport/connect";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import type { StreamConnection } from "../transport/stream_reader";
 
 /** gRPC codes of a Session the Dispatcher cannot show a mailbox for: unknown, or created before mailboxes. */
-const NO_MAILBOX_CODES: ReadonlySet<number> = new Set([5, 9]);
+const NO_MAILBOX_CODES = new Set([Code.NotFound, Code.FailedPrecondition]);
 
 /**
  * A Session's mailbox status from the Dispatcher's `WatchMailboxStatus`: the counters, the latest notice with its
@@ -20,16 +18,14 @@ const NO_MAILBOX_CODES: ReadonlySet<number> = new Set([5, 9]);
 export function followMailboxStatus(
   sessionId: string,
   onStatus: (status: MailboxStatus | null) => void,
-  onConnection: WatchHandlers["onConnection"]
+  onConnection: (connection: StreamConnection) => void
 ): () => void {
-  return followWatch(`${dispatcherSessionPath(sessionId)}/mailbox/status:watch`, {
-    onOpen: () => undefined,
+  return followConnect((options) => sessionDispatcherClient.watchMailboxStatus({ sessionId }, options), {
     onConnection,
     onError: (reason) => {
-      if (reason instanceof WatchStreamError && NO_MAILBOX_CODES.has(reason.code)) onStatus(null);
+      if (reason instanceof ConnectError && NO_MAILBOX_CODES.has(reason.code)) onStatus(null);
     },
-    onFrame: (json) => {
-      const { frame } = fromJson(WatchMailboxStatusResponseSchema, json);
+    onFrame: ({ frame }) => {
       // The server ends a long watch after this frame; the reader reconnects for a fresh status.
       if (frame.case === "status") onStatus(frame.value);
     },
@@ -38,21 +34,19 @@ export function followMailboxStatus(
 }
 
 /**
- * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `WatchMailbox`
+ * A Session's mailbox entries after `afterCursor`, in cursor order, then new ones, as the Dispatcher's `FollowMailbox`
  * sends them with their stored content. A reconnect resumes after the last entry the consumer accepted.
  */
 export function followMailboxEntries(
   sessionId: string,
   afterCursor: bigint,
   onEntry: (entry: MailboxEntry) => void,
-  onConnection: WatchHandlers["onConnection"]
+  onConnection: (connection: StreamConnection) => void
 ): () => void {
   let last = afterCursor;
-  return followWatch(() => `${dispatcherSessionPath(sessionId)}/mailbox/entries:watch?after_cursor=${last}`, {
-    onOpen: () => undefined,
+  return followConnect((options) => sessionDispatcherClient.followMailbox({ sessionId, afterCursor: last }, options), {
     onConnection,
-    onFrame: (json) => {
-      const { frame } = fromJson(WatchMailboxResponseSchema, json);
+    onFrame: ({ frame }) => {
       if (frame.case !== "entry") return;
       onEntry(frame.value);
       last = frame.value.cursor;

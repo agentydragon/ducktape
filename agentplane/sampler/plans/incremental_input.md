@@ -5,7 +5,10 @@ does, instead of the full context on every call. Route setting; default stays fu
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
-  Remaining: the WebSocket transport.
+  All staging ChatGPT subscription routes use WebSocket continuation through LLM ingress and
+  LiteLLM 1.114.2 ([#26743](https://github.com/agentydragon/ducktape/pull/26743)). A new socket
+  starts with the full current context, including when resuming a Session previously served over
+  HTTP. Subsequent eligible calls send only the new items. See [staging evidence](#subscription-continuation-on-staging).
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
   continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
   routes on staging. Remaining: check the unverified points below.
@@ -64,34 +67,22 @@ translator sets `store: false` as a required field
 hardcodes it (`core/src/client.rs`). Neither says whether the backend rejects `true`. The HTTP executor deletes
 `previous_response_id` (`internal/runtime/executor/codex_executor_execute.go`).
 
-### WebSocket setting and rule
-
-`RESPONSES_CONTINUATION_WEBSOCKET` (proposed) for `models.<route>.responses.continuation`: one provider WebSocket
-per resident Session, `store` as configured. It reuses the HTTP continuation rule
-([`Continuation`](../providers/responses/continuation.go)) and attempt record
-(`protocol.ProviderRequestContinuation`). Over WebSocket, `previous_response_not_found` arrives as an error event
-on the socket, not an HTTP status.
-
 ### WebSocket path
 
-**Model:** a provider call stays one request and its response: one `response.create` frame and its events
-through `response.completed`. The socket is transport, like a pooled HTTP connection: the resident Session's
-driver owns it outside any attempt, and one call runs on it at a time. A refused handshake counts as a refusal
-before the stream (one full resend); a socket lost during a call follows the dispatched-request rules for a
-transport loss, and the next call opens a new socket and sends in full. LiteLLM already logs each frame as its own
-call, so the pairing holds in Langfuse too.
+A provider call stays one request and its response: one `response.create` frame and its events through
+`response.completed` ([SPEC](../SPEC.md)). LiteLLM logs each frame as its own call, so the pairing holds in
+Langfuse too.
 
-Every hop needs work:
+What each hop does and still lacks:
 
-1. **Sampler:** WebSocket client per Session and connection; reconnect before the 60-minute
-   limit or on loss, then send full; `response.interrupt` for turn interrupts (Codex
-   `responses_websocket.rs`).
-2. **LLM ingress:** today it deletes `Upgrade` (`internal/server/server.go`). It needs to
-   authenticate the handshake (SVID + delegation), stamp the Session attribution headers on the
-   upstream handshake, and relay frames. Step and attempt IDs cannot be headers: the sampler
-   sends them per frame and the ingress validates and rewrites them into LiteLLM's per-turn
-   `metadata`, mirroring `providerCallHeaders`.
-3. **LiteLLM 1.112.1:** has native Responses WebSocket mode
+1. **Sampler:** interrupts a cancelled call's response with `response.interrupt` and keeps the socket
+   when the provider acknowledges in time ([SPEC](../SPEC.md)). Unverified: that LiteLLM relays the
+   acknowledgement and that the ChatGPT backend sends it through CLIProxyAPI. Reads between calls to
+   answer pings: LiteLLM's uvicorn closes a socket after an unanswered 20 s ping.
+2. **LLM ingress:** relays the handshake with the Session's attribution
+   ([README](../../llm_ingress/README.md#responses-websockets)). Step and attempt IDs cannot be
+   handshake headers, and LiteLLM drops them from frames (step 3).
+3. **LiteLLM 1.114.2:** has native Responses WebSocket mode
    (`proxy/response_api_endpoints/endpoints.py`, `responses/streaming_iterator.py`). Each
    `response.create` becomes its own logged call with the frame as input; socket attribution
    (`session_id`, spend metadata) comes from the handshake. Its upstream handshake sends only
@@ -101,12 +92,12 @@ Every hop needs work:
    connection's logging object (`responses/streaming_iterator.py` `_start_turn`), so it keeps the
    handshake's `session_id`, which frames cannot override
    (`proxy/response_api_endpoints/endpoints.py` `_SOCKET_ATTRIBUTION_METADATA_FIELDS`). Handshake
-   `baggage` would stamp the first frame's step and attempt on every turn; the exporter promotes
-   allowlisted keys from each call's metadata (`integrations/otel/model/baggage.py`
-   `promoted_metadata`), so the ingress writes them into each frame's metadata instead. Unverified:
-   that frame metadata reaches the turn's exported attributes. A turn's logged input is only the
-   user-role text in its frame (`_logged_user_messages`); tool calls, tool results and developer
-   messages do not reach Langfuse over WebSocket.
+   `baggage` would stamp the first frame's step and attempt on every turn. Frame `metadata` does
+   not help either: each turn's logging object copies the connection's params
+   (`litellm_core_utils/litellm_logging.py` `copy_for_new_call`), so per-frame step and attempt
+   IDs do not reach the exported attributes (`integrations/otel/model/baggage.py`
+   `promoted_metadata`). A WebSocket generation carries the Session but not the step. A turn logs
+   every input item in its frame (`_logged_input_items`).
 4. **CLIProxyAPI:** its WebSocket handler pins one account per client socket and passes a
    continuation through only to that account's upstream socket
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`),
@@ -118,7 +109,7 @@ Not in the first cut: one socket per resident Session, one default lane. OpenAI'
 could later carry a fork of the Session's last response, such as background compaction or a side call, while
 the main lane continues. Sharing one socket between Sessions would save connections but loses attribution:
 LiteLLM takes `session_id` from the handshake and the ingress authenticates one delegation per socket.
-Whether LiteLLM 1.112.1 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
+Whether LiteLLM 1.114.2 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
 
 ### Langfuse and attribution
 
@@ -131,13 +122,24 @@ Session's generations in order hold the whole prompt. Session, Identity and (ove
 step/attempt attribution are unchanged. Decided (operator, 2026-12-18): new items only, grouped by
 Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full prompts.
 
-### Responses order
+### Subscription continuation on staging
 
-1. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
-2. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
-   relay and LiteLLM route config. Exit: a fake upstream behind real ingress and LiteLLM sees
-   only new items, with Session and step attribution on each logged turn.
-3. Subscription route check once quota allows: CLIProxyAPI forwarding and the Lite flag.
+On 2026-12-19, History showed successful WebSocket continuation across tool calls on
+`chatgpt-sub/oai-responses/gpt-6.3-astra`. A continued request named the preceding
+completed response and omitted 195 input items. Langfuse grouped 45 Astra generations
+under the same Session. Ordered by start time, the first had 132 input items and each
+of the next 44 had one or two. All had usage data and none were marked as errors.
+
+The operator accepted Astra as representative of the shared subscription path.
+This checks Session grouping and incremental input, not the exact headers CLIProxyAPI
+forwards. Step and attempt attribution remains open (`SAMPLER_LANGFUSE_COVERAGE_DESIGN`).
+
+The Sampler rolled onto WebSocket continuation for every subscription route at 2026-12-19
+22:35 UTC. By 2026-12-20 02:55 UTC only Astra 6.3 had Sampler calls, and
+`sampler_provider_continuations_total` counted 4,711 continued, 29 full and 3 lost. All three
+losses came 1 to 5 minutes after LLM ingress rolled at 22:47, ending the sockets it relayed; none
+came later. Before the Sampler read between calls, Luna Session `817d2644` lost both calls that
+followed 36 to 41 s idle.
 
 ## Anthropic message threads
 

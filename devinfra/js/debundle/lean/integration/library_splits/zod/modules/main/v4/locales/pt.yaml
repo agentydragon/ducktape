@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var ptErrorMap = AST_CONTAINS_STRING("o intervalo de endereços IPv4");
-      function localePt() { return { localeError: ptErrorMap() }; }
-    bindings: [ptErrorMap, localePt]

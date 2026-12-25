@@ -1,0 +1,9 @@
+imports:
+  - module: commonjs
+source_matches:
+  - match: |
+      var requireConstants = __commonJS((exports, module) => {
+        STMT_LIST;
+        module.exports = { ANYTHING, MAX_SAFE_BUILD_LENGTH: EXPR, ANYTHING };
+      });
+    bindings: [requireConstants]

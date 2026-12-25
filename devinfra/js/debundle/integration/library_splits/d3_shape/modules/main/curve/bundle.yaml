@@ -1,0 +1,8 @@
+imports: [{ module: curve/basis }]
+members:
+  - selector: { export: curveBundle }
+source_matches:
+  - match: "function Bundle(ctx, beta) { this._basis = EXPR, this._beta = beta; }"
+    bindings: [Bundle]
+  - match: "Bundle.prototype = EXPR;"
+    claim_statement: true

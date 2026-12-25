@@ -12,9 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
-	"github.com/agentydragon/ducktape/agentplane/journalstats"
-	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	"github.com/agentydragon/ducktape/agentplane/journal/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journal/stats"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
+	migrationspb "github.com/agentydragon/ducktape/agentplane/proto/migrationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -23,7 +24,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -115,6 +118,19 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("database_pool_metrics", err)
 	}
 	defer poolMetrics.Unregister()
+	migrationDB, err := postgres.Open(ctx, databaseURL, 2, 2)
+	if err != nil {
+		return atStartupStage("background_migration_database", err)
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(settings.GetBackgroundMigrations()))
+	if err != nil {
+		return atStartupStage("background_migrations", err)
+	}
+	schemaVersions, err := migrations.Provider(db)
+	if err != nil {
+		return atStartupStage("migration_status", err)
+	}
 	if err := os.MkdirAll(settings.GetLogs(), 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}
@@ -147,14 +163,19 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer actionClient.Close()
 	}
-	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient))
+	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient, settings.GetJournalCodeModeFrames()))
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
+	watchStop := make(chan struct{})
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
-		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
+		statspb.RegisterJournalStatsServiceServer(server, stats.Sampler(db))
+		migrationspb.RegisterMigrationServiceServer(server, samplerrpc.Migrations{
+			Service:          migrationstatus.New(db, schemaVersions, migrations.Background, settings.GetBackgroundMigrations(), ctx.Done()),
+			AdmissionTimeout: settings.RPCTimeout(),
+		})
 		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
-		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
+		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler, WatchStop: watchStop})
 	}
 	healthServer := health.NewServer()
 	healthOnlyServer := newHealthOnlyServer(healthServer)
@@ -164,7 +185,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("grpc_health_listener", err)
 	}
 	defer healthListener.Close()
-	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(settings.GetRpc(), settings.GetListenTls(), peertls.CentralSamplerURI)
+	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.CentralSamplerURI)
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
@@ -172,7 +193,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)
-	tlsListener, err := netlistener.Open(listener.ListenAddressOrLegacy(settings.GetRpc(), settings.GetListenTls()))
+	tlsListener, err := netlistener.Open(settings.GetRpc().GetListenAddress())
 	if err != nil {
 		tlsServer.Stop()
 		return atStartupStage("grpc_tls_listener", err)
@@ -180,6 +201,11 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	defer tlsListener.Close()
 	running, runningCtx := errgroup.WithContext(ctx)
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
+	// A batch in flight at shutdown rolls back; another replica resumes after the last committed one.
+	running.Go(func() error {
+		migrationRunner.Run(runningCtx)
+		return nil
+	})
 	if settings.HistoryTarget != nil {
 		running.Go(func() error {
 			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
@@ -205,6 +231,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	})
 	running.Go(func() error {
 		<-runningCtx.Done()
+		close(watchStop)
 		healthServer.Shutdown()
 		for _, server := range []*grpc.Server{healthOnlyServer, tlsServer} {
 			stopping, release := graceful.DrainContext(context.Background())
@@ -268,6 +295,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-code-mode-frames" {
+		if err := runPruneCodeModeFrames(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler Code Mode frame scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "audit-journal" {
 		if err := runAuditJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler journal audit stopped", "error", err)
@@ -276,7 +310,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "monitor-journal-maintenance" {
-		if err := journalmaintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
 			slog.Error("journal maintenance monitor stopped", "error", err)
 			os.Exit(1)
 		}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -33,29 +35,25 @@ func (r *Reader) ReadEntityEvidence(ctx context.Context, request *historypb.Read
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT e.observation_cursor, EXISTS (
-				SELECT FROM thread_native_link n
-				WHERE n.thread_id = e.thread_id AND n.projection_epoch = e.projection_epoch
-					AND n.entity_cursor = e.entity_cursor AND n.observation_cursor = e.observation_cursor)
-			FROM thread_evidence e
-			WHERE e.thread_id = $1 AND e.projection_epoch = $2 AND e.entity_cursor = $3 AND e.observation_cursor > $4
-			ORDER BY e.observation_cursor LIMIT $5`,
-			sessionID, request.GetProjectionEpoch(), entityCursor, request.GetAfterCursor(), request.GetLimit()+1)
+		rows, err := sqlcdb.New(tx).EntityEvidence(ctx, sqlcdb.EntityEvidenceParams{
+			ThreadID:          sessionID,
+			ProjectionEpoch:   request.GetProjectionEpoch(),
+			EntityCursor:      int64(entityCursor),
+			ObservationCursor: int64(request.GetAfterCursor()),
+			Limit:             int32(request.GetLimit() + 1),
+		})
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+
 		response = &historypb.ReadEntityEvidenceResponse{}
-		for rows.Next() {
+		for _, entityEvidenceRow := range rows {
 			observation := &historypb.EvidenceObservation{}
-			if err := rows.Scan(&observation.ObservationCursor, &observation.HasNative); err != nil {
-				return err
-			}
+			observation.ObservationCursor = uint64(entityEvidenceRow.ObservationCursor)
+			observation.HasNative = entityEvidenceRow.Exists
 			response.Observations = append(response.Observations, observation)
 		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
+
 		if uint32(len(response.Observations)) > request.GetLimit() {
 			response.Observations = response.Observations[:request.GetLimit()]
 			response.NextAfterCursor = proto.Uint64(response.Observations[request.GetLimit()-1].ObservationCursor)
@@ -86,21 +84,30 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 		if entityCursor, sourceID, err = findEntity(ctx, tx, sessionID, request.GetProjectionEpoch(), request.GetEntity()); err != nil {
 			return err
 		}
-		var observed bool
-		err = tx.QueryRowContext(ctx, `SELECT true FROM thread_evidence
-			WHERE thread_id = $1 AND projection_epoch = $2 AND entity_cursor = $3 AND observation_cursor = $4`,
-			sessionID, request.GetProjectionEpoch(), entityCursor, request.GetObservationCursor()).Scan(&observed)
+
+		_, err = sqlcdb.New(tx).HasNativeFrames(ctx, sqlcdb.HasNativeFramesParams{
+			ThreadID:          sessionID,
+			ProjectionEpoch:   request.GetProjectionEpoch(),
+			EntityCursor:      int64(entityCursor),
+			ObservationCursor: int64(request.GetObservationCursor()),
+		})
+
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %s", ErrEvidenceNotFound, sessionID)
 		} else if err != nil {
 			return err
 		}
-		sequences, err = postgres.QueryColumn[uint64](ctx, tx, `SELECT source_sequence FROM thread_native_link
-			WHERE thread_id = $1 AND projection_epoch = $2 AND entity_cursor = $3 AND observation_cursor = $4
-				AND source_sequence > $5
-			ORDER BY source_sequence LIMIT $6`,
-			sessionID, request.GetProjectionEpoch(), entityCursor, request.GetObservationCursor(), request.GetAfterSequence(),
-			request.GetLimit()+1)
+		values, err := sqlcdb.New(tx).NativeFrames(ctx, sqlcdb.NativeFramesParams{
+			ThreadID:          sessionID,
+			ProjectionEpoch:   request.GetProjectionEpoch(),
+			EntityCursor:      int64(entityCursor),
+			ObservationCursor: int64(request.GetObservationCursor()),
+			SourceSequence:    int64(request.GetAfterSequence()),
+			Limit:             int32(request.GetLimit() + 1),
+		})
+		for _, v := range values {
+			sequences = append(sequences, uint64(v))
+		}
 		return err
 	})
 	if err != nil {
@@ -156,10 +163,13 @@ func findEntity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projection
 	if current.projectionEpoch != projectionEpoch {
 		return 0, "", fmt.Errorf("%w: %s", ErrScopeReset, sessionID)
 	}
-	var cursor uint64
-	err = tx.QueryRowContext(ctx, `SELECT cursor FROM thread_entity
-		WHERE thread_id = $1 AND projection_epoch = $2 AND entity_kind = $3 AND entity_id = $4`,
-		sessionID, projectionEpoch, string(kind), key.GetEntityId()).Scan(&cursor)
+	findEntityRow, err := sqlcdb.New(tx).FindEntity(ctx, sqlcdb.FindEntityParams{
+		ThreadID:        sessionID,
+		ProjectionEpoch: projectionEpoch,
+		EntityKind:      string(kind),
+		EntityID:        key.GetEntityId(),
+	})
+	cursor := uint64(findEntityRow)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !current.sourceID.Valid {
 		return 0, "", fmt.Errorf("%w: %s", ErrEvidenceNotFound, sessionID)
 	}

@@ -61,15 +61,7 @@ from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
-from cluster.cdk8s.agentplane import (
-    actions,
-    database,
-    environment_service,
-    llm_ingress,
-    policy_controller,
-    runner_gateway,
-    workload_tls,
-)
+from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, runner_gateway, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_account_ref import KubernetesAccountRef
@@ -81,7 +73,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.litellm import endpoint as litellm
-from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
+from cluster.cdk8s.litellm.credentials import AGENTPLANE_AGENTS_ALL_MODELS_KEY, CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
@@ -105,7 +97,7 @@ PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
-# Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account
+# Must equal localAPIServerHost in agentplane/policy/internal/controller/account_use.go; the managed account
 # admission policy refuses that controller's use sets naming any other host, which the controller's
 # TestManagedAccountUseIsAdmitted envtest checks.
 KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
@@ -134,6 +126,7 @@ _API_SERVER_TOKEN_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 # construct that creates it, so renaming or dropping a policy is a change in one file.
 BASIC_POLICY = "basic"
 PACKAGES_POLICY = "packages"
+INFERENCE_ALL_MODELS_POLICY = "inference-all-models"
 INFERENCE_EXPERIMENTS_POLICY = "inference-experiments"
 GITHUB_AGENTYDRAGON_AGENT_POLICY = "github-agentydragon-agent"
 GITHUB_CLONE_POLICY = "github-clone"
@@ -192,6 +185,7 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
 
 _GITHUB_PAT_CREDENTIAL = "github-pat"
 _OLLAMA_CREDENTIAL = "ollama"
+_LITELLM_ALL_MODELS_CREDENTIAL = "litellm-all-models"
 _LITELLM_EXPERIMENTS_CREDENTIAL = "litellm-cheap-experiments"
 
 
@@ -255,6 +249,12 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
         ),
+        (
+            _LITELLM_ALL_MODELS_CREDENTIAL,
+            AGENTPLANE_AGENTS_ALL_MODELS_KEY,
+            f"Opt-in inference with every model served by LiteLLM at {litellm.API_BASE}. "
+            "This virtual key has no spending cap.",
+        ),
     ):
         EgressCredential(
             scope,
@@ -279,7 +279,7 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
     return AutoApproveIf.exact_actions(
         actions={
             "environments": ["get", "list", "resume"],
-            "history": ["get_session_summary", "read_session_events", "read_turns", "wait_for_turn"],
+            "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
             "sessions": [
                 "cancel_input",
                 "create",
@@ -291,6 +291,33 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
             ],
         }
     )
+
+
+def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[PolicySetSpecForProviderRules]:
+    return [
+        Rule.egress(
+            hosts=[host],
+            cluster_internal=cluster_internal,
+            methods=[PolicySetSpecForProviderRulesMethods.GET],
+            paths=["/v1/models", "/models", "/model/info"],
+            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+        ),
+        Rule.egress(
+            hosts=[host],
+            cluster_internal=cluster_internal,
+            methods=[PolicySetSpecForProviderRulesMethods.POST],
+            paths=[
+                "/v1/chat/completions",
+                "/v1/completions",
+                "/v1/responses",
+                "/v1/messages",
+                "/v1/messages/count_tokens",
+                "/v1/embeddings",
+                "/v1/audio/transcriptions",
+            ],
+            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+        ),
+    ]
 
 
 def _egress_policies(
@@ -332,34 +359,24 @@ def _egress_policies(
                         ],
                         credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_OLLAMA_CREDENTIAL),
                     ),
-                    Rule.egress(
-                        hosts=[litellm_host],
-                        cluster_internal=litellm_cluster_internal,
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
-                        paths=["/v1/models", "/models", "/model/info"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
-                    ),
-                    Rule.egress(
-                        hosts=[litellm_host],
-                        cluster_internal=litellm_cluster_internal,
-                        methods=[PolicySetSpecForProviderRulesMethods.POST],
-                        paths=[
-                            "/v1/chat/completions",
-                            "/v1/completions",
-                            "/v1/responses",
-                            "/v1/messages",
-                            "/v1/messages/count_tokens",
-                            "/v1/embeddings",
-                            "/v1/audio/transcriptions",
-                        ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_LITELLM_EXPERIMENTS_CREDENTIAL),
-                    ),
+                    *_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL),
                 ]
             ),
             reference_policies=follow_git_credentials(_OLLAMA_CREDENTIAL, _LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
+    PolicySet(
+        scope,
+        "egresspolicy-inference-all-models",
+        metadata=ApiObjectMetadata(name=INFERENCE_ALL_MODELS_POLICY, namespace=namespace),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(
+                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_ALL_MODELS_CREDENTIAL)
+            ),
+            reference_policies=follow_git_credentials(_LITELLM_ALL_MODELS_CREDENTIAL),
+        ),
+    )
     PolicySet(
         scope,
         "public-internet-policy",
@@ -646,36 +663,19 @@ class Egress(Construct):
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
             ),
-        )
-        # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
-        # while the Deployment rolls out the PostgreSQL-enabled settings.
-        SettingsFile(
-            self,
-            "settings",
-            metadata=ApiObjectMetadata(name=f"{NAME}-go-settings", namespace=env.namespace),
-            content=yaml_config(settings),
-            # A directory of its own: the CA volumes mount under /etc/agentplane-egress, and nothing
-            # can mount inside a read-only ConfigMap volume.
-            path="/etc/agentplane-egress/settings/settings.yaml",
-        )
-        # TODO(SERVICE_SETTINGS_RETHINK): Retire the legacy map after no old ReplicaSets can restart
-        # from it; see agentplane/plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured.
-        postgres_settings = Settings()
-        postgres_settings.CopyFrom(settings)
-        postgres_settings.postgres.CopyFrom(
-            Postgres(
+            postgres=Postgres(
                 cancel_capacity=2000,
                 cancel_workers=8,
                 cancel_timeout=duration_pb2.Duration(seconds=10),
                 setup_timeout=duration_pb2.Duration(seconds=30),
                 drain_grace=duration_pb2.Duration(seconds=3),
-            )
+            ),
         )
         settings_file = SettingsFile(
             self,
             "settings-postgres",
             metadata=ApiObjectMetadata(name=POSTGRES_SETTINGS_CONFIG_MAP, namespace=env.namespace),
-            content=yaml_config(postgres_settings),
+            content=yaml_config(settings),
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)
@@ -885,7 +885,6 @@ class Egress(Construct):
                 llm_ingress.service(namespace).egress(),
                 actions.service(namespace).egress(),
                 runner_gateway.sessions_service(namespace).egress(),
-                environment_service.environments_service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 ollama.AUTH_PROXY.egress(),
                 litellm.SERVICE.egress(),

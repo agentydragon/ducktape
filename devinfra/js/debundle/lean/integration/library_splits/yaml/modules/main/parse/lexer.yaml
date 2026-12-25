@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function isEmpty(ch) { STMT_LIST; }
-      var hexDigits = new Set("0123456789ABCDEFabcdef"),
-          tagChars = new Set(EXPR), flowIndicatorChars = new Set(",[]{}"),
-          invalidAnchorChars = new Set(EXPR), isNotAnchorChar = ch => !ch || invalidAnchorChars.has(ch),
-          Lexer = class { ANYTHING; };
-    bindings: [isEmpty, hexDigits, tagChars, flowIndicatorChars, invalidAnchorChars, isNotAnchorChar, Lexer]

@@ -4,138 +4,240 @@ Scope for an additive, off-by-default spike of the Thread: the messaging object 
 act on ([naming ADR](../docs/adr_journal_and_thread.md)). Nothing here is released; the operator
 decides when to build it. The task DAG's
 [`AGENT_AUTHORED_CONVERSATIONS_DESIGN`](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
-records the direction (operator, 2026-11-17 13:21 UTC), and the
+records the direction (operator, 2026-11-17 13:21 UTC), the
 [CLI experiment](../debug/authored_conversation/README.md) is the evidence it builds on, and
 [prior art](thread_prior_art.md) collects how other agent systems do it.
 
-**Decided (operator, 2026-11-17 13:29 UTC):** "i agree, i think Notifications would probably make
-sense as a natural home at least initially". Threads live in the Notification service.
-
 ## Hypothesis and test
+
+Record observations from real Sessions in the [Threads feedback log](../x/feedback/thread_feedback.md).
 
 An agent working in an Agentplane Session can use a Thread as its main channel with the operator:
 it reads the Thread through a tool, publishes complete messages to it, and handles edits to messages
-it already read. If that holds on Codex and Claude, History can become the diagnostic log.
+it already read. Evaluate this per harness so one can adopt the messenger while another still
+relies on today's History view.
 
 The operator runs real work through Threads for a while. The comparison against working through
 History is: replies the agent should have published but did not, edits it missed or misapplied, and
 whether the operator still needed the History view to follow the work. Focused CLI probes with an explanatory prompt elicited replies after reset and correction
-on Qwen and Luna. Exercise those situations with the hosted harnesses.
+on Qwen and Luna. Exercise those situations with the central sampler first.
 
 The operator reiterated the two-view goal on Nov 22. The messenger pane shows authored posts and
 their revisions. History gives a diagnostic account of model activity, tool calls and captured
 context, with enough detail to explain a missing post. The [CLI Thread and Trace views](../x/authored_conversation/README.md)
-already demonstrate this distinction. For the hosted trial, display the same Session in both
+already demonstrate this distinction. For the first trial, display the same Session in both
 panes: send a request, let a tool run, edit a message and follow the agent’s published reply.
 Check that tool traffic stays in History, that both participants see the same message revisions,
 and that a missing reply can be investigated from the recorded activity.
 
-## What exists
+## First use
 
-- [Session-keyed inboxes](../notification_service/README.md), with entries from Actions, GitHub and
-  workload messages (`EventIdentity` in
-  [`notifications.proto`](../notification_service/api/notifications/notifications.proto)).
-- Notices: the worker submits `Agentplane inbox notice: {...}` to the Session through the Dispatcher,
-  batched and woken as for any inbox entry; the agent reads and acknowledges with the CLI.
-- `agentplane notifications send` delivers a plain-text message to another Session's inbox. Its
-  `from_session` is a caller label that nothing verifies.
-- The App's browser facade reaches Notifications at `/upstream/notifications/`, GET only, with the
-  App's service credential after operator login.
-- The [CLI experiment](../x/authored_conversation/README.md): `read_thread`, `read_message`,
-  `post_message`, `edit_message` and `yield_turn` tools, immutable revisions, operator edits.
+In **New Session**, select a central sampler. When the deployment flag in `app/public_config.proto`
+is enabled, **Start with an authored Thread (experimental)** is checked by default. Clear it to
+launch a standalone Session. Disabling the flag preserves existing attachments and links.
 
-## Spike scope
+Create opens the empty messenger at `/t/:threadId`. Give it a Threads list with last post previews
+and a link from the corresponding Session. Today's `/threads/:threadId` actually addresses a
+**Session**. Preserve those links as the Session inspector; don't pass authored IDs to them or to
+app-owned Session metadata and drafts. Offer **Back to Thread** there for attached Sessions.
 
-**Store, in its own Notifications package** (`internal/thread`, own migrations), so it can move
-out later:
+```text
+Investigate WAL growth                Working · Luna      Inspect Session ↗
+You
+  Compare the last two days.                               Edited · v2
 
-- `Thread`: ID, creator, creation time.
-- `Participant`: a Session ID, or the operator. A Thread has one or more Sessions; the spike's UI
-  shows one.
-- `Message`: ID, Thread, position, author participant, current revision.
-- `Revision`: immutable body (Markdown, the existing message size limit) and author. Edits append a
-  revision; there is no delete.
+public-coder
+  The spike starts at the database restart. I'm checking the writers.
 
-**API**, added to the `Notifications` service with gRPC-Gateway annotations: `CreateThread`,
-`AddParticipant`, `PostMessage`, `EditMessage` (expected current revision, so a stale edit fails),
-`ReadThread` (after a position, with revisions), `ListThreads` (by participant) and `WatchThread`
-for the browser. Writes take idempotency keys like `SendMessage`.
+[ Message public-coder…                                          ] [Send]
+```
 
-**Authorization:** a workload may act as a Session participant only while it runs as that Session's
-recorded execution Identity, as inbox ownership already checks. Sessions sharing one Identity can
-therefore post as each other; the spike accepts that. The operator participant is the App's service
-caller after operator login, the path the App's read facade already uses. Cross-Identity
-participants are out of scope.
+Send posts Markdown, even while the agent is working. Both authors can edit their own messages.
+Show the latest revision in place, open earlier revisions from the edited marker, and preserve the
+draft on a conflict. A pending post stays visibly pending until confirmed. Show delivery problems,
+stale activity and Session controls outside the message list. Source activity and interrupt from
+Sessions. Inspect opens the existing History UI and its trace links. If a turn ends without a
+reply, the operator can see that the Session is idle and inspect it. Never fill the gap with
+ordinary model text. The messenger must work without loading the History fold.
 
-**Delivery:** each post or edit appends a Thread entry (Thread, message, revision) to every other
-Session participant's inbox, through the existing notice batching and wake. The agent reads the
-Thread with the CLI; the body is never pushed. The new `EventIdentity` variant ships in the CLI and
-App readers one release before Notifications writes it.
+## Ownership and binding
 
-**Session opt-in (operator preference, Nov 22).** Offer an optional authored Thread attachment
-when starting a Session, for example by selecting it in the Session creation request. Record the
-participant and Thread ID so a reconnect or retry reopens the same conversation. The exact flag,
-whether to create or select a Thread, and which service records the attachment are design choices.
-The app can gate exposure of the experiment across a deployment. Each Session's attachment
-controls its messenger pane, tool discovery and guidance. A Session may run with zero Threads.
+**Proposal for review (2026-12-20):** run `ThreadService` as a separate deployment with its own
+PostgreSQL database, migrations and database role. This can share a PostgreSQL cluster. The
+November proposal favored Notifications when it owned inboxes. Putting Threads with today's mailbox
+owner, Sessions, would allow atomic attachment and delivery. A separate service costs an extra
+deployment and retry handling, but lets the two resources live and fail independently.
 
-**Agent surface.** Compare existing Agentplane tools (CLI, Action or MCP as appropriate for the
-harness) with a small set of central sampler tools for reading, posting and editing. Choose one
-entry point for the first participating harness. It must act as the recorded participant and
-respect the same Thread and revision checks as the UI. Provide the explanatory guidance from the
-CLI experiment only to opted-in Sessions. A hosted CLI and central sampler rollout can be tried
-independently.
+- **Thread** owns the authored record. An operator or an exact Identity (name and UID) is a
+  participant. A message belongs to that participant across Session lifetimes.
+- **Sessions** owns the subscription from a Session mailbox to a Thread. Threads sees a
+  subscription ID and subscriber Identity, without needing the Session ID or mailbox address.
+  Background Sessions can start, run and recover with Threads offline or absent.
+- **The checkbox** requests a Session, a Thread and a subscription. It doesn't select a sampler
+  mode. Keep one operator, one agent Identity and one subscribed Session in the first UI.
 
-**App.** For a Session with an attachment, open the messenger pane on that Thread with a composer,
-in-place edit and revision history. Keep History accessible. The existing optional
-`frontend_config.threads` proposal can hide the experimental UI across a deployment.
+Pin independent Thread and Session UUIDs for the launch. Call ordinary `CreateSession` with the
+Thread ID and guidance in standing instructions. Call `CreateThread` with the operator and the
+confirmed Session execution Identity. Subscribe that Session to the Thread from change zero.
+Use the Session's subscription list for the reverse link. The app can retain a navigation link
+for Inspect Session; it grants no access and does not control delivery.
+
+[Subscription management](../controlplane/session_dispatcher/README.md#subscription-management) currently
+requires the owner Identity. The app's service caller can observe subscriptions but can't
+create one. For the trial, allow a one-off Dispatcher setup path for the logged-in operator
+to subscribe the newly created Session to its Thread. Set `lifetime_days = 30` explicitly
+(the default is 7). Derive the subscriber from the stored Session owner, check the expected
+Identity UID and reuse subscription quotas and idempotency. Threads verifies membership before
+accepting. Keep ordinary owner-initiated `CreateSubscription` available for agents.
+
+Recover partial setup by the pinned IDs and a stable subscription creation key. Show **Retry
+Thread setup** if creation fails and **Waiting for notifications** until subscription acceptance.
+Posts committed before acceptance are replayable. An unchecked launch skips the Thread flow.
+
+Closing or archiving cancels subscriptions. Reopening does not restore them. Show when delivery
+has expired or been cancelled. Neither cancellation nor expiry removes membership.
+Revoking membership stops future reads, writes and notification delivery. An Identity recreated
+by name never inherits access.
+
+**TODO after the trial:** revisit who should create the subscription, whether to renew it
+automatically and how to restore delivery after reopening a Session.
+
+Store messages with fixed positions and immutable Markdown revisions. Each post or edit increments
+a change counter under the Thread row lock. An edit to message 1 after message 100 must reach a
+reader caught up through 100.
+
+## API and authorization
+
+Serve native gRPC plus an authenticated browser facade through the app. The logged-in app acts
+for the operator; a workload authenticates with its SVID and live Identity. Apply the same
+membership and authorship rules to direct and delegated Identity calls.
+
+| ThreadService RPC   | Behavior                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `CreateThread`      | Operator creates a Thread, optionally with an agent Identity.                                         |
+| `RevokeParticipant` | Operator ends agent membership while preserving authored messages.                                    |
+| `ListThreads`       | Page authorized Threads with latest post previews.                                                    |
+| `ReadThread`        | Return latest messages and a consistent change cursor; page older messages or changes since a cursor. |
+| `WatchThread`       | Stream posts and edits after a cursor. Resume after the last applied change.                          |
+| `ReadThreadMessage` | Read one message, a revision or revision history.                                                     |
+| `PostThreadMessage` | Append and return the committed message, revision and cursor.                                         |
+| `EditThreadMessage` | Require the author's expected revision; return the current revision on conflict.                      |
+
+Derive authorship from the authenticated participant. Scope write keys to Thread and participant;
+return the original receipt on exact replay, including after later edits. Reject changed input.
+Thread and Session IDs are addresses, never proof of access.
+
+**Shared Identity tradeoff:** two Sessions running as the same Identity can read and edit that
+Identity's posts. Show the Identity as author and the Session/model as the current responder.
+The [delegation envelope](../proto/delegation.proto) from Actions carries Action request and
+execution IDs. It cannot prove which Session wrote a post. If the trial requires Session isolation,
+use distinct Identities or design verified Session attribution before granting shared access.
+Show this scope in the checkbox hint: "Sessions using public-coder can read this Thread and
+edit public-coder's posts. This Session will subscribe to updates." Substitute the selected Identity.
+
+## Delivery
+
+Use the [notification provider protocol](../subscriptions/notificationprovider/client.go), as Actions and
+GitHub do. The Thread service runs the provider. Dispatcher owns the mailbox, delivery destinations,
+batching and wake. The GitHub Notifications deployment needn't participate.
+
+1. Extend [Source](../subscriptions/api/notifications.proto) with
+   `ThreadSource { thread_id, after_change }`. The cursor is exclusive and belongs to the
+   Thread. Register `threads` in source validation, provider assignment and storage constraints.
+   Bind only the Threads SVID to this provider and preserve isolation of Actions and GitHub.
+2. Use `WatchProviderSubscriptions` and `DecideProviderSubscription` to authorize the exact
+   subscriber Identity against current Thread membership. Retry transient errors. Recheck access
+   before delivery, including after revocation or reconnect.
+3. Follow committed revisions in change order. Skip the subscriber's own posts and edits to
+   avoid self-wake. Persist progress per subscription; replay from the revision log after an
+   outage. Advance past skipped changes and confirmed deliveries, never past a transient failure.
+4. Call `DeliverProviderObservation` for matching subscription IDs with a stable event key
+   `thread:<thread_id>:<change>` and identical payload bytes on retry. Include change kind,
+   Thread ID, change number, message ID and revision. Leave Markdown in Threads. Dispatcher
+   resolves destinations and deduplicates per mailbox. Handle each outcome separately, including
+   an event already present before a replacement subscription was accepted.
+5. The agent follows the ordinary inbox notice, then reads the Thread for the current text.
+   A mailbox acknowledgement doesn't establish that the agent read a revision. Agent replies
+   reach the browser through `WatchThread`.
+
+A post commits even when Sessions is down. Show notification status separately. Test closing
+and reopening, expired watches and posts during a delivery gap.
+
+## Action group
+
+Use a `threads` group following [Service Actions](../action_service/session_delegation/README.md).
+Expose `read_thread`, `read_message`, `post_message` and `edit_message` with explicit Thread ID,
+using only the `caller_identity` profile. Use the durable Action request ID as the write key.
+Configure narrow auto-approval for routine participation so the operator needn't approve each
+reply. Threads still checks membership and edit ownership at execution time.
+
+The sampler discovers these through its [existing catalog](../sampler/SPEC.md#action-tools).
+The catalog is shared: visibility is independent of attachment. Add the explanatory
+[CLI guidance](../debug/authored_conversation/README.md#publication-and-yield) to the ordinary
+launch instructions only when checked. Explain the external messenger, when to reread and when
+to publish. Ordinary output stays off the Thread. Count missing replies with normal turn
+termination. No special Code Mode tools or turn controls are required.
+
+## File layout
+
+Proposed paths relative to `agentplane/`:
+
+| Path                                                                      | Change                                                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `thread_service/api/threads/threads.proto`                                | Native API and browser gateway bindings.                                              |
+| `thread_service/cmd/`, `thread_service/config.proto`                      | Service wiring, credentials and settings.                                             |
+| `thread_service/migrations/`, `thread_service/internal/store/`            | Participants, messages, revisions, receipts, watches and provider progress.           |
+| `thread_service/internal/rpc/`, `thread_service/internal/delivery/`       | Membership checks, subscription authorization and change delivery.                    |
+| `action_service/`                                                         | Thread group and executor using shared service execution and typed caller delegation. |
+| `subscriptions/api/`, `subscriptions/sourcecodec/`                        | Thread source schema and canonicalization.                                            |
+| `session_dispatcher/dispatcher/`                                          | Provider assignment, SVID checks and scoped operator subscription setup.              |
+| `app/internal/httpapi/`, `app/public_config.proto`                        | Authenticated facade and opt-in visibility.                                           |
+| `app/frontend/sessions/new_thread_form.tsx`, `app/frontend/shell/app.tsx` | Checkbox, setup recovery and navigation.                                              |
+| `app/frontend/threads/`                                                   | Browser client, watch, list, messenger, composer and revision history.                |
 
 ## Rollout
 
-Land the Notifications store, API and authorization, then the reader for the new inbox entry before
-enabling its writer. Add the per-Session attachment and the chosen tool surface, then expose the pane
-to the operator. Check two Sessions in the same deployment: one starts with a Thread and can post
-and edit after reconnect, while one starts with defaults and uses today's conversation view without
-creating a Thread or advertising its tools. Record messages and trace events through both paths.
-Disabling new opt-ins preserves existing posts and revisions.
+1. Implement the standalone API and storage. Test direct authorization, revoked and recreated
+   Identities, stale edits, reconnect and retry. Update deployment, database, network grants and
+   [service diagrams](../docs/system_overview.md) as the edges go live.
+2. Add the Actions facade and notice delivery. Test equal membership checks on direct and delegated
+   calls, shared-Identity access, and post → wake → read → reply with the app down. Lose a delivery
+   reply and verify one mailbox event. Check posting with Sessions down and catch-up on recovery.
+3. Enable the opt-in UI for the trial. Verify partial setup recovery, an edit during work and
+   ordinary background Session creation and restart with Threads down. Hide new opt-ins to roll
+   back exposure while keeping existing Threads available.
 
-The operator wants to try the messenger on real work before deciding on the default UI. Keep the
-History fold, projections and sync during the trial. A later simplification must account for raw
-diagnostic reads, command reconciliation and retained data.
+## History while Threads mature
+
+Working direction (operator, 2026-12-20): keep the History service and narrow its role in two steps.
+
+1. **Make History secondary for opted-in Sessions.** Open the authored Thread first. Let the operator
+   inspect the attached Session in today's History view. Keep the fold, projections and sync during
+   the trial. When the operator opens History, note why: to find a missing answer, check progress,
+   inspect a model call or diagnose a failure. Use the first two to improve the messenger and the
+   others to test the diagnostic view.
+2. **Move History toward a Journal service.** As the messenger takes over, retire the shared
+   conversation projection incrementally. Keep authorized, ordered reads of native records. Let the
+   frontend render each harness's activity and link to provider traces where available. New
+   diagnostics needn't fit the conversation model.
+
+Before retiring a projection, check its readers, including Sessions without a Thread and command
+reconciliation. Reproduce a missed reply after an edit using the replacement views: can the
+operator tell which revision the agent read, whether it ran a tool and whether it tried to post?
+Preserve journal acknowledgement, protected sampler history and recovery independently of the UI.
+See [harness log ownership](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+for the separate retention decisions.
 
 ## Proposals from prior art
 
-Not decided; each would change the scope above if adopted. From the
-[research lane's findings](thread_prior_art.md#agent-messaging-elsewhere):
+[Prior art](thread_prior_art.md#agent-messaging-elsewhere) suggests three follow-ups:
 
-1. **Explicit silence.** A `no_reply` command beside `post`. A turn that ends with assistant text but
-   neither a post nor `no_reply` counts as a missed publication: the agent gets one nudge, and the
-   text is never posted for it. What notices such a turn is open: Notifications sees only Thread
-   writes, so it takes a History read of the turn.
-
-   **For central Sessions, the operator (2026-11-17 13:37 UTC):** "at least in central sampler case
-   we could easily call in forced-tool-call mode and loop until the agent calls the tool." The
-   sampler owns the turn loop, so it can decline to end a turn: on `end_turn` with no post and no
-   `no_reply` in the turn, append a nudge and sample again. Two limits from the code
-   (`sampler/providers`): neither provider sends `tool_choice` today, and each request's
-   tools are code mode's `exec` (plus `wait` on Responses), so a post would run inside an `exec`
-   cell and forcing a tool call would force `exec`, not a post. Staging's Anthropic models also run
-   with adaptive thinking, where a forced `tool_choice` is reported rejected
-   ([prior art](thread_prior_art.md#failure-modes); not tried here). The loop is therefore
-   "re-sample until a post or `no_reply` appears", checked by the sampler on the Actions the turn
-   ran, not `tool_choice=required`.
-
-2. **Read cursors.** Each participant has a read position that `read` advances. An inbox entry then
-   means "new since your cursor", one per Thread and Session, collected under the per-Session notice
-   interval proposed for [persistent agents](task_dag.md#scheduled_agent_wake_design--choose-the-durable-scheduled-wake-contract)
-   and summarized on overflow, instead of one entry per post or edit.
-
-3. **Progress as status.** A participant status the pane shows apart from messages, so "working on
-   it" is never a message. The experiment's guidance to edit one progress message stays the fallback.
-
-**Gotcha for the CLI experiment:** Claude rejects a forced `tool_choice` while extended thinking is
-on, so the experiment's `yield_tool` turn control, which requires a tool call, does not carry over to
-Claude with thinking. Hosted Sessions are unaffected: the spike does not set `tool_choice`.
+1. **Explicit silence.** If the model stops without responding to an operator request, give it one
+   reminder and offer a `no_reply` tool. Count interventions separately. Check actual publications:
+   forcing an `exec` call doesn't force a post, and a progress update can still lack a final answer.
+2. **Read cursors.** Persist the last change seen by each participant to simplify catch-up.
+3. **Progress as status.** Offer agent-authored status alongside live activity for updates too
+   transient to keep as messages.
 
 ## Observation: coordinating across Threads
 
@@ -149,15 +251,7 @@ across them while carrying only their messages, not the working context of the S
 
 ## Out of scope
 
-History or Journal changes, Electric, central sampler Sessions, several Sessions in one Thread in the
-UI, cross-Identity participants, uploads, streaming partial messages, and message deletion.
-
-## Open questions
-
-1. **Does the operator's first message also go to the harness as ordinary input?** Default: no.
-   Only the one "Open Thread" input does; later messages arrive as inbox notices, which is what the
-   spike tests.
-2. **Does an edit notify?** Default: yes, as a new entry naming the revision, since handling edits
-   is part of the test.
-3. **Is the operator one participant, or each signed-in person?** Default: one operator participant;
-   Agentplane has one operator today.
+Attaching existing Sessions, replacing the participating Session, multiple agent participants, native
+harness testing, uploads, partial message streaming, deletion of messages and changes
+to History storage. Try Claude Code next once the central sampler trial shows which
+tools and guidance work.

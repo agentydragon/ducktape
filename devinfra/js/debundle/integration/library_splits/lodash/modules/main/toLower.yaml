@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function toLower(value) { return EXPR(value).toLowerCase(); }
+    bindings: [toLower]

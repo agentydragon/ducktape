@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function arrayReduce(array, iteratee, accumulator, init) {
+        STMT_LIST;
+        for (ANYTHING; ++index < length;)
+          accumulator = iteratee(accumulator, array[index], index, array);
+        return accumulator;
+      }
+    bindings: [arrayReduce]

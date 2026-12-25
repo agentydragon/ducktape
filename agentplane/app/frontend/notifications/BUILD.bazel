@@ -16,11 +16,12 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app/frontend/transport:client",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
 
@@ -30,9 +31,10 @@ agentplane_vitest_test(
     deps = [
         ":dispatcher_subscriptions",
         "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -49,8 +51,8 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/app/frontend/ui:format_time",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/subscriptions/api:notifications_pb",
     ],
 )
 
@@ -59,10 +61,11 @@ ts_library(
     srcs = ["mailbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
-        "//agentplane/app/frontend/transport:watch_stream",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -72,7 +75,8 @@ agentplane_vitest_test(
     deps = [
         ":mailbox_watch",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -88,7 +92,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:icon_with_badges",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

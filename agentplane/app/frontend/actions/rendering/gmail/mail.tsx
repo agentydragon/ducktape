@@ -1,7 +1,7 @@
 import { Code, Stack, Text } from "@mantine/core";
 import DOMPurify from "dompurify";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { TextBlock } from "../../../ui/text_block";
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps, useCompactPane } from "../entry";

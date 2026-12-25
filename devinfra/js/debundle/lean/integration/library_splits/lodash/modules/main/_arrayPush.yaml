@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function arrayPush(array, values) {
-        for (var index = EXPR, length = values.length, offset = array.length; ANYTHING;)
-          array[offset + index] = values[index];
-        return array;
-      }
-    bindings: [arrayPush]

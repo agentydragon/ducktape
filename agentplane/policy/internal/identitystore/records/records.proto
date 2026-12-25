@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package agentplane.policy.identitystore;
+
+import "agentplane/policy/api/resourcev1/policy_types.proto";
+import "agentplane/policy/v1/policy_service.proto";
+import "agentplane/proto/kubernetes.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records;recordspb";
+
+// The stored form of a `policy_object` row's `record` column. Kind, name, UID, revision and the
+// subject Identity UID are the row's own columns, so these messages leave them out.
+
+message PolicyBinding {
+  int64 generation = 1;
+  map<string, string> labels = 2;
+  repeated agentplane.proto.OwnerReference owner_references = 3;
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 4;
+  agentplane.policy.resource.v1.Status status = 5;
+  // The keyed GrantIdentityPolicyBinding request that created the binding. A retry with the same
+  // key returns the binding only when its digest matches.
+  KeyedRequest grant = 6;
+}
+
+message KeyedRequest {
+  string idempotency_key = 1;
+  string request_digest = 2;
+}
+
+message PolicySet {
+  int64 generation = 1;
+  repeated agentplane.proto.OwnerReference owner_references = 2;
+  agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+}
+
+message EgressCredential {
+  int64 generation = 1;
+  repeated agentplane.proto.OwnerReference owner_references = 2;
+  agentplane.policy.v1.EgressCredentialSpec spec = 3;
+}

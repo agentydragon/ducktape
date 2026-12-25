@@ -1,8 +1,0 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
-
-js_test(
-    name = "placement_routing_test",
-    data = ["//devinfra/js/debundle/resolver:debundle_resolve_placement"],
-    entry_point = "placement_routing_test.mjs",
-    env = {"DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle/resolver:debundle_resolve_placement)"},
-)

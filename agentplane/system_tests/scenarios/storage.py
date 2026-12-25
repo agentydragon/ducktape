@@ -7,21 +7,21 @@ import copy
 import json
 import shlex
 from collections.abc import Callable
-from contextlib import AbstractContextManager, AsyncExitStack
+from contextlib import AbstractContextManager, AsyncExitStack, aclosing
 from dataclasses import dataclass
 from functools import partial
 from uuid import uuid4
 
+import pytest
 from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
-from agentplane.environments.v1 import environment_service_pb2
-from agentplane.grpc.calls import ServiceError
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, record_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -68,7 +68,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
             controller = json.loads(
                 await cluster.kubectl(
                     "wait",
-                    "deployment/environments",
+                    "deployment/sessions",
                     "--for=jsonpath={.status.readyReplicas}=1",
                     "--timeout=30s",
                     "-o",
@@ -85,7 +85,7 @@ async def _ready_controller(cluster: Cluster, *, case: str) -> dict:
         # even on success; these artifacts stay private, like other fixture logs.
         try:
             async with asyncio.timeout(15):
-                deployment = await cluster.get_object("deployment", "environments")
+                deployment = await cluster.get_object("deployment", "sessions")
                 evidence.setdefault("deployment", deployment)
                 selector = ",".join(
                     f"{key}={value}" for key, value in deployment["spec"]["selector"]["matchLabels"].items()
@@ -144,17 +144,22 @@ async def _incarnation(environment: EnvironmentServiceClient, target: identity_p
     return incarnation
 
 
-async def _readiness_snapshot(cluster: Cluster, name: str) -> dict:
-    """Capture the bounded Sandbox/VM readiness state before fixture cleanup removes it."""
-    sandbox = await sandbox_record(cluster, name)
-    assert sandbox is not None, f"{name} has no record"
-    snapshot: dict = {
-        "sandbox": {
-            "uid": sandbox["metadata"]["uid"],
-            "conditions": sandbox.get("status", {}).get("conditions", []),
-            "incarnation": sandbox.get("status", {}).get("incarnation"),
+async def _readiness_snapshot(
+    cluster: Cluster, environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget
+) -> dict:
+    """Capture readiness before fixture cleanup removes the workload."""
+    name = target.name
+    snapshot: dict = {}
+    try:
+        view = await environment.get_environment(target)
+        status = record_status(view)
+        snapshot["sandbox"] = {
+            "uid": view.uid,
+            "conditions": status.get("conditions", []),
+            "incarnation": status.get("incarnation"),
         }
-    }
+    except Exception as error:
+        snapshot["sandbox"] = {"read_error": str(error)}
     for kind in ("virtualmachine", "virtualmachineinstance"):
         try:
             obj = await cluster.get_object(kind, name)
@@ -351,8 +356,6 @@ async def fresh_workspace_storage_survives_replacement(
     case = "vm-raw" if vm else "pod-directory"
     controller = await _ready_controller(cluster, case=case)
     controller_image = controller["spec"]["template"]["spec"]["containers"][0]["image"]
-    existing = await sandbox_records(cluster)
-    assert not existing, "serialize this scenario with the deployment's other Sandbox users"
     async with template_writer_client(cluster) as templates:
         base = MessageToDict(await templates.get_template(executor.template))
     name = f"systest-storage-{case}-{uuid4().hex[:8]}"
@@ -385,6 +388,8 @@ async def fresh_workspace_storage_survives_replacement(
         template_writer_client(cluster) as templates,
         AsyncExitStack() as stack,
     ):
+        async with asyncio.timeout(30), aclosing(platform.environment.environment_snapshots()) as snapshots:
+            assert not await anext(snapshots), "serialize this scenario with the deployment's other Sandbox users"
         with stage("create_template"):
             created_template = await templates.create_template(template, spec)
 
@@ -417,13 +422,13 @@ async def fresh_workspace_storage_survives_replacement(
         except Exception as error:
             evidence["readiness_error"] = str(error)
             try:
-                evidence["readiness_snapshot"] = await _readiness_snapshot(cluster, name)
+                evidence["readiness_snapshot"] = await _readiness_snapshot(cluster, environment, target)
             except Exception as diagnostic_error:
                 evidence["readiness_snapshot_error"] = str(diagnostic_error)
             try:
                 evidence["sandbox_controller_logs"] = await cluster.kubectl(
                     "logs",
-                    "deployment/environments",
+                    "deployment/sessions",
                     "--all-pods=true",
                     "--all-containers=true",
                     "--tail=200",
@@ -586,12 +591,12 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
                 capacity_bytes=10 << 30,
             )
             volume: environment_service_pb2.Volume = await environment.unary(environment.stub.CreateVolume, request)
-            stack.push_async_callback(delete_volume, request.uid)
             assert volume.claim_uid
             return volume
 
         state = await allocate("HarnessStore", "local-path")
         workspace = await allocate("Workspace", name)
+        stack.push_async_callback(delete_volume, workspace.request.uid)
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
@@ -636,3 +641,8 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
             finally:
                 await _cleanup(cluster, environment, target, [], case="retained")
             await check_reservation("")
+
+        # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
+        with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
+            await delete_volume(state.request.uid)
+        await check_reservation("")

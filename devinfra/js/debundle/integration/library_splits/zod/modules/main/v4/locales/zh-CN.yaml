@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/vi
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var zhCNErrorMap = AST_CONTAINS_STRING("信用卡号");
+      function localeZhCN() { return { localeError: zhCNErrorMap() }; }
+    bindings: [zhCNErrorMap, localeZhCN]

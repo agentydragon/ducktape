@@ -1,0 +1,9 @@
+[
+  {
+    "source": "vendor.mjs",
+    "target": "base.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "vendor.mjs": ["base.mjs"] }
+  }
+]

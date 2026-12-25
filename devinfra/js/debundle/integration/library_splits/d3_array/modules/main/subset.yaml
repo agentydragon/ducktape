@@ -1,0 +1,3 @@
+imports: [{ module: superset }]
+members:
+  - selector: { export: subset }

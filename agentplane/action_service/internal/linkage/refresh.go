@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 
 	"github.com/google/uuid"
 	"github.com/sethvargo/go-retry"
@@ -41,22 +42,15 @@ func (a *Authority) Token(ctx context.Context, serverID string) (*Token, error) 
 	if err := a.refreshIfDue(ctx, server); err != nil {
 		return nil, err
 	}
-	var token Token
-	var action *string
-	err = a.db.QueryRowContext(
-		ctx, `
-		SELECT token.access_token, token.expires_at, token.refresh_failure_action
-		FROM mcp_server_linkage AS linkage
-		JOIN mcp_oauth_token_state AS token ON token.id = linkage.token_state_id
-		WHERE linkage.server_id = $1`, serverID,
-	).Scan(&token.AccessToken, &token.ExpiresAt, &action)
+	row, err := sqlcdb.New(a.db).AccessToken(ctx, serverID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if token.RefreshFailure, err = parseAction(action); err != nil {
+	token := Token{AccessToken: row.AccessToken, ExpiresAt: row.ExpiresAt}
+	if token.RefreshFailure, err = parseAction(row.RefreshFailureAction); err != nil {
 		return nil, err
 	}
 	return &token, nil
@@ -86,12 +80,13 @@ func (a *Authority) sweep(ctx context.Context) (err error) {
 		return err
 	}
 	defer conn.Close()
-	var locked bool
-	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", sweepLock).Scan(&locked); err != nil || !locked {
+	q := sqlcdb.New(conn)
+	locked, err := q.TryLockSweep(ctx, sweepLock)
+	if err != nil || !locked {
 		return err
 	}
 	defer func() {
-		if _, unlockErr := conn.ExecContext(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", sweepLock); unlockErr != nil {
+		if unlockErr := q.UnlockSweep(context.WithoutCancel(ctx), sweepLock); unlockErr != nil {
 			// The session would keep the lock in the pool: discard the connection, which ends the session.
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 			err = errors.Join(err, unlockErr)
@@ -120,25 +115,24 @@ type claim struct {
 // retry is not due yet. A token without an expiry is never refreshed. It fails only when the database does.
 func (a *Authority) refreshIfDue(ctx context.Context, server *actionconfig.McpServer) error {
 	at := now()
-	var c claim
-	err := a.db.QueryRowContext(
-		ctx, `
-		UPDATE mcp_oauth_token_state AS token SET refresh_claim_id = $2, refresh_claim_expires_at = $4
-		FROM mcp_server_linkage AS linkage
-		WHERE linkage.server_id = $1 AND token.id = linkage.token_state_id
-			AND token.refresh_token <> '' AND token.expires_at <= $5
-			AND (token.refresh_failure_action IS NULL OR token.refresh_failure_action = $6)
-			AND (token.refresh_retry_at IS NULL OR token.refresh_retry_at <= $3)
-			AND (token.refresh_claim_expires_at IS NULL OR token.refresh_claim_expires_at <= $3)
-		RETURNING token.refresh_claim_id, token.id, token.token_revision, token.refresh_token, linkage.token_endpoint`,
-		server.GetServerId(), uuid.New(), at, at.Add(claimTTL), at.Add(refreshSkew), string(RefreshRetrying),
-	).Scan(&c.id, &c.stateID, &c.revision, &c.refreshToken, &c.tokenEndpoint)
+	row, err := sqlcdb.New(a.db).ClaimRefresh(ctx, sqlcdb.ClaimRefreshParams{
+		ServerID:              server.GetServerId(),
+		RefreshClaimID:        new(uuid.New()),
+		RefreshRetryAt:        &at,
+		RefreshClaimExpiresAt: new(at.Add(claimTTL)),
+		ExpiresAt:             new(at.Add(refreshSkew)),
+		RefreshFailureAction:  new(string(RefreshRetrying)),
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if row.RefreshToken == nil || row.RefreshClaimID == nil {
+		return errors.New("incomplete refresh claim")
+	}
+	c := claim{id: *row.RefreshClaimID, stateID: row.ID, revision: row.TokenRevision, refreshToken: *row.RefreshToken, tokenEndpoint: row.TokenEndpoint}
 	// A refresh token may be spent once the request is sent: the outcome is stored even when the caller stops
 	// waiting.
 	ctx = context.WithoutCancel(ctx)
@@ -166,17 +160,16 @@ func (a *Authority) refresh(ctx context.Context, server *actionconfig.McpServer,
 // storeRefreshed replaces the claimed token with the refreshed one, unless the claim was lost meanwhile.
 func (a *Authority) storeRefreshed(ctx context.Context, c claim, token *oauth2.Token) error {
 	return a.transaction(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `
-			UPDATE mcp_oauth_token_state SET access_token = $5, refresh_token = COALESCE($6, refresh_token),
-				expires_at = $7, token_revision = token_revision + 1, refresh_claim_id = NULL,
-				refresh_claim_expires_at = NULL, refresh_failure_count = 0, refresh_failure_action = NULL,
-				refresh_retry_at = NULL, refresh_failure_error = NULL
-			WHERE id = $1 AND refresh_claim_id = $2 AND token_revision = $3 AND refresh_token = $4`,
-			c.stateID, c.id, c.revision, c.refreshToken, token.AccessToken, refreshToken(token), expiry(token))
-		if err != nil {
-			return err
-		}
-		if stored, err := result.RowsAffected(); err != nil || stored == 0 {
+		stored, err := sqlcdb.New(tx).SaveRefresh(ctx, sqlcdb.SaveRefreshParams{
+			ID:             c.stateID,
+			RefreshClaimID: &c.id,
+			TokenRevision:  c.revision,
+			PreviousToken:  &c.refreshToken,
+			AccessToken:    token.AccessToken,
+			NextToken:      refreshToken(token),
+			ExpiresAt:      expiry(token),
+		})
+		if err != nil || stored == 0 {
 			return err
 		}
 		return notify(ctx, tx)
@@ -188,12 +181,7 @@ func (a *Authority) storeRefreshed(ctx context.Context, c claim, token *oauth2.T
 func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpServer, c claim, failure *tokenError) error {
 	stored := false
 	err := a.transaction(ctx, func(tx *sql.Tx) error {
-		var failures int
-		err := tx.QueryRowContext(
-			ctx, `
-			SELECT refresh_failure_count FROM mcp_oauth_token_state WHERE id = $1 AND refresh_claim_id = $2 FOR UPDATE`,
-			c.stateID, c.id,
-		).Scan(&failures)
+		failures, err := sqlcdb.New(tx).LockFailureCount(ctx, c.stateID, &c.id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -203,14 +191,15 @@ func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpSe
 		failures++
 		var retryAt *time.Time
 		if failure.action == RefreshRetrying {
-			retryAt = new(now().Add(retryDelay(failures)))
+			retryAt = new(now().Add(retryDelay(int(failures))))
 		}
-		if _, err := tx.ExecContext(
-			ctx, `
-			UPDATE mcp_oauth_token_state SET refresh_failure_count = $2, refresh_failure_action = $3,
-				refresh_failure_error = $4, refresh_retry_at = $5, refresh_claim_id = NULL, refresh_claim_expires_at = NULL
-			WHERE id = $1`, c.stateID, failures, string(failure.action), failure.message, retryAt,
-		); err != nil {
+		if err := sqlcdb.New(tx).RecordFailure(ctx, sqlcdb.RecordFailureParams{
+			ID:                   c.stateID,
+			RefreshFailureCount:  failures,
+			RefreshFailureAction: new(string(failure.action)),
+			RefreshFailureError:  &failure.message,
+			RefreshRetryAt:       retryAt,
+		}); err != nil {
 			return err
 		}
 		stored = true

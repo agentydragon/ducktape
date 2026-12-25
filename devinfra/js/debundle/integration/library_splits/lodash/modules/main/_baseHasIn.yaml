@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function baseHasIn(object, key) { return object != null && key in Object(object); }
+    bindings: [baseHasIn]

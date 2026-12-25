@@ -1,27 +1,15 @@
-import { create, fromJson, toJson, toJsonString, type JsonValue, type MessageShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 
-import {
-  DISPATCHER_BASE,
-  dispatcherSessionPath,
-  sessionDispatcherClient,
-} from "../transport/session_dispatcher_client";
-import { displayableError, fetchJson, fetchWithLogin, HttpError } from "../transport/client";
+import { appServiceClient } from "../transport/app_service_client";
+import { displayableError } from "../transport/client";
+import { historyServiceClient } from "../transport/history_service_client";
+import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../../proto/session_pb";
+import { ThreadMetadataSchema, type ThreadMetadata } from "../../app_service_pb";
 import {
-  ListThreadMetadataResponseSchema,
-  RenameThreadRequestSchema,
-  ThreadMetadataSchema,
-  type ThreadMetadata,
-} from "../../app_service_pb";
-import {
-  GetSessionSummaryRequestSchema,
-  ReadEntityEvidenceRequestSchema,
-  ReadEntityEvidenceResponseSchema,
-  ReadNativeFramesRequestSchema,
-  ReadNativeFramesResponseSchema,
-  ReadThreadEntitiesRequestSchema,
-  ReadThreadEntitiesResponseSchema,
+  SessionSummarySchema,
   ThreadEntityKind,
   type ThreadEntity,
   type ReadEntityEvidenceRequest,
@@ -31,29 +19,18 @@ import {
   type ReadSessionEventsRequest,
   type ReadSessionEventsResponse,
   type ReadSessionObservationsRequest,
-  ReadSessionEventsResponseSchema,
-  ReadSessionObservationsResponseSchema,
-  SessionSummarySchema,
   type ReadSessionObservationsResponse,
-  type ReadThreadEntitiesResponse,
 } from "../../../history_service/api/history/history_service_pb";
 import {
-  BatchGetDispatchesResponseSchema,
+  type BatchGetDispatchesResponse,
   type BatchGetDispatchesResponse_Result,
   DeliveryState,
-  DispatchSchema,
-  SessionDispatcher,
-  GetDispatchResponseSchema,
-  ListSessionDispatchesResponseSchema,
   ListSessionDispatchesResponse_Coverage,
   type ListSessionDispatchesResponse,
   type Dispatch,
   type Session,
-  ArchiveHistoricalThreadResponseSchema,
-  UnarchiveHistoricalThreadResponseSchema,
   type HistoricalThread,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { facadeBody } from "./facade_body";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
@@ -71,12 +48,6 @@ export interface ThreadListing {
   sandboxUID?: string;
 }
 export type ThreadWindow = { threads: ThreadView[]; more: boolean; archived_count: number };
-function historyJson(path: string, init: RequestInit = {}): Promise<JsonValue> {
-  return fetchJson(new URL(`/upstream/history/v1${path}`, window.location.href), {
-    ...init,
-    headers: { Accept: "application/json", ...init.headers },
-  });
-}
 
 export function nextStored(cursor: bigint, ranges: ReadonlyArray<{ first: bigint; last: bigint }>): bigint {
   let following = cursor + 1n;
@@ -127,41 +98,28 @@ export async function threadObservationEntry(
   request: ReadSessionEventsRequest,
   signal?: AbortSignal
 ): Promise<ReadSessionEventsResponse> {
-  const requestedCursor = request.afterCursor + 1n;
-  if (request.limit !== 1) throw new Error("Chronological observation entry requests must have limit 1");
+  if (request.select.case !== "afterCursor" || request.limit !== 1) {
+    throw new Error("Chronological observation entry requests must read after a cursor with limit 1");
+  }
+  const requestedCursor = request.select.value + 1n;
   if (requestedCursor < 1n) {
-    throw new HttpError(new Response(null, { status: 404 }), `no observation at ${requestedCursor} in this thread`);
+    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
   }
 
-  const sessionId = encodeURIComponent(request.sessionId);
-  const summaryRequest = create(GetSessionSummaryRequestSchema, { sessionId: request.sessionId });
-  const summary = fromJson(
-    SessionSummarySchema,
-    await historyJson(`/sessions/${encodeURIComponent(summaryRequest.sessionId)}/summary`, { signal })
-  );
-  const watermarkUrl = new URL(`/sessions/${sessionId}/observations`, window.location.href);
-  watermarkUrl.searchParams.set("limit", "1");
-  const watermark = fromJson(
-    ReadSessionObservationsResponseSchema,
-    await historyJson(watermarkUrl.pathname + watermarkUrl.search, { signal })
-  );
+  const { sessionId } = request;
+  const summary = await historyServiceClient.getSessionSummary({ sessionId }, { signal });
+  const watermark = await historyServiceClient.readSessionObservations({ sessionId, limit: 1 }, { signal });
   if (requestedCursor > watermark.lastCursor) {
     if (requestedCursor <= summary.foldedThrough) {
       throw new Error(`History Service has not committed cursor ${requestedCursor} used by its fold`);
     }
-    throw new HttpError(new Response(null, { status: 404 }), `no observation at ${requestedCursor} in this thread`);
+    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
   }
 
-  const eventsUrl = new URL(`/sessions/${sessionId}/events`, window.location.href);
-  eventsUrl.searchParams.set("after_cursor", request.afterCursor.toString());
-  eventsUrl.searchParams.set("limit", String(request.limit));
-  const page = fromJson(
-    ReadSessionEventsResponseSchema,
-    await historyJson(eventsUrl.pathname + eventsUrl.search, { signal })
-  );
+  const page = await historyServiceClient.readSessionEvents(request, { signal });
   const unstored = [...page.settlements.flatMap((settlement) => settlement.ranges), ...page.removed];
   if (nextStored(requestedCursor - 1n, unstored) !== requestedCursor) {
-    throw new HttpError(new Response(null, { status: 404 }), `no observation at ${requestedCursor} in this thread`);
+    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
   }
   if (page.entries.length !== 1 || page.entries[0]!.cursor !== requestedCursor) {
     throw new Error(`History Service did not return requested cursor ${requestedCursor}`);
@@ -173,48 +131,23 @@ export async function threadObservations(
   request: ReadSessionObservationsRequest,
   signal?: AbortSignal
 ): Promise<ReadSessionObservationsResponse> {
-  const url = new URL(`/sessions/${encodeURIComponent(request.sessionId)}/observations`, window.location.href);
-  url.searchParams.set("limit", String(request.limit));
-  if (request.beforeCursor !== undefined) url.searchParams.set("before_cursor", request.beforeCursor.toString());
-  if (request.afterCursor !== undefined) url.searchParams.set("after_cursor", request.afterCursor.toString());
-  const response = fromJson(
-    ReadSessionObservationsResponseSchema,
-    await historyJson(url.pathname + url.search, { signal })
-  );
+  const response = await historyServiceClient.readSessionObservations(request, { signal });
   validateObservationPage(response, request);
   return response;
 }
 
-export async function threadEvidence(
+export function threadEvidence(
   request: ReadEntityEvidenceRequest,
   signal?: AbortSignal
 ): Promise<ReadEntityEvidenceResponse> {
-  const response = fromJson(
-    ReadEntityEvidenceResponseSchema,
-    await historyJson(`/sessions/${encodeURIComponent(request.sessionId)}/entity-evidence`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(ReadEntityEvidenceRequestSchema, request), "sessionId"),
-      signal,
-    })
-  );
-  return response;
+  return historyServiceClient.readEntityEvidence(request, { signal });
 }
 
-export async function threadNativeFrames(
+export function threadNativeFrames(
   request: ReadNativeFramesRequest,
   signal?: AbortSignal
 ): Promise<ReadNativeFramesResponse> {
-  const response = fromJson(
-    ReadNativeFramesResponseSchema,
-    await historyJson(`/sessions/${encodeURIComponent(request.sessionId)}/native-frames`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(ReadNativeFramesRequestSchema, request), "sessionId"),
-      signal,
-    })
-  );
-  return response;
+  return historyServiceClient.readNativeFrames(request, { signal });
 }
 
 /** An explicit Dispatcher rejection of this request, not a durable admission receipt. */
@@ -223,97 +156,36 @@ export class CommandSubmissionRefused extends Error {}
 const deliveryStateNumbers = new Set(
   Object.values(DeliveryState).filter((value) => typeof value === "number") as number[]
 );
-const deliveryStateNames = new Set(
-  Object.keys(DeliveryState)
-    .filter((value) => Number.isNaN(Number(value)))
-    .map((value) => `DELIVERY_STATE_${value}`)
-);
-
 /** Map a value from a newer or older Dispatcher binary to the named unknown variant. */
 export function normalizeDeliveryState(state: DeliveryState): DeliveryState {
   if (state === DeliveryState.UNSPECIFIED || !deliveryStateNumbers.has(state)) return DeliveryState.UNKNOWN;
   return state;
 }
 
-function normalizeDispatchJson(value: unknown): JsonValue {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value as JsonValue;
-  // CLEANUP(added 2026-12-15): Drop this `sandbox`/`sandboxUid` mapping after 2027-03-01. It reads Dispatches
-  //   from an app that predates `environmentUid` and local command records saved by older tabs.
-  const row = { ...(value as Record<string, unknown>) };
-  if (!row.environmentUid && row.sandboxUid) row.environmentUid = row.sandboxUid;
-  delete row.sandbox;
-  delete row.sandboxUid;
-  const state = row.state;
-  if (typeof state === "string") {
-    const normalizedState =
-      deliveryStateNames.has(state) && state !== "DELIVERY_STATE_UNSPECIFIED" ? state : "DELIVERY_STATE_UNKNOWN";
-    return { ...row, state: normalizedState } as JsonValue;
-  }
-  if (typeof state === "number") {
-    return { ...row, state: normalizeDeliveryState(state as DeliveryState) } as JsonValue;
-  }
-  return row as JsonValue;
-}
-
-function normalizeDispatchResponseJson(value: JsonValue): JsonValue {
-  if (typeof value !== "object" || value === null || Array.isArray(value) || value.dispatch == null) return value;
-  return { ...value, dispatch: normalizeDispatchJson(value.dispatch) };
-}
-
-function decodeDispatchFromJson(value: unknown, requireDestination: boolean): Dispatch {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("Session Dispatcher returned an invalid Dispatch");
-  }
-  const normalized = normalizeDispatchJson(value);
-  const row = normalized as Record<string, unknown>;
-  if (
-    (requireDestination && (typeof row.commandId !== "string" || typeof row.sessionId !== "string")) ||
-    (typeof row.state !== "string" && typeof row.state !== "number")
-  ) {
-    throw new Error("Session Dispatcher returned a Dispatch without its command, Session or state");
-  }
-  const dispatch = fromJson(DispatchSchema, normalized);
-  return { ...dispatch, state: normalizeDeliveryState(dispatch.state) };
-}
-
-export function dispatchFromJson(value: unknown): Dispatch {
-  return decodeDispatchFromJson(value, true);
-}
-
-/** Older local interrupt receipts omitted the command and Session fields. */
-export function savedInterruptResultFromJson(value: unknown): Dispatch {
-  return decodeDispatchFromJson(value, false);
-}
-
-type CommandMethod = (typeof SessionDispatcher.method)[
-  "submitInput" | "changeModel" | "changeReasoningEffort" | "interruptTurn"];
+const COMMAND_REFUSAL_CODES = new Set([
+  Code.InvalidArgument,
+  Code.AlreadyExists,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+]);
 
 /** A timeout, lost response, stale destination, or missing Sandbox does not prove an earlier
  * attempt was never admitted. Only invariant/auth rejections are known refusals. */
 async function dispatcherCommand(
-  method: CommandMethod,
-  request: MessageShape<CommandMethod["input"]>
+  send: () => Promise<{ dispatch?: Dispatch }>,
+  sessionId: string,
+  commandId: string
 ): Promise<Dispatch> {
-  const path = `/sessions/${encodeURIComponent(request.sessionId)}:${method.localName}`;
-  const body = facadeBody(toJson(method.input, request), "sessionId");
-  let response: Response;
+  let receipt;
   try {
-    response = await sessionDispatcherClient.post(path, body);
+    receipt = await send();
   } catch (cause) {
+    if (cause instanceof ConnectError && COMMAND_REFUSAL_CODES.has(cause.code)) {
+      throw new CommandSubmissionRefused(displayableError(cause), { cause });
+    }
     throw new Error(`Command admission unconfirmed: ${displayableError(cause)}`, { cause });
   }
-  const value = (await response.json().catch(() => null)) as JsonValue;
-  if (!response.ok) {
-    const error = new HttpError(response, value);
-    const code = value && typeof value === "object" && !Array.isArray(value) ? value.code : undefined;
-    if (code === 3 || code === 6 || code === 7 || code === 16 || (response.status === 403 && code === undefined)) {
-      throw new CommandSubmissionRefused(error.message);
-    }
-    throw new Error(`Command admission unconfirmed: ${error.message}`);
-  }
-  if (value === null) throw new Error("Command receipt could not be verified: empty Dispatcher response");
-  const receipt = fromJson(method.output, normalizeDispatchResponseJson(value));
-  return confirmedDispatch(receipt.dispatch, request.sessionId, request.commandId);
+  return confirmedDispatch(receipt.dispatch, sessionId, commandId);
 }
 
 function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, commandId: string): Dispatch {
@@ -332,13 +204,7 @@ export async function listSessionDispatches(
   sessionId: string,
   { pageToken = "", limit = 25, signal }: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}
 ): Promise<ListSessionDispatchesResponse> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (pageToken) query.set("pageToken", pageToken);
-  const json = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches?${query}`, {
-    signal,
-    headers: { Accept: "application/json" },
-  });
-  const page = fromJson(ListSessionDispatchesResponseSchema, json, { ignoreUnknownFields: true });
+  const page = await sessionDispatcherClient.listSessionDispatches({ sessionId, pageToken, limit }, { signal });
   const ids = new Set(page.dispatches.map((row) => row.commandId));
   if (
     page.coverage !== ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS ||
@@ -360,23 +226,17 @@ export async function batchGetDispatches(
 ): Promise<BatchGetDispatchesResponse_Result[]> {
   if (!ids.length || ids.length > MAX_DISPATCH_BATCH || ids.includes("") || new Set(ids).size !== ids.length)
     throw new Error("Invalid receipt IDs");
-  const query = new URLSearchParams();
-  for (const id of ids) query.append("commandIds", id);
-  let value: JsonValue;
+  let response: BatchGetDispatchesResponse;
   try {
-    value = await fetchJson(`${dispatcherSessionPath(sessionId)}/dispatches:batchGet?${query}`, {
-      signal,
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-    });
+    response = await sessionDispatcherClient.batchGetDispatches({ sessionId, commandIds: [...ids] }, { signal });
   } catch (error) {
     // Large originals can exceed the aggregate transport limit. Split the read without changing its order.
-    if (ids.length < 2 || !(error instanceof HttpError) || error.code !== 8) throw error;
+    if (ids.length < 2 || !(error instanceof ConnectError) || error.code !== Code.ResourceExhausted) throw error;
     const middle = Math.ceil(ids.length / 2);
     const first = await batchGetDispatches(sessionId, ids.slice(0, middle), signal);
     return [...first, ...(await batchGetDispatches(sessionId, ids.slice(middle), signal))];
   }
-  const { results } = fromJson(BatchGetDispatchesResponseSchema, value, { ignoreUnknownFields: true });
+  const { results } = response;
   if (results.length !== ids.length) throw new Error("Incomplete Dispatcher batch");
   for (const [index, row] of results.entries()) {
     if (row.commandId !== ids[index]) throw new Error("Unexpected command in Dispatcher batch");
@@ -393,18 +253,9 @@ export async function batchGetDispatches(
 }
 
 /** A missing current receipt leaves any earlier submission unconfirmed. */
-export function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
-  return fetchProto(
-    `${DISPATCHER_BASE}/dispatches/${encodeURIComponent(commandId)}`,
-    (value) =>
-      confirmedDispatch(
-        fromJson(GetDispatchResponseSchema, normalizeDispatchResponseJson(value)).dispatch,
-        threadId,
-        commandId
-      ),
-    "Dispatcher receipt",
-    signal
-  );
+export async function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
+  const receipt = await readIfFound(() => sessionDispatcherClient.getDispatch({ commandId }, { signal }));
+  return receipt === null ? null : confirmedDispatch(receipt.dispatch, threadId, commandId);
 }
 
 export async function attachSession(
@@ -413,15 +264,11 @@ export async function attachSession(
   name: string,
   uid: string
 ): Promise<void> {
-  const method = SessionDispatcher.method.attachSession;
-  const request = create(method.input, { sessionId, expectedGeneration, destination: { name, uid } });
-  const response = await sessionDispatcherClient.post(
-    "/sessions/" + encodeURIComponent(sessionId) + ":attach",
-    facadeBody(toJson(method.input, request), "sessionId")
-  );
-  const value = (await response.json()) as JsonValue;
-  if (!response.ok) throw new HttpError(response, value);
-  const { session } = fromJson(method.output, value, { ignoreUnknownFields: true });
+  const { session } = await sessionDispatcherClient.attachSession({
+    sessionId,
+    expectedGeneration,
+    destination: { name, uid },
+  });
   if (
     session?.sessionId !== sessionId ||
     session.placementGeneration !== expectedGeneration + 1n ||
@@ -430,69 +277,47 @@ export async function attachSession(
     throw new Error("Attachment unconfirmed. Check this Session before retrying.");
 }
 
-export async function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
-  const method = SessionDispatcher.method.submitInput;
-  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, text }));
+export function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
+  return dispatcherCommand(
+    () => sessionDispatcherClient.submitInput({ sessionId: threadId, commandId, text }),
+    threadId,
+    commandId
+  );
 }
 
-export async function changeModel(threadId: string, commandId: string, model: string): Promise<Dispatch> {
-  const method = SessionDispatcher.method.changeModel;
-  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, model }));
+export function changeModel(threadId: string, commandId: string, model: string): Promise<Dispatch> {
+  return dispatcherCommand(
+    () => sessionDispatcherClient.changeModel({ sessionId: threadId, commandId, model }),
+    threadId,
+    commandId
+  );
 }
 
-export async function changeReasoningEffort(threadId: string, commandId: string, effort: string): Promise<Dispatch> {
-  const method = SessionDispatcher.method.changeReasoningEffort;
-  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, effort }));
+export function changeReasoningEffort(threadId: string, commandId: string, effort: string): Promise<Dispatch> {
+  return dispatcherCommand(
+    () => sessionDispatcherClient.changeReasoningEffort({ sessionId: threadId, commandId, effort }),
+    threadId,
+    commandId
+  );
 }
 
-export async function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<Dispatch> {
-  const method = SessionDispatcher.method.interruptTurn;
-  return dispatcherCommand(method, create(method.input, { sessionId: threadId, commandId, turnId }));
+export function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<Dispatch> {
+  return dispatcherCommand(
+    () => sessionDispatcherClient.interruptTurn({ sessionId: threadId, commandId, turnId }),
+    threadId,
+    commandId
+  );
 }
 
 /** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
 export async function setSessionAdmission(threadId: string, action: "close" | "reopen"): Promise<void> {
-  let response: Response;
   try {
-    response = await sessionDispatcherClient.post(`/sessions/${encodeURIComponent(threadId)}:${action}`, "{}");
+    const request = { sessionId: threadId };
+    if (action === "close") await sessionDispatcherClient.closeSession(request);
+    else await sessionDispatcherClient.reopenSession(request);
   } catch (cause) {
-    throw new Error(`Session ${action} unconfirmed: ${displayableError(cause)}`, { cause });
-  }
-  if (!response.ok) {
-    const value = (await response.json().catch(() => null)) as JsonValue;
-    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
-  }
-}
-
-/** Reads the current projection scope through History's generated HTTP facade. The Session may
- * not have been recorded yet, or its fold may not have materialized; both are resolved by the
- * caller's WatchSessionSummaries subscription. */
-export async function threadScope(
-  threadId: string,
-  signal?: AbortSignal
-): Promise<(ReadThreadEntitiesResponse & { cacheAccount: string | null }) | null> {
-  const request = create(ReadThreadEntitiesRequestSchema, {
-    sessionId: threadId,
-    projectionEpoch: "",
-    window: { case: "range", value: { startEntityIndex: 0n, limit: 1 } },
-  });
-  try {
-    const response = await fetchWithLogin(
-      new URL(`/upstream/history/v1/sessions/${encodeURIComponent(threadId)}/entities`, window.location.href),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
-        signal,
-      }
-    );
-    if (!response.ok) throw await HttpError.fromResponse(response);
-    return Object.assign(fromJson(ReadThreadEntitiesResponseSchema, await response.json()), {
-      cacheAccount: response.headers.get("Agentplane-Cache-Account"),
-    });
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return null;
-    throw error;
+    const outcome = cause instanceof ConnectError && cause.code !== Code.Unknown ? "refused" : "unconfirmed";
+    throw new Error(`Session ${action} ${outcome}: ${displayableError(cause)}`, { cause });
   }
 }
 
@@ -502,21 +327,15 @@ export async function readThreadCommands(
   signal: AbortSignal
 ): Promise<ThreadEntity[]> {
   if (!commandIds.length) return [];
-  const request = create(ReadThreadEntitiesRequestSchema, {
-    sessionId: threadId,
-    window: {
-      case: "keys",
-      value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
+  const response = await historyServiceClient.readThreadEntities(
+    {
+      sessionId: threadId,
+      window: {
+        case: "keys",
+        value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
+      },
     },
-  });
-  const response = fromJson(
-    ReadThreadEntitiesResponseSchema,
-    await historyJson(`/sessions/${encodeURIComponent(threadId)}/entities`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: facadeBody(toJson(ReadThreadEntitiesRequestSchema, request), "sessionId"),
-      signal,
-    })
+    { signal }
   );
   return response.entities.filter((row) => row.sessionId === threadId && row.entity.case === "command");
 }
@@ -529,44 +348,22 @@ export async function getThread(threadId: string): Promise<ThreadView> {
 
 /** Join app-owned metadata with History's generated Session summary at the browser boundary. */
 export async function findThread(threadId: string, signal?: AbortSignal): Promise<ThreadView | null> {
-  const encodedId = encodeURIComponent(threadId);
   const [metadata, summary] = await Promise.all([
-    fetchProto(
-      `/upstream/app/v1/threads/${encodedId}`,
-      (json) => fromJson(ThreadMetadataSchema, json),
-      `Thread metadata for ${threadId}`,
-      signal
-    ),
-    fetchProto(
-      `/upstream/history/v1/sessions/${encodedId}/summary`,
-      (json) => fromJson(SessionSummarySchema, json),
-      `History summary for ${threadId}`,
-      signal
-    ),
+    readIfFound(() => appServiceClient.getThreadMetadata({ threadId }, { signal })),
+    readIfFound(() => historyServiceClient.getSessionSummary({ sessionId: threadId }, { signal })),
   ]);
   if (!metadata || !summary || !summary.environmentName) return null;
   validateThread(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
 
-async function fetchProto<T>(
-  path: string,
-  parse: (json: JsonValue) => T,
-  label: string,
-  signal?: AbortSignal
-): Promise<T | null> {
-  const response = await fetchWithLogin(new URL(path, window.location.href), { signal });
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    let detail = response.statusText;
-    try {
-      detail = displayableError(await response.json());
-    } catch {
-      // Keep the HTTP status when the gateway returned a non-JSON error body.
-    }
-    throw new Error(`${label} failed with ${response.status}: ${detail}`);
+async function readIfFound<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ConnectError && error.code === Code.NotFound) return null;
+    throw error;
   }
-  return parse((await response.json()) as JsonValue);
 }
 
 function assertKnownEnum(
@@ -582,30 +379,6 @@ function assertKnownEnum(
 function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void {
   if (!metadata.createdAt) throw new Error("App returned Thread metadata without created_at");
   validateSummary(summary);
-}
-
-/** Read all App-owned metadata pages. */
-export async function listThreadMetadata(signal?: AbortSignal): Promise<Map<string, ThreadMetadata>> {
-  const metadata = new Map<string, ThreadMetadata>();
-  const tokens = new Set<string>();
-  let token = "";
-  for (;;) {
-    const query = new URLSearchParams({ limit: "200" });
-    if (token) query.set("page_token", token);
-    const page = await fetchProto(
-      `/upstream/app/v1/threads?${query}`,
-      (json) => fromJson(ListThreadMetadataResponseSchema, json),
-      "Thread metadata list",
-      signal
-    );
-    if (!page) throw new Error("Thread metadata list was not found");
-    for (const row of page.threads) metadata.set(row.threadId, row);
-    if (!page.nextPageToken) break;
-    if (tokens.has(page.nextPageToken)) throw new Error("Thread metadata page token did not advance");
-    token = page.nextPageToken;
-    tokens.add(token);
-  }
-  return metadata;
 }
 
 export function selectThreadWindow(
@@ -712,16 +485,8 @@ export function sessionEnvironment(session: Session | undefined): ExactEnvironme
 }
 
 /** Set or clear the operator-managed name. */
-export async function renameThread(threadId: string, name: string | null): Promise<ThreadMetadata> {
-  const request = create(RenameThreadRequestSchema, { threadId, name: name ?? undefined });
-  const metadata = await fetchJson(
-    new Request(new URL(`/upstream/app/v1/threads/${encodeURIComponent(threadId)}`, window.location.href), {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: toJsonString(RenameThreadRequestSchema, request),
-    })
-  );
-  return fromJson(ThreadMetadataSchema, metadata);
+export function renameThread(threadId: string, name: string | null): Promise<ThreadMetadata> {
+  return appServiceClient.renameThread({ threadId, name: name ?? undefined });
 }
 
 export async function archiveThread(
@@ -730,18 +495,15 @@ export async function archiveThread(
   historical = false
 ): Promise<HistoricalThread | undefined> {
   const action = archived ? "archive" : "unarchive";
-  const route = historical ? "historicalThreads" : "sessions";
-  const response = await sessionDispatcherClient.post(`/${route}/${encodeURIComponent(threadId)}:${action}`, "{}");
-  if (!response.ok) {
-    const value = (await response.json().catch(() => null)) as JsonValue;
-    throw new Error(`Session ${action} refused: ${new HttpError(response, value).message}`);
+  const request = { sessionId: threadId };
+  if (!historical) {
+    if (archived) await sessionDispatcherClient.archiveSession(request);
+    else await sessionDispatcherClient.unarchiveSession(request);
+    return undefined;
   }
-  if (!historical) return undefined;
-  const value = (await response.json().catch(() => null)) as JsonValue;
-  if (value === null) throw new Error(`Dispatcher returned no historical Thread after ${action}`);
-  const thread = archived
-    ? fromJson(ArchiveHistoricalThreadResponseSchema, value).thread
-    : fromJson(UnarchiveHistoricalThreadResponseSchema, value).thread;
+  const { thread } = await (archived
+    ? sessionDispatcherClient.archiveHistoricalThread(request)
+    : sessionDispatcherClient.unarchiveHistoricalThread(request));
   if (!thread || thread.sessionId !== threadId || thread.archived !== archived) {
     throw new Error(`Dispatcher returned an invalid historical Thread after ${action}`);
   }

@@ -1,0 +1,304 @@
+package subscriptionstore
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/google/uuid"
+)
+
+// timeTolerance covers PostgreSQL's microsecond timestamps and the clocks of the test and the database, which
+// are one host's.
+const timeTolerance = 2 * time.Millisecond
+
+func ptr[T any](v T) *T { return &v }
+
+// newClaimFixture is a fixture over a database without the other tests' subscriptions: Claim takes whichever
+// subscription is due, not the owner's.
+func newClaimFixture(t *testing.T) fixture {
+	t.Helper()
+	f := newFixture(t)
+	postgres.Exec(t, f.db, `TRUNCATE subscription CASCADE`)
+	return f
+}
+
+func (f fixture) sourceClaim(t *testing.T) Claim {
+	t.Helper()
+	claim, err := f.ClaimSource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim == nil {
+		t.Fatal("no source work was due")
+	}
+	return *claim
+}
+
+func (f fixture) requireNoSourceDue(t *testing.T) {
+	t.Helper()
+	claim, err := f.ClaimSource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim != nil {
+		t.Fatalf("source work for subscription %s was due", claim.SubscriptionID)
+	}
+}
+
+func (f fixture) source(t *testing.T, claim Claim) *DueSubscription {
+	t.Helper()
+	due, err := f.Source(t.Context(), claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return due
+}
+
+func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest time.Time) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s is nil, want between %s and %s", name, earliest.Format(time.RFC3339Nano), latest.Format(time.RFC3339Nano))
+	}
+	if got.Before(earliest.Add(-timeTolerance)) || got.After(latest.Add(timeTolerance)) {
+		t.Fatalf("%s = %s, want between %s and %s", name, got.Format(time.RFC3339Nano),
+			earliest.Format(time.RFC3339Nano), latest.Format(time.RFC3339Nano))
+	}
+}
+
+func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
+	f := newClaimFixture(t)
+	const subscriptions, workers = 6, 12
+	want := map[uuid.UUID]bool{}
+	for range subscriptions {
+		want[f.follow(t, actionsSource()).ID] = true
+	}
+
+	var (
+		mutex   sync.Mutex
+		claimed []uuid.UUID
+		group   sync.WaitGroup
+	)
+	failures := make(chan error, workers)
+	for range workers {
+		group.Go(func() {
+			claim, err := f.ClaimSource(t.Context())
+			if err != nil {
+				failures <- err
+				return
+			}
+			if claim != nil {
+				mutex.Lock()
+				claimed = append(claimed, claim.SubscriptionID)
+				mutex.Unlock()
+			}
+		})
+	}
+	group.Wait()
+	close(failures)
+	for err := range failures {
+		t.Fatal(err)
+	}
+
+	got := map[uuid.UUID]bool{}
+	for _, id := range claimed {
+		if got[id] {
+			t.Errorf("subscription %s was claimed twice", id)
+		}
+		got[id] = true
+	}
+	requireEqual(t, got, want)
+}
+
+func TestAnExpiredLeaseIsClaimedAgainAndTheOldClaimLosesItsWrites(t *testing.T) {
+	f := newClaimFixture(t)
+	f.follow(t, actionsSource())
+	old := f.sourceClaim(t)
+	postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, old.SubscriptionID)
+
+	replacement := f.sourceClaim(t)
+	requireEqual(t, replacement.SubscriptionID, old.SubscriptionID)
+	if err := f.ReleaseSource(t.Context(), old); !errors.Is(err, ErrClaimLost) {
+		t.Errorf("a write of the old claim = %v, want ErrClaimLost", err)
+	}
+	if err := f.ReleaseSource(t.Context(), replacement); err != nil {
+		t.Errorf("a write of the new claim = %v", err)
+	}
+}
+
+func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
+	losses := map[string]func(t *testing.T, f fixture, claim Claim){
+		"lease expired": func(t *testing.T, f fixture, claim Claim) {
+			postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.SubscriptionID)
+		},
+		"claimed by another worker": func(t *testing.T, f fixture, claim Claim) {
+			postgres.Exec(t, f.db, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.SubscriptionID)
+			f.sourceClaim(t)
+		},
+	}
+	for name, lose := range losses {
+		t.Run(name, func(t *testing.T) {
+			f := newClaimFixture(t)
+			subscription := f.follow(t, actionsSource())
+			claim := f.sourceClaim(t)
+			due := f.source(t, claim)
+			if due == nil {
+				t.Fatal("the subscription was not due")
+			}
+			lose(t, f, claim)
+
+			writes := map[string]func() error{
+				"ReleaseSource": func() error { return f.ReleaseSource(t.Context(), claim) },
+				"SourceFailed": func() error {
+					return f.SourceFailed(t.Context(), claim, subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute))
+				},
+				"SourceDeferred": func() error {
+					return f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral)
+				},
+			}
+			for write, run := range writes {
+				if err := run(); !errors.Is(err, ErrClaimLost) {
+					t.Errorf("%s = %v, want ErrClaimLost", write, err)
+				}
+			}
+		})
+	}
+}
+
+func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
+	f := newClaimFixture(t)
+	newer := f.follow(t, actionsSource())
+	older := f.follow(t, sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New(), AfterSequence: 7}))
+	later := f.follow(t, actionsSource())
+	expired := f.follow(t, actionsSource())
+	f.expire(t, expired.ID)
+	for id, wait := range map[uuid.UUID]string{
+		newer.ID: "10 seconds", older.ID: "20 seconds", expired.ID: "40 seconds",
+	} {
+		postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - $2::interval WHERE id = $1`, id, wait)
+	}
+	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, later.ID)
+	claim := f.sourceClaim(t)
+	requireEqual(t, claim.SubscriptionID, older.ID)
+
+	due := f.source(t, claim)
+	if due == nil {
+		t.Fatal("the claimed subscription was not due")
+	}
+	requireEqual(t, due.ID, older.ID)
+	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(7))})
+
+	// Postponing it is not a failure, and it is not due again until then.
+	if err := f.SourceDeferred(t.Context(), claim, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, f.get(t, older.ID).Failure, (*model.SourceFailure)(nil))
+	if due := f.source(t, claim); due != nil {
+		t.Errorf("subscription %s was due after it was postponed", due.ID)
+	}
+
+	// Its lease is still live, so the next claim is the next-oldest subscription.
+	next := f.sourceClaim(t)
+	requireEqual(t, next.SubscriptionID, newer.ID)
+	due = f.source(t, next)
+	if due == nil {
+		t.Fatal("the second subscription was not due")
+	}
+	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
+	if err := f.SourceDeferred(t.Context(), next, *due, time.Now().Add(time.Hour), DueLeaseDeferral); err != nil {
+		t.Fatal(err)
+	}
+	f.requireNoSourceDue(t)
+}
+
+func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
+	f := newClaimFixture(t)
+	subscription := f.follow(t, actionsSource())
+	claim := f.sourceClaim(t)
+
+	fail := func(kind model.SourceFailureKind, message string) Subscription {
+		t.Helper()
+		due := f.source(t, claim)
+		if due == nil {
+			t.Fatal("the subscription was not due")
+		}
+		if err := f.SourceFailed(t.Context(), claim, due.Subscription, kind, message, protosettings.Fixed(90*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		return f.get(t, subscription.ID)
+	}
+	retry := func() {
+		t.Helper()
+		postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 second' WHERE id = $1`, subscription.ID)
+	}
+
+	before := time.Now()
+	first := fail(model.FailureUnavailable, "unavailable")
+	after := time.Now()
+	if first.Failure == nil || first.Failure.Kind != model.FailureUnavailable || first.Failure.Message != "unavailable" {
+		t.Fatalf("failure = %+v", first.Failure)
+	}
+	requireBetween(t, "Since", &first.Failure.Since, before, after)
+	requireBetween(t, "ObservedAt", &first.Failure.ObservedAt, before, after)
+	requireBetween(t, "RetryAt", first.RetryAt, before.Add(90*time.Second), after.Add(90*time.Second))
+	// The source is not due before the retry.
+	if due := f.source(t, claim); due != nil {
+		t.Fatalf("subscription %s was due before its retry", due.ID)
+	}
+
+	// The same kind of failure keeps its start; a different kind starts again.
+	retry()
+	again := fail(model.FailureUnavailable, "still unavailable")
+	if again.Failure.Message != "still unavailable" || !again.Failure.Since.Equal(first.Failure.Since) ||
+		!again.Failure.ObservedAt.After(first.Failure.ObservedAt) {
+		t.Errorf("same kind: %+v after %+v", again.Failure, first.Failure)
+	}
+	retry()
+	changed := fail(model.FailureRateLimited, "rate limited")
+	if changed.Failure.Kind != model.FailureRateLimited || !changed.Failure.Since.After(first.Failure.Since) {
+		t.Errorf("new kind: %+v after %+v", changed.Failure, first.Failure)
+	}
+}
+
+func TestSourceFailureHealthIsPerSubscription(t *testing.T) {
+	f := newClaimFixture(t)
+	failing := f.follow(t, actionsSource())
+	healthy := f.follow(t, actionsSource())
+	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, failing.ID)
+	claim := f.sourceClaim(t)
+
+	due := f.source(t, claim)
+	if due == nil || due.ID != failing.ID {
+		t.Fatalf("source = %+v, want the failing subscription", due)
+	}
+	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureProcessingError, "failed", protosettings.Fixed(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, f.get(t, healthy.ID).Failure, (*model.SourceFailure)(nil))
+	if f.get(t, failing.ID).Failure == nil {
+		t.Error("the failing subscription shows no failure")
+	}
+}
+
+func TestAFailureReportedAfterTheSubscriptionExpiredIsIgnored(t *testing.T) {
+	f := newClaimFixture(t)
+	created := f.follow(t, actionsSource())
+	claim := f.sourceClaim(t)
+	due := f.source(t, claim)
+	if due == nil {
+		t.Fatal("the subscription was not due")
+	}
+	f.expire(t, created.ID)
+
+	if err := f.SourceFailed(t.Context(), claim, due.Subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, f.get(t, created.ID).Failure, (*model.SourceFailure)(nil))
+}

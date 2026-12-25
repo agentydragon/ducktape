@@ -1,6 +1,6 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -24,6 +24,7 @@ ts_library(
         "//:node_modules/@types/react-dom",
         "//:node_modules/react",
         "//:node_modules/react-dom",
+        "//haku/console/frontend:preview_styles",
         "//haku/console/frontend:theme",
         "//haku/console/frontend:tool_call_card",
         "//haku/console/frontend:tool_call_state",
@@ -31,18 +32,14 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "previews_bundle",
     testonly = True,
-    config = {"jsx": "automatic"},
+    srcs = [":preview_harness"],
+    out = "dist/preview_harness.js",
+    development = True,
     entry_point = "preview_harness.js",
-    format = "iife",
-    minify = False,
-    output = "dist/preview_harness.js",
-    platform = "browser",
-    sourcemap = False,
-    target = ["es2022"],
-    deps = [":preview_harness"],
+    out_css = "dist/preview_harness.css",
 )
 
 py_visual_test(
@@ -51,7 +48,7 @@ py_visual_test(
     base_href = "https://haku-console.test/",
     harness = "dist/preview_harness.js",
     inline_page = True,
-    stylesheets = ["//haku/console/frontend:preview_styles_css"],
+    stylesheets = ["dist/preview_harness.css"],
     test_deps = ["//haku/console/frontend/tool_rendering/screenshot:preview_visual"],
     test_module = "haku.console.frontend.tool_rendering.screenshot.preview_visual",
     title = "Haku Console previews",

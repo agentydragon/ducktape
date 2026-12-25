@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/google/uuid"
@@ -116,11 +118,17 @@ func manifestExtent(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referen
 	if err != nil {
 		return 0, 0, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT chunk_count, content_bytes FROM thread_payload_manifest
-		WHERE thread_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4 AND field = $5
-		AND generation = $6 AND revision_cursor = $7`,
-		threadID, reference.ProjectionEpoch, reference.OwnerCursor, reference.OwnerID, field,
-		reference.Generation, reference.RevisionCursor).Scan(&chunks, &bytes)
+	payloadExtentRow, err := sqlcdb.New(tx).PayloadExtent(ctx, sqlcdb.PayloadExtentParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: reference.ProjectionEpoch,
+		OwnerCursor:     int64(reference.OwnerCursor),
+		OwnerID:         reference.OwnerID,
+		Field:           field,
+		Generation:      int64(reference.Generation),
+		RevisionCursor:  int64(reference.RevisionCursor),
+	})
+	chunks = uint64(payloadExtentRow.ChunkCount)
+	bytes = uint64(payloadExtentRow.ContentBytes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, fmt.Errorf("%w: append references a missing payload manifest", ErrInconsistentFold)
 	}
@@ -142,11 +150,17 @@ func storePayload(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, plan *pay
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO thread_payload_manifest
-		(thread_id, projection_epoch, owner_cursor, owner_id, field, generation, revision_cursor, chunk_count, content_bytes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		threadID, reference.ProjectionEpoch, reference.OwnerCursor, reference.OwnerID, field,
-		reference.Generation, reference.RevisionCursor, chunkCount, contentBytes); err != nil {
+	if err := sqlcdb.New(tx).InsertManifest(ctx, sqlcdb.InsertManifestParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: reference.ProjectionEpoch,
+		OwnerCursor:     int64(reference.OwnerCursor),
+		OwnerID:         reference.OwnerID,
+		Field:           field,
+		Generation:      int64(reference.Generation),
+		RevisionCursor:  int64(reference.RevisionCursor),
+		ChunkCount:      int64(chunkCount),
+		ContentBytes:    int64(contentBytes),
+	}); err != nil {
 		return err
 	}
 	if chunkCount == plan.prefixChunks {
@@ -156,12 +170,16 @@ func storePayload(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, plan *pay
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO thread_payload_chunk
-		(thread_id, projection_epoch, owner_cursor, owner_id, field, generation, chunk_index, text)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::json)`,
-		threadID, reference.ProjectionEpoch, reference.OwnerCursor, reference.OwnerID, field,
-		reference.Generation, plan.prefixChunks, encoded)
-	return err
+	return sqlcdb.New(tx).InsertChunk(ctx, sqlcdb.InsertChunkParams{
+		ThreadID:        threadID,
+		ProjectionEpoch: reference.ProjectionEpoch,
+		OwnerCursor:     int64(reference.OwnerCursor),
+		OwnerID:         reference.OwnerID,
+		Field:           field,
+		Generation:      int64(reference.Generation),
+		ChunkIndex:      int64(plan.prefixChunks),
+		Encoded:         []byte(encoded),
+	})
 }
 
 // jsonString encodes text as a JSON string scalar, which keeps U+0000 where a text column cannot. HTML

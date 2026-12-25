@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
@@ -50,6 +51,8 @@ py_test(
         ":resources",
         "//:conftest",
         "//agentplane:subjects",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
         "//agentplane/egress:config_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",
@@ -60,11 +63,12 @@ py_test(
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/policy/testing:workload_registrations",
         "//agentplane/policy/v1:policy_service_pb2",
-        "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/policy_controller/testing:workload_registrations",
         "//agentplane/proto:identity_pb2",
         "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:retry",
         "//agentplane/testing:tls",
         "//testing:postgres",
         "//testing:postgres_fixtures",

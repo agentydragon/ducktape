@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -41,7 +43,7 @@ func scanSession(ctx context.Context, db *sql.DB, sessionID uuid.UUID) (scan, er
 	history := storage.NewStore(db, storage.Options{})
 	for after := uint64(0); ; {
 		pageCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		page, err := history.ReadFollowEntries(pageCtx, sessionID, after, nil, false)
+		page, err := history.ReadFollowEntries(pageCtx, sessionID, after, nil, false, nil)
 		cancel()
 		if err != nil {
 			return found, err
@@ -114,7 +116,7 @@ func settleCompletion(ctx context.Context, db *sql.DB, sessionID uuid.UUID, curs
 		var held *projection.Lease
 		var err error
 		if apply {
-			if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout',$1,true)`, fmt.Sprintf("%dms", lockWait.Milliseconds())); err != nil {
+			if err := sqlcdb.New(tx).ConfigureSettlement(ctx, fmt.Sprintf("%dms", lockWait.Milliseconds())); err != nil {
 				return err
 			}
 			// A projector can fetch a page before taking its write fence. Taking over its expired
@@ -127,20 +129,29 @@ func settleCompletion(ctx context.Context, db *sql.DB, sessionID uuid.UUID, curs
 				return ErrProjectionBusy
 			}
 		}
-		query := "SELECT last_cursor, protected_through FROM session_history WHERE id = $1"
+		q := sqlcdb.New(tx)
+		var bounds sqlcdb.SettlementBoundsRow
 		if apply {
-			query += " FOR UPDATE"
+			locked, e := q.LockSettlementBounds(ctx, sessionID)
+			if e != nil {
+				return e
+			}
+			bounds = sqlcdb.SettlementBoundsRow(locked)
+		} else {
+			b, e := q.SettlementBounds(ctx, sessionID)
+			if e != nil {
+				return e
+			}
+			bounds = b
 		}
-		var last, protectedThrough uint64
-		if err := tx.QueryRowContext(ctx, query, sessionID).Scan(&last, &protectedThrough); err != nil {
-			return err
-		}
+		last, protectedThrough := uint64(bounds.LastCursor), uint64(bounds.ProtectedThrough)
 		if last != found.last {
 			return ErrSessionAdvanced
 		}
 		var recorded bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM session_event_settlement
-			WHERE session_id = $1 AND completion_cursor = $2)`, sessionID, cursor).Scan(&recorded); err != nil {
+		lockCompletionRow, err := sqlcdb.New(tx).LockCompletion(ctx, sessionID, int64(cursor))
+		recorded = lockCompletionRow
+		if err != nil {
 			return err
 		}
 		if !recorded {
@@ -192,7 +203,8 @@ func applySettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settl
 		return err
 	}
 	var epoch string
-	err := tx.QueryRowContext(ctx, "SELECT projection_epoch FROM thread_checkpoint WHERE thread_id = $1", sessionID).Scan(&epoch)
+	lockThreadRow, err := sqlcdb.New(tx).LockThread(ctx, sessionID)
+	epoch = lockThreadRow
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -204,8 +216,7 @@ func applySettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settl
 	// Followers already past the completion do not receive old settlements. Cleanup ranges
 	// are the existing correction protocol for deleting an entry below their resume cursor.
 	for _, r := range settled.GetRanges() {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO session_event_removed_range (session_id, first_cursor, last_cursor)
-			VALUES ($1, $2, $3)`, sessionID, r.GetFirst(), r.GetLast()); err != nil {
+		if err := sqlcdb.New(tx).RemoveRange(ctx, sessionID, int64(r.GetFirst()), int64(r.GetLast())); err != nil {
 			return err
 		}
 	}

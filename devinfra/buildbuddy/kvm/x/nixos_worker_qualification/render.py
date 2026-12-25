@@ -9,7 +9,8 @@ from pathlib import Path
 import yaml
 from python.runfiles import Runfiles
 
-NAME = "buildbuddy-kvm-worker-nixos-spike"
+WORKER = "buildbuddy-kvm-worker"
+NAME = f"{WORKER}-nixos-spike"
 POOL = "kvm-vm-nixos-spike"
 IMAGE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$")
 
@@ -20,35 +21,47 @@ def render(image: str, executor_config: str | None = None) -> str:
     worker = (
         Runfiles.CreateOrRaise().root() / "ducktape/cluster/k8s/buildbuddy-kvm-worker/buildbuddy-kvm-worker.k8s.yaml"
     )
-    [guest_config] = [
-        doc["data"]
-        for doc in yaml.safe_load_all(worker.read_text())
-        if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "buildbuddy-kvm-worker"
-    ]
+    resources = [doc for doc in yaml.safe_load_all(worker.read_text()) if doc["metadata"]["name"] == WORKER]
+    [config_map] = [doc for doc in resources if doc["kind"] == "ConfigMap"]
+    [pool] = [doc for doc in resources if doc["kind"] == "VirtualMachinePool"]
     if executor_config is None:
-        executor_config = guest_config["executor.yaml"]
+        executor_config = config_map["data"]["executor.yaml"]
     if "${BUILDBUDDY_API_KEY}" not in executor_config:
         raise ValueError("executor.yaml must get its API key from runtime substitution")
     if "kvm-vm" in executor_config:
         raise ValueError("executor.yaml must not set the production pool")
 
-    resources = list(yaml.safe_load_all(Path(__file__).with_name("canary.yaml").read_text()))
-    pool = next(resource for resource in resources if resource["kind"] == "VirtualMachinePool")
-    volumes = pool["spec"]["virtualMachineTemplate"]["spec"]["template"]["spec"]["volumes"]
+    metadata = {"name": NAME, "namespace": "buildbuddy-executor"}
+    config_map["metadata"] = metadata
+    config_map["data"]["executor.yaml"] = executor_config
+    config_map["data"]["pool"] = POOL + "\n"
+
+    # Keep production selectors, VM names and generated work PVCs out of the canary.
+    labels = {"app.kubernetes.io/name": NAME}
+    pool["metadata"] = {**metadata, "labels": labels}
+    spec = pool["spec"]
+    spec["replicas"] = 0
+    spec["selector"] = {"matchLabels": labels.copy()}
+    vm = spec["virtualMachineTemplate"]
+    vm["metadata"]["labels"] = labels.copy()
+    template = vm["spec"]["template"]
+    template["metadata"]["labels"] = labels.copy()
+    guest = template["spec"]
+    guest["nodeSelector"] = {"topology.kubernetes.io/region": "hil"}
+
+    [work] = vm["spec"]["dataVolumeTemplates"]
+    work["metadata"]["name"] = f"{NAME}-work"
+    work["spec"]["storage"]["resources"]["requests"]["storage"] = "80Gi"
+    volumes = guest["volumes"]
     [disk] = [v["containerDisk"] for v in volumes if "containerDisk" in v]
+    [data] = [v["dataVolume"] for v in volumes if "dataVolume" in v]
+    [config] = [v["configMap"] for v in volumes if "configMap" in v]
     disk["image"] = image
-    config_map = {
-        "apiVersion": "v1",
-        "kind": "ConfigMap",
-        "metadata": {"name": NAME, "namespace": "buildbuddy-executor"},
-        "data": {
-            "executor.yaml": executor_config,
-            "k3s.yaml": guest_config["k3s.yaml"],
-            "registries.yaml": guest_config["registries.yaml"],
-            "pool": POOL + "\n",
-        },
-    }
-    return yaml.safe_dump_all([config_map, *resources], sort_keys=False, explicit_start=True)
+    data["name"] = work["metadata"]["name"]
+    config["name"] = NAME
+
+    network = yaml.safe_load_all(Path(__file__).with_name("canary.yaml").read_text())
+    return yaml.safe_dump_all([config_map, pool, *network], sort_keys=False, explicit_start=True)
 
 
 def main() -> None:

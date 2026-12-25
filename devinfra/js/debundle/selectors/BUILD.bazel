@@ -1,0 +1,172 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+
+package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+
+lean_library(
+    name = "resolution",
+    srcs = ["Selector/Resolution.lean"],
+    module_system = True,
+    deps = [":source"],
+)
+
+lean_library(
+    name = "diagnostics",
+    srcs = ["Selector/Diagnostics.lean"],
+    module_system = True,
+    deps = [
+        ":project",
+        "//devinfra/js/debundle:estree_syntax",
+    ],
+)
+
+lean_library(
+    name = "export",
+    srcs = ["Selector/Export.lean"],
+    module_system = True,
+    deps = [
+        ":diagnostics",
+        ":resolution",
+        ":source",
+    ],
+)
+
+executable_test(
+    name = "export_test",
+    src = "Selector/ExportTest.lean",
+    module_system = True,
+    deps = [
+        ":export",
+        ":resolution",
+        ":source",
+        "//devinfra/js/debundle:estree_syntax",
+    ],
+)
+
+executable_test(
+    name = "resolution_test",
+    src = "Selector/ResolutionTest.lean",
+    module_system = True,
+    deps = [
+        ":globals",
+        ":resolution",
+    ],
+)
+
+lean_library(
+    name = "deferred",
+    srcs = ["Selector/Deferred.lean"],
+    module_system = True,
+    deps = [":resolution"],
+)
+
+executable_test(
+    name = "deferred_test",
+    src = "Selector/DeferredTest.lean",
+    module_system = True,
+    deps = [":deferred"],
+)
+
+lean_library(
+    name = "alpha",
+    srcs = ["Selector/Alpha.lean"],
+    module_system = True,
+)
+
+executable_test(
+    name = "alpha_test",
+    src = "Selector/AlphaTest.lean",
+    module_system = True,
+    deps = [":alpha"],
+)
+
+lean_library(
+    name = "align",
+    srcs = ["Selector/Align.lean"],
+    module_system = True,
+)
+
+executable_test(
+    name = "align_test",
+    src = "Selector/AlignTest.lean",
+    module_system = True,
+    deps = [":align"],
+)
+
+lean_library(
+    name = "match",
+    srcs = ["Selector/Match.lean"],
+    module_system = True,
+    deps = [
+        ":align",
+        ":alpha",
+        "//devinfra/js/debundle/selector_regex",
+    ],
+)
+
+lean_library(
+    name = "project",
+    srcs = ["Selector/Project.lean"],
+    module_system = True,
+    deps = [
+        ":match",
+        "//devinfra/js/debundle:estree_syntax",
+        "//devinfra/js/debundle/selector_regex",
+    ],
+)
+
+executable_test(
+    name = "project_test",
+    src = "Selector/ProjectTest.lean",
+    module_system = True,
+    deps = [
+        ":match",
+        ":project",
+        "//devinfra/js/debundle/native_js:parser",
+        "//devinfra/js/debundle/native_js:resolve",
+    ],
+)
+
+executable_test(
+    name = "match_test",
+    src = "Selector/MatchTest.lean",
+    module_system = True,
+    deps = [":match"],
+)
+
+# The identifier array, with a # prefix, is a Lean array literal.
+genrule(
+    name = "globals_source",
+    srcs = ["globals.json"],
+    outs = ["Selector/Globals.lean"],
+    cmd = """
+        printf 'module\n\n@[expose] public def Selector.Globals.names : Array String := #' > "$@"
+        cat "$<" >> "$@"
+    """,
+)
+
+lean_library(
+    name = "globals",
+    srcs = [":globals_source"],
+    module_system = True,
+)
+
+lean_library(
+    name = "source",
+    srcs = ["Selector/Source.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle:estree_units",
+        "//devinfra/js/debundle:lower_module",
+    ],
+)
+
+executable_test(
+    name = "source_test",
+    src = "Selector/SourceTest.lean",
+    module_system = True,
+    deps = [
+        ":source",
+        "//devinfra/js/debundle/native_js:parser",
+    ],
+)

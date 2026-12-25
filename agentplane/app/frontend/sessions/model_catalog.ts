@@ -1,5 +1,5 @@
 import type { ListModelsResponse } from "../../app_service_pb";
-import type { ModelOption } from "../../../sandboxes/runtimeconfig/catalog_pb";
+import type { ModelOption } from "../../../controlplane/environments/runtimeconfig/catalog_pb";
 import { Harness } from "../../../proto/session_pb";
 
 /** An empty model list disables new-session selection, not the native harness. */
@@ -32,14 +32,52 @@ export function harnessLabel(harness: Harness | undefined): string {
   }
 }
 
-/** The models offered for one harness, resolved from the catalog's deduplicated `models`
- * list via its `harnesses` id references. */
-export function modelsForHarness(catalog: ListModelsResponse, harness: Harness): ModelOption[] {
-  const byId = new Map(catalog.models.map((option) => [option.model, option]));
-  return (catalog.harnesses.find((offer) => offer.harness === harness)?.models ?? []).flatMap((id) => {
+type PickerItem = { value: string; label: string };
+type PickerGroup = { group: string; items: PickerItem[] };
+
+interface ModelPicker {
+  models: ModelOption[];
+  data: (PickerGroup | PickerItem)[];
+  labels: Map<string, string>;
+  renderOption?: (input: { option: PickerItem; checked?: boolean }) => string;
+}
+
+/** Keep harness order for defaults and effort selection. Group only the visible menu. */
+export function modelPicker(catalog: ListModelsResponse | null, harness: Harness): ModelPicker {
+  const byId = new Map(catalog?.models.map((option) => [option.model, option]));
+  const models = (catalog?.harnesses.find((offer) => offer.harness === harness)?.models ?? []).flatMap((id) => {
     const option = byId.get(id);
     return option ? [option] : [];
   });
+  const data: (PickerGroup | PickerItem)[] = [];
+  const labels = new Map<string, string>();
+  for (const group of catalog?.grouping?.groups ?? []) {
+    const items: PickerItem[] = [];
+    for (const option of models) {
+      if (!group.models.includes(option.model)) continue;
+      const label = `${group.displayName} · ${option.displayName}`;
+      labels.set(option.model, label);
+      items.push({ value: option.model, label });
+    }
+    if (items.length) data.push({ group: group.displayName, items });
+  }
+  const grouped = data.length > 0;
+  for (const option of models) {
+    if (labels.has(option.model)) continue;
+    labels.set(option.model, option.displayName);
+    data.push({ value: option.model, label: option.displayName });
+  }
+  // The closed input needs the group to distinguish identical model names.
+  if (!grouped) return { models, data, labels };
+  return {
+    models,
+    data,
+    labels,
+    renderOption: ({ option, checked }) => {
+      const name = byId.get(option.value)?.displayName ?? option.label;
+      return checked ? `✓ ${name}` : name;
+    },
+  };
 }
 
 /** Default a new form to the route's configured effort, preserving the historical low fallback. */

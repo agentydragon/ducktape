@@ -3,25 +3,13 @@ and the Policy Controller may bind every role a role set names."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
-import pytest
 import pytest_bazel
-from cdk8s import App
 from more_itertools import one
 
-from cluster.cdk8s import agent_access_profiles
-from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
-from cluster.cdk8s.agentplane import (
-    binding_delegation,
-    kubernetes_account_ref,
-    mounted_settings,
-    policy_controller,
-    staging,
-)
+from cluster.cdk8s.agentplane import kubernetes_account_ref, mounted_settings, staging
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
-from cluster.cdk8s.api_objects import api_objects_in
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -54,7 +42,8 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests:
 
 
 def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[str, Any]]) -> None:
-    assert _of(staging_manifests, "KubernetesRoleSet")
+    assert not _of(staging_manifests, "KubernetesRoleSet")
+    assert not _of(staging_manifests, "ServiceAccountGrant")
     assert [
         (doc["metadata"]["name"], rule["type"])
         for doc in _of(staging_manifests, "PolicySet")
@@ -66,32 +55,11 @@ def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[st
 def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    expected_role_set_rules = {
-        "coinbase": [
-            {
-                "namespaces": [staging.ENV.namespace],
-                "role": {"kind": "Role", "name": "claude-ai-coinbase-reader"},
-                "type": "role_binding",
-            }
-        ],
-        "plaid-diagnostics": [
-            {
-                "namespaces": ["plaid-mcp"],
-                "role": {"kind": "Role", "name": "plaid-finance-diagnostics-reader"},
-                "type": "role_binding",
-            }
-        ],
-    }
     identities = _names(staging_manifests, "Identity")
-    role_sets = {
-        doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"]
-        for doc in _of(staging_manifests, "KubernetesRoleSet")
-    }
     credentials = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"]
         for doc in _of(staging_manifests, "EgressCredential")
     }
-    grants = _of(staging_manifests, "ServiceAccountGrant")
 
     # haku-agent acts as the `haku` preset's account and has none of its own.
     assert "k8s-account-haku-agent" not in credentials
@@ -106,15 +74,6 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         assert credentials[account.credential_name] == {
             "kubernetesServiceAccount": {"name": account.name, "namespace": account.namespace}
         }
-        grant = one(
-            doc
-            for doc in grants
-            if doc["spec"]["forProvider"]["serviceAccount"] == {"name": account.name, "namespace": account.namespace}
-        )
-        if name == "claude-ai":
-            expected_role_sets = {*expected_role_set_rules, agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET}
-            assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
-        assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
 
 
 def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
@@ -138,24 +97,6 @@ def test_every_binding_follows_a_rendered_identity(staging_manifests: list[dict[
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
-
-
-def test_every_grant_follows_rendered_role_sets_and_names_a_rendered_account(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
-    grants = _of(staging_manifests, "ServiceAccountGrant")
-    assert grants
-    role_sets = _names(staging_manifests, "KubernetesRoleSet")
-    accounts = _names(staging_manifests, "ServiceAccount")
-    for grant in grants:
-        namespace = grant["metadata"]["namespace"]
-        names = grant["spec"]["forProvider"]["roleSets"]
-        assert {(namespace, name) for name in names} <= role_sets, grant["metadata"]
-        assert grant["spec"]["referencePolicies"]["roleSets"] == {name: {"resolve": "Always"} for name in names}, grant[
-            "metadata"
-        ]
-        account = grant["spec"]["forProvider"]["serviceAccount"]
-        assert (account["namespace"], account["name"]) in accounts, grant["metadata"]
 
 
 def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[dict[str, Any]]) -> None:
@@ -194,48 +135,6 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
     presets = mounted_settings.app(docs)["sandbox_preset_list"]
     # Every preset grants the shared diagnostics account's use set.
     assert all(account_sets & set(spec["policy_sets"]) for spec in presets), presets
-
-
-@pytest.fixture(scope="module")
-def external_delegation(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
-    app = scratch_app_factory()
-    charts = binding_delegation.external_charts(staging.ENV, staging.ASSIGNABLE_GRANTS)
-    return [obj.to_json() for build in charts.values() for obj in api_objects_in(build(app))]
-
-
-def test_external_delegation_is_separate_from_the_app(
-    staging_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
-) -> None:
-    # An absent external namespace must not fail the app Kustomization's apply.
-    for kind in ("Role", "RoleBinding"):
-        assert _names(staging_manifests, kind).isdisjoint(_names(external_delegation, kind))
-
-
-def test_controller_may_bind_every_role_a_role_set_names(
-    staging_manifests: list[dict[str, Any]], external_delegation: list[dict[str, Any]]
-) -> None:
-    rbac = Rbac([*staging_manifests, *external_delegation])
-    subject = {("ServiceAccount", policy_controller.NAME, staging.ENV.namespace)}
-    direct = rbac.subjects(subject)
-    bindable = {
-        permission
-        for permission in direct
-        if permission.api_group == _RBAC_GROUP
-        and permission.verb == "bind"
-        and permission.resource in {"roles", "clusterroles"}
-    }
-    assert all(permission.name is not None for permission in bindable), "bind grants must name their roles"
-    needed = {
-        Permission(role.namespace, _RBAC_GROUP, "roles" if role.kind == "Role" else "clusterroles", "bind", role.name)
-        for name in rbac.role_sets
-        for role in rbac.set_roles(name)
-    }
-    assert needed
-    assert not uncovered(needed, bindable)
-    # Other namespaces delegate exactly the named Roles assigned by the catalog.
-    assert {p for p in Rbac(external_delegation).subjects(subject) if p.verb in {"bind", "*"}} == {
-        p for p in needed if p.resource == "roles" and p.namespace != staging.ENV.namespace
-    }
 
 
 if __name__ == "__main__":

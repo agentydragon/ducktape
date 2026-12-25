@@ -22,7 +22,10 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
    `environment_guest.py` writes VM configuration using the same schema.
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
-3. The Sandbox Controller supplies `launch.json`: namespace, name, UID and optional bootstrap source.
+3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
+   namespace, name, UID and optional bootstrap source. Deployed Pod and guest commands pass
+   `--launch-file .../launch.json`; the Runtime resolves that argument to the sibling `launch.pb`.
+   A missing or invalid binary fails startup.
    For a managed HarnessStore it also mounts `launch.json.harness-store-uid` alongside it.
    The file contains the Volume UID, not the PVC or Environment UID. Older readers ignore it.
    Deployment policy and platform instructions cannot be supplied by this file.
@@ -104,7 +107,7 @@ templates select `mtls` with absolute TLS paths:
 }
 ```
 
-With `mtls`, Environment Runtime verifies that its server certificate URI names the Sandbox namespace and UID from `launch.json`;
+With `mtls`, Environment Runtime verifies that its server certificate URI names the Sandbox namespace and UID from `launch.pb`;
 the Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
 `spiffe://agentplane/sandbox-controller` for observe-only state watches. Both directions require mTLS. `ca_file` verifies the local chain and the services the Runtime dials. The optional absolute
 `client_ca_file` replaces it for control client certificates, so the control listener can trust
@@ -191,7 +194,7 @@ The paths consumed by Runtime and tools are identical.
 | Path                                                             | Owner and contents                                   |
 | ---------------------------------------------------------------- | ---------------------------------------------------- |
 | `/run/agentplane/config/environment-runtime.json`                | Template-owned environment configuration.            |
-| `/run/agentplane/sandbox/launch.json`                            | Controller-owned Sandbox identity and bootstrap.     |
+| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Sandbox identity and bootstrap.     |
 | `/run/agentplane/trust/ca-certificates.crt`                      | Egress proxy CA bundle.                              |
 | `/run/agentplane/trust/ca-certificates.p12`                      | Java proxy trust store.                              |
 | `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1. |

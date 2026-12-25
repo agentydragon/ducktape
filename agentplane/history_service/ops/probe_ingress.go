@@ -86,7 +86,7 @@ func run() error {
 			Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: executor},
 		},
 	}
-	if err := push.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil {
+	if err := push.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil {
 		return err
 	}
 	ack, err := push.Recv()
@@ -98,11 +98,11 @@ func run() error {
 	}
 	if !ack.Sealed {
 		for _, entry := range entries[ack.Cursor:] {
-			if err := push.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Entry{Entry: entry}}); err != nil {
+			if err := push.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Entry{Entry: entry}}); err != nil {
 				return err
 			}
 		}
-		if err := push.Send(&ingresspb.PushFrame{Frame: &ingresspb.PushFrame_Sealed{Sealed: &sessionpb.Sealed{Cursor: uint64(len(entries))}}}); err != nil {
+		if err := push.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_Sealed{Sealed: &sessionpb.Sealed{Cursor: uint64(len(entries))}}}); err != nil {
 			return err
 		}
 	}
@@ -123,7 +123,7 @@ func run() error {
 		after uint64
 		limit uint32
 	}{{0, 1000}, {17, 11}} {
-		response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: id.String(), AfterCursor: page.after, Limit: page.limit})
+		response, err := client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: id.String(), Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: page.after}, Limit: page.limit})
 		if err != nil {
 			return err
 		}

@@ -30,9 +30,8 @@ bazelisk run //finance/plaid/spend/desktop:plaid_spend_cli
 The CLI sparkline shows daily points for the selected rolling average; its history span is 7, 14, or 30 days and
 its scale can start at zero or fit the data. Dots mark unknown coverage. In a terminal, points use the same green,
 yellow and red leash thresholds as the panel; `--color never` disables color and `--color always` forces it.
-The sparkline is unavailable if the daemon or server cannot provide history. `--json` retains the original view-only
-JSON and does not fetch history. The CLI reads the same view and status over the session D-Bus interface as the panel extension. OAuth tokens remain
-owned by the daemon and stored in Secret Service.
+The CLI reads the same view and status over the session D-Bus interface as the panel extension.
+`--json` keeps stdout to the original view, sends offline warnings to stderr and never requests history.
 
 The panel's **Customize panel…** menu opens preferences for independently showing and ordering the status icon,
 abbreviated available balance, pace window, pace percentage, and sparkline. Preferences choose the 7- or
@@ -43,12 +42,25 @@ the current leash and gaps for unknown coverage. Each segment uses the same pace
 Its displayed time span, vertical baseline, leash line, and leash line color are
 configurable separately from the rolling-average period. The menu rounds larger available balances.
 
+## Offline use
+
+Until the next successful update, the panel keeps its last figures and shows a gray network-offline icon,
+even when the normal status icon is hidden. Open the menu to see when the server generated the view,
+the latest connection error and any scheduled retry. The CLI puts the same cache warning and timestamp
+above the figures. Both clients label cached pace history separately because it can be older than the view.
+
+The daemon saves the last valid view, requested pace windows and refresh metadata in
+`plaid-spend/view-v2.json` under the user's cache directory. It reloads the snapshot before connecting.
+If the daemon stops, the running extension keeps its copy and the CLI can read the snapshot directly.
+Without a successful fetch, the clients show the connection or sign-in state without inventing a balance.
+
 ## Wire contract
 
 The daemon opens `GET /api/v2/events` on the configured HTTPS API base with
 `Authorization: Bearer <access-token>`. The `text/event-stream` response supplies both the initial snapshot
 and subsequent updates as full JSON `view` events. The daemon also accepts the default `message` event.
-The daemon aims to reconnect 30 seconds before token expiry even while updates arrive. A 401 forces a
+The daemon retries after 45 seconds without data (three missed keepalives).
+It aims to reconnect 30 seconds before token expiry even while updates arrive. A 401 forces a
 token refresh before reconnecting. Each view carries `generated_at`, `cards` and `spending`. A card has a
 discriminated `statement_period` (`statement`, `provisional`, or `unavailable`) and server-computed spend,
 pending, limit, percentage, alert, and sync fields.
@@ -61,10 +73,10 @@ are rendered as supplied; `spend_percent` is a decimal string in JSON. The panel
 and its color from the supplied daily values; spend itself is calculated by the server. Null spend and unavailable
 periods render as unavailable.
 
-When the sparkline is enabled, the extension requests `GetPaceHistory()` from the daemon after each view update; the
-daemon calls the authenticated `GET /api/v1/pace-history` endpoint on demand. Missing history or an older daemon or
-server leaves the graph unavailable while the rest of the panel continues to work. This separate endpoint does not
-change the strict view shape used by older clients. See the [API description](../README.md#api) for coverage and
+When the sparkline is enabled, the extension requests `GetPaceHistory()` after each view update.
+While connected, the daemon calls the authenticated `GET /api/v1/pace-history` endpoint on demand.
+On failure or while disconnected it marks retained history with `"cached": true` in the D-Bus reply.
+If no history is available, the rest of the panel still works. See the [API description](../README.md#api) for coverage and
 reconstruction semantics.
 
 `SpendView` uses the v2 tagged spending contract. Partial coverage keeps recorded spending visible alongside
@@ -80,12 +92,6 @@ credentials.
 
 Recent pace stays visible during an account coverage gap when the retained ledger has observations. The CLI puts
 a `!` under incomplete windows, including in plain text. GNOME shades the corresponding sparkline ranges.
-
-The daemon also persists a snapshot envelope at the user's platform cache directory (`plaid-spend/view-v2.json`). The
-envelope contains the latest validated server view plus local `last_attempt_at`, `last_success_at`, and
-`last_error` metadata. It loads the successful view before connecting, serves it while offline, and labels the client
-offline with the snapshot's server `generated_at` time until a fresh event arrives. The cache contains view and refresh
-metadata only; credentials remain in Secret Service.
 
 The D-Bus interface is `works.allegedly.PlaidSpend2` at `/works/allegedly/PlaidSpend` on `works.allegedly.PlaidSpend`.
 `GetView()` returns the latest server JSON view. `ViewChanged(JSON)` announces a new full view. Read-only `Status` and

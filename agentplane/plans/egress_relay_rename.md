@@ -19,7 +19,7 @@ R0 starts from these source and deployment owners.
 - Publication/pins: `devinfra/ci/image_targets.json`, Forgejo image automation and Receiver, and the
   staging image-pins Component name `agentplane-egress-sidecar`; `agentplane/system_tests/k3s/defs.bzl` supplies its fixture image.
 - Templates/injection: `cluster/cdk8s/agentplane/{sandbox_pod,command_sandbox,environment_sandbox,launcher_relay}.py`,
-  `agentplane/environments/internal/controller/environment_runtime_credential.go`,
+  `agentplane/controlplane/environments/internal/controller/environment_runtime_credential.go`,
   `cluster/cdk8s/haku_gitlab_ci/egress_gateway.py`. Root YAML contains ConfigMaps
   `environment-tools-egress-sidecar`, `launcher-relay-egress-sidecar`, `sandbox-egress-sidecar`,
   EnvironmentTemplate `environment-tools`, MutatingPolicy and ValidatingPolicy `agentplane-staging-launcher-relay`,

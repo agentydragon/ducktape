@@ -1,0 +1,31 @@
+imports:
+  - module: stringify/stringifyString
+  - module: nodes/identity
+  - module: doc/anchors
+  - module: stringify/stringifyComment
+source_matches:
+  - match: |
+      function createStringifyContext(doc, options) {
+        STMT_LIST;
+        return { anchors: new Set(), doc: doc, flowCollectionPadding: EXPR, ANYTHING };
+      }
+    bindings: [createStringifyContext]
+  - match: |
+      function getTagObject(tags, item) {
+        if (item.tag) { let matches = tags.filter(tag => tag.tag === item.tag); STMT_LIST; }
+        STMT_LIST;
+      }
+    bindings: [getTagObject]
+  - match: |
+      function stringifyProps(node, tagObj, { anchors: anchors, doc: doc }) {
+        if (!doc.directives) return "";
+        STMT_LIST;
+      }
+    bindings: [stringifyProps]
+  - match: |
+      function stringify(item, ctx, onComment, onChompKeep) {
+        if (isPair(item)) return item.toString(ctx, onComment, onChompKeep);
+        if (isAlias(item)) { STMT_LIST; }
+        STMT_LIST;
+      }
+    bindings: [stringify]

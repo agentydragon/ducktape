@@ -1,0 +1,4 @@
+source_matches:
+  - match: 'const label = "tile";'
+    bindings: [label]
+imports: []

@@ -1,7 +1,7 @@
 import { Anchor, Code, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { GetGmailResourceSummariesResponse } from "../../../../../action_service/api/contracts/operator_action_service_pb";
 import { GmailIcon } from "../../../ui/brand_icons";

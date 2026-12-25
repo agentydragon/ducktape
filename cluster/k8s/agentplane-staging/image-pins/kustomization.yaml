@@ -2,47 +2,47 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway
-    newTag: devel-20261219034708-5a6920d # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
+    newTag: devel-20261224125256-19fb6d2 # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
-    newTag: devel-20261218230412-2ef7b04 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
+    newTag: devel-20261225141239-1b0cb7c # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
-    newTag: devel-20261219033938-d909ef3 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments
-    newTag: devel-20261219034704-5a6920d # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
+    newTag: devel-20261224125243-19fb6d2 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
-    newTag: devel-20261219032658-f7a360f # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
+    newTag: devel-20261224125229-19fb6d2 # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
-    newTag: devel-20261219032654-f7a360f # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
+    newTag: devel-20261224154551-b383fe6 # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
-    newTag: devel-20261219031056-5861a90 # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
+    newTag: devel-20261224173043-2c68ac7 # {"$imagepolicy": "flux-system:agentplane-central-sampler:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
-    newTag: devel-20261219031254-5861a90 # {"$imagepolicy": "flux-system:agentplane-app:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions
-    newTag: devel-20261219034705-5a6920d # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
+    newTag: devel-20261225133409-c154abd # {"$imagepolicy": "flux-system:agentplane-app:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane
+    newTag: devel-20261224172136-85d9e8f # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
-    newTag: devel-20261218061251-0ffe944 # {"$imagepolicy": "flux-system:environment-tools:tag"}
+    newTag: devel-20261219122739-703fab8 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
-    newTag: devel-20261218135243-bcdd1f2 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
+    newTag: devel-20261224174109-4c84f43 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
-    newTag: devel-20261218135628-bcdd1f2 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
+    newTag: devel-20261224174121-4c84f43 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
-    newTag: devel-20261219032655-f7a360f # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
+    newTag: devel-20261224071151-7123fec # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
-    newTag: devel-20261219031039-5861a90 # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
+    newTag: devel-20261225133336-c154abd # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service
-    newTag: devel-20261219031055-5861a90 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service
-    newTag: devel-20261219033943-d909ef3 # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
+    newTag: devel-20261224173035-2c68ac7 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer
+    newTag: devel-20261224154814-b383fe6 # {"$imagepolicy": "flux-system:agentplane-github-observer:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
+    newTag: devel-20261224154736-b383fe6 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
-    newTag: devel-20261219032649-f7a360f # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+    newTag: devel-20261224173104-2c68ac7 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker
-    newTag: devel-20261215111445-49edde2 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
+    newTag: devel-20261223004611-251c063 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher
-    newTag: devel-20261218024605-900ee7a # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
+    newTag: devel-20261221221255-48ce694 # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
-    newTag: devel-20261215105644-49edde2 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
+    newTag: devel-20261223004956-251c063 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
-    newTag: devel-20261219034742-5a6920d # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
+    newTag: devel-20261224173132-2c68ac7 # {"$imagepolicy": "flux-system:agentplane-runner-disk:tag"}
 configurations:
   - kustomizeconfig

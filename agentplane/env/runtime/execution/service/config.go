@@ -55,11 +55,6 @@ func (c Config) Resolve() (Config, error) {
 	return c, nil
 }
 
-func (c Config) Validate() error {
-	_, err := c.Resolve()
-	return err
-}
-
 func (c Config) validate() error {
 	if c.Placement != backend.PlacementDirect && c.Placement != backend.PlacementSystemd {
 		return errors.New("unknown command placement")

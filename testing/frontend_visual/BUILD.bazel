@@ -84,7 +84,6 @@ py_library(
         ":page_capture",
         ":viewports",
         "//devinfra/testing:output_writer",
-        "@pypi//more_itertools",
         "@pypi//playwright",
         "@pypi//pydantic",
         "@rules_python//python/runfiles",

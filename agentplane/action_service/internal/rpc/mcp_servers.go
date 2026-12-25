@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -52,7 +51,7 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 			return err
 		}
 		if shown == nil {
-			if err := s.sendLinkageSnapshot(ctx, writeCtx, stream, linkages); err != nil {
+			if err := s.sendLinkageOpening(ctx, writeCtx, stream, linkages); err != nil {
 				return err
 			}
 			shown = make(map[string]*operator_action_servicepb.McpServerLinkage, len(linkages))
@@ -82,18 +81,17 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 	}
 }
 
-// sendLinkageSnapshot sends the linkages as snapshot frames of at most snapshotChunk linkages, then
-// snapshot_complete.
-func (s *OperatorService) sendLinkageSnapshot(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[operator_action_servicepb.WatchMcpServersResponse], linkages []*operator_action_servicepb.McpServerLinkage) error {
-	for chunk := range slices.Chunk(linkages, snapshotChunk) {
+// sendLinkageOpening sends an upsert of each linkage, then caught_up.
+func (s *OperatorService) sendLinkageOpening(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[operator_action_servicepb.WatchMcpServersResponse], linkages []*operator_action_servicepb.McpServerLinkage) error {
+	for _, item := range linkages {
 		if err := send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
-			Frame: &operator_action_servicepb.WatchMcpServersResponse_Snapshot{Snapshot: &operator_action_servicepb.McpServerLinkageChunk{Linkages: chunk}},
+			Frame: &operator_action_servicepb.WatchMcpServersResponse_Upsert{Upsert: item},
 		}); err != nil {
 			return err
 		}
 	}
 	return send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
-		Frame: &operator_action_servicepb.WatchMcpServersResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &operator_action_servicepb.WatchMcpServersResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
 

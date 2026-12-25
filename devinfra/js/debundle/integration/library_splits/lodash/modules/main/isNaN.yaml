@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function isNaN(value) { return EXPR(value) && value != +value; }
+    bindings: [isNaN]

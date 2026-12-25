@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function wrapperChain() { return EXPR(this); }
-    bindings: [wrapperChain]

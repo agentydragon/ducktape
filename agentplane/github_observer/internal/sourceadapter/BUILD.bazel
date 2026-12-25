@@ -1,0 +1,27 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_visibility = ["//agentplane/github_observer:__subpackages__"])
+
+go_library(
+    name = "sourceadapter",
+    srcs = [
+        "authorization.go",
+        "due.go",
+        "status.go",
+        "storage.go",
+        "subscription.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter",
+    deps = [
+        "//agentplane/github_observer:storage_go_proto",
+        "//agentplane/github_observer/internal/sources/github/publication",
+        "//agentplane/github_observer/internal/sources/github/state",
+        "//agentplane/github_observer/internal/sources/github/storagecodec",
+        "//agentplane/github_observer/internal/sqlcdb",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

@@ -11,14 +11,14 @@ import {
   type GitHubSubjectStatus,
   type Source,
   type Subscription,
-} from "../../../notification_service/api/notifications/notifications_pb";
+} from "../../../subscriptions/api/notifications_pb";
 import {
   DeliveryState,
   MailboxNoticeWait,
   type MailboxEntry,
   type MailboxStatus,
   type MailboxSubscription,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "../transport/stream_reader";
 import {

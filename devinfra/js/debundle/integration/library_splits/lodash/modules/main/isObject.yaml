@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function isObject(value) {
+        var kind = typeof value;
+        return value != null && (kind == "object" || kind == "function");
+      }
+    bindings: [isObject]

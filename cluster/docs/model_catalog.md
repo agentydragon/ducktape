@@ -69,26 +69,9 @@ lane tests reject unserved allowances and unauthorized fallbacks. Do not duplica
 these checks with a second handwritten inventory or tests that repeat renderer field
 assignments.
 
-## Parked Agentplane Claude offerings
+## Wyrm2 in Agentplane
 
-During the [model-roster audit](https://github.com/agentydragon/ducktape/issues/9121),
-Agentplane staging offers only Codex in new-session launch forms. An empty
-Claude list in the app model catalogue disables that harness in those forms; a new
-session defaults to an available harness. Staging's Haku preset follows: it launches
-Codex against the local Qwen3.8 route's 256K window, the widest one the runner is
-configured for, and the wider 128K/256K choice is otherwise an operator's per-session
-pick. Both Qwen windows carry their declared reasoning efforts on the OpenAI-compatible
-wire only, which is why the preset names that one.
-
-This is an offering pause, not a runtime prohibition: existing Claude sessions can
-still resume, receive commands, and show history. Explicit low-level session launches,
-the native Claude adapter, credentials, and shared Anthropic/LiteLLM ingress remain.
-Direct local clients and Claude Code Web are unaffected.
-
-To restore the offerings, repopulate `STAGING_APP_MODELS.claude` in
-`cluster/cdk8s/agentplane/model_selections.py`. Restoring Haku's
-Claude default is optional and separate: Haku's preset is defined in `staging_config.py`,
-where its `model` takes any route, and a Thread cannot move to a model with a different
-configured context window, so existing Haku Threads stay on Codex. Resolve the tracked
-client-budget/metadata questions before restoring Claude; regenerate manifests and
-check both launch forms. No session or volume migration is part of either pause or restoration.
+[Staging model selection](../cdk8s/agentplane/model_selections.py) offers Basalt
+via the central sampler while [the Wyrm2 backend](../cdk8s/ollama/backend.py)
+is Basalt. New Haku threads default to Qwen4. See the [picker, client budgets
+and measurements](../cdk8s/agentplane/wyrm2.md) and [server rollout instructions](../cdk8s/ollama/README.md#basalt).

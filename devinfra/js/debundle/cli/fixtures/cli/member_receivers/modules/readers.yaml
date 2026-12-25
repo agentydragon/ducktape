@@ -1,0 +1,6 @@
+source_matches:
+  - match: "function current() { return selected.id; }"
+    bindings: [current]
+  - match: "function advance() { return selected.next(); }"
+    bindings: [advance]
+imports: [{ module: records }]

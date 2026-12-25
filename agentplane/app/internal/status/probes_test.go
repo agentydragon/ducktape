@@ -1,9 +1,6 @@
 package status
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -44,42 +41,5 @@ func TestGRPCHealthProbeUsesServingStatus(t *testing.T) {
 	result := checker.CheckAll(t.Context())[0]
 	if result.State != "down" || result.Detail == nil || !strings.Contains(*result.Detail, "Unavailable") {
 		t.Fatalf("unavailable result = %+v", result)
-	}
-}
-
-func TestHTTPHealthProbeUsesStatusAndIndependentDeadline(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/ok":
-			w.WriteHeader(http.StatusNoContent)
-		case "/bad":
-			w.WriteHeader(http.StatusServiceUnavailable)
-		case "/wedged":
-			<-r.Context().Done()
-		}
-	}))
-	defer server.Close()
-	checker, err := New([]Probe{
-		HTTPHealthProbe("ok", server.Client(), server.URL+"/ok"),
-		HTTPHealthProbe("bad", server.Client(), server.URL+"/bad"),
-		HTTPHealthProbe("wedged", server.Client(), server.URL+"/wedged"),
-	}, 200*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	results := checker.CheckAll(context.Background())
-	if results[0].State != "ok" || results[0].Detail != nil {
-		t.Fatalf("HTTP 204 = %+v", results[0])
-	}
-	if results[1].State != "down" || results[1].Detail == nil || !strings.Contains(*results[1].Detail, "HTTP 503") {
-		t.Fatalf("HTTP 503 = %+v", results[1])
-	}
-	if results[2].State != "down" || results[2].Detail == nil || !strings.Contains(*results[2].Detail, "no answer within") {
-		t.Fatalf("wedged HTTP = %+v", results[2])
-	}
-	server.Close()
-	result := checker.CheckAll(t.Context())[0]
-	if result.State != "down" || result.Detail == nil {
-		t.Fatalf("unreachable HTTP = %+v", result)
 	}
 }

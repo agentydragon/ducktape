@@ -113,12 +113,12 @@ func TestSubjectWindowSharesSnapshotAndReadsCommittedIDsIncrementally(t *testing
 	for i, subscriber := range []*windowSubscriber{first, second} {
 		select {
 		case update := <-subscriber.updates:
-			if update.delta == nil || len(update.delta.Added) != 1 || update.delta.Added[0].GetEventId() != late.EventID.String() ||
-				!slices.Equal(update.delta.RemovedEventIds, []string{oldest.EventID.String()}) {
+			if len(update.added) != 1 || update.added[0].GetEventId() != late.EventID.String() ||
+				!slices.Equal(update.removed, []string{oldest.EventID.String()}) {
 				t.Fatalf("subscriber %d update = %+v, want late add and capacity eviction", i, update)
 			}
 		case <-time.After(time.Second):
-			t.Fatalf("subscriber %d did not receive shared delta", i)
+			t.Fatalf("subscriber %d did not receive the shared change", i)
 		}
 	}
 	if err := changed(history.Heartbeat{}); err != nil {
@@ -190,13 +190,12 @@ func windowTestRecord(subject decision.Subject, at time.Time) decision.Record {
 	return decision.Record{EventID: uuid.New(), At: at, Subject: subject}
 }
 
-func TestExactIdentityWindowFiltersNameNotifications(t *testing.T) {
+func TestExactIdentityWindowDropsOtherIncarnations(t *testing.T) {
 	id := decision.Identity{Name: "builder", UID: "current"}
 	now := time.Now()
 	current := windowTestRecord(id, now)
 	previous := windowTestRecord(decision.Identity{Name: id.Name, UID: "prior"}, now)
-	legacy := windowTestRecord(decision.Identity{Name: id.Name}, now)
-	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous, legacy.EventID: legacy}}
+	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous}}
 	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
 	windows := newDecisionWindows(decisions, changes)
 	subscriber, _, err := windows.subscribe(t.Context(), id)
@@ -205,14 +204,14 @@ func TestExactIdentityWindowFiltersNameNotifications(t *testing.T) {
 	}
 	defer windows.unsubscribe(id, subscriber)
 	changed := <-changes.callbacks
-	if err := changed(history.Events{EventIDs: []uuid.UUID{previous.EventID, legacy.EventID, current.EventID}}); err != nil {
+	if err := changed(history.Events{EventIDs: []uuid.UUID{previous.EventID, current.EventID}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case update := <-subscriber.updates:
-		added := update.delta.GetAdded()
+		added := update.added
 		if len(added) != 1 || added[0].GetIdentityUid() != id.UID || added[0].GetEventId() != current.EventID.String() {
-			t.Fatalf("unexpected delta: %v", update.delta)
+			t.Fatalf("unexpected change: %+v", update)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing exact Identity update")

@@ -1,0 +1,4 @@
+imports: [{ module: schema/common/string }, { module: nodes/Scalar }]
+source_matches:
+  - match: 'var nullTag = { ANYTHING, tag: "tag:yaml.org,2002:null", ANYTHING, resolve: () => new Scalar(null), ANYTHING };'
+    bindings: [nullTag]

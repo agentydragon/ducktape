@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -32,27 +34,20 @@ func TestWatchCredentialsRedactedUpdatesAndHealth(t *testing.T) {
 	}
 	receive := func() *egressadminpb.WatchCredentialsResponse {
 		t.Helper()
-		response, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response
+		return grpcstream.Recv(t, stream)
 	}
-	snapshot := receive()
-	if len(snapshot.GetSnapshot().GetCredentials()) != 1 || snapshot.GetSnapshot().GetCredentials()[0].GetDescription() != "GitHub API access" || snapshot.GetSnapshot().GetCredentials()[0].GetTargets()[0].GetScheme() != "Bearer" {
-		t.Fatalf("snapshot = %v", snapshot)
+	opening := grpcstream.Opening(t, stream)
+	if len(opening) != 1 || opening[0].GetDescription() != "GitHub API access" || opening[0].GetTargets()[0].GetScheme() != "Bearer" {
+		t.Fatalf("opening = %v", opening)
 	}
-	if done := receive().GetSnapshotComplete(); done == nil {
-		t.Fatal("snapshot did not complete")
-	}
-	encoded, err := protojson.Marshal(snapshot)
+	encoded, err := protojson.Marshal(opening[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(encoded), "private-secret") || strings.Contains(string(encoded), "private-key") {
 		t.Fatalf("source leaked: %s", encoded)
 	}
-	if account := snapshot.GetSnapshot().GetCredentials()[0].GetKubernetesServiceAccount(); account != nil {
+	if account := opening[0].GetKubernetesServiceAccount(); account != nil {
 		t.Fatalf("a Secret-backed credential names an account: %v", account)
 	}
 	index.PutCredential(resources.Credential{UID: "uid-1", Name: "github", Description: "Updated", Source: resources.SecretKey{Name: "keys", Key: "token"}, Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}}})
@@ -82,12 +77,8 @@ func TestWatchCredentialsNamesTheAccountAnImpersonationCredentialActsAs(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
 	want := &identitypb.ServiceAccount{Namespace: "fake-accounts", Name: "fake-diagnostics"}
-	if got := response.GetSnapshot().GetCredentials()[0].GetKubernetesServiceAccount(); !proto.Equal(got, want) {
+	if got := grpcstream.Upsert(t, stream).GetKubernetesServiceAccount(); !proto.Equal(got, want) {
 		t.Fatalf("account = %v, want %v", got, want)
 	}
 }
@@ -95,7 +86,7 @@ func TestWatchCredentialsNamesTheAccountAnImpersonationCredentialActsAs(t *testi
 func TestWatchCredentialsRefusesMissingOrUnresolvedUID(t *testing.T) {
 	for name, uid := range map[string]string{
 		"empty UID":      "",
-		"unresolved UID": policyapi.UnresolvedCredentialUID,
+		"unresolved UID": resolution.UnresolvedCredentialUID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			index := policy.NewIndex()
@@ -117,34 +108,34 @@ func TestWatchCredentialsRefusesMissingOrUnresolvedUID(t *testing.T) {
 	}
 }
 
-func TestWatchCredentialsChunksInitialSnapshot(t *testing.T) {
+func TestWatchCredentialsOpensWithEachCredentialAndRenewsOnDrain(t *testing.T) {
 	index := policy.NewIndex()
 	index.Health.MarkSynced()
-	for i := range 130 {
+	var want []string
+	for i := range 3 {
+		name := fmt.Sprintf("name-%03d", i)
+		want = append(want, name)
 		index.PutCredential(resources.Credential{
-			UID: fmt.Sprintf("uid-%03d", i), Name: fmt.Sprintf("name-%03d", i), Description: "access",
+			UID: fmt.Sprintf("uid-%03d", i), Name: name, Description: "access",
 			Source: resources.SecretKey{Name: "keys", Key: "token"}, Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
 		})
 	}
-	client, _ := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})
+	client, service := serveGRPC(t, ServiceOptions{Credentials: index, Index: index.Health})
 	stream, err := client.WatchCredentials(context.Background(), &egressadminpb.WatchCredentialsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []int{128, 2} {
-		frame, err := stream.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := len(frame.GetSnapshot().GetCredentials()); got != want {
-			t.Fatalf("snapshot chunk size = %d, want %d", got, want)
-		}
+	var got []string
+	for _, credential := range grpcstream.Opening(t, stream) {
+		got = append(got, credential.GetName())
 	}
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("opening = %v, want one upsert of each of %v", got, want)
 	}
-	if frame.GetSnapshotComplete() == nil {
-		t.Fatalf("missing snapshot completion: %v", frame)
+	service.Drain()
+	if frame := grpcstream.Recv(t, stream); frame.GetReconnectRequired() == nil {
+		t.Fatalf("frame %v, want reconnect_required", frame)
 	}
+	grpcstream.WantEnd(t, "the watch after reconnect_required", stream, codes.OK)
 }

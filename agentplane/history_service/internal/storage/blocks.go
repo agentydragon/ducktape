@@ -5,13 +5,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -19,7 +22,37 @@ type eventReference struct {
 	cursor uint64
 	kind   historypb.EventKind
 	size   int
-	block  *uint64
+	block  *blockReference
+}
+
+// blockReference names the block holding a packed entry, with the length of its stored payload.
+type blockReference struct {
+	first       uint64
+	storedBytes int
+}
+
+// One EventBlocks result buffers at most as many payload bytes as blockReadBatch full blocks:
+// sqlc :many reads a whole result set before returning it.
+const blockReadBytes = blockReadBatch * eventblock.MaxStoredBytes
+
+// blockBatches groups blocks, in cursor order, into EventBlocks reads of at most blockReadBytes each.
+func blockBatches(blocks map[uint64]int) [][]int64 {
+	firsts := slices.Sorted(maps.Keys(blocks))
+	var batches [][]int64
+	var batch []int64
+	bytes := 0
+	for _, first := range firsts {
+		if len(batch) > 0 && bytes+blocks[first] > blockReadBytes {
+			batches = append(batches, batch)
+			batch, bytes = nil, 0
+		}
+		batch = append(batch, int64(first))
+		bytes += blocks[first]
+	}
+	if len(batch) > 0 {
+		batches = append(batches, batch)
+	}
+	return batches
 }
 
 func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
@@ -44,11 +77,11 @@ func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
 }
 
 // All concrete enum values are readable when every writer uses APB blocks.
-var readableKinds = func() []int64 {
-	var result []int64
+var readableKinds = func() []int32 {
+	var result []int32
 	for n := range historypb.EventKind_name {
 		if n != 0 {
-			result = append(result, int64(n))
+			result = append(result, n)
 		}
 	}
 	slices.Sort(result)
@@ -61,81 +94,26 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	kinds = slices.Clone(kinds)
 	slices.Sort(kinds)
 	kinds = slices.Compact(kinds)
-	order := "ASC"
-	if reverse {
-		order = "DESC"
-	}
-	var references []eventReference
-	readRaw := func(kind *historypb.EventKind) error {
-		query := `SELECT cursor,kind,octet_length(payload) FROM session_event WHERE session_id=$1 AND cursor>$2 AND cursor<=$3`
-		args := []any{sessionID, after, through, limit}
-		if kind != nil {
-			query += " AND kind=$5"
-			args = append(args, *kind)
-		}
-		rows, err := tx.QueryContext(ctx, query+" ORDER BY cursor "+order+" LIMIT $4", args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var reference eventReference
-			if err := rows.Scan(&reference.cursor, &reference.kind, &reference.size); err != nil {
-				return err
-			}
-			references = append(references, reference)
-		}
-		return rows.Err()
-	}
-	if len(kinds) == 0 {
-		if err := readRaw(nil); err != nil {
-			return nil, err
-		}
-	} else {
-		for _, kind := range kinds {
-			if err := readRaw(&kind); err != nil {
-				return nil, err
-			}
-		}
-	}
-	// Seek one straddling block and a bounded range per kind in one round trip.
 	selected := readableKinds
 	if len(kinds) > 0 {
-		selected = make([]int64, len(kinds))
+		selected = make([]int32, len(kinds))
 		for i, k := range kinds {
-			selected[i] = int64(k)
+			selected[i] = int32(k)
 		}
 	}
-	seek := `(SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_id=$1 AND kind=k.kind
-                AND first_cursor<=$3 ORDER BY first_cursor DESC LIMIT 1)
-            UNION ALL
-            (SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_id=$1 AND kind=k.kind
-                AND first_cursor>$3 AND first_cursor<=$4 ORDER BY first_cursor LIMIT $5)`
-	if reverse {
-		seek = `(SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_id=$1 AND kind=k.kind
-                AND last_cursor>$4 ORDER BY last_cursor LIMIT 1)
-            UNION ALL
-            (SELECT first_cursor,cursors,sizes FROM session_event_block WHERE session_id=$1 AND kind=k.kind
-                AND last_cursor<=$4 AND last_cursor>$3 ORDER BY last_cursor DESC LIMIT $5)`
-	}
-	query := `SELECT b.first_cursor,k.kind,b.cursors,b.sizes FROM unnest($2::integer[]) k(kind)
-        CROSS JOIN LATERAL (` + seek + `) b ORDER BY k.kind,b.first_cursor ` + order
-	rows, err := tx.QueryContext(ctx, query, sessionID, pq.Array(selected), after, through, limit)
+	q := sqlcdb.New(tx)
+	references, err := rowReferences(ctx, q, sessionID, after, through, selected, len(kinds) == 0, limit, reverse)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	// Seek one straddling block and a bounded range per kind in one round trip.
+	p := sqlcdb.BlocksForwardParams{SessionID: sessionID, Kinds: selected, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
 	var prev historypb.EventKind
 	count := 0
-	for rows.Next() {
-		var first uint64
-		var kind historypb.EventKind
-		var cursors, sizes pq.Int64Array
-		if err := rows.Scan(&first, &kind, &cursors, &sizes); err != nil {
-			return nil, err
-		}
+	addBlock := func(r sqlcdb.BlocksForwardRow) error {
+		block, kind, cursors, sizes := &blockReference{uint64(r.FirstCursor), int(r.StoredBytes)}, historypb.EventKind(r.Kind), r.Cursors, r.Sizes
 		if len(cursors) != len(sizes) {
-			return nil, fmt.Errorf("event block index lengths disagree")
+			return fmt.Errorf("event block index lengths disagree")
 		}
 		if kind != prev {
 			prev = kind
@@ -150,13 +128,32 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 				break
 			}
 			if uint64(c) > after && uint64(c) <= through {
-				references = append(references, eventReference{uint64(c), kind, int(sizes[i]), &first})
+				references = append(references, eventReference{uint64(c), kind, int(sizes[i]), block})
 				count++
 			}
 		}
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if reverse {
+		rows, err := q.BlocksReverse(ctx, sqlcdb.BlocksReverseParams{SessionID: p.SessionID, Kinds: p.Kinds, ThroughCursor: p.ThroughCursor, AfterCursor: p.AfterCursor, PageSize: p.PageSize})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if err := addBlock(sqlcdb.BlocksForwardRow(r)); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		rows, err := q.BlocksForward(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if err := addBlock(r); err != nil {
+				return nil, err
+			}
+		}
 	}
 	slices.SortFunc(references, func(a, b eventReference) int {
 		if a.cursor == b.cursor {
@@ -170,17 +167,55 @@ func eventReferences(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	return references[:min(limit, len(references))], nil
 }
 
+// rowReferences reads the ordinary rows' references in one round trip: the first limit of any kind, or with
+// kinds selected up to limit of each.
+func rowReferences(ctx context.Context, q *sqlcdb.Queries, sessionID uuid.UUID, after, through uint64, kinds []int32, anyKind bool, limit int, reverse bool) ([]eventReference, error) {
+	var references []eventReference
+	add := func(cursor int64, kind, size int32) {
+		references = append(references, eventReference{cursor: uint64(cursor), kind: historypb.EventKind(kind), size: int(size)})
+	}
+	bounds := sqlcdb.EventsForwardParams{SessionID: sessionID, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
+	kindBounds := sqlcdb.KindEventsForwardParams{SessionID: sessionID, Kinds: kinds, AfterCursor: int64(after), ThroughCursor: int64(through), PageSize: int32(limit)}
+	switch {
+	case anyKind && !reverse:
+		rows, err := q.EventsForward(ctx, bounds)
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	case anyKind:
+		rows, err := q.EventsReverse(ctx, sqlcdb.EventsReverseParams(bounds))
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	case !reverse:
+		rows, err := q.KindEventsForward(ctx, kindBounds)
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	default:
+		rows, err := q.KindEventsReverse(ctx, sqlcdb.KindEventsReverseParams(kindBounds))
+		for _, r := range rows {
+			add(r.Cursor, r.Kind, r.Bytes)
+		}
+		return references, err
+	}
+}
+
 func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, references []eventReference) ([]*eventlogpb.EventEntry, error) {
+	q := sqlcdb.New(tx)
 	if len(references) == 0 {
 		return nil, nil
 	}
 	var cursors []int64
-	blocks := map[uint64]bool{}
+	blocks := map[uint64]int{}
 	for _, reference := range references {
 		if reference.block == nil {
 			cursors = append(cursors, int64(reference.cursor))
 		} else {
-			blocks[*reference.block] = true
+			blocks[reference.block.first] = reference.block.storedBytes
 		}
 	}
 	// Ordinary rows are indexed by their original wire length. Block indexes
@@ -196,65 +231,40 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		byCursor[reference.cursor] = loadedEntry{}
 	}
 	if len(cursors) > 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT cursor,payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
+		rows, err := q.EventPayloads(ctx, sessionID, cursors)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var cursor uint64
-			var payload []byte
-			if err := rows.Scan(&cursor, &payload); err != nil {
-				rows.Close()
-				return nil, err
-			}
+		for _, eventPayloadsRow := range rows {
+			cursor := uint64(eventPayloadsRow.Cursor)
 			entry := &eventlogpb.EventEntry{}
-			if err := proto.Unmarshal(payload, entry); err != nil {
-				rows.Close()
+			if err := proto.Unmarshal(eventPayloadsRow.Payload, entry); err != nil {
 				return nil, err
 			}
 			if entry.GetCursor() != cursor {
-				rows.Close()
 				return nil, fmt.Errorf("event %d disagrees with its row cursor", entry.GetCursor())
 			}
-			byCursor[cursor] = loadedEntry{entry, len(payload)}
+			byCursor[cursor] = loadedEntry{entry, len(eventPayloadsRow.Payload)}
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
 	}
-	if len(blocks) > 0 {
-		firsts := make([]int64, 0, len(blocks))
-		for first := range blocks {
-			firsts = append(firsts, int64(first))
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT first_cursor,last_cursor,kind,cursors,sizes,payload
-			FROM session_event_block WHERE session_id=$1 AND first_cursor=ANY($2)`, sessionID, pq.Array(firsts))
+	for _, batch := range blockBatches(blocks) {
+		rows, err := q.EventBlocks(ctx, sessionID, batch)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			var first, last uint64
-			var kind int32
-			var cursors, sizes pq.Int64Array
-			var payload []byte
-			if err := rows.Scan(&first, &last, &kind, &cursors, &sizes, &payload); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			entries, _, err := decodeBlock(payload)
+		for _, eventBlocksRow := range rows {
+			first := uint64(eventBlocksRow.FirstCursor)
+			last := uint64(eventBlocksRow.LastCursor)
+			sizes := eventBlocksRow.Sizes
+			entries, _, err := decodeBlock(eventBlocksRow.Payload)
 			if err != nil {
-				rows.Close()
 				return nil, err
 			}
-			if len(entries) != len(cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
-				rows.Close()
+			if len(entries) != len(eventBlocksRow.Cursors) || len(entries) != len(sizes) || entries[0].Cursor != first || entries[len(entries)-1].Cursor != last {
 				return nil, fmt.Errorf("event block index disagrees with its content")
 			}
 			for index, entry := range entries {
-				if int64(entry.Cursor) != cursors[index] || int64(proto.Size(entry)) != sizes[index] || observationNumber(entry) != kind {
-					rows.Close()
+				if int64(entry.Cursor) != eventBlocksRow.Cursors[index] || proto.Size(entry) != int(sizes[index]) || observationNumber(entry) != eventBlocksRow.Kind {
 					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
 				}
 				if _, requested := byCursor[entry.GetCursor()]; requested {
@@ -262,11 +272,6 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 				}
 			}
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		rows.Close()
 	}
 	entries := make([]*eventlogpb.EventEntry, 0, len(references))
 	for _, reference := range references {
@@ -301,21 +306,12 @@ func ReadEntry(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint
 // CountEventPayloads counts logical events and uncompressed protobuf bytes, including packed entries.
 // Block compression is shared across entries, so it has no exact per-entry physical byte cost.
 func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, first, last uint64) (int64, int64, error) {
-	var count, size int64
-	err := tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(size),0) FROM (
-		SELECT octet_length(payload) AS size FROM session_event WHERE session_id=$1 AND cursor BETWEEN $2 AND $3
-		UNION ALL
-		SELECT e.size FROM session_event_block b CROSS JOIN LATERAL unnest(b.cursors,b.sizes) e(cursor,size)
-		WHERE b.session_id=$1 AND b.first_cursor<=$3 AND b.last_cursor>=$2 AND e.cursor BETWEEN $2 AND $3
-	) events`, sessionID, first, last).Scan(&count, &size)
-	return count, size, err
-}
-
-func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange) error {
-	return deleteEventRangesObserved(ctx, tx, sessionID, ranges, nil)
+	countEventPayloadsRow, err := sqlcdb.New(tx).CountEventPayloads(ctx, sessionID, int64(first), int64(last))
+	return countEventPayloadsRow.Count, countEventPayloadsRow.Total, err
 }
 
 func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
+	q := sqlcdb.New(tx)
 	if len(ranges) == 0 {
 		return nil
 	}
@@ -323,12 +319,10 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 	for index, r := range ranges {
 		firsts[index], lasts[index] = int64(r.First), int64(r.Last)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM session_event e WHERE session_id=$1 AND EXISTS (
-		SELECT FROM unnest($2::bigint[],$3::bigint[]) r(lo,hi) WHERE e.cursor BETWEEN r.lo AND r.hi)`, sessionID, pq.Array(firsts), pq.Array(lasts)); err != nil {
+	if err := q.DeleteEvents(ctx, sessionID, firsts, lasts); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT first_cursor,payload FROM session_event_block b WHERE session_id=$1 AND EXISTS (
-		SELECT FROM unnest($2::bigint[],$3::bigint[]) r(lo,hi) WHERE b.first_cursor<=r.hi AND b.last_cursor>=r.lo)`, sessionID, pq.Array(firsts), pq.Array(lasts))
+	rows, err := q.AffectedBlocks(ctx, sessionID, firsts, lasts)
 	if err != nil {
 		return err
 	}
@@ -338,16 +332,10 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 		entries []*eventlogpb.EventEntry
 	}
 	var retained []retainedBlock
-	for rows.Next() {
-		var first uint64
-		var payload []byte
-		if err := rows.Scan(&first, &payload); err != nil {
-			rows.Close()
-			return err
-		}
-		entries, frames, err := decodeBlock(payload)
+	for _, affectedBlocksRow := range rows {
+		first := uint64(affectedBlocksRow.FirstCursor)
+		entries, frames, err := decodeBlock(affectedBlocksRow.Payload)
 		if err != nil {
-			rows.Close()
 			return err
 		}
 		kept := retainedBlock{first: first}
@@ -362,20 +350,21 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 			retained = append(retained, kept)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
+
 	for _, block := range retained {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM session_event_block WHERE session_id=$1 AND first_cursor=$2`, sessionID, block.first); err != nil {
+		if err := q.DeleteBlock(ctx, sessionID, int64(block.first)); err != nil {
 			return err
 		}
 		if len(block.frames) > 0 {
 			// Restore exact survivor frames as ordinary rows; a later repack can seal them again.
 			for i, f := range block.frames {
 				e := block.entries[i]
-				if _, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,kind,payload) VALUES($1,$2,$3,$4)`, sessionID, e.Cursor, observationNumber(e), f); err != nil {
+				if err := q.RestoreEvent(ctx, sqlcdb.RestoreEventParams{
+					SessionID: sessionID,
+					Cursor:    int64(e.Cursor),
+					Kind:      int32(observationNumber(e)),
+					Payload:   f,
+				}); err != nil {
 					return err
 				}
 				measured.addStorageEvent(historypb.EventKind(observationNumber(e)), storageOperationSettlementSurvivorInsert, 1)

@@ -329,6 +329,9 @@ runner's .bazelrc. $BBR_BAZELRC supplies session metadata before user arguments.
 Transient CLI/observer errors never replay the remote command. When bb exits
 nonzero, bbr checks BuildBuddy: it follows a still-running invocation to its end
 and exits 0 if Bazel succeeded (needs bbapi on PATH).
+bbr leaves Bazel's BEP upload policy unchanged (default: minimal). When fetching
+locally generated regular files, add --remote_build_event_upload=all after the
+Bazel verb. Runfiles and declared directories need separate handling.
 
 Flags:
   --dry-run                  Print the forwarded command without expanding .bbrc

@@ -8,14 +8,18 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 
@@ -42,13 +46,16 @@ import (
 	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	threadactions "github.com/agentydragon/ducktape/agentplane/action_service/threads"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
 	// Aliased: agentplane/net/listener is also `listener`.
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -60,11 +67,11 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/client-go/kubernetes"
@@ -258,19 +265,10 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 
 func orchestrationExecutors(
 	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
-	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	directWait, patternBudget time.Duration, caller serviceexec.Peers,
+	environment environmentpb.EnvironmentServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		executor, err := orchestrationv1.NewExecutorWithProfiles(
-			key, binding, policy, environment, dispatcher,
-			caller.Environment, caller.Dispatcher, directWait, patternBudget,
-		)
-		if err != nil {
-			return nil, err
-		}
-		group, _ := groups.Group(key)
-		return executor, executor.ConfigureAdmission(patternBudget, group.HiddenActions)
+		return orchestrationv1.NewExecutor(key, binding, policy, environment, directWait, patternBudget)
 	})
 }
 
@@ -281,6 +279,7 @@ var serviceFactories = map[string]struct {
 }{
 	catalog.Environments:      {environments.NewExecutor, environments.RequiredServicePeers},
 	catalog.SessionDispatcher: {sessiondispatcher.NewExecutor, sessiondispatcher.RequiredServicePeers},
+	catalog.Threads:           {threadactions.NewExecutor, threadactions.RequiredServicePeers},
 	catalog.History:           {historyactions.NewExecutor, historyactions.RequiredServicePeers},
 }
 
@@ -447,6 +446,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer db.Close()
+	migrationDB, err := postgres.Open(ctx, c.databaseURL, 1, 1)
+	if err != nil {
+		return fmt.Errorf("open background migration pool: %w", err)
+	}
+	defer migrationDB.Close()
+	migrationRunner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	if err != nil {
+		return fmt.Errorf("configure background migrations: %w", err)
+	}
 	hub, err := wakeups.Listen(
 		ctx, c.databaseURL, store.UpdatesChannel, store.DispatchChannel, push.UpdatesChannel, linkage.UpdatesChannel,
 	)
@@ -552,6 +560,28 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		defer conn.Close()
 		callerPeers.History = historypb.NewHistoryServiceClient(conn)
 	}
+	if peer := c.settings.GetThreadService(); peer != nil {
+		conn, err := dialDelegated(peer)
+		if err != nil {
+			return fmt.Errorf("dial delegated Thread Service: %w", err)
+		}
+		defer conn.Close()
+		callerPeers.Threads = threadspb.NewThreadServiceClient(conn)
+	}
+	var visibility policies.ObserverVisibility
+	var hintClient readspb.GitHubHintsClient
+	var hints githubHints
+	if peer := c.settings.GetGithubObserver(); peer != nil {
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("GitHub Observer: %w", err)
+		}
+		defer conn.Close()
+		visibility.Client = readspb.NewGitHubReadsClient(conn)
+		hintClient = readspb.NewGitHubHintsClient(conn)
+		hints = make(githubHints, 1)
+		callerPeers.Observations = readspb.NewGitHubObservationsClient(conn)
+	}
 	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {
 		return err
@@ -559,7 +589,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	maps.Copy(byGroup, native)
 	if c.settings.GetSessionDispatcher() != nil {
 		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
-			orchestrationEnvironment, orchestrationDispatcher, c.directWait(), c.argumentPatternBudget(), callerPeers)
+			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
@@ -586,16 +616,19 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer unsubscribe()
 	}
+	if hints != nil {
+		for key, group := range c.actionGroups.Groups() {
+			if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
+				byGroup[key] = hintingExecutor{Executor: supervisors[key], contracts: binding.PresentationContracts, hints: hints}
+			}
+		}
+	}
+
 	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
 	dispatcher, err := worker.New(requests, actions, worker.DefaultTiming())
 	if err != nil {
 		return err
 	}
-	visibility, err := policies.NewVisibility(policies.GitHubAPIBaseURL, policies.VisibilityTTL)
-	if err != nil {
-		return err
-	}
-
 	policyInformer, err := informer.New(policyClient, policy, c.settings.GetPolicyNamespace(), identities)
 	if err != nil {
 		return err
@@ -659,6 +692,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))
 	working, drain := context.WithCancel(ctx)
 	var supervising sync.WaitGroup
+	if hintClient != nil {
+		supervising.Go(func() { hints.run(working, hintClient) })
+	}
 	if orchestrationDispatcher != nil {
 		supervising.Go(func() {
 			subscriptions.Run(working, db, orchestrationDispatcher, requestTimeout(c.settings.GetSessionDispatcher()))
@@ -710,6 +746,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", grpcServer.Serve(listener)) }()
+	supervising.Go(func() { migrationRunner.Run(working) })
 	result := graceful.Wait(ctx, failed)
 	health.Drain()
 	admission.Drain()
@@ -722,7 +759,45 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	return result
 }
 
+func auditThreadResults() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	url := os.Getenv(databaseURLSecretEnv)
+	if url == "" {
+		return fmt.Errorf("%s is required", databaseURLSecretEnv)
+	}
+	db, err := openDatabase(ctx, url)
+	if err != nil {
+		return errors.New("cannot open Actions database")
+	}
+	defer db.Close()
+	counts, err := migrations.AuditThreadResults(ctx, db)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(counts); err != nil {
+		return err
+	}
+	for _, count := range counts {
+		if count.Unverified != 0 {
+			return errors.New("some Thread results did not round-trip")
+		}
+	}
+	return nil
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "audit-thread-results" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: actions audit-thread-results")
+			os.Exit(2)
+		}
+		if err := auditThreadResults(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	servicecmd.Command[config]{
 		Name: "Action Service", TelemetryName: "action-service",
 		DatabaseURLEnv: databaseURLSecretEnv, Up: migrations.Up,

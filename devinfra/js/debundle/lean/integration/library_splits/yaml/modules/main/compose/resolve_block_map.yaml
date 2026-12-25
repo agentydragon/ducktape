@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var startColMsg = EXPR;
-      function resolveBlockMap({ composeNode: node, composeEmptyNode: empty }, ctx, token, onError, tag) {
-        let Class = tag?.nodeClass ?? YAMLMap, result = new Class(ctx.schema);
-        STMT_LIST;
-      }
-    bindings: [startColMsg, resolveBlockMap]

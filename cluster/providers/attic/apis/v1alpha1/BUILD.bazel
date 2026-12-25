@@ -1,0 +1,88 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//devinfra/go:controller_gen.bzl", "controller_crds")
+load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
+load("//devinfra/python:defs.bzl", "py_test")
+
+go_library(
+    name = "inputs",
+    srcs = [
+        "cache_types.go",
+        "doc.go",
+        "register.go",
+        "types.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/attic/apis/v1alpha1",
+    deps = [
+        "@attic_controller_runtime//pkg/scheme",
+        "@attic_crossplane_apis//core/v2:core",
+        "@attic_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@attic_k8s_apimachinery//pkg/runtime/schema",
+    ],
+)
+
+go_path(
+    name = "gopath",
+    mode = "copy",
+    deps = [":inputs"],
+)
+
+provider_codegen(
+    name = "generated",
+    angryjet = "@attic_crossplane_tools//cmd/angryjet",
+    controller_gen = "@attic_controller_tools//cmd/controller-gen",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/attic/apis/v1alpha1",
+    provider_config = True,
+)
+
+controller_crds(
+    name = "crds",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/attic/apis/v1alpha1",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+py_test(
+    name = "test_crds",
+    srcs = ["test_crds.py"],
+    data = [":crds"],
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+genrule(
+    name = "cache_crd",
+    srcs = [":crds"],
+    outs = ["caches.attic.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/attic.m.allegedly.works_caches.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "providerconfig_crd",
+    srcs = [":crds"],
+    outs = ["providerconfigs.attic.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/attic.m.allegedly.works_providerconfigs.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+go_library(
+    name = "v1alpha1",
+    srcs = [
+        "scheme.go",
+        ":generated",
+    ],
+    embed = [":inputs"],
+    visibility = ["//cluster/providers/attic:__subpackages__"],
+    deps = [
+        "@attic_crossplane_runtime//pkg/resource",
+        "@attic_k8s_apimachinery//pkg/runtime",
+    ],
+)

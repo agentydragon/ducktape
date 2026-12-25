@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/fr-CA
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var guErrorMap = AST_CONTAINS_STRING("ક્રેડિટ કાર્ડ નંબર");
+      function localeGu() { return { localeError: guErrorMap() }; }
+    bindings: [guErrorMap, localeGu]

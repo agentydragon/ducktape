@@ -6,19 +6,22 @@ from uuid import uuid4
 
 import httpx
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
+from google.protobuf.json_format import MessageToDict, ParseDict
 
+from agentplane.app import app_service_pb2
 from agentplane.app.testing.client import Client
-from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.proto import session_pb2
-from agentplane.sandboxes.testing.kubernetes import SANDBOX, SandboxCluster
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import (
+from agentplane.app.testing.connect import rpc
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SANDBOX, SandboxCluster
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
     create_and_wait,
 )
+from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.proto import session_pb2
+from agentplane.testing.retry import assertion_attempts
 
 # These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
@@ -37,21 +40,29 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     session_id = uuid4()
     await create_and_wait(session_dispatcher, spec, sandbox.execution_identity, session_id=str(session_id))
     # History records the Session, while the App has no metadata row for this History-only Session.
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
-            summary = await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")
+            summary = await rpc(
+                http,
+                "history",
+                "GetSessionSummary",
+                history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
+            )
             assert summary.status_code == 200, summary.text
             assert summary.json()["environmentName"] == SANDBOX
-    assert (await http.get(f"/upstream/app/v1/threads/{session_id}")).status_code == 404
+    metadata = await rpc(
+        http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
+    )
+    assert metadata.status_code == 404
     client = Client(http)
     view = await client.wait_for_thread_projection(session_id, timeout_s=10)
     assert view.id == session_id
     assert view.name is None
     assert session_id in {thread.id async for thread in client.threads(sandbox_uid=sandbox.destination.target.uid)}
     # Client-side defaults must not create an App metadata row.
-    assert (await http.get(f"/upstream/app/v1/threads/{session_id}")).status_code == 404
+    assert (
+        await rpc(http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id)))
+    ).status_code == 404
 
 
 async def test_app_session_route_records_the_exact_dispatcher_session_and_thread(
@@ -64,31 +75,40 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     session_id = uuid4()
     sandbox_uid = sandbox.destination.target.uid
 
-    opened = await http.post(
-        f"/environment-uids/{sandbox_uid}/sessions",
-        json={
-            "session_id": str(session_id),
-            "identity_uid": sandbox.execution_identity_uid,
-            "spec": MessageToDict(spec),
-        },
+    opened = await rpc(
+        http,
+        "app",
+        "CreateSession",
+        app_service_pb2.CreateSessionRequest(
+            session_id=str(session_id),
+            environment_uid=sandbox_uid,
+            identity_uid=sandbox.execution_identity_uid,
+            spec=MessageToDict(spec),
+        ),
     )
-    assert opened.status_code == 201, opened.text
-    assert opened.json()["sessionId"] == str(session_id)
+    assert opened.status_code == 200, opened.text
+    created = ParseDict(opened.json(), app_service_pb2.CreateSessionResponse())
+    assert created.session.session_id == str(session_id)
 
     accepted = await accepted_session(session_dispatcher, session_id)
     assert accepted.session_id == str(session_id)
     assert accepted.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
     assert accepted.placement == spec.placement
 
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
-            metadata = await http.get(f"/upstream/app/v1/threads/{session_id}")
+            metadata = await rpc(
+                http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
+            )
             assert metadata.status_code == 200, metadata.text
             assert metadata.json()["threadId"] == str(session_id)
 
-            summary = await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")
+            summary = await rpc(
+                http,
+                "history",
+                "GetSessionSummary",
+                history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
+            )
             assert summary.status_code == 200, summary.text
             assert summary.json()["sessionId"] == str(session_id)
             assert (summary.json()["environmentName"], summary.json()["environmentUid"]) == (SANDBOX, sandbox_uid)

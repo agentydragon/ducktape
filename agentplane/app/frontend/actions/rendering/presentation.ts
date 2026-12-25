@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import type { z } from "zod";
+import type * as z from "zod";
 
 import type { ActionProfile } from "../presentation";
 import type { ArgumentsPreview, CallPreview } from "./entry";

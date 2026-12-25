@@ -1,0 +1,33 @@
+imports:
+  - module: acorn/src/generated/astralIdentifierCodes
+  - module: acorn/src/generated/astralIdentifierStartCodes
+  - module: acorn/src/generated/nonASCIIidentifierChars
+  - module: acorn/src/generated/nonASCIIidentifierStartChars
+source_matches:
+  - match: |
+      function isInAstralSet(code, set) {
+        for (var pos = 65536, index = 0; index < set.length; index += 2) {
+          if (pos += set[index], pos > code) return !1;
+          STMT_LIST;
+        }
+        return !1;
+      }
+    bindings: [isInAstralSet]
+  - match: "function isIdentifierStart(code, astral) { return code < 65 ? code === 36 : EXPR; }"
+    bindings: [isIdentifierStart]
+  - match: "function isIdentifierChar(code, astral) { return code < 48 ? code === 36 : EXPR; }"
+    bindings: [isIdentifierChar]
+  - match: |
+      var DECLARATORS, reservedWords = {ANYTHING, strictBind: "eval arguments"},
+          ecma5AndLessKeywords = EXPR,
+          keywords = {5: ecma5AndLessKeywords, "5module": ecma5AndLessKeywords + " export import", ANYTHING},
+          keywordRelationalOperator = EXPR,
+          nonASCIIidentifierStart = new RegExp("[" + EXPR + "]"),
+          nonASCIIidentifier = new RegExp("[" + EXPR + EXPR + "]");
+    bindings:
+      - reservedWords
+      - ecma5AndLessKeywords
+      - keywords
+      - keywordRelationalOperator
+      - nonASCIIidentifierStart
+      - nonASCIIidentifier

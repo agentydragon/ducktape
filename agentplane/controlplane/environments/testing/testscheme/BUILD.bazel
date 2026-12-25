@@ -1,0 +1,16 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_testonly = True)
+
+go_library(
+    name = "testscheme",
+    srcs = ["testscheme.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/sandboxapi",
+        "@io_k8s_apimachinery//pkg/runtime",
+        "@io_k8s_client_go//kubernetes/scheme",
+        "@io_kubevirt_api//core/v1:core",
+    ],
+)

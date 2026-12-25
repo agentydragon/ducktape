@@ -1,0 +1,21 @@
+imports:
+  - module: schema/yaml_1_1/merge
+  - module: nodes/identity
+  - module: nodes/toJS
+  - module: stringify/stringify
+  - module: log
+source_matches:
+  - match: |
+      function addPairToJSMap(ctx, target, { key: key, value: value }) {
+        if (EXPR) key.addToJSMap(ctx, target, value);
+        else STMT;
+        return target;
+      }
+    bindings: [addPairToJSMap]
+  - match: |
+      function stringifyKey(key, jsKey, ctx) {
+        if (jsKey === null) return "";
+        STMT_LIST;
+        return JSON.stringify(jsKey);
+      }
+    bindings: [stringifyKey]

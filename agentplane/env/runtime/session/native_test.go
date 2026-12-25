@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/journal"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/cosi-project/runtime/pkg/controller"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -842,11 +843,7 @@ func TestCompletedTurnSchedulesInputRecoveryOutsideReader(t *testing.T) {
 	if err := s.Emit(ctx, harness.Observation(&eventpb.TurnCompleted{TurnId: "turn", Status: eventpb.TurnStatus_TURN_STATUS_COMPLETED}), nil); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-adapter.called:
-	case <-time.After(lifecycleTestTimeout):
-		t.Fatal("input history recovery did not run")
-	}
+	channeltest.ClosedWithin(t, lifecycleTestTimeout, adapter.called, "input history recovery")
 }
 
 func (*rpcReconciliationAdapter) BlocksCommandDispatch() bool { return false }

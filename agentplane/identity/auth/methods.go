@@ -49,6 +49,12 @@ func AnySubject(subjectResolver SubjectResolver) Rule {
 // until its Rule is written.
 type Methods map[string]Rule
 
+// AllowsService checks a direct component grant, independent of delegation.
+func (m Methods) AllowsService(method, id string) bool {
+	_, ok := m[method].serviceCallers[id]
+	return ok
+}
+
 // WithServiceCallers adds exact direct service peers to named methods only.
 func (m Methods) WithServiceCallers(methodNames []string, callers []string) (Methods, error) {
 	return m.withServiceRules(methodNames, func(rule Rule) (Rule, error) { return rule.AllowServiceCallers(callers) })

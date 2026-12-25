@@ -1,3 +1,0 @@
-source_matches:
-  - match: var requireDebug = __commonJS(AST_CONTAINS_STRING("SEMVER"));
-    bindings: [requireDebug]

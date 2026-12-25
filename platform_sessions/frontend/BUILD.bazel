@@ -1,7 +1,6 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
-load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/python:defs.bzl", "py_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -72,12 +71,12 @@ ts_library(
     ],
 )
 
-spa_bundle(
+vite_bundle(
     name = "bundle",
-    entry_point = "main.js",
-    index_html = "status.html",
-    jsx = "automatic",
-    deps = [":main"],
+    srcs = [
+        "index.html",
+        ":main",
+    ],
 )
 
 py_test(
@@ -101,10 +100,4 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
-)
-
-go_library(
-    name = "frontend",
-    srcs = ["assets.go"],
-    importpath = "github.com/agentydragon/ducktape/platform_sessions/frontend",
 )

@@ -1,0 +1,8 @@
+imports: [{ module: compose/resolve_props }]
+source_matches:
+  - match: |
+      function containsNewline(key) {
+        if (!key) return null;
+        STMT;
+      }
+    bindings: [containsNewline]

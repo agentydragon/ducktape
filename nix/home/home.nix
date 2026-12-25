@@ -11,6 +11,7 @@
   ...
 }:
 let
+  nixSettings = import ../lib/nix-settings.nix;
   toTOML = (pkgs.formats.toml { }).generate;
   codexTempDir = "/tmp/codex-${config.home.username}";
   claudeTempDir = "/tmp/claude-${config.home.username}";
@@ -19,15 +20,6 @@ let
     inherit lib pkgs pkgsUnstable;
     artifacts = ducktape-artifacts;
   };
-  # The nixos-26.05 channel packaged the October 2025 Pop Shell snapshot,
-  # which only declares support through GNOME 49. The already-pinned unstable
-  # package carries upstream's GNOME 50 support; keep release packages on older
-  # GNOME hosts so this compatibility override is no broader than necessary.
-  popShellPackage =
-    if lib.versionAtLeast pkgs.gnome-shell.version "50" then
-      pkgsUnstable.gnomeExtensions.pop-shell
-    else
-      pkgs.gnomeExtensions.pop-shell;
   inherit (ducktapePackages)
     difftree
     gmail-archiver
@@ -219,36 +211,12 @@ in
     text = lib.concatStringsSep "\n" gtkFileChooserBookmarks + "\n";
   };
 
-  # Same Nix as NixOS hosts (base.nix): >= 2.35 avoids copying local flakes to the store.
-  # CLEANUP(added 2026-11-26): back to `pkgs.nix` once the pinned channel's is >= 2.35.
-  nix.package = lib.mkDefault pkgs.nixVersions.latest;
+  nix.package = lib.mkDefault pkgs.nix;
 
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 14d";
-  };
-
-  nix.settings = {
-    experimental-features = [
-      "nix-command"
-      "flakes"
-      # fetch-closure: user-side eval of nix/packages/gaffer.nix
-      # (builtins.fetchClosure, reached via the google-drive HM module) needs
-      # this, or `nix build` of google-drive-enabled configs fails with
-      # "attribute 'fetchClosure' missing". Mirrors base.nix's system-level
-      # setting so /etc/nix/nix.conf and this HM-managed ~/.config/nix/nix.conf
-      # agree.
-      "fetch-closure"
-    ];
+  nix.gc = nixSettings.gc;
+  nix.settings = nixSettings.home // {
     download-buffer-size = 268435456;
     connect-timeout = 5;
-    substituters = [
-      "https://cache.nixos.org/"
-    ];
-    trusted-public-keys = [
-      "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-    ];
   };
 
   programs.git = {
@@ -634,9 +602,9 @@ in
       # and rewrites that file on startup; it has no GSettings/Nix config, so a
       # Nix-store-backed setting for its Todo applet is unsafe.
       # { package = pkgs.gnomeExtensions.cronomix; }
-      { package = popShellPackage; }
+      { package = pkgs.gnomeExtensions.pop-shell; }
       { package = pkgs.gnomeExtensions.gsconnect; }
-      { package = pkgsUnstable.gnomeExtensions.just-perfection; }
+      { package = pkgs.gnomeExtensions.just-perfection; }
       { package = pkgs.gnomeExtensions.user-themes; }
     ];
   };

@@ -84,9 +84,16 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
                 f"CREATE DATABASE {database} OWNER {database};",
             )
         )
+    if Database.SESSION_DISPATCHER in databases:
+        # The control plane migrates the published Environment schema on startup.
+        bootstrap_statements.extend(
+            (
+                f"\\connect {Database.SESSION_DISPATCHER}",
+                f"CREATE SCHEMA environment_records AUTHORIZATION {Database.SESSION_DISPATCHER};",
+            )
+        )
     if Database.HISTORY in databases:
-        # History's baseline migration grants Electric its replication read access.
-        # It needs the role even though this fixture does not run an Electric service.
+        # History's baseline migration grants this role, so it must exist first.
         bootstrap_statements.append("CREATE ROLE electric;")
     bootstrap = ConfigMap(
         db_scope,

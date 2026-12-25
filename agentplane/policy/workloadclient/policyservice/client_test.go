@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
@@ -95,7 +96,7 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 	uri, _ := peer.Workload.URI()
 	if uri != testURI || peer.Subject.Name != "test-identity" || peer.Subject.UID != "identity-uid" ||
 		peer.Owner == nil || peer.Owner.Name != "test-runner" || peer.Owner.UID != "sandbox-uid" ||
-		peer.Binding == nil || peer.Binding.VMIUID != "vmi-uid" || peer.Binding.PodUID != "" ||
+		peer.Binding != (registration.VMIIncarnation{UID: "vmi-uid"}) ||
 		peer.Pod == nil || peer.Pod.UID != "pod-uid" || peer.Pod.Name != "test-launcher" {
 		t.Fatalf("resolved incomplete or incorrect proof: %+v", peer)
 	}

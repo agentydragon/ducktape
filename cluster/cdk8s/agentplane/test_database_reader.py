@@ -51,6 +51,15 @@ def grant_connections(empty_postgres_url: str) -> Iterator[tuple[psycopg.Connect
         yield owner, reader
 
 
+def test_environment_records_are_granted_in_the_session_dispatcher_database(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
+    job = find_resource(staging_manifests, "Job", "database-reader-grants-session-dispatcher")
+    script = one(one(job["spec"]["template"]["spec"]["containers"])["args"])
+    assert "sandbox_record" in READER_TABLES.environment_records
+    assert grant_sql(READER_TABLES.environment_records, schema="environment_records") in script
+
+
 def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -> None:
     cluster = find_resource(staging_manifests, "Cluster", "postgres")
     reader = one(role for role in cluster["spec"]["managed"]["roles"] if role["name"] == READER_ROLE)
@@ -82,13 +91,12 @@ def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -
         (Database.SESSION_DISPATCHER, "session", set()),
         (Database.CENTRAL_SAMPLER, "sampler_session", set()),
         (Database.POLICY, "identity", set()),
-        (Database.ENVIRONMENTS, "sandbox_record", set()),
     ],
 )
 def test_reader_tables_cover_service_data_and_exclude_credentials(
     database: Database, reviewed_table: str, credential_tables: set[str]
 ) -> None:
-    allowed = READER_TABLES[database]
+    allowed = READER_TABLES.public[database]
     assert reviewed_table in allowed
     assert credential_tables.isdisjoint(allowed)
 
@@ -101,7 +109,9 @@ def test_grant_jobs_use_only_their_database_owner_credentials(staging_manifests:
         {
             manifest["spec"]["name"]: manifest["spec"]["owner"]
             for manifest in staging_manifests
-            if manifest["kind"] == "Database" and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            if manifest["kind"] == "Database"
+            and manifest["spec"]["cluster"]["name"] == cluster["metadata"]["name"]
+            and manifest["spec"].get("ensure") != "absent"
         }
     )
     for database, owner in owners.items():

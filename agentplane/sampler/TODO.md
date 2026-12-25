@@ -59,6 +59,11 @@ Avoid repeating unchanged snapshots after reconnects or waking idle agents for h
 
 ## Reuse the encoded Action catalog across Code Mode executions
 
+If we keep the Codex host, negotiate `tool-catalog-revision-v1`. Send the full `enabled_tools`
+list with a new `catalog_revision` on first use in each host session and whenever the catalog
+changes. For unchanged catalogs, send the same revision with an empty list. Fall back to the
+full list on every execute if the host lacks this capability.
+
 Cache `enabled_tools` per immutable catalog snapshot, caller visibility and enabled built-ins.
 Refresh on either Action group or execution profile changes. Keep authorization checks at
 submission and verify byte-for-byte wire and journal replay across updates and removals.

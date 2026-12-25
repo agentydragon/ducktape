@@ -1,0 +1,13 @@
+[
+  { "op": "rename", "module": "entry.mjs", "binding": "a", "to": "twice" },
+  { "op": "rename", "module": "entry.mjs", "binding": "B", "to": "Box" },
+  {
+    "source": "entry.mjs",
+    "target": "box.mjs",
+    "units": [0, 1],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["box.mjs"] }
+  },
+  { "op": "rename", "module": "entry.mjs", "binding": "c", "to": "makeBox" },
+  { "op": "rename", "module": "entry.mjs", "binding": "d", "to": "readBox" }
+]

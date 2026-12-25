@@ -18,8 +18,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -55,6 +56,11 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				WriterNamespaces: []string{"test-sandbox-namespace"},
 			},
 			FoldInterval: durationpb.New(time.Hour),
+			BackgroundMigrations: &backgroundconfig.Runner{
+				Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
+				BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
+				MaxRetainedWalBytes: proto.Int64(1 << 30), StatusInterval: durationpb.New(time.Second),
+			},
 		},
 	}
 }
@@ -139,10 +145,10 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionID := uuid.NewString()
-	if err := push.Send(&session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Announce{Announce: &sessionpb.Attached{SessionId: sessionID}}}); err != nil {
+	if err := push.Send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Announce{Announce: &sessionpb.Attached{SessionId: sessionID}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := push.Send(&session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Entry{Entry: journalEntry(1)}}); err != nil {
+	if err := push.Send(&session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Entry{Entry: journalEntry(1)}}); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -192,12 +198,6 @@ func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 		t, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
 	)
 	return policy
-}
-
-// testIdentities is the current PolicyService view of Identities in testPolicyNamespace.
-func testIdentities(t *testing.T) identityView {
-	t.Helper()
-	return newPolicyFixture(t).View()
 }
 
 // gatedIdentities becomes current when current closes.
@@ -254,9 +254,9 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		SessionId:         sessionID.String(),
 		ExecutionIdentity: &identitypb.Identity{Name: first.Identity.Name, Uid: string(first.Identity.UID)},
 	}
-	for _, frame := range []*session_ingresspb.PushFrame{
-		{Frame: &session_ingresspb.PushFrame_Announce{Announce: announce}},
-		{Frame: &session_ingresspb.PushFrame_Entry{Entry: journalEntry(1)}},
+	for _, frame := range []*session_ingresspb.PushRequest{
+		{Frame: &session_ingresspb.PushRequest_Announce{Announce: announce}},
+		{Frame: &session_ingresspb.PushRequest_Entry{Entry: journalEntry(1)}},
 	} {
 		if err := push.Send(frame); err != nil {
 			t.Fatal(err)
@@ -303,8 +303,8 @@ func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 		want   codes.Code
 	}{
 		{"granted App", peertls.AppURI, false, codes.NotFound},
-		{"ungranted service", peertls.NotificationsURI, false, codes.PermissionDenied},
-		{"mixed bearer cannot rescue ungranted peer", peertls.NotificationsURI, true, codes.Unauthenticated},
+		{"ungranted service", peertls.GitHubObserverURI, false, codes.PermissionDenied},
+		{"mixed bearer cannot rescue ungranted peer", peertls.GitHubObserverURI, true, codes.Unauthenticated},
 	} {
 		t.Run(attempt.name, func(t *testing.T) {
 			security, err := ca.IssueClientTLS(t, attempt.uri, peertls.HistoryIngressURI).Credentials()
@@ -344,8 +344,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	}
 	ctx := callContext(t)
 	sampler := connect(peertls.CentralSamplerURI)
-	methods := append(grpcmethods.Of(session_ingresspb.HTTPBodyMaintenance_ServiceDesc), grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc)...)
-	for _, method := range methods {
+	for _, method := range grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc) {
 		for _, tc := range []struct {
 			name string
 			ctx  context.Context
@@ -379,67 +378,53 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		}
 		return id.String()
 	}
-	client := session_ingresspb.NewHTTPBodyMaintenanceClient(sampler)
-	req := &session_ingresspb.GetHTTPBodyHandoffRequest{
+	req := &session_ingresspb.SamplerJournalBinding{
 		SessionId: seed(peertls.CentralSamplerURI), SourceId: journalEntry(1).GetOrigin().GetSourceId(),
 		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
 		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
 	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
-	binding := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) *session_ingresspb.SamplerJournalBinding {
-		return &session_ingresspb.SamplerJournalBinding{
-			SessionId: r.SessionId, SourceId: r.SourceId, ExecutionIdentity: r.ExecutionIdentity, Executor: r.Executor,
-		}
-	}
-	initial, err := retention.GetProtection(ctx, binding(req))
-	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 {
+	initial, err := retention.GetProtection(ctx, req)
+	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 || initial.GetSealed() {
 		t.Fatalf("initial protection = %v, err=%v", initial, err)
 	}
 	digest, err := journalproof.DigestV1(journalEntry(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	protect := func(r *session_ingresspb.GetHTTPBodyHandoffRequest) (*session_ingresspb.ProtectPrefixResponse, error) {
+	protect := func(r *session_ingresspb.SamplerJournalBinding) (*session_ingresspb.ProtectPrefixResponse, error) {
 		return retention.ProtectPrefix(ctx, &session_ingresspb.ProtectPrefixRequest{
-			Binding: binding(r), StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
+			Binding: r, StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
 		})
 	}
 	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
-	for name, change := range map[string]func(*session_ingresspb.GetHTTPBodyHandoffRequest){
-		"missing":      func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = missing },
-		"other writer": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SessionId = otherWriter },
-		"source":       func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.SourceId = "other" },
-		"Identity UID": func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Uid = uuid.NewString() },
-		"Identity":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.ExecutionIdentity.Name = "other" },
-		"executor":     func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Uid = uuid.NewString() },
-		"name":         func(r *session_ingresspb.GetHTTPBodyHandoffRequest) { r.Executor.Name = "other" },
+	for name, change := range map[string]func(*session_ingresspb.SamplerJournalBinding){
+		"missing":      func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = missing },
+		"other writer": func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = otherWriter },
+		"source":       func(r *session_ingresspb.SamplerJournalBinding) { r.SourceId = "other" },
+		"Identity UID": func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Uid = uuid.NewString() },
+		"Identity":     func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Name = "other" },
+		"executor":     func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Uid = uuid.NewString() },
+		"name":         func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Name = "other" },
 	} {
 		wrong := proto.CloneOf(req)
 		change(wrong)
 		if _, err := protect(wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("protect %s: %v, want PermissionDenied", name, err)
 		}
-		if _, err := retention.GetProtection(ctx, binding(wrong)); status.Code(err) != codes.PermissionDenied {
+		if _, err := retention.GetProtection(ctx, wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("status %s: %v, want PermissionDenied", name, err)
-		}
-		if _, err := client.GetHTTPBodyHandoff(ctx, wrong); status.Code(err) != codes.PermissionDenied {
-			t.Errorf("%s: %v, want PermissionDenied", name, err)
 		}
 	}
 	var created bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM session_history WHERE id=$1)", missing).Scan(&created); err != nil || created {
 		t.Fatalf("lookup created a Session: %t, err=%v", created, err)
 	}
-	response, err := client.GetHTTPBodyHandoff(ctx, req)
-	ack := response.GetAcknowledgement()
-	if err != nil || !ack.GetHttpBodyHandoff() || ack.GetSealed() || ack.GetCursor() != 1 {
-		t.Fatalf("retained checkpoint = %v, err=%v", ack, err)
-	}
 	for range 2 {
 		proof, err := protect(req)
 		p := proof.GetProtection()
 		if err != nil || proof.GetVerifiedThrough() != 1 || p.GetProtectedThrough() != 1 || p.GetStoreId() != initial.StoreId ||
-			!proto.Equal(p.GetBinding(), binding(req)) || p.GetWriterServiceUri() != peertls.CentralSamplerURI {
+			!proto.Equal(p.GetBinding(), req) || p.GetWriterServiceUri() != peertls.CentralSamplerURI {
 			t.Fatalf("retained proof = %v, err=%v", proof, err)
 		}
 	}

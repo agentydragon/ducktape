@@ -1,0 +1,17 @@
+imports: [{ module: schema/core/float }, { module: stringify/stringifyNumber }]
+source_matches:
+  - match: |
+      var coreIntIdentify = value => typeof value == "bigint" || Number.isInteger(value),
+          coreIntResolve = (str, offset, radix, { intAsBigInt: big }) => big ? BigInt(str) : parseInt(str.substring(offset), radix);
+    bindings: [coreIntIdentify, coreIntResolve]
+  - match: |
+      function coreIntStringify(node, radix, prefix) {
+        STMT_LIST;
+        return coreIntIdentify(value) && value >= 0 ? prefix + value.toString(radix) : stringifyNumber(node);
+      }
+    bindings: [coreIntStringify]
+  - match: |
+      var coreIntOct = { ANYTHING, format: "OCT", ANYTHING, stringify: node => coreIntStringify(node, 8, "0o") },
+          coreInt = { identify: coreIntIdentify, ANYTHING, tag: "tag:yaml.org,2002:int", ANYTHING },
+          coreIntHex = { ANYTHING, format: "HEX", ANYTHING };
+    bindings: [coreIntOct, coreInt, coreIntHex]

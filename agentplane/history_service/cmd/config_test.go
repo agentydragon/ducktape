@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
@@ -59,7 +59,7 @@ reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
-` + policyServiceFile + `ingress:
+` + policyServiceFile + backgroundMigrationsFile + `ingress:
   writer_namespaces: [test-agentplane]
   commit_entry_limit: 512
   commit_byte_limit: 2097152
@@ -159,6 +159,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"fold without concurrency":         requiredFile + "fold_concurrency: 0\n",
 		"zero native frame read batch":     requiredFile + "native_frame_read_batch_size: 0\n",
 		"negative native frame read batch": requiredFile + "native_frame_read_batch_size: -1\n",
+		"no background migration limits":   strings.Replace(requiredFile, backgroundMigrationsFile, "", 1),
+		"lock timeout outlasting lease":    strings.Replace(requiredFile, "lock_timeout: 1s", "lock_timeout: 60s", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestConfig(t, file)

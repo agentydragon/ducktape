@@ -1,0 +1,318 @@
+"""The real central sampling stack on the host: Gateway, Runner, exec-server, Environments, History, Dispatcher.
+
+Register per module (`pytest_plugins`): every test using it starts the whole stack. The test module defines
+`policy_controllers` with `workload_policy_controllers`, History among its readers. It must be the module's:
+defined here, the History plugin's fixture of that name, registered after this one, would win.
+"""
+
+import asyncio
+import json
+import logging
+import traceback
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from google.protobuf.json_format import MessageToDict
+
+from agentplane.controlplane.environments.testing.environment_service_process import (
+    EnvironmentServiceProcess,
+    run_environment_service,
+)
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher import config_pb2
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
+from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
+from agentplane.env.e2e.testing import launches
+from agentplane.env.e2e.testing.gateway import serve_gateway
+from agentplane.env.e2e.testing.history_ingress import history_ingress
+from agentplane.env.e2e.testing.process import RunningRunner
+from agentplane.env.runtime.execution.testing.executor_companion import ExecutorCompanion, inspect_executor_companion
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
+from agentplane.identity.auth import delegation_pb2
+from agentplane.native.codex.testing.requests import InputText, ResponsesRequest
+from agentplane.native.codex.testing.responses_sse import CustomToolCall, response_stream
+from agentplane.native.testing.model_endpoint import ModelExchange
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    APP_URI,
+    CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
+    SANDBOX_CONTROLLER_URI,
+)
+from agentplane.policy.testing.policy_controller_process import PolicyControllers
+from agentplane.proto import session_pb2
+from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
+from agentplane.sampler.testing import Endpoint, Request, SamplerTestClient, go_sampler, settings
+from agentplane.sampler.testing_store import Store
+from agentplane.subjects import ServiceAccountRef
+from agentplane.testing.electric_role import ensure_electric_role
+from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from testing.postgres import create_temporary_database
+from testing.sqlalchemy_engines import postgres_async_engine
+
+# gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
+# gazelle:include_dep //agentplane/history_service/testing:fixtures
+# gazelle:include_dep //agentplane/testing:sandbox_fixtures
+# gazelle:include_dep //agentplane/testing:codex_fixtures
+# gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
+# gazelle:include_dep //testing:postgres_fixtures
+pytest_plugins = (
+    "agentplane.env.runtime.execution.testing.executor_companion",
+    "agentplane.history_service.testing.fixtures",
+    "agentplane.testing.sandbox_fixtures",
+    "agentplane.testing.codex_fixtures",
+    "agentplane.testing.kubernetes_apiserver_fixtures",
+    "testing.postgres_fixtures",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterator[None]:
+    directory = undeclared_outputs_dir()
+    try:
+        yield
+    except BaseException:
+        try:
+            async with asyncio.timeout(5):
+                with (directory / "sampler-events.jsonl").open("w") as output:
+                    cursor = 0
+                    while entries := await store.events(session_id, cursor):
+                        for entry in entries:
+                            output.write(json.dumps(MessageToDict(entry, preserving_proto_field_name=True)) + "\n")
+                        cursor = entries[-1].cursor
+                (directory / "sampler-intents.json").write_text(
+                    json.dumps([asdict(intent) for intent in await store.intents()])
+                )
+                (directory / "sampler-state.json").write_text(json.dumps(asdict(await store.get_session(session_id))))
+        except Exception:
+            logger.exception("Could not collect sampler failure diagnostics")
+            try:
+                (directory / "sampler-diagnostics-error.txt").write_text(traceback.format_exc())
+            except OSError:
+                logger.exception("Could not retain sampler diagnostics collection error")
+        raise
+
+
+async def assert_history_ready(history: GoHistoryService, session_id: str, through: int) -> None:
+    summary = await history.folded(UUID(session_id), through)
+    assert summary.committed_cursor >= through, summary
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+    entities = await history.reader.read_thread_entities(
+        history_service_pb2.ReadThreadEntitiesRequest(
+            session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
+        )
+    )
+    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
+    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    assert not view.controls.HasField("active_turn_id"), view
+
+
+def cell_blocks(exchange: ModelExchange[Request], call_id: str) -> list[str]:
+    """The text blocks of one code-mode cell's result the model receives.
+
+    A lost exec-server session also reaches the model as a separate notice output under the cell's call ID.
+    """
+    request = ResponsesRequest.model_validate(exchange.request.body)
+    (blocks,) = [
+        blocks
+        for item in (*request.custom_tool_call_outputs, *request.function_call_outputs)
+        if item.call_id == call_id
+        for blocks in [
+            [item.output] if isinstance(item.output, str) else [p.text for p in item.output if isinstance(p, InputText)]
+        ]
+        if blocks and blocks[0].startswith(("Script running", "Script completed", "Script failed"))
+    ]
+    return blocks
+
+
+async def send_cell(exchange: ModelExchange[Request], call_id: str, source: str) -> None:
+    """Answer with one code-mode cell, as the requested model."""
+    async with exchange:
+        await exchange.send(
+            *response_stream([CustomToolCall(call_id, "exec", source)], model=exchange.request.body["model"]).events
+        )
+
+
+@dataclass(frozen=True)
+class GatewayStack:
+    endpoint: Endpoint
+    environments: EnvironmentServiceProcess
+    dispatcher_service: DispatcherProcess
+    dispatcher: SessionDispatcherClient
+    history: GoHistoryService
+    sampler: SamplerTestClient
+    runner: RunningRunner
+    remote: SandboxControlClient
+    store: Store
+
+
+def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
+    return delegation_pb2.ServiceDelegation(
+        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+        methods=tuple(f"{prefix}/{method}" for method in methods),
+    )
+
+
+@pytest.fixture
+async def gateway_stack(
+    sandbox: SandboxCluster,
+    database_url: str,
+    postgres_admin_url: str,
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    executor_companion: ExecutorCompanion,
+    code_mode_host: str,
+    tmp_path: Path,
+    delegated: bool,
+    executor_reconnect_timeout_s: int | None,
+) -> AsyncIterator[GatewayStack]:
+    sampler = ServiceAccountRef(namespace="test-central", name="sampler")
+    policy_controller = await policy_controllers.serving(sandbox.namespace)
+    ensure_electric_role(postgres_admin_url)
+    with create_temporary_database(postgres_admin_url, "central_history_" + uuid4().hex) as history_database:
+        migrate_history_database(history_database)
+        async with (
+            postgres_async_engine(database_url) as engine,
+            Endpoint() as endpoint,
+            serve_gateway(sandbox, tmp_path) as runner_gateway,
+            run_environment_service(
+                api_server.kubeconfig,
+                policy_controller,
+                caller_uri=APP_URI,
+                runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
+                actions_delegation=delegated,
+            ) as environments,
+            go_history_service(
+                history_database,
+                api=api_server,
+                policy_controller=policy_controller,
+                policy_controllers=policy_controllers,
+                directory=tmp_path,
+                writer_namespaces=[sampler.namespace, sandbox.namespace],
+                sampler_service_actor=CENTRAL_SAMPLER_URI,
+                svid_ca=environments.ca,
+                actions_delegation=actions_delegation(
+                    "/agentplane.history_service.HistoryService",
+                    "GetSessionSummary",
+                    "ListSessionTurns",
+                    "ReadSessionEvents",
+                    "FollowSession",
+                    "ReadThreadEntities",
+                    "WatchSessionSummaries",
+                )
+                if delegated
+                else None,
+            ) as history,
+        ):
+            store = Store(engine)
+            initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
+            assert not initial_companion.owned
+            config = launches.config(
+                session_pb2.HARNESS_CODEX,
+                endpoint.origin,
+                sandbox=sandbox.identity,
+                state_dir=tmp_path / "runner-state",
+                home=tmp_path / "runner-home",
+                executor_url=executor_companion.url,
+                executor_socket=executor_companion.socket,
+            )
+            control = env_config_pb2.EnvironmentRuntimeControl(
+                listen_address="127.0.0.1:9090",
+                security=peertls_config_pb2.Security(
+                    mtls=environments.issue_workload_tls(
+                        sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
+                    )
+                ),
+            )
+            async with (
+                history_ingress(history.ingress_target) as ingress,
+                RunningRunner(
+                    config,
+                    runner_gateway,
+                    history=history.reader,
+                    ingress_endpoint=ingress,
+                    control_endpoint=control,
+                    observe_control=False,
+                    controller_credentials=environments.channel_credentials(SANDBOX_CONTROLLER_URI),
+                    incarnation_uid=sandbox.pod_uid,
+                ) as running_runner,
+            ):
+                remote = SandboxControlClient(
+                    control_target=environments.target,
+                    host_target=environments.runtime_target,
+                    request_timeout_s=10,
+                    channel_credentials=environments.channel_credentials(GATEWAY_SESSIONS_URI),
+                )
+                await environments.wait_for_runner(remote, sandbox)
+                sampler_settings = settings(
+                    endpoint.origin,
+                    None,
+                    "/opt/codex/bin/codex",
+                    code_mode_host,
+                    undeclared_outputs_dir(),
+                    gateway=sampler_config_pb2.Gateway(
+                        target=environments.runtime_target,
+                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=GATEWAY_RUNTIME_PROXY_URI),
+                    ),
+                    history_target=history.ingress_target,
+                    history_tls=history.history_tls,
+                )
+                sampler_settings.environment_namespace = sandbox.destination.target.namespace
+                sampler_settings.event_block_v2_writes = True
+                if executor_reconnect_timeout_s is not None:
+                    sampler_settings.executor_reconnect_timeout.FromSeconds(executor_reconnect_timeout_s)
+                async with (
+                    go_sampler(sampler_settings, undeclared_outputs_dir(), database_url) as stub,
+                    run_dispatcher(
+                        environments,
+                        policy_controller,
+                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
+                        actions_delegation=actions_delegation(
+                            "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
+                            "CreateSession",
+                            "GetSession",
+                            "SubmitInput",
+                            "GetDispatch",
+                        )
+                        if delegated
+                        else None,
+                    ) as dispatcher_service,
+                    SessionDispatcherClient.connect(
+                        dispatcher_service.target,
+                        request_timeout_s=10,
+                        channel_credentials=dispatcher_service.service_credentials(APP_URI),
+                    ) as dispatcher,
+                ):
+                    yield GatewayStack(
+                        endpoint,
+                        environments,
+                        dispatcher_service,
+                        dispatcher,
+                        history,
+                        stub,
+                        running_runner,
+                        remote,
+                        store,
+                    )
+
+
+@pytest.fixture
+def delegated() -> bool:
+    return False
+
+
+@pytest.fixture
+def executor_reconnect_timeout_s() -> int | None:
+    """The sampler's budget for resuming a retained executor session; `None` keeps the production default."""
+    return None

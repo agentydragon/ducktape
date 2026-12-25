@@ -8,8 +8,9 @@ follows it; code that differs converges on it.
 - One `<name>.proto` per API, in the directory of the service that serves it
   (`agentplane/history_service/api/history/history_service.proto`). A messages-only proto that two or more
   services import stays in `agentplane/proto/`.
-- For new APIs, follow the directory-based package convention (`agentplane/environments/v1` →
-  `agentplane.environments.v1`). Top-level names, including enum values, must be unique across
+- Name a new API's package after the service that serves it, `agentplane.<service>`, with no
+  version suffix and no `v1/` directory (`agentplane/history_service/` → `agentplane.history_service`).
+  Existing `.v1` packages keep their names until package alignment. Top-level names, including enum values, must be unique across
   the entire proto package. Check the declaration even across directories. For example,
   [History reads](../history_service/api/history/history_service.proto) and
   [journal ingress](../history_service/api/ingress/session_ingress.proto) share
@@ -22,7 +23,7 @@ follows it; code that differs converges on it.
 - RPC `X` takes `XRequest` and returns `XResponse`, each its own message even when it wraps a single
   field, so either side can grow without a new method. The exception is a stream whose messages are
   frames of a protocol rather than one call's arguments, like `SessionJournalIngress.Push`'s
-  `PushFrame`/`Acknowledgement`.
+  `PushRequest`/`Acknowledgement`.
 
 ## Servicers
 
@@ -30,7 +31,7 @@ follows it; code that differs converges on it.
   annotates RPC methods with `@override` (also satisfies Ruff `N802`), and registers with
   `add_<Service>Servicer_to_server`. Go embeds `Unimplemented<Service>Server` and uses
   `Register<Service>Server`. Use a generic handler for an opaque pass-through such as the
-  [Environments Runtime proxy](../environments/runtimeproxy/proxy.go).
+  [Environments Runtime proxy](../controlplane/environments/runtimeproxy/proxy.go).
 - Inject concrete clients or components. Group several Python collaborators in a frozen
   `Resources` dataclass.
 - A test fake implements one generated service and overrides only the exercised RPCs. The
@@ -54,11 +55,14 @@ follows it; code that differs converges on it.
 ## Errors
 
 - **Server:** a service maps each RPC's error to a status code in one place (`failure` in
-  `history_service/internal/rpc/service.go`). Give callers specific, actionable causes without
-  exposing credentials or bearer data. Service APIs also serve workload and external identities;
-  do not assume every caller has operator authority. Preserve additional diagnostics for the
-  authenticated operator through an appropriately authorized path. An unexpected failure that
-  cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
+  `history_service/internal/rpc/service.go`). Give callers specific, actionable causes. An
+  unexpected failure names the failed operation and carries its cause;
+  [`rpcerror.Fail`](../grpc/rpcerror/rpcerror.go) also logs it. Withhold a cause only when its text
+  can hold a credential, bearer data, a message body or attacker-controlled text: return a fixed
+  message instead, as the [MCP token exchange refusal](../action_service/internal/linkage/rpc.go)
+  does. Service APIs also serve workload and external identities; do not assume every caller has
+  operator authority. Preserve additional diagnostics for the authenticated operator through an
+  appropriately authorized path.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
 - Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
   [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC
@@ -75,8 +79,95 @@ follows it; code that differs converges on it.
   with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
   bounds a Go server's write under transport backpressure.
   After a write timeout or cancellation, return from the handler to release any outstanding
-  send. Leased watches that define a reconnect frame can send it when the lease ends or the
-  server drains while idle.
+  send. A watch's planned end follows [Watch and Follow RPCs](#ending-and-serving).
+
+## Watch and Follow RPCs
+
+Two streaming reads, named by operation:
+
+- **`Watch<Things>`** keeps a caller's copy of current state: a set of keyed items that are added,
+  updated and removed, or one object that changes.
+- **`Follow<Thing>`** reads an append-only sequence forward from a cursor, such as a Session's
+  History or a mailbox.
+
+Both open with what exists, then send what happens next. No stream sends only changes, and none only
+announces a change for the caller to re-read: stream the data itself. Never pair one with a List or
+Get to load the starting state; a one-shot reader stops at the first `caught_up` or value. A Get for
+an item the view lacks yet, as [`identitycache`](../policy/identitycache/cache.go) does for an
+Identity another service just created, is not a starting read.
+
+### Watch
+
+A watch of a set uses one typed frame per message:
+
+```proto
+message WatchThingsResponse {
+  oneof frame {
+    Thing upsert = 1;
+    ThingRemoval removed = 2;
+    google.protobuf.Empty caught_up = 3;
+    google.protobuf.Empty reconnect_required = 4;
+  }
+  // Only on a resumable watch.
+  string resume_token = 5;
+}
+```
+
+- The stream opens with one `upsert` per current item, then `caught_up`. A client starting fresh
+  builds a new view and replaces the old one at that `caught_up`. Changes follow, and `caught_up`
+  may repeat as a checkpoint.
+- An `upsert` carries the item's complete value, never a field diff. The server may skip
+  intermediate values.
+- `removed` names the item's key, and its UID where a name can be reused; a client applies it only
+  to that incarnation. A kind whose records are never deleted has no `removed`: its terminal state is
+  an `upsert`.
+- A client that patches its view with a mutation's answer needs a version on the item, so an older
+  `upsert` still in flight cannot undo the answer.
+- Offer `resume_token` only where a caller keeps its view across reconnects. It is opaque, binds the
+  request's scope and filter, and is set on every frame; empty starts fresh. A resumed stream sends
+  what changed after the token, then `caught_up`. A token the server cannot honor, because it has
+  expired or is ahead of the server's records, fails `OUT_OF_RANGE`: the client drops its view and
+  starts fresh. A malformed token, or one from another scope or filter, fails `INVALID_ARGUMENT`.
+  Without a token, every connection starts fresh.
+
+Exceptions for now:
+
+- `WatchThread`: its starting state would be every message of the Thread, so its client reads a
+  window with `ReadThread` and watches after that read's `last_change`.
+- App `WatchDraftChanges` only announces that the operator's drafts changed. Its client rereads
+  them with `ListDraftThreads` or `ListThreadDrafts` around its own writes and checks the account
+  each read names, so streaming the drafts would not remove those reads.
+- Dispatcher `WatchSubscriptions` resumes after an integer `after_version`, where zero starts fresh,
+  instead of a `resume_token`. Its lease ends with OK and no `reconnect_required`; its client
+  resumes after any end.
+- Dispatcher `FollowMailbox`: a provider event entry's `subscription_ids` grow when another
+  subscription matches the same event, since providers append once per matching subscription. A
+  follower that already read the entry keeps the shorter list; `ReadMailbox` returns the current one.
+
+A watch of one object sends the object's complete current value in each message, the first one its
+value when the stream opens. The server may skip intermediate values; a reconnect starts with the
+current value.
+
+### Follow
+
+- The request names where to start: after a cursor, where zero is the beginning, or at the tail.
+- Entries arrive in cursor order, each once, never coalesced or skipped. An entry never changes
+  after it is appended.
+- `caught_up` says the follower has every entry committed so far. It may repeat.
+- A log that drops entries (retention, cleanup, compaction) sends the dropped cursor range as
+  `removed`, so a follower holding them can drop them too.
+- To resume, follow again after the last cursor received. A cursor ahead of the log fails
+  `OUT_OF_RANGE`.
+
+### Ending and serving
+
+- A set watch or a follow that the serving service ends on purpose (lease expiry, drain while idle)
+  sends `reconnect_required` last. The frame, not the OK status, shows the end was planned: a proxy
+  in between, such as the App's, can end a stream with OK too. Any other end is a failure, and the
+  client reconnects with backoff. A one-object watch has no such frame: its client reconnects after
+  any end.
+- Subscribe to changes before reading the starting state, so that no commit falls between them.
+  Send on change. Poll only a source without a change feed, such as resource readings.
 
 ## Clients
 
@@ -85,7 +176,7 @@ follows it; code that differs converges on it.
 - The composition root opens and closes the channel and passes it to the client. Python
   fixtures yield inside an `async with` on the loop that uses the channel, including test apps
   served on another loop. Share a channel for services on the same test server.
-  [`SandboxControlClient`](../session_dispatcher/client.py) dials the Environments proxy per RPC.
+  [`SandboxControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
 - [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.
@@ -112,7 +203,7 @@ follows it; code that differs converges on it.
   `graceful.StopAfterHTTP` to drain HTTP before gRPC under one deadline. LLM ingress
   uses `ServeHTTP` on its shared TLS HTTP/2 listener alongside provider-native inference HTTP,
   with separate application authentication for each protocol. Other HTTP routes use a separate
-  listener and Service port. In-flight facade calls can finish their RPCs during the HTTP drain.
+  listener and Service port. In-flight HTTP handlers can finish their RPCs during the HTTP drain.
 - Python uses [`serving`](../grpc/serving.py) to bind, start, and stop registered servicers.
   Tests bind `127.0.0.1:0` and use zero grace. Use five seconds of grace on service shutdown.
 - Use standard gRPC Health. Native Kubernetes probes call plaintext health listeners, and
@@ -120,46 +211,23 @@ follows it; code that differs converges on it.
   Separate health-only listeners expose no application methods. HTTP application listeners own
   their own health routes, such as [LLM ingress's public `/healthz`](../llm_ingress/README.md).
 
-## HTTP/JSON facades
+## Browser facades
 
-[Service boundaries](service_boundaries.md#http-and-grpc-boundaries) define which APIs need a
-direct HTTP endpoint. The [app's gateway registrations](../app/internal/server/facades.go)
-connect browser routes to native gRPC backends. An HTTP annotation alone exposes no listener.
+Services serve native gRPC only; Agentplane has no direct HTTP/JSON endpoints and no `google.api.http`
+rules. The browser reaches backend RPCs through the [app's Connect registrations](../app/internal/server/facades.go),
+which forward to the native gRPC backends. [Service boundaries](service_boundaries.md#http-and-grpc-boundaries)
+state the policy.
 
-- **Schema.** Put the `google.api.http` rule on the RPC. Use `GET /v1/<plural>/{id}` for reads
-  and `:watch` for streams. Bind resource IDs in the path, filters
-  in the query (`filter.sessionId=...`, repeated fields use repeated keys), and mutation
-  payloads in the body. See [Dispatcher commands](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
-  and [App Session creation](../app/app_service.proto) for `body: "*"` and `response_body`.
-  Add `//devinfra/go:grpc_gateway` to the proto's `go_proto_library` compilers.
-- **Remote calls.** Pass the generated `Register<Service>HandlerFromEndpoint` to
-  [the facade](../grpc/facade/facade.go). Direct facades target their own loopback listener.
-  The app supplies its service SVID or the approved request-bound credential.
-  The gateway passes `Authorization`
-  as `authorization` metadata and the backend authenticates every RPC. Transport retries
-  are disabled because calls include mutations. Set a unary timeout or leave it at zero for the service's own
-  bound. Streams follow the HTTP request lifetime.
-- **App-owned calls.** In-process `Register<Service>HandlerServer` bypasses gRPC interceptors.
-  Authenticate and enforce cookie CSRF in HTTP middleware. Preserve request cancellation.
-  Use the [Thread routes](../app/internal/httpapi/threads/routes.go) as a reference for
-  generated unary handlers and a typed streaming adapter. In-process registration only
-  supports unary calls.
-- **Wire form.** gRPC-Gateway returns camelCase ProtoJSON with named enum values and
-  unpopulated fields. A stream emits one `{"result": <message>}` per line. A gRPC failure
-  maps to an HTTP status with a code and message. To reject unknown request fields during a
-  cutover, see the Notifications registration's `RejectUnknownJSONFields` option.
+- **App-owned calls.** Register typed Connect-Go handlers in process, as in the
+  [Thread routes](../app/internal/httpapi/threads/routes.go). Authenticate and enforce cookie
+  CSRF in HTTP middleware. Preserve request cancellation for both unary and streaming calls.
 - **Exposure.** Full-duplex `SessionJournalIngress.Push` and private `EnvironmentRuntime` use
   native gRPC. Separate operator and workload audiences into distinct services, as in
   `OperatorActionService` and `ActionService`.
-- **Browser.** For `/upstream/<service>/v1/` routes, use generated gateway handlers or typed
-  adapters over generated stubs.
-  The browser decodes ProtoJSON into protobuf-es messages from `ts_proto_library`, which for an
-  annotated proto needs the root [`//google/api`](../../google/api/BUILD.bazel) package, and follows a
-  stream with [`followWatch`](../app/frontend/transport/watch_stream.ts).
-- **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Electric shape
-  proxy; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
+- **Browser.** App registers Connect-Go handlers for methods whose [`browser_access`](../proto/browser_access.proto)
+  option grants caller or operator access. Omit the option for native-only RPCs.
+  Use [`binaryClient` and `followConnect`](../app/frontend/transport/connect.ts) with generated
+  protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
+  covers authentication, Connect procedures and deployment.
+- **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
   callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.
-- **Reference:** where a direct service HTTP API exists, its OpenAPI document can be generated by
-  `proto_openapi` ([`//devinfra/go:proto_openapi.bzl`](../../devinfra/go/proto_openapi.bzl)) from the proto.
-  The Notification Service keeps its HTTP annotations for the App browser gateway but has no direct
-  HTTP workload API, service-local OpenAPI document or `/docs/agents/` routes. Its CLI reads the agent guides from the shared guide service.

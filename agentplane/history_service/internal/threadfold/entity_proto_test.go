@@ -6,7 +6,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -37,7 +36,7 @@ func TestStoredEntitiesRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := protojson.Marshal(state)
+			encoded, err := proto.Marshal(state)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,8 +56,8 @@ func TestStoredEntityRejectsInvalidState(t *testing.T) {
 	if err := ParseEntity(entity, KindCommand, true, []byte(`{"outcome":"THREAD_COMMAND_OUTCOME_FAILED"}`)); err == nil {
 		t.Fatal("pending index disagrees with outcome")
 	}
-	if err := ParseEntity(entity, KindItem, false, []byte(`{"unknown":1}`)); err == nil {
-		t.Fatal("unknown state field accepted")
+	if err := ParseEntity(entity, KindItem, false, []byte{0xff}); err == nil {
+		t.Fatal("malformed state accepted")
 	}
 	if err := ParseEntity(entity, EntityKind("bad"), false, []byte(`{}`)); err == nil {
 		t.Fatal("unknown kind accepted")

@@ -13,11 +13,11 @@ go_library(
     deps = [
         "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
+        "//agentplane/action_service/internal/sqlcdb",
         "//agentplane/action_service/internal/store",
         "//agentplane/observability",
         "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
         "@com_github_sherclockholmes_webpush_go//:webpush-go",
     ],
 )
@@ -26,7 +26,9 @@ go_test(
     name = "unit_test",
     srcs = ["identity_test.go"],
     embed = [":push"],
-    deps = ["//agentplane/action_service:config_go_proto"],
+    deps = [
+        "//agentplane/action_service/testing/settingstest",
+    ],
 )
 
 go_test(
@@ -44,6 +46,8 @@ go_test(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/migrations",
+        "//agentplane/action_service/testing/settingstest",
+        "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",
         "@com_github_go_jose_go_jose_v4//:go-jose",

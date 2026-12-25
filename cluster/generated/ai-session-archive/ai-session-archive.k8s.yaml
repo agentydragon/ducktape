@@ -33,8 +33,7 @@ spec:
       isolationCheck:
         enabled: false
   storage:
-    resizeInUseVolumes: false
-    size: 100Gi
+    size: 250Gi
     storageClass: piraeus-hdd-local
 ---
 apiVersion: apps/v1
@@ -77,6 +76,8 @@ spec:
               value: https://ai-session-archive.allegedly.works
             - name: AI_SESSION_ARCHIVE_PORT
               value: "8080"
+            - name: SSL_CERT_FILE
+              value: /var/run/public-web-pki/ca-certificates.crt
             - name: AI_SESSION_ARCHIVE_OIDC_ISSUER
               valueFrom:
                 secretKeyRef:
@@ -138,6 +139,10 @@ spec:
             privileged: false
             readOnlyRootFilesystem: false
             runAsNonRoot: true
+          volumeMounts:
+            - mountPath: /var/run/public-web-pki
+              name: configmap-public-web-pki
+              readOnly: true
       dnsPolicy: ClusterFirst
       enableServiceLinks: true
       hostNetwork: false
@@ -180,6 +185,10 @@ spec:
       setHostnameAsFQDN: false
       shareProcessNamespace: false
       terminationGracePeriodSeconds: 30
+      volumes:
+        - configMap:
+            name: public-web-pki
+          name: configmap-public-web-pki
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

@@ -1,0 +1,15 @@
+[
+  {
+    "op": "batch",
+    "moves": [
+      { "source": "entry.mjs", "target": "whitespace.mjs", "units": [22, 23], "importOrder": [] },
+      {
+        "source": "entry.mjs",
+        "target": "location.mjs",
+        "units": [35, 36, 37, 38],
+        "importOrder": ["whitespace.mjs"]
+      }
+    ],
+    "imports": { "entry.mjs": ["whitespace.mjs", "location.mjs"] }
+  }
+]

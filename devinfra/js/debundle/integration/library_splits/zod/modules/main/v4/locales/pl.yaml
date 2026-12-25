@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/ps
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var plErrorMap = AST_CONTAINS_STRING("numer karty kredytowej");
+      function localePl() { return { localeError: plErrorMap() }; }
+    bindings: [plErrorMap, localePl]

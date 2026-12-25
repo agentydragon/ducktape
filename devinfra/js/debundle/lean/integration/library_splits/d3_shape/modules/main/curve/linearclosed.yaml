@@ -1,7 +1,0 @@
-members:
-  - selector: { export: curveLinearClosed }
-source_matches:
-  - match: "LinearClosed.prototype = { areaStart: noop, ANYTHING, lineEnd: function() { this._point && this._context.closePath(); }, ANYTHING };"
-    bindings: [LinearClosed]
-  - match: "LinearClosed.prototype = EXPR;"
-    claim_statement: true

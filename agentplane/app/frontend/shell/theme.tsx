@@ -1,5 +1,7 @@
-import { createTheme, MantineProvider, Popover, rem } from "@mantine/core";
+import { createTheme, MantineProvider, Popover, rem, Tooltip } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
+
+import "./theme.css";
 
 // `autoContrast` gives a filled component on a light colour (yellow, orange, green) dark text: white on
 // those does not read.
@@ -19,6 +21,12 @@ const theme = createTheme({
         dropdown: {
           fontSize: "var(--mantine-font-size-sm)",
         },
+      },
+    }),
+    Tooltip: Tooltip.extend({
+      classNames: {
+        tooltip: "agentplane-tooltip",
+        arrow: "agentplane-tooltip-arrow",
       },
     }),
   },

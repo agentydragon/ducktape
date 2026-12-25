@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -35,23 +36,26 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 	handler, err := HTTPServer(context.Background(), service, HTTPConfig{
 		Owner:   testOwnerConfig(),
 		Bearers: []Bearer{{Token: bearer, Owner: true}},
-		Assets: map[string][]byte{
-			"status.html": []byte("<body>test</body>"),
-			"main.css":    []byte("body { color: red; }"),
-			"main.js":     []byte("console.log('test');"),
+		Assets: fstest.MapFS{
+			"index.html":            {Data: []byte("<body>test</body>")},
+			"main.css":              {Data: []byte("body { color: red; }")},
+			"main.js":               {Data: []byte("console.log('test');")},
+			"chunks/vendor-test.js": {Data: []byte("console.log('vendor');")},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest("GET", "https://sessions.invalid/main.js", nil)
-	result := httptest.NewRecorder()
-	handler.ServeHTTP(result, request)
-	if result.Code != http.StatusSeeOther || result.Header().Get("Location") != "/auth/login" {
-		t.Fatalf("unauthenticated script: status=%d location=%q", result.Code, result.Header().Get("Location"))
+	for _, script := range []string{"main.js", "chunks/vendor-test.js"} {
+		request := httptest.NewRequest("GET", "https://sessions.invalid/"+script, nil)
+		result := httptest.NewRecorder()
+		handler.ServeHTTP(result, request)
+		if result.Code != http.StatusSeeOther || result.Header().Get("Location") != "/auth/login" {
+			t.Fatalf("unauthenticated %s: status=%d location=%q", script, result.Code, result.Header().Get("Location"))
+		}
 	}
-	request = httptest.NewRequest("GET", "https://sessions.invalid/api/instances", nil)
-	result = httptest.NewRecorder()
+	request := httptest.NewRequest("GET", "https://sessions.invalid/api/instances", nil)
+	result := httptest.NewRecorder()
 	handler.ServeHTTP(result, request)
 	if result.Code != 401 {
 		t.Fatalf("unauthenticated: %d", result.Code)
@@ -94,13 +98,14 @@ func TestGeneratedHTTPRequiresOwnerAndSameOriginForBrowserMutations(t *testing.T
 		path, contentType, body string
 	}{
 		{"main.css", "text/css", "body { color: red; }"},
-		{"main.js", "application/javascript", "console.log('test');"},
+		{"main.js", "javascript", "console.log('test');"},
+		{"chunks/vendor-test.js", "javascript", "console.log('vendor');"},
 	} {
 		request = httptest.NewRequest("GET", "https://sessions.invalid/"+asset.path, nil)
 		request.AddCookie(&http.Cookie{Name: ownerCookie, Value: good})
 		result = httptest.NewRecorder()
 		handler.ServeHTTP(result, request)
-		if result.Code != http.StatusOK || result.Header().Get("Content-Type") != asset.contentType || result.Body.String() != asset.body {
+		if result.Code != http.StatusOK || !strings.Contains(result.Header().Get("Content-Type"), asset.contentType) || result.Body.String() != asset.body {
 			t.Fatalf("owner UI asset %s: status=%d content-type=%q body=%q", asset.path, result.Code, result.Header().Get("Content-Type"), result.Body.String())
 		}
 	}

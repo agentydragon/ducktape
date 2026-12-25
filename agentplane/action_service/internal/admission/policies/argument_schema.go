@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 // ArgumentSchema matches a listed Action whose arguments satisfy a JSON Schema, with plain JSON Schema semantics: the
@@ -28,26 +28,27 @@ type ArgumentSchema struct {
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
 
 // parseArgumentSchema compiles the schema as catalog.CompileSchema does.
-func parseArgumentSchema(spec policyapi.ActionPolicy, patternBudget time.Duration) (ArgumentSchema, error) {
+func parseArgumentSchema(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (ArgumentSchema, error) {
 	if spec.Schema == nil {
 		return ArgumentSchema{}, errors.New("an argument_schema policy needs a schema")
 	}
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(spec.Schema.Raw))
+	written, err := protojson.Marshal(spec.Schema)
 	if err != nil {
-		return ArgumentSchema{}, fmt.Errorf("schema is not JSON: %w", err)
+		return ArgumentSchema{}, err
+	}
+	// The engine reads numbers as json.Number from its own decoder, so the schema goes through JSON.
+	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(written))
+	if err != nil {
+		return ArgumentSchema{}, err
 	}
 	compiled, err := catalog.CompileSchema(document, patternBudget)
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}
-	written := &structpb.Struct{}
-	if err := protojson.Unmarshal(spec.Schema.Raw, written); err != nil {
-		return ArgumentSchema{}, fmt.Errorf("schema is not a JSON object: %w", err)
-	}
-	return ArgumentSchema{Schema: written, compiled: compiled}, nil
+	return ArgumentSchema{Schema: spec.Schema, compiled: compiled}, nil
 }
 
-func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	err := k.compiled.Validate(ctx, arguments)
 	if err == nil {
 		return Matched{Explanation: fmt.Sprintf("arguments of %s/%s satisfy the schema", action.Group, action.Name)}

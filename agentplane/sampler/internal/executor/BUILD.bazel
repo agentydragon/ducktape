@@ -65,6 +65,8 @@ go_test(
         "//agentplane/sampler/internal/toolcontract",
         "//agentplane/sampler/migrations",
         "//agentplane/sampler/protocol",
+        "//agentplane/testing/channeltest",
+        "//agentplane/testing/eventually",
         "//agentplane/testing/executor",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",

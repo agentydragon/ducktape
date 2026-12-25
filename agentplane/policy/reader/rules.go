@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"k8s.io/client-go/util/workqueue"
@@ -16,8 +15,8 @@ type PolicyWatches struct {
 	watches    *Watches
 	policy     policypb.PolicyServiceClient
 	identities []func([]auth.Identity, bool)
-	sets       []changes[*policyapi.PolicySet]
-	bindings   []changes[*policyapi.PolicyBinding]
+	sets       []changes[*policypb.PolicySet]
+	bindings   []changes[*policypb.PolicyBinding]
 }
 
 type changes[T any] struct {
@@ -41,8 +40,8 @@ func WatchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace stri
 
 // WatchRules keeps index equal to the PolicyService view without reporting a condition.
 func WatchRules[R any](w *PolicyWatches, index *Index[R]) {
-	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: index.PutPolicySet, remove: index.DeletePolicySet, snapshot: index.replacePolicySets})
-	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: index.PutBinding, remove: index.DeleteBinding, snapshot: index.replaceBindings})
+	w.sets = append(w.sets, changes[*policypb.PolicySet]{put: index.PutPolicySet, remove: index.DeletePolicySet, snapshot: index.replacePolicySets})
+	w.bindings = append(w.bindings, changes[*policypb.PolicyBinding]{put: index.PutBinding, remove: index.DeleteBinding, snapshot: index.replaceBindings})
 	w.identities = append(w.identities, index.replaceIdentities)
 }
 
@@ -54,8 +53,8 @@ func WatchRulesAndReport[R any](w *PolicyWatches, index *Index[R], condition Con
 		watches:   w,
 		queue:     workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
 	}
-	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: r.putSet, remove: r.deleteSet})
-	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: r.putBinding, remove: index.DeleteBinding})
+	w.sets = append(w.sets, changes[*policypb.PolicySet]{put: r.putSet, remove: r.deleteSet})
+	w.bindings = append(w.bindings, changes[*policypb.PolicyBinding]{put: r.putBinding, remove: index.DeleteBinding})
 	w.identities = append(w.identities, index.replaceIdentities)
 	w.watches.afterSync = append(w.watches.afterSync, r.reportReadiness)
 	w.watches.shutdown = append(w.watches.shutdown, r.queue.ShutDown)
@@ -69,13 +68,13 @@ type rules[R any] struct {
 	queue workqueue.TypedRateLimitingInterface[string]
 }
 
-func (r *rules[R]) putBinding(binding *policyapi.PolicyBinding) {
+func (r *rules[R]) putBinding(binding *policypb.PolicyBinding) {
 	r.index.PutBinding(binding)
-	r.queue.Add(binding.Name)
+	r.queue.Add(binding.GetIdentity().GetName())
 }
 
 // putSet and deleteSet re-judge every binding: any of them may name the set.
-func (r *rules[R]) putSet(set *policyapi.PolicySet) {
+func (r *rules[R]) putSet(set *policypb.PolicySet) {
 	r.index.PutPolicySet(set)
 	r.enqueueBindings()
 }

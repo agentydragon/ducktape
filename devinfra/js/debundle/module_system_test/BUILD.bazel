@@ -1,0 +1,92 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
+load(":inputs_test.bzl", "module_excludes_inputs_test", "module_inputs_test")
+
+lean_library(
+    name = "evaluate",
+    srcs = ["Evaluate.lean"],
+    meta_deps = ["//devinfra/js/debundle:plan"],
+    module_system = True,
+    public_meta_deps = ["//devinfra/js/debundle:bundle"],
+)
+
+lean_library(
+    name = "import_evaluate",
+    srcs = ["ImportEvaluate.lean"],
+    module_system = True,
+    deps = [":evaluate"],
+)
+
+build_test(
+    name = "evaluation_test",
+    targets = [
+        ":import_evaluate",
+        ":import_private_import",
+    ],
+)
+
+module_inputs_test(
+    name = "ordinary_import_inputs_test",
+    target_under_test = ":import_evaluate",
+)
+
+lean_library(
+    name = "private_import",
+    srcs = ["PrivateImport.lean"],
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle:plan"],
+    deps = ["//devinfra/js/debundle:bundle"],
+)
+
+lean_library(
+    name = "import_private_import",
+    srcs = ["ImportPrivateImport.lean"],
+    module_system = True,
+    deps = [":private_import"],
+)
+
+module_excludes_inputs_test(
+    name = "private_import_inputs_test",
+    excluded = [
+        "Plan.olean",
+        "ModuleOrder.olean",
+    ],
+    included = [
+        "PrivateImport.olean",
+        "Bundle.olean",
+    ],
+    target_under_test = ":import_private_import",
+)
+
+lean_proof_test(
+    name = "private_import_axioms_test",
+    modules = ["PrivateImport"],
+    required_theorems = ["PrivateImport.empty_order"],
+    deps = [":private_import"],
+)
+
+module_excludes_inputs_test(
+    name = "host_promise_excludes_throw_relations_test",
+    excluded = [
+        "LinkedBehavior.olean",
+        "ThrowEquivalent.olean",
+    ],
+    target_under_test = "//devinfra/js/debundle:corejs_host_promise",
+)
+
+lean_library(
+    name = "host_engine_error",
+    testonly = True,
+    srcs = ["HostEngineError.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle:corejs_object_model"],
+)
+
+module_excludes_inputs_test(
+    name = "host_engine_error_excludes_eval_test",
+    excluded = [
+        "Eval.olean",
+        "ThrowEquivalent.olean",
+    ],
+    target_under_test = ":host_engine_error",
+)

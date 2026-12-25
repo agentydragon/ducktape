@@ -12,8 +12,10 @@ import (
 	"log/slog"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -32,6 +34,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
+	Placement        dispatcherpb.JournalAuthorizationClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int
@@ -41,7 +44,7 @@ type Service struct {
 	SamplerServiceActor string
 }
 
-type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]
+type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
 
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
@@ -123,6 +126,7 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 }
 
 type pushCall struct {
+	exporter     *dispatcherpb.CheckJournalExporterRequest
 	history      *storage.Store
 	silenceLimit time.Duration
 	stream       pushStream
@@ -135,10 +139,18 @@ type pushCall struct {
 }
 
 func (c *pushCall) revalidateStream(ctx context.Context) error {
-	if c.revalidate != nil {
-		return c.revalidate(ctx)
+	check := c.revalidate
+	if check == nil {
+		check = auth.RevalidateStream
 	}
-	return auth.RevalidateStream(ctx)
+	if err := check(ctx); err != nil {
+		return err
+	}
+	if c.exporter != nil {
+		_, err := c.service.Placement.CheckJournalExporter(ctx, c.exporter)
+		return err
+	}
+	return nil
 }
 
 func (c *pushCall) run(ctx context.Context, caller pusher) error {
@@ -224,14 +236,24 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		return status.Error(codes.PermissionDenied, "the announced Session is not the one the delegation names")
 	}
 	c.log = c.log.With("session_id", sessionID)
+	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
+		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != sandboxUID {
+			return status.Error(codes.InvalidArgument, "incomplete native exporter")
+		}
+		if c.service == nil || c.service.Placement == nil {
+			return status.Error(codes.Unavailable, "native placement authorization unavailable")
+		}
+		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: sandboxUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {
 		return err
 	}
 	switch caller := caller.(type) {
 	case identityPusher:
+		c.history = c.history.ForPlacedStream(sessionID, caller.writer, caller.environment, announce.GetExporterGeneration())
 		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
-		c.history = c.history.ForNativeStream(sessionID, caller.writer, caller.environment)
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
 		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
@@ -246,6 +268,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	if err != nil {
 		return err
 	}
+	if c.exporter != nil && checkpoint.Cursor > announce.LastCursor {
+		return status.Error(codes.FailedPrecondition, "journal behind committed history")
+	}
 	if checkpoint.Seal != nil && announce.IncarnationUid != nil {
 		// An incarnation other than the one that sealed continues the journal; the same one gets the seal back.
 		if err := c.revalidateStream(ctx); err != nil {
@@ -257,7 +282,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	isSampler := sampler != nil
 	initial := &session_ingresspb.Acknowledgement{
-		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil,
 	}
 	if isSampler {
 		initial.BatchLimits = c.service.batchLimits()
@@ -301,7 +326,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			return status.Error(codes.Unavailable, "no frame within the silence limit")
 		}
 		switch body := frame.GetFrame().(type) {
-		case *session_ingresspb.PushFrame_Heartbeat:
+		case *session_ingresspb.PushRequest_Heartbeat:
 			// An idle writer counts the call alive only while acknowledgements arrive, so every heartbeat gets one.
 			if len(j.batch) > 0 {
 				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerHeartbeat); err != nil {
@@ -309,10 +334,10 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
+			} else if err := c.acknowledge(j.committed, false); err != nil {
 				return err
 			}
-		case *session_ingresspb.PushFrame_Batch:
+		case *session_ingresspb.PushRequest_Batch:
 			limits := c.service.batchLimits()
 			entries := body.Batch.GetEntries()
 			if !j.sampler || len(j.batch) != 0 || len(entries) == 0 || len(entries) > int(limits.MaxEntries) {
@@ -330,7 +355,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerSamplerBatch); err != nil {
 				return err
 			}
-		case *session_ingresspb.PushFrame_Entry:
+		case *session_ingresspb.PushRequest_Entry:
 			size := proto.Size(body.Entry)
 			if len(j.batch) > 0 && j.batchBytes+size > c.service.CommitByteLimit {
 				if err := j.commit(ctx, storage.AppendTriggerByteLimit); err != nil {
@@ -357,11 +382,11 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 					return err
 				}
 			}
-		case *session_ingresspb.PushFrame_Sealed:
+		case *session_ingresspb.PushRequest_Sealed:
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true, j.sampler)
+			return c.acknowledge(j.committed, true)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
@@ -372,11 +397,11 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger
 	if err := j.commit(ctx, trigger); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false, j.sampler)
+	return c.acknowledge(j.committed, false)
 }
 
-func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed, HttpBodyHandoff: httpBodyHandoff})
+func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
+	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry
@@ -425,6 +450,8 @@ type journal struct {
 
 func (j *journal) take(entry *eventlogpb.EventEntry, size int) error {
 	switch {
+	case entry.GetOrigin().GetPlacementGeneration() < 0 || entry.GetOrigin().GetPlacementGeneration() > j.announce.GetExporterGeneration():
+		return status.Error(codes.InvalidArgument, "invalid producing generation")
 	case !j.started && (entry.GetCursor() < 1 || entry.GetCursor() > j.committed+1):
 		return status.Error(codes.InvalidArgument, "the first entry leaves a gap")
 	case j.started && entry.GetCursor() != j.last+1:
@@ -474,7 +501,7 @@ func (j *journal) seal(ctx context.Context, sealed *sessionpb.Sealed) error {
 }
 
 type received struct {
-	frame *session_ingresspb.PushFrame
+	frame *session_ingresspb.PushRequest
 	err   error
 }
 
@@ -508,7 +535,7 @@ func (f *frameReader) ready() bool { return len(f.queue) > 0 }
 
 // next returns the next frame; io.EOF once the writer has closed its side of the call; or timedOut after
 // timeout without either.
-func (f *frameReader) next(timeout time.Duration) (frame *session_ingresspb.PushFrame, timedOut bool, err error) {
+func (f *frameReader) next(timeout time.Duration) (frame *session_ingresspb.PushRequest, timedOut bool, err error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {

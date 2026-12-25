@@ -1,0 +1,79 @@
+// The receiving service's database migrations: its Goose schema version and its background migrations
+// (agentplane/postgres/background/README.md).
+syntax = "proto3";
+
+package agentplane.migrations;
+
+import "agentplane/proto/browser_access.proto";
+import "google/protobuf/timestamp.proto";
+
+service MigrationService {
+  // Sends the current status, then a new one whenever it changes.
+  rpc WatchMigrations(WatchMigrationsRequest) returns (stream WatchMigrationsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+}
+
+message WatchMigrationsRequest {}
+
+// One complete status.
+message WatchMigrationsResponse {
+  // The highest Goose version applied to the database.
+  int64 schema_version = 1;
+  // The highest Goose version the answering replica's binary knows. Lower than schema_version while a newer
+  // release has migrated the database.
+  int64 known_schema_version = 2;
+  // Why batches wait now; absent while they may run.
+  BackgroundPause pause = 3;
+  // In the order the Runner drives them; migrations the answering replica does not know come last.
+  repeated BackgroundMigration background_migrations = 4;
+}
+
+message BackgroundPause {
+  oneof reason {
+    // These slots' wal_status is unreserved or lost.
+    LosingSlots losing_slots = 1;
+    // A slot retains more WAL than the Runner allows.
+    RetainedWal retained_wal = 2;
+  }
+
+  message LosingSlots {
+    repeated string slot_names = 1;
+  }
+
+  message RetainedWal {
+    int64 retained_bytes = 1;
+    int64 limit_bytes = 2;
+  }
+}
+
+message BackgroundMigration {
+  string name = 1;
+  int32 pass = 2;
+  // Rows changed so far, across passes.
+  int64 rows_done = 3;
+  // The cursor the last committed batch returned, as JSON; absent at the start of a pass.
+  optional string cursor = 4;
+
+  oneof state {
+    // Enqueued, and no replica holds it.
+    Waiting waiting = 5;
+    // A replica holds its lease.
+    Running running = 6;
+    // Its latest batch failed; the Runner retries it.
+    Failing failing = 7;
+    Finished finished = 8;
+  }
+
+  message Waiting {}
+
+  message Running {}
+
+  message Failing {
+    string error = 1;
+  }
+
+  message Finished {
+    google.protobuf.Timestamp finished_at = 1;
+  }
+}

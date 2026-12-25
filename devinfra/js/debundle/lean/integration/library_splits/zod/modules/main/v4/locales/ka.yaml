@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var kaErrorMap = AST_CONTAINS_STRING("საკრედიტო ბარათის ნომერი");
-      function localeKa() { return { localeError: kaErrorMap() }; }
-    bindings: [kaErrorMap, localeKa]

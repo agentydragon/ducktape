@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function countHolders(array, placeholder) {
+        for (var length = array.length, count = EXPR; length--;) array[length] === placeholder && ++count;
+        return count;
+      }
+    bindings: [countHolders]

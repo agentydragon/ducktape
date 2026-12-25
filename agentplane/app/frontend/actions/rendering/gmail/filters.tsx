@@ -1,6 +1,6 @@
 import { Code, Stack, Text } from "@mantine/core";
 import type { JSX } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { defineCallPreview, definePreview, type CallPreviewProps, type PreviewProps, useCompactPane } from "../entry";
 import { defineResultPreview, type ResultPreviewProps } from "../result_entry";

@@ -11,11 +11,6 @@ py_library(
     ],
 )
 
-py_library(
-    name = "operator_releases",
-    srcs = ["operator_releases.py"],
-)
-
 py_binary(
     name = "lease_bin",
     main_module = "agentplane.system_tests.x.shared_cluster.lease",
@@ -26,7 +21,7 @@ py_library(
     name = "render_infrastructure",
     srcs = ["render_infrastructure.py"],
     deps = [
-        ":operator_releases",
+        "//agentplane/system_tests/k3s:operator_releases",
         "@pypi//pyyaml",
     ],
 )
@@ -42,7 +37,7 @@ genrule(
     srcs = [
         "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
         "@cert_manager_v1_21_3_release//file",
-        "@kubevirt_operator_bundle//file",
+        "@kubevirt_k3s_operator_bundle//file",
         "@kyverno_install//file",
     ],
     outs = [
@@ -58,7 +53,7 @@ genrule(
 $(location :render_infrastructure_bin) \\
   --cert-manager $(location @cert_manager_v1_21_3_release//file) \\
   --trust-manager $(location //agentplane/system_tests/k3s/pki:trust_manager_install_yaml) \\
-  --kubevirt-operator $(location @kubevirt_operator_bundle//file) \\
+  --kubevirt-operator $(location @kubevirt_k3s_operator_bundle//file) \\
   --kyverno $(location @kyverno_install//file) \\
   --output $(@D)/infrastructure
 """,

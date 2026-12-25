@@ -9,7 +9,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from cluster.cdk8s import cilium, external_creds, namespaces
+from cluster.cdk8s import cilium, external_creds, namespaces, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation
@@ -111,7 +111,10 @@ def _deployment(chart: Chart) -> None:
                     service_account_name=_NAME,
                     automount_service_account_token=False,
                     image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
-                    volumes=[k8s.Volume(name="config", secret=k8s.SecretVolumeSource(secret_name=_POLICY.name))],
+                    volumes=[
+                        k8s.Volume(name="config", secret=k8s.SecretVolumeSource(secret_name=_POLICY.name)),
+                        public_web_pki.VOLUME,
+                    ],
                     containers=[
                         k8s.Container(
                             name=_NAME,
@@ -141,6 +144,8 @@ def _deployment(chart: Chart) -> None:
                                     env_name(SpendSettings, "web_oidc_session_secret")
                                 ),
                                 _DB.key("DATABASE_URL").env_var("DATABASE_URL"),
+                                # OIDC discovery runs on httpx2, which verifies against the system trust store.
+                                public_web_pki.SSL_CERT_FILE,
                                 _COINBASE_CREDENTIALS.key("api_key").env_var(
                                     env_name(SpendSettings, "coinbase", "api_key"), optional=True
                                 ),
@@ -149,7 +154,8 @@ def _deployment(chart: Chart) -> None:
                                 ),
                             ],
                             volume_mounts=[
-                                k8s.VolumeMount(name="config", mount_path=str(_CONFIG_PATH.parent), read_only=True)
+                                k8s.VolumeMount(name="config", mount_path=str(_CONFIG_PATH.parent), read_only=True),
+                                public_web_pki.VOLUME_MOUNT,
                             ],
                             resources=container_resources(
                                 cpu=_CPU_REQUEST, memory="128Mi", cpu_limit="500m", memory_limit=_MEMORY_LIMIT

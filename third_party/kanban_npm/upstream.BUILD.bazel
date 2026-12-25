@@ -1,0 +1,6 @@
+# The production web client that the npm package ships, with its source maps.
+filegroup(
+    name = "web_ui",
+    srcs = glob(["dist/web-ui/**"]),
+    visibility = ["//visibility:public"],
+)

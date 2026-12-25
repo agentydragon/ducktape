@@ -1,0 +1,7 @@
+
+** (mmcli:2004103): WARNING **: 12:29:22.245: (../libmm-glib/mm-object.c:135):mm_object_peek_modem: runtime check failed: (MM_IS_MODEM (modem))
+No modems were found
+wwan0 -> ../../devices/pci0000:00/0000:00:1c.0/0000:71:00.0/mhi0/wwan/wwan0
+wwan0at0 -> ../../devices/pci0000:00/0000:00:1c.0/0000:71:00.0/mhi0/wwan/wwan0/wwan0at0
+wwan0mbim0 -> ../../devices/pci0000:00/0000:00:1c.0/0000:71:00.0/mhi0/wwan/wwan0/wwan0mbim0
+wwan0qcdm0 -> ../../devices/pci0000:00/0000:00:1c.0/0000:71:00.0/mhi0/wwan/wwan0/wwan0qcdm0

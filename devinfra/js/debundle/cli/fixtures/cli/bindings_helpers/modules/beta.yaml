@@ -1,0 +1,6 @@
+source_matches:
+  - match: 'const result = decorate("B");'
+    bindings: [{ local: decorate, name: betaDecorator }]
+  - match: 'var prefix = "a", suffix = "!", helper = EXPR;'
+    bindings: [{ local: prefix, name: betaPrefix }, { local: suffix, name: betaSuffix }]
+imports: []

@@ -47,4 +47,4 @@ Wait for `stop_stage == "Stopped"` before resuming, then expect `REQUESTED` with
 generation. #16244 added both checks to `agentplane/system_tests/scenarios/suspend_resume.py`
 (`test_suspend_resume.py` covers the wait) without relaxing the lifecycle policy, authorization,
 optimistic fencing or the ban on replaying uncertain writes. The policy now also refuses a resume
-before `Stopped` with `FailedPrecondition` (`agentplane/environments/lifecycle/SPEC.md`).
+before `Stopped` with `FailedPrecondition` (`agentplane/controlplane/environments/lifecycle/SPEC.md`).

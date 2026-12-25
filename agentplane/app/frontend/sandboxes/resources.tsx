@@ -6,38 +6,17 @@ import {
   ResourceStatus,
   EnvironmentResourceWarning_Reason,
   type EnvironmentResourceSummary,
-  type EnvironmentResources,
+  type GetEnvironmentResourcesResponse,
   type ResourceReading,
   type EnvironmentResourceWarning,
-} from "../../../environments/v1/environment_service_pb";
-import { type EnvironmentRef, getEnvironmentResources, getResourceSummaries } from "./client";
+} from "../../../controlplane/environments/v1/environment_service_pb";
+import type { EnvironmentRef } from "./client";
+import { followConnect } from "../transport/connect";
+import { environments } from "../transport/environments_client";
+import { useOptionalStreamStatus } from "../transport/stream_status";
+import type { StreamConnection } from "../transport/stream_reader";
 import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
 import { TimeAgo } from "../ui/time_ago";
-
-const REFRESH_MS = 30_000;
-
-function useResourcePoll<T>(
-  key: string,
-  read: (signal: AbortSignal) => Promise<T>,
-  receive: (value: T | null) => void
-) {
-  useEffect(() => {
-    if (!key) return;
-    const controller = new AbortController();
-    let timeout: ReturnType<typeof setTimeout>;
-    const tick = async (): Promise<void> => {
-      const value = await read(controller.signal).catch(() => null);
-      if (controller.signal.aborted) return;
-      receive(value);
-      timeout = setTimeout(() => void tick(), REFRESH_MS);
-    };
-    void tick();
-    return () => {
-      controller.abort();
-      clearTimeout(timeout);
-    };
-  }, [key, read, receive]);
-}
 
 type WarningObservation = { warning: EnvironmentResourceWarning; stale: boolean };
 const ResourceWarningsContext = createContext<ReadonlyMap<string, WarningObservation[]>>(new Map());
@@ -68,29 +47,47 @@ export function ResourceWarningsProvider({
   targets: EnvironmentRef[];
   children: ReactNode;
 }): JSX.Element {
-  const key = JSON.stringify(targets.map(({ name, uid }) => [name, uid]));
-  const read = useCallback(
-    (signal: AbortSignal) => {
-      const handles: [string, string][] = JSON.parse(key);
-      return getResourceSummaries(
-        handles.map(([name, uid]) => ({ name, uid })),
-        signal
-      );
-    },
-    [key]
-  );
+  const key = JSON.stringify(targets.map((t) => t.uid));
   const [warnings, setWarnings] = useState(new Map<string, WarningObservation[]>());
-  const receive = useCallback(
-    (items: EnvironmentResourceSummary[] | null) => {
-      const handles: [string, string][] = JSON.parse(key);
-      const byUid = new Map(items?.map((item) => [item.environmentUid, item]));
-      setWarnings(
-        (previous) => new Map(handles.map(([, uid]) => [uid, nextWarnings(previous.get(uid) ?? [], byUid.get(uid))]))
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useOptionalStreamStatus("Sandbox resource summaries", targets.length ? connection : null);
+  useEffect(() => {
+    const uids: string[] = JSON.parse(key);
+    const current = new Set(uids);
+    setWarnings((previous) => new Map([...previous].filter(([id]) => current.has(id))));
+    const states = new Map<number, StreamConnection>();
+    const stops: (() => void)[] = [];
+    for (let i = 0; i < uids.length; i += 100) {
+      const batch = uids.slice(i, i + 100);
+      const update = (items: EnvironmentResourceSummary[]) => {
+        const byUid = new Map(items.map((item) => [item.environmentUid, item]));
+        setWarnings((previous) => {
+          const next = new Map(previous);
+          for (const uid of batch) next.set(uid, nextWarnings(previous.get(uid) ?? [], byUid.get(uid)));
+          return next;
+        });
+      };
+      stops.push(
+        followConnect(
+          (options) => environments.watchEnvironmentResourceSummaries({ environmentUids: batch }, options),
+          {
+            onFrame: ({ items }) => update(items),
+            onConnection: (next) => {
+              if (next.phase !== "live") update([]);
+              states.set(i, next);
+              const all = [...states.values()];
+              setConnection(
+                all.find((c) => c.phase === "reconnecting") ?? all.find((c) => c.phase === "connecting") ?? next
+              );
+            },
+            initialFrameTimeoutMs: 45000,
+            idleTimeoutMs: 75000,
+          }
+        )
       );
-    },
-    [key]
-  );
-  useResourcePoll(key === "[]" ? "" : key, read, receive);
+    }
+    return () => stops.forEach((stop) => stop());
+  }, [key]);
   return <ResourceWarningsContext.Provider value={warnings}>{children}</ResourceWarningsContext.Provider>;
 }
 
@@ -125,7 +122,7 @@ export function ResourceWarningBadge({
       color={warning.critical ? "red" : "orange"}
       style={{ opacity: stale ? 0.55 : undefined }}
       title={`${stale ? "Last seen: " : ""}${text} · ${warning.label}`}
-      leftSection={<Icon size={14} aria-hidden="true" />}
+      leftSection={<Icon aria-hidden="true" />}
     >
       {stale ? "Last seen: " : ""}
       {text}
@@ -134,7 +131,7 @@ export function ResourceWarningBadge({
   );
 }
 
-function formatBytes(bytes: bigint): string {
+export function formatBytes(bytes: bigint): string {
   const mib = Number(bytes) / (1024 * 1024);
   if (mib === 0) return "0 B";
   if (mib < 1) return "<1 MiB";
@@ -194,7 +191,7 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
     <Stack gap={4}>
       <Group justify="space-between">
         <Group gap={6} wrap="nowrap">
-          {Icon && <Icon size={16} aria-hidden="true" />}
+          {Icon && <Icon aria-hidden="true" />}
           <Text fw={500} size="sm">
             {reading.label}
           </Text>
@@ -222,10 +219,15 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
 }
 
 function useSandboxResources(target: EnvironmentRef, active: boolean) {
-  const read = useCallback((signal: AbortSignal) => getEnvironmentResources(target, signal), [target]);
-  const [state, setState] = useState<{ uid: string; resources: EnvironmentResources | null; stale: Set<string> }>();
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useOptionalStreamStatus("Sandbox resources", active ? connection : null);
+  const [state, setState] = useState<{
+    uid: string;
+    resources: GetEnvironmentResourcesResponse | null;
+    stale: Set<string>;
+  }>();
   const receive = useCallback(
-    (value: EnvironmentResources | null) => {
+    (value: GetEnvironmentResourcesResponse | null) => {
       setState((old) => {
         const prior = old?.uid === target.uid ? (old.resources?.readings ?? []) : [];
         const terminal = value?.status === ResourceStatus.NOT_FOUND || value?.status === ResourceStatus.NOT_CONFIGURED;
@@ -249,7 +251,22 @@ function useSandboxResources(target: EnvironmentRef, active: boolean) {
     },
     [target.uid]
   );
-  useResourcePoll(active ? target.uid : "", read, receive);
+  useEffect(() => {
+    if (!active || !target.uid) return;
+    return followConnect((options) => environments.watchEnvironmentResources({ environmentUid: target.uid }, options), {
+      onFrame: (frame) => {
+        if (frame.environmentUid !== target.uid)
+          throw new Error("EnvironmentService returned mismatched resource readings");
+        receive(frame);
+      },
+      onConnection: (next) => {
+        setConnection(next);
+        if (next.phase !== "live") receive(null);
+      },
+      initialFrameTimeoutMs: 45000,
+      idleTimeoutMs: 75000,
+    });
+  }, [active, target.uid, receive]);
   return state?.uid === target.uid && active ? state : undefined;
 }
 
@@ -337,7 +354,6 @@ export function ResourcePreview({
                   <Group gap={4} wrap="nowrap">
                     {warning && (
                       <warning.Icon
-                        size={14}
                         color="var(--mantine-color-red-6)"
                         style={{ flexShrink: 0 }}
                         role="img"

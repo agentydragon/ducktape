@@ -12,7 +12,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -64,7 +64,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	}
 	// The established SVID call retains its admitted writer through Sandbox deletion and final seal.
 	admitted := firstIngress.open(t, "")
-	admitted.send(append([]*session_ingresspb.PushFrame{announce(session, 0, "")}, entries(1)...)...)
+	admitted.send(append([]*session_ingresspb.PushRequest{announce(session, 0, "")}, entries(1)...)...)
 	admitted.acknowledged(1, false)
 	if got := pushHandlers.Load(); got != 1 {
 		t.Fatalf("SVID call reached Push handler %d times, want 1", got)
@@ -79,15 +79,15 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	}
 	entryRevocationSession := uuid.New()
 	entryRevocation := firstIngress.open(t, "")
-	entryRevocation.send(append([]*session_ingresspb.PushFrame{announce(entryRevocationSession, 0, "")}, entries(1)...)...)
+	entryRevocation.send(append([]*session_ingresspb.PushRequest{announce(entryRevocationSession, 0, "")}, entries(1)...)...)
 	entryRevocation.acknowledged(1, false)
 	heartbeatRevocationSession := uuid.New()
 	heartbeatRevocation := firstIngress.open(t, "")
-	heartbeatRevocation.send(append([]*session_ingresspb.PushFrame{announce(heartbeatRevocationSession, 0, "")}, entries(1)...)...)
+	heartbeatRevocation.send(append([]*session_ingresspb.PushRequest{announce(heartbeatRevocationSession, 0, "")}, entries(1)...)...)
 	heartbeatRevocation.acknowledged(1, false)
 	sealRevocationSession := uuid.New()
 	sealRevocation := firstIngress.open(t, "")
-	sealRevocation.send(append([]*session_ingresspb.PushFrame{announce(sealRevocationSession, 0, "")}, entries(1)...)...)
+	sealRevocation.send(append([]*session_ingresspb.PushRequest{announce(sealRevocationSession, 0, "")}, entries(1)...)...)
 	sealRevocation.acknowledged(1, false)
 
 	// The Environment Runtime still writes its final History seal.
@@ -95,7 +95,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	admitted.acknowledged(1, true)
 
 	// Clearing the binding revokes durable writes on an already-admitted stream.
-	first.Record.Spec.Binding, first.Record.Spec.Pod = nil, nil
+	first.Record.Binding = nil
 	first.Update(t)
 	heartbeatRevocation.send(heartbeat())
 	if code := heartbeatRevocation.refused(); code != codes.Unauthenticated {
@@ -148,7 +148,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *
 	}
 }
 
-func announceExecuting(sessionID uuid.UUID, identity auth.Identity) *session_ingresspb.PushFrame {
+func announceExecuting(sessionID uuid.UUID, identity auth.Identity) *session_ingresspb.PushRequest {
 	frame := announce(sessionID, 0, "")
 	frame.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
 	return frame
@@ -177,7 +177,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 
 	session := uuid.New()
 	pushed := connect(first.URI).open(t, "")
-	pushed.send(append([]*session_ingresspb.PushFrame{announceExecuting(session, first.Identity)}, entries(1)...)...)
+	pushed.send(append([]*session_ingresspb.PushRequest{announceExecuting(session, first.Identity)}, entries(1)...)...)
 	pushed.acknowledged(1, false)
 	if !readsAs(t, service.History, first.Identity, session) || readsAs(t, service.History, other.Identity, session) {
 		t.Fatal("an Identity-run Session reads by exactly its execution Identity")
@@ -193,7 +193,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		}
 	}
 	for name, test := range map[string]struct {
-		frame *session_ingresspb.PushFrame
+		frame *session_ingresspb.PushRequest
 		code  codes.Code
 	}{
 		"another execution Identity":       {announceExecuting(uuid.New(), other.Identity), codes.PermissionDenied},

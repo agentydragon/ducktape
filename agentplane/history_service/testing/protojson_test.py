@@ -1,16 +1,15 @@
-"""The indexed row and its variant ``state`` column compose to canonical ProtoJSON."""
+"""The indexed row and its variant ``state`` column compose to a typed message."""
 
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import (
     thread_entity_from_record,
-    thread_entity_state_json,
+    thread_entity_state_bytes,
     thread_entity_variant,
 )
-from agentplane.proto import command_pb2
 
 _UINT64_MAX = (1 << 64) - 1
 _REFERENCE = {
@@ -58,7 +57,7 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
         "entity_index": str(_UINT64_MAX),
         "cursor": str(_UINT64_MAX - 1),
         "revision_cursor": str(_UINT64_MAX - 2),
-        "state": state,
+        "state": ParseDict(state, getattr(history_service_pb2.ThreadEntity(), variant)).SerializeToString(),
     }
 
     entity = thread_entity_from_record(record)
@@ -69,26 +68,7 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
     assert entity.cursor == _UINT64_MAX - 1
     assert entity.revision_cursor == _UINT64_MAX - 2
     assert MessageToDict(thread_entity_variant(entity)) == state
-    assert thread_entity_state_json(entity) == state
-
-
-def test_stored_protojson_may_be_a_json_string() -> None:
-    record = {
-        "thread_id": "session",
-        "projection_epoch": "epoch",
-        "entity_kind": "command",
-        "entity_id": "command",
-        "entity_index": "0",
-        "cursor": "1",
-        "revision_cursor": "1",
-        "state": '{"operation":"OPERATION_INTERRUPT_TURN","outcome":"THREAD_COMMAND_OUTCOME_PENDING"}',
-    }
-
-    entity = thread_entity_from_record(record)
-
-    assert entity.WhichOneof("entity") == "command"
-    assert entity.command.operation == command_pb2.OPERATION_INTERRUPT_TURN
-    assert entity.command.outcome == history_service_pb2.THREAD_COMMAND_OUTCOME_PENDING
+    assert thread_entity_state_bytes(entity) == record["state"]
 
 
 if __name__ == "__main__":

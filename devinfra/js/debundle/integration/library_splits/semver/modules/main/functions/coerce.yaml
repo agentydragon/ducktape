@@ -1,0 +1,17 @@
+imports:
+  - module: commonjs
+  - module: internal/re
+  - module: classes/semver
+  - module: functions/parse
+source_matches:
+  - match: |
+      var requireCoerce = __commonJS((exports, module) => {
+        STMT_LIST;
+        var ANYTHING = (version, options) => {
+          STMT_LIST;
+          if (!options.rtl) STMT; else STMT;
+          STMT_LIST;
+        };
+        STMT_LIST;
+      });
+    bindings: [requireCoerce]

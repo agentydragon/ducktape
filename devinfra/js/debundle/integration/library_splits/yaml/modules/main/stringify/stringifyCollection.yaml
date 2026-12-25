@@ -1,0 +1,26 @@
+imports:
+  - module: nodes/Pair
+  - module: nodes/identity
+  - module: stringify/stringifyComment
+  - module: stringify/stringify
+source_matches:
+  - match: |
+      function stringifyCollection(collection, ctx, options) {
+        return (ctx.inFlow ?? collection.flow ? stringifyFlowCollection : stringifyBlockCollection)(collection, ctx, options);
+      }
+    bindings: [stringifyCollection]
+  - match: |
+      function stringifyBlockCollection({ comment: comment, items: items }, ctx, { blockItemPrefix: prefix, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [stringifyBlockCollection]
+  - match: |
+      function stringifyFlowCollection({ items: items }, ctx, { flowChars: chars, itemIndent: indent }) {
+        STMT_LIST;
+      }
+    bindings: [stringifyFlowCollection]
+  - match: |
+      function addCommentBefore({ indent: indent, options: { commentString: commentString } }, lines, comment, chompKeep) {
+        STMT_LIST;
+      }
+    bindings: [addCommentBefore]

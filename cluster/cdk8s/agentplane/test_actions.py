@@ -20,15 +20,16 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
 from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
     environment_service,
+    github_observer,
     history_service,
     mcp_edge,
     mounted_settings,
@@ -70,7 +71,7 @@ def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
         database_url=EnvValue.from_value("postgres://unused"),
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        environment_service_endpoint=environment_service.peer(env.namespace),
         placement=None,
         registry_secret_name=None,
     ).add_platform_resources()
@@ -260,6 +261,12 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
+    threads = groups[actions.THREADS_GROUP]
+    expected = {"read_thread", "read_message", "post_message", "edit_message"}
+    assert set(threads["direct_tools"]) == expected
+    for name in expected:
+        assert threads["actions"][name]["allowed_profiles"] == ["caller_identity"]
+        assert threads["actions"][name]["direct_tool_profile_id"] == "caller_identity"
     assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
@@ -279,15 +286,15 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
     assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
         "get_session_summary",
+        "list_session_turns",
         "read_session_events",
-        "read_turns",
         "wait_for_turn",
     }
     dispatcher = runner_gateway.sessions_service(namespace)
     history = history_service.service(namespace)
-    environments = environment_service.environments_service(namespace)
+    environments = runner_gateway.sessions_service(namespace)
     assert staging_settings["environment_service"]["target"] == environments.authority
-    assert staging_settings["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
+    assert staging_settings["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     deployment = find_resource(staging_manifests, "Deployment", actions.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(item for item in pod["containers"] if item["name"] == actions.NAME)
@@ -296,9 +303,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert certificate["spec"]["uris"] == [ACTIONS_URI]
     for peer_name, server_uri, target in [
+        ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
         ("session_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
-        ("history_service", HISTORY_SERVICE_URI, history.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
         ("session_service_history", HISTORY_SERVICE_URI, history.authority),
         ("session_service_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
@@ -324,7 +331,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
         staging.ENV,
-        actions=replace(staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, history=None),
+        actions=replace(
+            staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, threads=None, history=None
+        ),
     )
     assert actions.session_dispatcher_callers(env_without_actions) == {}
     assert actions.history_service_callers(env_without_actions) == {}
@@ -341,12 +350,8 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
 @pytest.mark.parametrize(
     ("group_key", "expected_services", "expected_peers"),
     [
-        (actions.ENVIRONMENTS_GROUP, {environment_service.NAME}, {"environment_service"}),
-        (
-            actions.SESSIONS_GROUP,
-            {environment_service.NAME, runner_gateway.NAME},
-            {"environment_service", "session_delegation_dispatcher"},
-        ),
+        (actions.ENVIRONMENTS_GROUP, {runner_gateway.NAME}, {"environment_service"}),
+        (actions.SESSIONS_GROUP, {runner_gateway.NAME}, {"environment_service", "session_delegation_dispatcher"}),
         (actions.HISTORY_GROUP, {history_service.NAME}, {"session_delegation_history"}),
     ],
 )
@@ -367,6 +372,7 @@ def test_service_action_groups_scope_peers_and_egress(
             orchestration_v1=None,
             environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
             sessions=group if group_key == actions.SESSIONS_GROUP else None,
+            threads=None,
             history=group if group_key == actions.HISTORY_GROUP else None,
         ),
     )
@@ -404,13 +410,17 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
     env = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
+            staging.ENV.actions,
+            orchestration_v1=orchestration,
+            environments=None,
+            sessions=None,
+            threads=None,
+            history=None,
         ),
     )
     docs = _render_actions(scratch_app, env)
     settings = mounted_settings.actions(docs)
     assert "session_dispatcher" in settings
-    assert "history_service" in settings
     assert "environment_service" in settings
     assert "session_delegation_dispatcher" not in settings
     assert "session_delegation_history" not in settings
@@ -447,6 +457,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
         orchestration_v1=orchestration,
         environments=None,
         sessions=None,
+        threads=None,
         history=None,
     )
     env = replace(staging.ENV, actions=props)

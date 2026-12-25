@@ -6,11 +6,9 @@ import (
 	"errors"
 	"testing"
 
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -251,7 +249,7 @@ func TestTurnCheckpointAfterSettlement(t *testing.T) {
 	}
 	// Neither drain should force the next step to decode the retained history.
 	admitInput(t, store, session.ID, "steer", "continue")
-	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("steering drain=%v err=%v", drained, err)
 	}
 	checkSource("steering")
@@ -399,33 +397,14 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 		t.Run(string(api), func(t *testing.T) {
 			ctx := t.Context()
 			store, dsn := newTestStoreWithDSN(t)
-			request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
-			session, err := openStoreSession(t, store, request, "fixture-account", api)
-			if err != nil {
-				t.Fatal(err)
-			}
-			owner := claim(t, store, session)
-			admitInput(t, store, session.ID, "turn", "run the cell")
-			if _, err := store.NextCommand(ctx, owner, session.ID); err != nil {
-				t.Fatal(err)
-			}
-			sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Finish(ctx, owner, sampling, map[string]any{}, []json.RawMessage{modelCall}, nil); err != nil {
-				t.Fatal(err)
-			}
+			owner, sampling := seedPendingToolCall(t, store, api, modelCall)
 			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "before summary started"); err != nil {
 				t.Fatal(err)
 			}
 			if drained, err := store.DrainNotifications(ctx, owner); err == nil || drained {
 				t.Fatalf("drain with unanswered tool: drained=%v err=%v", drained, err)
 			}
-			conversation, err := store.Read(ctx, owner)
-			if err != nil {
-				t.Fatal(err)
-			}
+			conversation := snapshotFixtureRead(t, store, owner)
 			call, err := conversation.Transcript.FindCall("async-call")
 			if err != nil {
 				t.Fatal(err)
@@ -438,10 +417,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err := store.FinishTool(ctx, owner, cell, call, toolResult); err != nil {
 				t.Fatal(err)
 			}
-			conversation, err = store.Read(ctx, owner)
-			if err != nil {
-				t.Fatal(err)
-			}
+			conversation = snapshotFixtureRead(t, store, owner)
 			origins := conversation.Transcript
 			if origins.OriginAt(call.SourceRecord-1) != (protocol.RecordOrigin{Kind: protocol.RecordOriginProviderResult, SourceID: sampling}) ||
 				origins.OriginAt(conversation.Transcript.RecordCount()-1) != (protocol.RecordOrigin{Kind: protocol.RecordOriginToolResult, SourceID: cell}) {
@@ -455,13 +431,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 				t.Fatal(err)
 			}
 			store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
-			replacement, err := newNativeContext(api)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := replacement.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: "compacted summary"}}, protocol.RecordOrigin{}); err != nil {
-				t.Fatal(err)
-			}
+			replacement := compactedSummary(t, api)
 			if err := store.FinishCompaction(ctx, owner, compaction, map[string]any{}, conversation.Context(), replacement, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -480,10 +450,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if drained, err := store.DrainNotifications(ctx, owner); err != nil || drained {
 				t.Fatalf("second drain: drained=%v err=%v", drained, err)
 			}
-			conversation, err = store.Read(ctx, owner)
-			if err != nil {
-				t.Fatal(err)
-			}
+			conversation = snapshotFixtureRead(t, store, owner)
 			if conversation.boundary.Count == 0 || conversation.Transcript.RecordCount() != 2 {
 				t.Fatalf("expected only the late outputs in the working tail, got %d records", conversation.Transcript.RecordCount())
 			}

@@ -23,10 +23,10 @@ export function ActionPresentationsVisual({
   mcp: boolean;
 }): JSX.Element {
   const [queryClient] = useState(createAppQueryClient);
-  const decide = () => {
+  const applyDecision = () => {
     throw new Error("Action presentation fixtures do not execute decisions.");
   };
-  const actions = { requests: [pending], error: null, loading: false, deciding: null, decide, queryClient };
+  const actions = { requests: [pending], loading: false, applyDecision };
   const frame = { p: 6, maw: "100%" } as const;
   return (
     <MemoryRouter>
@@ -37,7 +37,7 @@ export function ActionPresentationsVisual({
               <PendingActionList pending={actions.requests} />
             </Box>
             <Box {...frame} w={detailWidth + 12} data-action-visual="approval">
-              <PendingActionCard request={pending} deciding={false} onDecide={decide} />
+              <PendingActionCard request={pending} />
             </Box>
             <Box {...frame} w={detailWidth + 12} data-action-visual="receipt">
               <ActionHistoryCard request={receipt} mcp={mcp} />

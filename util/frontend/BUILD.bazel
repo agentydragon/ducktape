@@ -76,7 +76,7 @@ ts_library(
     ],
     tsconfig = ":tsconfig",
     visibility = [
-        "//attendant/viewer:__pkg__",
+        "//attendant/ui:__pkg__",
         "//platform_sessions/frontend:__pkg__",
     ],
     deps = ["//:node_modules/@novnc/novnc"],
@@ -88,6 +88,56 @@ js_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//props/frontend:__subpackages__",
+    ],
+)
+
+ts_library(
+    name = "chunk_load",
+    srcs = ["chunk_load.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//agentplane:__subpackages__"],
+)
+
+ts_library(
+    name = "special_chars",
+    srcs = ["special_chars.ts"],
+    tsconfig = ":tsconfig",
+)
+
+# Loaded on demand by code_block: only it and code_block_editor may import values from here.
+ts_library(
+    name = "code_block_languages",
+    srcs = ["code_block_languages.ts"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//util/frontend/transcript:__pkg__",
+    ],
+    deps = [
+        "//:node_modules/@codemirror/lang-json",
+        "//:node_modules/@codemirror/lang-yaml",
+        "//:node_modules/@codemirror/language",
+        "//:node_modules/@codemirror/legacy-modes",
+        "//:node_modules/@codemirror/state",
+        "//:node_modules/@lezer/highlight",
+        "//:node_modules/@replit/codemirror-lang-nix",
+    ],
+)
+
+# Loaded on demand by code_block.
+ts_library(
+    name = "code_block_editor",
+    srcs = ["code_block_editor.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        ":code_block_languages",
+        ":special_chars",
+        "//:node_modules/@codemirror/language",
+        "//:node_modules/@codemirror/state",
+        "//:node_modules/@codemirror/view",
+        "//:node_modules/@types/react",
+        "//:node_modules/@uiw/react-codemirror",
+        "//:node_modules/react",
     ],
 )
 
@@ -104,17 +154,12 @@ ts_library(
         "//util/frontend/transcript:__pkg__",
     ],
     deps = [
+        ":chunk_load",
         ":code_block_css",
-        "//:node_modules/@codemirror/lang-json",
-        "//:node_modules/@codemirror/lang-yaml",
-        "//:node_modules/@codemirror/language",
-        "//:node_modules/@codemirror/legacy-modes",
-        "//:node_modules/@codemirror/state",
-        "//:node_modules/@codemirror/view",
-        "//:node_modules/@lezer/highlight",
-        "//:node_modules/@replit/codemirror-lang-nix",
+        ":code_block_editor",
+        ":code_block_languages",
+        ":special_chars",
         "//:node_modules/@types/react",
-        "//:node_modules/@uiw/react-codemirror",
         "//:node_modules/react",
     ],
 )
@@ -167,6 +212,7 @@ ts_library(
         "//devinfra/claude/session_export/frontend:__pkg__",
     ],
     deps = [
+        ":chunk_load",
         ":code_block",
         ":markdown_css",
         "//:node_modules/@mantine/core",
@@ -214,7 +260,10 @@ ts_library(
         "//agentplane/app/frontend:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
     ],
-    deps = [":test_intersection_observer"],
+    deps = [
+        ":code_block",
+        ":test_intersection_observer",
+    ],
 )
 
 ts_library(
@@ -225,7 +274,7 @@ ts_library(
     visibility = [
         "//agentplane/app/frontend/actions:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
-        "//agentplane/app/frontend/sessions/electric:__pkg__",
+        "//agentplane/app/frontend/testing:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
         "//finance/augur/frontend:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
@@ -243,12 +292,12 @@ ts_library(
     visibility = [
         "//agentplane/app/frontend/actions:__pkg__",
         "//agentplane/app/frontend/actions/push:__pkg__",
+        "//agentplane/app/frontend/actions/rendering:__pkg__",
         "//agentplane/app/frontend/egress:__pkg__",
         "//agentplane/app/frontend/identities:__pkg__",
         "//agentplane/app/frontend/policy:__pkg__",
         "//agentplane/app/frontend/sandboxes:__pkg__",
         "//agentplane/app/frontend/sessions:__pkg__",
-        "//agentplane/app/frontend/sessions/electric:__pkg__",
         "//agentplane/app/frontend/shell:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
         "//agentplane/app/frontend/transport:__pkg__",
@@ -282,9 +331,25 @@ vitest_config(
 
 util_vitest_test(
     name = "code_block_test",
-    srcs = ["code_block.test.ts"],
+    srcs = ["code_block.test.tsx"],
     deps = [
+        ":chunk_load",
         ":code_block",
+        ":code_block_editor",
+        ":code_block_languages",
+        ":deferred_test_utils",
+        ":react_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+    ],
+)
+
+util_vitest_test(
+    name = "special_chars_test",
+    srcs = ["special_chars.test.ts"],
+    deps = [
+        ":special_chars",
         "//:node_modules/vitest",
     ],
 )

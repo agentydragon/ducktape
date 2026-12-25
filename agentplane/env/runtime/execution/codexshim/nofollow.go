@@ -62,7 +62,7 @@ func filesystemNoFollow(method, path string, p params) (any, error) {
 		if !info.Mode().IsRegular() {
 			return nil, rpcError{-32600, "path is not a regular file"}
 		}
-		return readFileResult(file, info.Size(), p.maxReadFileBytes)
+		return readFileResult(file, info.Size(), p.limits.MaxReadFileBytes)
 	case "fs/writeFile":
 		if !info.Mode().IsRegular() {
 			return nil, rpcError{-32600, "path is not a regular file"}

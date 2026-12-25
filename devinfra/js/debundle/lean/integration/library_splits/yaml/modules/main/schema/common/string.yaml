@@ -1,3 +1,0 @@
-source_matches:
-  - match: 'var string = { ANYTHING, tag: "tag:yaml.org,2002:str", resolve: value => value, ANYTHING };'
-    bindings: [string]

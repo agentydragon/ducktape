@@ -13,6 +13,7 @@ import "agentplane/action_service/api/contracts/executor_kind.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/postgres/background/runner.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
@@ -33,19 +34,19 @@ message Settings {
     expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
   };
   option (buf.validate.message).cel = {
-    id: "settings.history_service"
-    message: "configure history_service exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.history_service)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.orchestration_namespace"
     message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
     expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind != 3 || this.action_groups[k].executor.namespace == this.policy_namespace)"
   };
   option (buf.validate.message).cel = {
+    id: "settings.thread_service"
+    message: "thread_service must target spiffe://agentplane/threads"
+    expression: "!has(this.thread_service) || this.thread_service.tls.server_uri == 'spiffe://agentplane/threads'"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.service_group"
-    message: "an environments, session_dispatcher or history executor serves only the environments, sessions or history group"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind != 7 || k == 'history')"
+    message: "service executors serve only their corresponding group"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind != 8 || k == 'threads')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -69,8 +70,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.environment_service"
-    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller"
-    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri == 'spiffe://agentplane/sandbox-controller' && has(this.environment_service.tls.client_uri)"
+    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller or spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri in ['spiffe://agentplane/sandbox-controller', 'spiffe://agentplane/session-dispatcher'] && has(this.environment_service.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
     id: "settings.session_service_dispatcher"
@@ -110,6 +111,7 @@ message Settings {
   // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
   // schema is not counted. 1s when unset.
   google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
+  agentplane.postgres.background.Runner background_migrations = 33 [(buf.validate.field).required = true];
   // Absent, no operator is admitted.
   agentplane.identity.operator.OperatorOidc operator_oidc = 11;
   // The reviewed ActionGroups, by stable group key.
@@ -133,8 +135,8 @@ message Settings {
   WebPush web_push = 16;
   // Where orchestration_v1 groups send Session commands.
   ServicePeer session_dispatcher = 17;
-  // Where orchestration_v1 groups read Sessions.
-  ServicePeer history_service = 18;
+  reserved 18;
+  reserved history_service;
   // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups or
   // orchestration caller_identity profiles.
   ServicePeer session_delegation_dispatcher = 19;
@@ -147,6 +149,10 @@ message Settings {
   // History peer carrying a forwarded caller Identity, for the history group or orchestration caller_identity
   // profiles.
   ServicePeer session_delegation_history = 23;
+  // Anonymous repository evidence for github_public_repository. Absent: require manual review.
+  ServicePeer github_observer = 24;
+  // Always carries the caller Identity.
+  ServicePeer thread_service = 25;
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, resolve_workloads_via_policy_service;
@@ -291,7 +297,8 @@ message Executor {
       3,
       5,
       6,
-      7
+      7,
+      8
     ]
   }];
   // The executor as a caller sees it, such as whose account it acts as.

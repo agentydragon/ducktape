@@ -36,6 +36,16 @@ class IntentSnapshot:
 
 
 @dataclass(frozen=True)
+class ProviderCalls:
+    """An intent's `provider_http` journal records: the response head of each provider call, and each continuation
+    of an earlier provider response that a call sent."""
+
+    intent_id: str
+    heads: list[dict[str, Any]]
+    continuations: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
 class ProcessSnapshot:
     id: str
     conversation_id: str
@@ -487,6 +497,33 @@ class Store:
         assert [entry.cursor for entry in decoded] == list(range(after + 1, min(after + limit, tail) + 1))
         return decoded
 
+    async def provider_calls(self, session_id: str) -> list[ProviderCalls]:
+        """Each intent's `provider_http` journal records, intents in the order of their first record."""
+        fragments: dict[str, bytearray] = {}
+        calls: dict[str, ProviderCalls] = {}
+        after = 0
+        while entries := await self.events(session_id, after, limit=1000):
+            after = entries[-1].cursor
+            for entry in entries:
+                record = entry.event.boundary_record
+                if not entry.event.HasField("boundary_record") or record.boundary != "provider_http":
+                    continue
+                fragments.setdefault(record.record_id, bytearray()).extend(record.payload)
+                if record.fragment_index + 1 < record.fragment_count:
+                    continue
+                payload = json.loads(fragments.pop(record.record_id))
+                call = calls.setdefault(
+                    record.correlation_id, ProviderCalls(intent_id=record.correlation_id, heads=[], continuations=[])
+                )
+                if "previous_response_id" in payload:
+                    call.continuations.append(payload)
+                elif "http_status" in payload:
+                    call.heads.append(payload)
+                else:
+                    raise AssertionError(f"unknown provider_http record {payload=}")
+        assert not fragments, f"incomplete provider_http records {list(fragments)=}"
+        return list(calls.values())
+
 
 async def expire_retry_window(store: Store, command_id: str) -> None:
     async with store.engine.begin() as connection:
@@ -496,6 +533,21 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
                 "FROM sampler_model_step s WHERE a.step_id=s.step_id AND s.command_id=:command_id AND a.attempt_no=1"
             ),
             {"command_id": command_id},
+        )
+
+
+async def end_lease(store: Store, session_id: str) -> None:
+    """End the Session's ownership lease now instead of waiting for a dead owner's to run out.
+
+    `postgres/lease` tests cover a lease running out on its own.
+    """
+    async with store.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sampler_conversation c SET lease_until=clock_timestamp() "
+                "FROM sampler_session s WHERE s.id=:session_id AND c.id=s.conversation_id"
+            ),
+            {"session_id": session_id},
         )
 
 

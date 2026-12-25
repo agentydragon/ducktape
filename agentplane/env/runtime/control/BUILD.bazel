@@ -16,6 +16,7 @@ go_library(
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/env/runtime/execution:executor_go_proto",
+        "//agentplane/grpc/rpcerror",
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/net/peertls",
@@ -59,7 +60,6 @@ proto_library(
     deps = [
         "//agentplane/proto:environment_runtime_state_proto",
         "//agentplane/proto:session_proto",
-        "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
     ],
 )

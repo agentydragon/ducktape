@@ -11,10 +11,8 @@ zero chunks, so a text-to-binary change removes the old searchable version. Ther
 extension-based filter or encoding detection/conversion; `IGNORE` patterns are the only
 way to leave a path out of a snapshot.
 
-The index tests run in routine CI while the service is parked. Build `//agentplane/x/indexing:image`,
-run its test suite, and publish a deliberate tag to
-`git.allegedly.works/ducktape-ci/agentplane-index` before deploying. The standalone binary is
-`//agentplane/x/indexing:main_bin`.
+The standalone binary is `//agentplane/x/indexing:main_bin`. Tests run in
+routine CI while the service is [parked](#deployment).
 
 ## Configuration
 
@@ -63,14 +61,10 @@ requests outside a trusted internal network.
 
 ## Deployment
 
-[`cluster/cdk8s/agentplane_index/workers.py`](../../../cluster/cdk8s/agentplane_index/workers.py)
-renders the `agentplane-index` namespace: one CNPG cluster with a pgvector database per
-indexed repository, a minted read token, and a worker Deployment and Service each for
-ducktape (`devel` on GitHub) and haku-state (`main` on the in-cluster Forgejo, with Git
-credentials from a Secret). The workers share a ConfigMap for the embedding endpoint
-(in-cluster Ollama), checkout path, and CA bundle, and clone into an `emptyDir`. The image tag
-there is a placeholder; set a published tag or restore the Flux image pin before revival.
-It is not currently deployed ([parked](../../../cluster/cdk8s/agentplane_index/README.md)).
+The [deployment guide](../../../cluster/cdk8s/agentplane_index/README.md)
+owns the worker and database layout, Git access and revival steps.
+The service is parked. Before deploying, publish and pin a tested image
+in place of the [worker template's placeholder](../../../cluster/cdk8s/agentplane_index/workers.py).
 
 ## Read API
 

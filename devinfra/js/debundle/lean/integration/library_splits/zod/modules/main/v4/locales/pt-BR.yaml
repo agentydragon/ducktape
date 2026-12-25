@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var ptBRErrorMap = AST_CONTAINS_STRING("a faixa de endereços IPv4");
-      function localePtBR() { return { localeError: ptBRErrorMap() }; }
-    bindings: [ptBRErrorMap, localePtBR]

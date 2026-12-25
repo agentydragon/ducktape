@@ -1,0 +1,19 @@
+# gazelle:ignore
+
+load("//devinfra/python:defs.bzl", "py_binary", "py_test")
+
+py_binary(
+    name = "gitlab_retention_report",
+    srcs = ["gitlab_retention_report.py"],
+)
+
+py_test(
+    name = "test_gitlab_retention_report",
+    srcs = ["test_gitlab_retention_report.py"],
+    deps = [
+        ":gitlab_retention_report",
+        "//testing:git_repo",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

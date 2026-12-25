@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function LodashWrapper(value, chainAll) {
+        this.__wrapped__ = value, this.__actions__ = [], this.__chain__ = !!chainAll, SEQ_EXPRS;
+      }
+    bindings: [LodashWrapper]

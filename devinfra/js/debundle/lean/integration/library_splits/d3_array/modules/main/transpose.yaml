@@ -1,5 +1,0 @@
-members:
-  - selector: { export: transpose }
-source_matches:
-  - match: "function rowLength(row) { return row.length; }"
-    bindings: [rowLength]

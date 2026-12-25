@@ -2,12 +2,11 @@ package threads
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/lib/pq"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
 )
 
 const MaxNoticePage = 100
@@ -28,28 +27,22 @@ type NoticeAcknowledgement struct {
 
 func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, notice NoticeRevision) error {
 	if notice.OutcomeCursor > 0 {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO execution_failure_acknowledgement
-			(thread_id,operator_issuer,operator_subject,command_id,outcome_cursor) VALUES ($1,$2,$3,$4,$5)
-			ON CONFLICT DO NOTHING`,
-			scope.ThreadID, scope.Issuer, scope.Subject, notice.CommandID, notice.OutcomeCursor)
-		return err
+		return sqlcdb.New(s.db).AckFailure(ctx, sqlcdb.AckFailureParams{
+			ThreadID:        scope.ThreadID,
+			OperatorIssuer:  scope.Issuer,
+			OperatorSubject: scope.Subject,
+			CommandID:       notice.CommandID,
+			OutcomeCursor:   notice.OutcomeCursor,
+		})
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO command_notice_acknowledgement
-		(thread_id,operator_issuer,operator_subject,command_id,receipt_version) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (thread_id,operator_issuer,operator_subject,command_id,receipt_version) DO NOTHING`,
-		scope.ThreadID, scope.Issuer, scope.Subject, notice.CommandID, notice.Version)
-	return err
+	return sqlcdb.New(s.db).AckReceipt(ctx, sqlcdb.AckReceiptParams{
+		ThreadID:        scope.ThreadID,
+		OperatorIssuer:  scope.Issuer,
+		OperatorSubject: scope.Subject,
+		CommandID:       notice.CommandID,
+		ReceiptVersion:  notice.Version,
+	})
 }
-
-// Receipt versions and execution cursors are independently numbered. Both queries
-// return the same columns, with zero for the revision kind that does not apply.
-const (
-	noticeOwner = ` WHERE thread_id=$1 AND operator_issuer=$2 AND operator_subject=$3`
-	receiptRows = `SELECT acknowledgement_id, command_id, receipt_version, 0::bigint, acknowledged_at
-		FROM command_notice_acknowledgement` + noticeOwner
-	executionRows = `SELECT acknowledgement_id, command_id, 0::bigint, outcome_cursor, acknowledged_at
-		FROM execution_failure_acknowledgement` + noticeOwner
-)
 
 func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
 	if len(notices) == 0 || len(notices) > MaxNoticePage {
@@ -61,49 +54,54 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorSc
 	for i, n := range notices {
 		commands[i], versions[i], outcomes[i] = n.CommandID, n.Version, n.OutcomeCursor
 	}
-	rows, err := s.db.QueryContext(ctx, receiptRows+`
-		AND (command_id, receipt_version) IN (SELECT * FROM unnest($4::text[], $5::bigint[]))
-		UNION ALL `+executionRows+`
-		AND (command_id, outcome_cursor) IN (SELECT * FROM unnest($4::text[], $6::bigint[]))`,
-		scope.ThreadID, scope.Issuer, scope.Subject, pq.Array(commands), pq.Array(versions), pq.Array(outcomes))
+	rows, err := sqlcdb.New(s.db).FindNotices(ctx, sqlcdb.FindNoticesParams{
+		ThreadID:        scope.ThreadID,
+		OperatorIssuer:  scope.Issuer,
+		OperatorSubject: scope.Subject,
+		Commands:        commands,
+		Versions:        versions,
+		Outcomes:        outcomes,
+	})
 	if err != nil {
 		return nil, err
 	}
-	return scanNoticeAcknowledgements(rows)
+	var records []NoticeAcknowledgement
+	for _, row := range rows {
+		records = append(records, noticeRecord(row))
+	}
+	return records, nil
 }
 
 // ListNoticeAcknowledgements returns at most limit+1 records, newest insert first.
 // The immutable ID distinguishes simultaneous acknowledgements across browser tabs.
 func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
-	return s.listAcknowledgements(ctx, scope, before, limit, receiptRows)
+	return s.listAcknowledgements(ctx, scope, before, limit, false)
 }
 
 func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
-	return s.listAcknowledgements(ctx, scope, before, limit, executionRows)
+	return s.listAcknowledgements(ctx, scope, before, limit, true)
 }
 
-func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int, query string) ([]NoticeAcknowledgement, error) {
+func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int, execution bool) ([]NoticeAcknowledgement, error) {
 	if limit < 1 || limit > MaxNoticePage {
 		return nil, fmt.Errorf("expected a page of 1 to %d notices", MaxNoticePage)
 	}
 	// Include the cursor record so we can verify its ownership in the same snapshot.
 	// The token itself contains only its immutable row ID.
 	rowLimit := limit + 1
-	args := []any{scope.ThreadID, scope.Issuer, scope.Subject}
+	params := sqlcdb.ListNoticesParams{ThreadID: scope.ThreadID, OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject, Execution: execution}
 	if before != nil {
 		rowLimit++
-		query += " AND acknowledgement_id <= $5"
-		args = append(args, rowLimit, *before)
-	} else {
-		args = append(args, rowLimit)
+		params.BeforeID, params.HasBefore = *before, true
 	}
-	rows, err := s.db.QueryContext(ctx, query+" ORDER BY acknowledgement_id DESC LIMIT $4", args...)
+	params.PageSize = int32(rowLimit)
+	rows, err := sqlcdb.New(s.db).ListNotices(ctx, params)
 	if err != nil {
 		return nil, err
 	}
-	records, err := scanNoticeAcknowledgements(rows)
-	if err != nil {
-		return nil, err
+	var records []NoticeAcknowledgement
+	for _, row := range rows {
+		records = append(records, noticeRecord(sqlcdb.FindNoticesRow(row)))
 	}
 	if before != nil {
 		if len(records) == 0 || records[0].ID != *before {
@@ -114,15 +112,6 @@ func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, b
 	return records, nil
 }
 
-func scanNoticeAcknowledgements(rows *sql.Rows) ([]NoticeAcknowledgement, error) {
-	defer rows.Close()
-	var records []NoticeAcknowledgement
-	for rows.Next() {
-		var record NoticeAcknowledgement
-		if err := rows.Scan(&record.ID, &record.CommandID, &record.Version, &record.OutcomeCursor, &record.AcknowledgedAt); err != nil {
-			return nil, err
-		}
-		records = append(records, record)
-	}
-	return records, rows.Err()
+func noticeRecord(row sqlcdb.FindNoticesRow) NoticeAcknowledgement {
+	return NoticeAcknowledgement{ID: row.AcknowledgementID, AcknowledgedAt: row.AcknowledgedAt, NoticeRevision: NoticeRevision{CommandID: row.CommandID, Version: row.ReceiptVersion, OutcomeCursor: row.OutcomeCursor}}
 }

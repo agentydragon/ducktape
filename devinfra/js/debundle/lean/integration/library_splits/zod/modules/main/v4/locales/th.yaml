@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var thErrorMap = AST_CONTAINS_STRING("หมายเลขบัตรเครดิต");
-      function localeTh() { return { localeError: thErrorMap() }; }
-    bindings: [thErrorMap, localeTh]

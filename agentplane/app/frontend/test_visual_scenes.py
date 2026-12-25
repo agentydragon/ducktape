@@ -92,14 +92,7 @@ async def test_session_recovery_messages(view: VisualPage, app: AgentplaneFixtur
 @DESKTOP_AND_MOBILE
 async def test_dispatch_coverage_loss_alert(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(IDLE_THREAD)
-    await view.page.evaluate(
-        """threadId => {
-          const key = `agentplane.dispatch-watch-coverage-lost:${encodeURIComponent(threadId)}`;
-          localStorage.setItem(key, "true");
-          window.dispatchEvent(new StorageEvent("storage", { key, newValue: "true" }));
-        }""",
-        IDLE_THREAD,
-    )
+    await app.record_dispatch_coverage_loss(IDLE_THREAD)
     alert = view.page.get_by_role("alert").filter(has_text="Some earlier delivery updates or deletions may be missing")
     await expect(alert).to_be_visible()
     await view.capture()
@@ -422,6 +415,28 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
         await _focus(page, textarea)
         await page.mouse.move(0, 0)
         await view.capture(target=page.locator("#app"), name=f"{checkpoint}_expanded")
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["new", "existing"])
+async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: bool) -> None:
+    await app.set_flag(Flag.ROUTE_GROUPS)
+    page = view.page
+    if existing:
+        await app.mount_thread(IDLE_THREAD)
+    else:
+        await app.mount_app("/sandboxes/ready-sandbox")
+        await page.get_by_role("button", name="New thread", exact=True).click()
+        await page.get_by_role("combobox", name="Harness", exact=True).click()
+        await page.get_by_role("option", name="Claude", exact=True).click()
+    picker = page.get_by_role("combobox", name="Model", exact=True)
+    await expect(picker).to_have_value("Subscription · Harness Claude Model")
+    await picker.click()
+    await expect(page.get_by_text("Subscription", exact=True)).to_be_visible()
+    await expect(page.get_by_text("API", exact=True)).to_be_visible()
+    await expect(page.get_by_role("option")).to_have_count(2)
+    await view.capture()
+    await page.keyboard.press("Escape")
+    await expect(picker).to_have_value("Subscription · Harness Claude Model")
 
 
 @DESKTOP_AND_MOBILE
@@ -1049,21 +1064,21 @@ async def test_session_command_outcomes_phone(view: VisualPage, app: AgentplaneF
 
 
 async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ENTITY_SEGMENTS_WITHHELD)
+    await app.set_flag(Flag.THREAD_CATCHING_UP)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
 
 async def test_session_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_SCOPE_UNAVAILABLE)
+    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[role="alert"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
 
 async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
     await app.age_outage(10000)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
@@ -1074,7 +1089,7 @@ async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixtur
 
 @MOBILE_ONLY
 async def test_session_sync_reconnecting_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
     await app.age_outage(90000)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")

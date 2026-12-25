@@ -1,0 +1,15 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+js_test(
+    name = "order_reentry_test",
+    data = glob([
+        "*.yaml",
+        "modules/*.yaml",
+    ]) + [
+        "entry.mjs",
+        "js-files.txt",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "order_reentry_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)

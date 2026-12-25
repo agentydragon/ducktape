@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/inventory"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/inventory"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -25,10 +28,10 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	foreign := policy.CreateIdentityAndWait(t, "inventory-foreign")
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
-	policy.SeedDatabasePolicySet(t, "inventory", policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-		Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"environments": {"list"}},
-			ExecutionProfileID: &callerProfile,
+	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
+		Type: "action_auto_approve", Policy: &resourcepb.ActionPolicy{
+			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
+			ExecutionProfileId: &callerProfile,
 		},
 	}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")

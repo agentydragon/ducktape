@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
@@ -56,22 +57,19 @@ func notify(ctx context.Context, tx *sql.Tx) error {
 // user agent; one another operator holds is ErrRegisteredElsewhere.
 func (s *Subscriptions) Save(ctx context.Context, operator store.OperatorPrincipal, registration Registration) error {
 	return transaction(ctx, s.db, func(tx *sql.Tx) error {
-		saved, err := tx.ExecContext(ctx, `
-			INSERT INTO action_push_subscription
-				(endpoint, p256dh, auth, user_agent, created_at, operator_issuer, operator_subject)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (endpoint) DO UPDATE
-			SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent
-			WHERE action_push_subscription.operator_issuer = EXCLUDED.operator_issuer
-				AND action_push_subscription.operator_subject = EXCLUDED.operator_subject`,
-			registration.Endpoint, registration.P256dh, registration.Auth, registration.UserAgent,
-			time.Now().UTC().Truncate(time.Microsecond), operator.Issuer, operator.Subject)
+		count, err := sqlcdb.New(tx).SaveSubscription(ctx, sqlcdb.SaveSubscriptionParams{
+			Endpoint:        registration.Endpoint,
+			P256dh:          registration.P256dh,
+			Auth:            registration.Auth,
+			UserAgent:       registration.UserAgent,
+			CreatedAt:       time.Now().UTC().Truncate(time.Microsecond),
+			OperatorIssuer:  operator.Issuer,
+			OperatorSubject: operator.Subject,
+		})
 		if err != nil {
 			return err
 		}
-		if count, err := saved.RowsAffected(); err != nil {
-			return err
-		} else if count == 0 {
+		if count == 0 {
 			return ErrRegisteredElsewhere
 		}
 		return notify(ctx, tx)
@@ -80,40 +78,28 @@ func (s *Subscriptions) Save(ctx context.Context, operator store.OperatorPrincip
 
 // List returns the operator's subscriptions, oldest first.
 func (s *Subscriptions) List(ctx context.Context, operator store.OperatorPrincipal) ([]Subscription, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT endpoint, user_agent, created_at FROM action_push_subscription
-		WHERE operator_issuer = $1 AND operator_subject = $2 ORDER BY created_at, endpoint`,
-		operator.Issuer, operator.Subject)
+	rows, err := sqlcdb.New(s.db).Subscriptions(ctx, operator.Issuer, operator.Subject)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var subscriptions []Subscription
-	for rows.Next() {
-		var subscription Subscription
-		if err := rows.Scan(&subscription.Endpoint, &subscription.UserAgent, &subscription.CreatedAt); err != nil {
-			return nil, err
-		}
+	for _, row := range rows {
+		subscription := Subscription{Endpoint: row.Endpoint, UserAgent: row.UserAgent, CreatedAt: row.CreatedAt}
 		subscription.CreatedAt = subscription.CreatedAt.UTC()
 		subscriptions = append(subscriptions, subscription)
 	}
-	return subscriptions, rows.Err()
+	return subscriptions, nil
 }
 
 // Delete removes the operator's subscription of the endpoint, with its ledger; one the operator does not hold is
 // ErrNotFound.
 func (s *Subscriptions) Delete(ctx context.Context, operator store.OperatorPrincipal, endpoint string) error {
 	return transaction(ctx, s.db, func(tx *sql.Tx) error {
-		deleted, err := tx.ExecContext(ctx, `
-			DELETE FROM action_push_subscription
-			WHERE endpoint = $1 AND operator_issuer = $2 AND operator_subject = $3`,
-			endpoint, operator.Issuer, operator.Subject)
+		count, err := sqlcdb.New(tx).DeleteSubscription(ctx, endpoint, operator.Issuer, operator.Subject)
 		if err != nil {
 			return err
 		}
-		if count, err := deleted.RowsAffected(); err != nil {
-			return err
-		} else if count == 0 {
+		if count == 0 {
 			return ErrNotFound
 		}
 		return notify(ctx, tx)

@@ -19,8 +19,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -170,49 +172,6 @@ func TestOptionalCertificateTLSStillVerifiesEveryPresentedLeaf(t *testing.T) {
 	}
 	if _, _, err := tlsHandshake(t, withoutCertificate, mandatory); err == nil {
 		t.Fatal("SPIFFE-only listener accepted no certificate")
-	}
-	bearerOnly, err := (peertls.Config{CertFile: server.CertFile, KeyFile: server.KeyFile}).BearerServerTLSConfig(peertls.EgressProxyURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := tlsHandshake(t, withoutCertificate, bearerOnly); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := tlsHandshake(t, clientTLS, bearerOnly); err == nil {
-		t.Fatal("bearer-only listener accepted certificate authentication")
-	}
-}
-
-func TestBearerServerTLSListenerAuthenticatesOnlyTheConfiguredService(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	server := ca.IssueWithUsage(t, peertls.PolicyControllerURI, x509.ExtKeyUsageServerAuth)
-	listener := peertls.ServerTLSListener{Listen: "127.0.0.1:0", CertFile: server.CertFile, KeyFile: server.KeyFile}
-	serverCredentials, err := listener.Credentials(peertls.PolicyControllerURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientTLSConfig := &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI}
-	clientCredentials, err := clientTLSConfig.Credentials()
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientInfo, serverInfo, err := handshake(t, clientCredentials, serverCredentials)
-	if err != nil {
-		t.Fatalf("verified bearer TLS handshake: %v", err)
-	}
-	clientTLS, ok := clientInfo.(credentials.TLSInfo)
-	if !ok || len(clientTLS.State.PeerCertificates) != 1 {
-		t.Fatalf("client transport info = %#v, want one verified server certificate", clientInfo)
-	}
-	if got, err := peertls.PeerIdentity(peer.NewContext(context.Background(), &peer.Peer{AuthInfo: clientInfo})); err != nil || got != peertls.PolicyControllerURI {
-		t.Fatalf("authenticated server identity = %q, error %v", got, err)
-	}
-	serverTLS, ok := serverInfo.(credentials.TLSInfo)
-	if !ok || len(serverTLS.State.PeerCertificates) != 0 {
-		t.Fatalf("server transport info = %#v, want no client certificate", serverInfo)
-	}
-	if _, err := listener.Credentials(peertls.CentralSamplerURI); err == nil {
-		t.Fatal("listener accepted a configured identity different from its certificate")
 	}
 }
 
@@ -702,12 +661,7 @@ func assertGRPCClientReconnectsAfterExpiry(
 	if err := invoke(); err != nil {
 		t.Fatalf("initial Health.Check: %v", err)
 	}
-	var initialCertificate []byte
-	select {
-	case initialCertificate = <-peerCertificates:
-	case <-time.After(time.Second):
-		t.Fatal("server did not observe initial client certificate")
-	}
+	initialCertificate := channeltest.ReceiveWithin(t, time.Second, peerCertificates, "initial client certificate observation")
 	streamCtx, cancelStream := context.WithCancel(context.Background())
 	defer cancelStream()
 	stream, err := grpc_health_v1.NewHealthClient(client).Watch(streamCtx, &grpc_health_v1.HealthCheckRequest{})

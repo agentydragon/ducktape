@@ -11,30 +11,28 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
+from agentplane.controlplane.environments.runtimeconfig.model_catalog import (
+    WORKSPACE_ROOT,
+    ModelCatalog,
+    ModelOption,
+    RouteGroup,
+)
 from agentplane.net.peertls.config import (
     APP_URI,
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from agentplane.proto import session_pb2
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
-from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption
 
 # The names of the objects other modules create. `settings()` below grants the public-coder
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
 # module that creates the policy answering to it, so a preset names a policy without repeating the
 # string. The Pod execution environment a preset launches on is the caller's: `settings()` takes its name.
-from cluster.cdk8s.agentplane import (
-    egress,
-    environment_service,
-    history_service,
-    policy_controller,
-    runner_gateway,
-    workload_tls,
-)
+from cluster.cdk8s.agentplane import egress, history_service, policy_controller, runner_gateway, threads, workload_tls
 from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_ACTIONS_LOGS_POLICY,
@@ -72,12 +70,6 @@ _PICKER_PROVIDER_NAMES = {
 }
 
 
-def _picker_model_name(route: Route) -> str:
-    """Append the serving provider to every Agentplane picker entry."""
-    provider = _PICKER_PROVIDER_NAMES[route.upstream.provider]
-    return f"{route.display_name} — {provider}"
-
-
 def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
     efforts = route.reasoning_efforts
     if route in models.claude and route in models.codex:
@@ -86,15 +78,29 @@ def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
 
 
 def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> ModelCatalog:
-    options = {
-        route.id: ModelOption(
-            model=route.id,
-            display_name=_picker_model_name(route),
-            reasoning_efforts=_reasoning_efforts(route, models),
+    options: dict[str, ModelOption] = {}
+    option_routes: dict[str, Route] = {}
+
+    def add_option(
+        route: Route,
+        model_id: str,
+        display_name: str,
+        reasoning_efforts: list[str] | None = None,
+        replace_existing: bool = True,
+    ) -> None:
+        if not replace_existing and model_id in options:
+            return
+        options[model_id] = ModelOption(
+            model=model_id,
+            display_name=display_name,
+            reasoning_efforts=reasoning_efforts if reasoning_efforts is not None else _reasoning_efforts(route, models),
             default_reasoning_effort=route.default_reasoning_effort,
         )
-        for route in models.all
-    }
+        option_routes[model_id] = route
+
+    for route in models.all:
+        add_option(route, route.id, route.display_name)
+
     harnesses = {
         session_pb2.HARNESS_CLAUDE: [route.id for route in models.claude],
         session_pb2.HARNESS_CODEX: [route.id for route in models.codex],
@@ -103,16 +109,26 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
         sampler_ids = [route.id for route in models.central_sampler]
         for route in models.central_sampler_chat:
             model_id = chat_completions_id(route, models.central_sampler)
-            if model_id not in options:
-                options[model_id] = ModelOption(
-                    model=model_id,
-                    display_name=f"{_picker_model_name(route)} Chat Completions",
-                    reasoning_efforts=list(route.reasoning_efforts),
-                    default_reasoning_effort=route.default_reasoning_effort,
-                )
+            add_option(
+                route,
+                model_id,
+                f"{route.display_name} Chat Completions",
+                reasoning_efforts=list(route.reasoning_efforts),
+                replace_existing=False,
+            )
             sampler_ids.append(model_id)
         harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER] = sampler_ids
-    return ModelCatalog(models=list(options.values()), harnesses=harnesses)
+    grouped_models: dict[Provider, list[str]] = {}
+    for model_id, route in option_routes.items():
+        grouped_models.setdefault(route.upstream.provider, []).append(model_id)
+    return ModelCatalog(
+        models=list(options.values()),
+        route_groups=[
+            RouteGroup(id=provider.value, display_name=_PICKER_PROVIDER_NAMES[provider], models=model_ids)
+            for provider, model_ids in grouped_models.items()
+        ],
+        harnesses=harnesses,
+    )
 
 
 def runtime_catalog(
@@ -221,8 +237,8 @@ def settings(
     public_coder_policy_sets: list[str],
     app_origin: str,
     oidc_issuer: str,
-    electric_url: HttpEndpointUrl,
     frontend_config: public_config_pb2.FrontendConfig,
+    thread_service_enabled: bool = False,
 ) -> config_pb2.Settings:
     configured = config_pb2.Settings(
         models=runtime_catalog.models,
@@ -277,14 +293,19 @@ def settings(
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=config_pb2.EnvironmentServicePeer(
-            target=environment_service.environments_service(namespace).authority,
+            target=runner_gateway.sessions_service(namespace).authority,
             request_timeout=Duration(seconds=20),
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         ),
+        thread_service=config_pb2.ThreadServicePeer(
+            target=threads.service(namespace).authority,
+            tls=workload_tls.service_client_tls(THREADS_URI, client_uri=APP_URI),
+        )
+        if thread_service_enabled
+        else None,
         history_service_target=history_service.service(namespace).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
-        electric_url=str(electric_url),
         oidc=oidc(issuer=oidc_issuer, public_base_url=app_origin),
     )
     write_service_timeouts(configured)

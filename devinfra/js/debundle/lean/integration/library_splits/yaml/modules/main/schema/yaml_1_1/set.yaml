@@ -1,9 +1,0 @@
-source_matches:
-  - match: |
-      var YAMLSet = class Self extends YAMLMap { ANYTHING; };
-      YAMLSet.tag = "tag:yaml.org,2002:set";
-    bindings: [YAMLSet]
-  - match: 'YAMLSet.tag = "tag:yaml.org,2002:set";'
-    claim_statement: true
-  - match: 'var set = { collection: "map", ANYTHING, nodeClass: YAMLSet, ANYTHING };'
-    bindings: [set]

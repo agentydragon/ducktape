@@ -52,12 +52,6 @@
     "tag": "18",
     "platforms": ["linux/amd64"]
   },
-  "electric_1_8_1": {
-    "image": "mirror.gcr.io/electricsql/electric-temp",
-    "digest": "sha256:910d5ebeca68c87c930ccd1b35426c7bc94d79c099ccacc8f27547b74fb4353a",
-    "tag": "1.8.1",
-    "platforms": ["linux/amd64"]
-  },
   "ryuk": {
     "image": "mirror.gcr.io/testcontainers/ryuk",
     "digest": "sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0",
@@ -125,16 +119,16 @@
     "tag": "v1.8.2"
   },
   "kyverno_kyverno": {
-    "digest": "sha256:b31d8511ae5fd6010e2a01ea72ebae08eb82fa51d91af14a1d9fe989949b4edb",
+    "digest": "sha256:9de49c5416ea536f00a205527197ac048abdf32c5a75d633cd9afff8928f359d",
     "image": "ghcr.io/kyverno/kyverno",
     "platforms": ["linux/amd64"],
-    "tag": "v1.19.1"
+    "tag": "v1.20.0"
   },
   "kyverno_kyvernopre": {
-    "digest": "sha256:c25c47461f06f2845a48c319ae86fbbc1730a7b9ed5b701889c9dc1f9ee94b09",
+    "digest": "sha256:339067e083430e0c97007541bef9cfdbac89bee13f7228772c77ae8aead14b8b",
     "image": "ghcr.io/kyverno/kyvernopre",
     "platforms": ["linux/amd64"],
-    "tag": "v1.19.1"
+    "tag": "v1.20.0"
   },
   "generic_device_plugin": {
     "image": "ghcr.io/squat/generic-device-plugin",

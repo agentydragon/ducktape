@@ -1,6 +1,6 @@
 load("//devinfra/python:defs.bzl", "py_library")
 
-# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
 
 package(
     default_testonly = True,
@@ -27,8 +27,8 @@ py_library(
     srcs = ["app_fixtures.py"],
     deps = [
         "//agentplane/app/testing:client",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/proto:session_pb2",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests/driver:app_sandbox",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",

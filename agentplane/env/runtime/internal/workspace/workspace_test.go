@@ -45,6 +45,9 @@ func TestEnsurePreservesExistingOwnership(t *testing.T) {
 	}
 	uid, gid := uint32(os.Geteuid()), uint32(os.Getegid())
 	cwd := filepath.Join(root, "new", "repository")
+	if _, err := os.Lstat(cwd); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected absent workspace before Ensure, got %v", err)
+	}
 	created, err := Ensure(context.Background(), cwd, Config{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +73,12 @@ func TestEnsurePreservesExistingOwnership(t *testing.T) {
 		t.Fatalf("git init as agent failed: %s", stderr)
 	}
 	assertOwner(t, filepath.Join(cwd, ".git"), uid, gid)
-	code, stdout, stderr := runWorkspaceCommand(t, []string{git, "rev-parse", "--show-toplevel"}, cwd, gitEnvironment, nil)
+	// Git must accept the workspace based on ownership, without a safe.directory exception.
+	code, stdout, stderr := runWorkspaceCommand(t, []string{git, "config", "--get-all", "safe.directory"}, cwd, gitEnvironment, nil)
+	if code != 1 || stdout != "" || stderr != "" {
+		t.Fatalf("git config --get-all safe.directory = (%d, %q, %q), want absent setting", code, stdout, stderr)
+	}
+	code, stdout, stderr = runWorkspaceCommand(t, []string{git, "rev-parse", "--show-toplevel"}, cwd, gitEnvironment, nil)
 	if code != 0 || strings.TrimSpace(stdout) != cwd {
 		t.Fatalf("git rev-parse as agent = (%d, %q, %q), want %q", code, stdout, stderr, cwd)
 	}

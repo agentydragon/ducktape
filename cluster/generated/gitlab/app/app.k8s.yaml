@@ -119,7 +119,7 @@ spec:
           cron:
             concurrencyPolicy: Forbid
             enabled: true
-            extraArgs: --maximum-backups 30
+            extraArgs: --maximum-backups 30 --skip registry
             schedule: 17 5 * * *
             timeZone: Etc/UTC
           objectStorage:
@@ -127,14 +127,6 @@ spec:
             config:
               key: config
               secret: gitlab-backups-s3cfg
-          registry:
-            database:
-              backupUser: registry
-              password:
-                backupPasswordKey: password
-                restorePasswordKey: password
-                secret: registry-db-credentials
-              restoreUser: registry
         extraVolumeMounts: |
           - name: gitlab-bootstrap
             mountPath: /opt/gitlab-bootstrap
@@ -332,6 +324,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-control-plane
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-egress-proxy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
@@ -348,15 +344,15 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
-      name: agentplane-environments
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
       name: agentplane-firecracker-launcher
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: agentplane-frontend
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: agentplane-github-observer
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
@@ -369,10 +365,6 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: agentplane-mcp-edge
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
-      name: agentplane-notification-service
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
@@ -396,7 +388,7 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
-      name: agentplane-sessions
+      name: agentplane-thread-service
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
@@ -417,6 +409,10 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: att-gateway-exporter
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: attendant-runtime
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
@@ -453,6 +449,10 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: crossplane-provider-agentplane
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: crossplane-provider-attic
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
@@ -589,6 +589,10 @@ spec:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
       name: attendant
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: attendant-providers
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository

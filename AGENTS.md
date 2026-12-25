@@ -18,7 +18,7 @@ Default to [level 7](STYLE.md#level-7-for-human-facing-material) when discussing
 
 - `bbr` for build/test/query; `bb run` when the binary must execute locally (Gazelle, manifest updates, formatters); `bazelisk` for local runs needing the session bazelrc; never raw `bazel`.
 - **Remote artifacts:** minimal BEP upload can advertise local generated files absent from CAS. Add `--remote_build_event_upload=all` only on calls that need those regular files downloaded; runfiles and declared directories need separate handling. Details: <devinfra/buildbuddy/docs/remote.md>.
-- RBE and remote cache are the defaults — never disable them (`--remote_executor=""` is never needed; <devinfra/buildbuddy/docs/rbe_workflows.md>). Browser/visual and Docker tests run **only** on RBE; never skip or stub them. `--noremote_cache`/`--noremote_accept_cached` are fine.
+- RBE and remote cache are the defaults — never disable them (`--remote_executor=""` is never needed; <devinfra/docs/bazel_configuration.md#action-placement>). Browser/visual and Docker tests run **only** on RBE; never skip or stub them. `--noremote_cache`/`--noremote_accept_cached` are fine.
 - Can't reach BuildBuddy from outside the sandbox → stop and report (usually a broken session hook or VPN).
 - **Lean modules:** Use Lean's module system for repository Lean code: `module`, explicit `public import` or `meta import` as needed, and `module_system = True` for each `lean_library`. Convert dependencies bottom-up and keep BUILD dependencies aligned with imports. Fix missing build-rule support rather than adding new legacy modules.
 - **Bazel Bash runfiles:** use `rules_shell`'s `sh_binary` or `sh_test` with `use_bash_launcher = True`; declare runtime files in `data`, pass `$(rlocationpath ...)` via `args` or `env`, and resolve with `rlocation` in the script. The launcher initializes the library; don't copy its bootstrap into each script.
@@ -82,7 +82,7 @@ Operator review is the scarce resource. Split into small, independently approvab
 - Open the PR and let CI test; local `bbr` is for iterating on CI failures, uncertain changes, or what CI doesn't cover. Changes bypassing PR checks get validated first.
 - **Gotcha:** mypy/ruff aspects only lint targets named on the command line — `bbr build` changed `py_library` targets too. If gazelle is unavailable, building the library catches missing `@pypi//…` deps.
 - Touched `ansible/` → <ansible/AGENTS.md>.
-- **Watching CI:** `pull_request_read` `get_check_runs` paginates — `Lint and syntax checks` is on a later page. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `Bazel CI` failures → `buildbuddy` skill.
+- **Watching CI:** `pull_request_read` `get_check_runs` paginates — follow all pages for `Lint and syntax checks` and the other required jobs. Failure logs: `get_job_logs` with `run_id`, `failed_only: true`, `return_content: true`. `bazel-ci / Test & Build` failures → `buildbuddy` skill.
 
 ## Git
 

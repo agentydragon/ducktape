@@ -2,30 +2,29 @@
 package policytest
 
 import (
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 )
 
 func CredentialUID(name string) string { return "test-credential-" + name }
 
-func CredentialRef(name string) *policyapi.CredentialRef {
-	return &policyapi.CredentialRef{Name: name, UID: CredentialUID(name)}
+func CredentialRef(name string) *resourcepb.CredentialRef {
+	return &resourcepb.CredentialRef{Name: name, Uid: CredentialUID(name)}
 }
 
 func setUID(name string) string { return "test-policy-set-" + name }
 
-func Set(namespace, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
-	return &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(setUID(name))},
-		Spec:       policyapi.PolicySetSpec{Rules: rules},
+func Set(namespace, name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+	return &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name, Uid: setUID(name)},
+		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
 	}
 }
 
-func SetRefs(names ...string) []policyapi.SetReference {
-	refs := make([]policyapi.SetReference, len(names))
+func SetRefs(names ...string) []*resourcepb.SetReference {
+	refs := make([]*resourcepb.SetReference, len(names))
 	for i, name := range names {
-		refs[i] = policyapi.SetReference{Name: name, UID: setUID(name)}
+		refs[i] = &resourcepb.SetReference{Uid: setUID(name)}
 	}
 	return refs
 }

@@ -12,12 +12,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -35,9 +36,13 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	switch action {
+	case contract.ActionGitHubWatch:
+		return serviceexec.ServicePeerRequirements{CallerOnly: true}
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
-	case contract.ActionAttachSession, contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
+	case contract.ActionAttachSession:
+		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true}
+	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
@@ -85,6 +90,13 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
+		if args.Name == "" {
+			destination, err := environments.Descriptor(ctx, peers, envcontract.TargetRef{UID: args.UID.String()})
+			if err != nil {
+				return nil, err
+			}
+			args.Name = destination.GetName()
+		}
 		response, err := peers.Dispatcher.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
 			SessionId: args.SessionID.String(), ExpectedGeneration: args.Generation,
 			Destination: &sessionpb.ExactEnvironment{Name: args.Name, Uid: args.UID.String()},
@@ -119,6 +131,12 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		}
 		response, err := peers.Dispatcher.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: args.Limit, PageToken: args.PageToken})
 		return serviceexec.RPCReadResult("Session Dispatcher", response, err)
+	case contract.ActionGitHubWatch:
+		args, err := e.inputs.GitHubWatch.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		return githubWatch(ctx, peers, args)
 	case contract.ActionGetDispatch:
 		args, err := e.inputs.GetDispatch.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -233,4 +251,44 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment does not run as the requested Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil
+}
+
+// githubWatch requires the caller Identity. Dispatcher authorizes the recorded
+// Identity; only the separate Observer connection uses the Actions SVID.
+func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args contract.GitHubWatchArgs) (any, error) {
+	if peers.Service || peers.Dispatcher == nil || peers.Observations == nil {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub watch reads require caller delegation and GitHub Observer")
+	}
+	id := args.SubscriptionID.String()
+	sub, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
+	if err != nil {
+		return serviceexec.RPCReadResult("Session Dispatcher", nil, err)
+	}
+	if sub.GetSessionId() != args.SessionID || sub.GetSubscriptionId() != id || sub.GetCancelled() || !sub.GetAccepted() || !sub.GetExpiresAt().AsTime().After(time.Now()) {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "no active watch")
+	}
+	source := sub.GetSource().GetGithub()
+	subject := source.GetSubject()
+	watch := &readspb.Watch{SubscriptionId: id}
+	switch {
+	case subject.GetPullRequest() != nil:
+		pr, err := peers.Observations.GetPullRequest(ctx, watch)
+		if err != nil {
+			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
+		}
+		if strings.EqualFold(pr.GetRepository(), source.GetRepository()) && pr.GetNumber() == int64(subject.GetPullRequest().GetNumber()) {
+			return serviceexec.ProtoEnvelope("pull_request", pr)
+		}
+	case subject.GetBranch() != nil:
+		branch, err := peers.Observations.GetBranch(ctx, watch)
+		if err != nil {
+			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
+		}
+		if strings.EqualFold(branch.GetRepository(), source.GetRepository()) && branch.GetBranch() == subject.GetBranch().GetName() {
+			return serviceexec.ProtoEnvelope("branch", branch)
+		}
+	default:
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "expected a GitHub pull request or branch subscription")
+	}
+	return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub observation does not match the watch")
 }

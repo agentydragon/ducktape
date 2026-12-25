@@ -1,11 +1,10 @@
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type ThreadView } from "../sessions/client";
 import { ThreadMetadataSchema } from "../../app_service_pb";
 import type { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { ago } from "./clock";
-import { visualNativeSpec } from "./sandbox_inventory";
+import { timestampAgo } from "./clock";
+import { sandboxNamed, visualNativeSpec } from "./sandbox_inventory";
 
 export function threadView(
   metadata: MessageInitShape<typeof ThreadMetadataSchema>,
@@ -43,20 +42,20 @@ export const CONVERSATION_EPOCH = "20260921";
 
 export function threadFixture(fixture: ThreadFixture): ThreadView {
   const { id, name, createdAgo, archived, foldedThrough, firstEventAgo, lastEventAgo, sandbox, harnessState } = fixture;
-  const at = (msAgo: number) => timestampFromDate(new Date(ago(msAgo)));
   return threadView(
     {
       threadId: id,
-      createdAt: at(createdAgo),
+      createdAt: timestampAgo(createdAgo),
       ...(name === undefined ? {} : { name }),
     },
     {
       projectionEpoch: CONVERSATION_EPOCH,
       foldedThrough,
-      ...(firstEventAgo === undefined ? {} : { firstEventAt: at(firstEventAgo) }),
-      ...(lastEventAgo === undefined ? {} : { lastEventAt: at(lastEventAgo) }),
+      ...(firstEventAgo === undefined ? {} : { firstEventAt: timestampAgo(firstEventAgo) }),
+      ...(lastEventAgo === undefined ? {} : { lastEventAt: timestampAgo(lastEventAgo) }),
       feedStatus: fixture.feedStatus ?? FeedStatus.ACTIVE,
       environmentName: sandbox.name,
+      environmentUid: sandboxNamed(sandbox.name)?.uid,
       attached: {
         sessionId: id,
         ...(sandbox.harness ? { spec: visualNativeSpec(sandbox.harness, sandbox.name) } : {}),

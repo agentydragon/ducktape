@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function arraySome(array, predicate) {
+        for (var index = EXPR, length = EXPR; ANYTHING;)
+          if (predicate(array[index], index, array)) return !0;
+        return EXPR;
+      }
+    bindings: [arraySome]

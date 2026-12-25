@@ -1,0 +1,9 @@
+[
+  {
+    "source": "eager.mjs",
+    "target": "clock.mjs",
+    "units": [1],
+    "importOrder": [],
+    "imports": { "eager.mjs": ["clock.mjs"] }
+  }
+]

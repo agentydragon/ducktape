@@ -1,0 +1,88 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "notification_process",
+    testonly = True,
+    srcs = ["notification_process.py"],
+    visibility = ["//agentplane/github_observer:__subpackages__"],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/testing:postgres_url",
+        "//agentplane/testing:tls",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//grpcio",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+go_test(
+    name = "process_contract_test",
+    size = "medium",
+    srcs = ["driver_test.go"],
+    args = [
+        "-test.v",
+        "-test.run=TestProductionNotificationProcessRejectsLegacyWatches",
+    ],
+    embed = ["//agentplane/github_observer/cmd:main_lib"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/cmd",
+    tags = ["requires_docker"],
+    visibility = ["//agentplane/github_observer:__subpackages__"],
+    deps = [
+        "//agentplane/github_observer:config_go_proto",
+        "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/subscriptionstore",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/migrations",
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/identity/auth/listener",
+        "//agentplane/identity/auth/testing",
+        "//agentplane/identity/credentials/registration",
+        "//agentplane/identity/credentials/workloadid",
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/policy/testing/policyservice",
+        "//agentplane/protosettings",
+        "//agentplane/subscriptions/model",
+        "//agentplane/testing/kubeapiserver",
+        "//agentplane/testing/listenertest",
+        "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/emptypb",
+    ],
+)
+
+py_test(
+    name = "test_notification_process",
+    size = "medium",
+    srcs = ["test_notification_process.py"],
+    data = [
+        ":process_contract_test",
+        "//agentplane/github_observer/cmd:github-observer",
+    ],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        ":notification_process",
+        "//:conftest",
+        "//agentplane/testing:tls",
+        "@pypi//grpcio",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//testing:postgres_fixtures",
+    ],
+)

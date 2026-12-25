@@ -12,14 +12,16 @@ import (
 	"fmt"
 	"time"
 
+	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 )
 
 // RuleType is the type of the PolicySet rules this package reads.
-const RuleType = policyapi.ActionAutoApproveRuleType
+const RuleType = resolution.ActionAutoApproveRuleType
 
 // Policy is an `action_auto_approve` rule's policy: one kind's test, bounded to the Actions it lists.
 type Policy struct {
@@ -33,7 +35,7 @@ type Policy struct {
 // Kind is one policy kind: its parameters and its test of a request for a listed Action.
 type Kind interface {
 	Type() store.PolicyKind
-	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility *Visibility) Outcome
+	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility Visibility) Outcome
 }
 
 // Outcome is a policy's answer to one request: Matched, NotMatched, or Indeterminate.
@@ -55,34 +57,37 @@ func (Matched) isOutcome()       {}
 func (NotMatched) isOutcome()    {}
 func (Indeterminate) isOutcome() {}
 
-// ParseRule reads an `action_auto_approve` rule. The PolicySet CRD has already pruned unknown fields and held each
-// policy type to its own fields; this checks what the CRD cannot say. patternBudget bounds an argument_schema
-// policy's regex matches, as catalog.CompileSchema takes it.
-func ParseRule(rule policyapi.Rule, patternBudget time.Duration) (Policy, error) {
+// ParseRule reads an `action_auto_approve` rule. patternBudget bounds an argument_schema policy's regex matches, as
+// catalog.CompileSchema takes it.
+func ParseRule(rule *resourcepb.Rule, patternBudget time.Duration) (Policy, error) {
 	spec := rule.Policy
 	if spec == nil {
 		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
 	}
-	if !spec.ValidExecutionProfileID() {
+	if !resolution.ValidExecutionProfileID(spec) {
 		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", rule.Type)
 	}
 	actions, err := parseActions(spec.Actions)
 	if err != nil {
 		return Policy{}, err
 	}
-	kind, err := parseKind(*spec, actions, patternBudget)
+	kind, err := parseKind(spec, actions, patternBudget)
 	if err != nil {
 		return Policy{}, err
 	}
-	return Policy{Actions: actions, ExecutionProfileID: spec.ExecutionProfileID, Kind: kind}, nil
+	return Policy{Actions: actions, ExecutionProfileID: spec.ExecutionProfileId, Kind: kind}, nil
 }
 
-func parseActions(listed map[string]policyapi.ActionNames) (map[string]sets.Set[string], error) {
+func parseActions(listed map[string]*structpb.ListValue) (map[string]sets.Set[string], error) {
 	if len(listed) == 0 {
 		return nil, errors.New("actions lists no ActionGroup")
 	}
 	actions := make(map[string]sets.Set[string], len(listed))
-	for group, names := range listed {
+	for group, list := range listed {
+		names, err := stringsOf(list)
+		if err != nil {
+			return nil, fmt.Errorf("group %q: %w", group, err)
+		}
 		if len(names) == 0 {
 			return nil, fmt.Errorf("group %q lists no actions", group)
 		}
@@ -96,7 +101,20 @@ func parseActions(listed map[string]policyapi.ActionNames) (map[string]sets.Set[
 	return actions, nil
 }
 
-func parseKind(spec policyapi.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (Kind, error) {
+// stringsOf reads a list whose every entry is a string.
+func stringsOf(list *structpb.ListValue) ([]string, error) {
+	values := make([]string, len(list.GetValues()))
+	for i, value := range list.GetValues() {
+		text, ok := value.GetKind().(*structpb.Value_StringValue)
+		if !ok {
+			return nil, fmt.Errorf("entry %d is not a string", i)
+		}
+		values[i] = text.StringValue
+	}
+	return values, nil
+}
+
+func parseKind(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (Kind, error) {
 	switch store.PolicyKind(spec.Type) {
 	case store.PolicyExactActions:
 		return ExactActions{}, nil
@@ -118,7 +136,7 @@ func (p Policy) lists(action store.ActionIdentity) bool {
 }
 
 // evaluate tests the Action and profile before evaluating the kind-specific constraints.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility *Visibility) Outcome {
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility Visibility) Outcome {
 	if !p.lists(action) {
 		return NotMatched{Reason: fmt.Sprintf("%s/%s is not listed", action.Group, action.Name)}
 	}
@@ -137,6 +155,6 @@ type ExactActions struct{}
 
 func (ExactActions) Type() store.PolicyKind { return store.PolicyExactActions }
 
-func (ExactActions) evaluate(_ context.Context, action store.ActionIdentity, _ map[string]any, _ *Visibility) Outcome {
+func (ExactActions) evaluate(_ context.Context, action store.ActionIdentity, _ map[string]any, _ Visibility) Outcome {
 	return Matched{Explanation: fmt.Sprintf("exact action %s/%s is listed", action.Group, action.Name)}
 }

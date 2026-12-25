@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+
+// The importer checks the moved initializer's result inside certified startup.
+// Node separately executes the original and any published graph.
+async function checkMove(body, expected, stop) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "resources-"));
+  const entry = path.join(root, "entry.mjs");
+  const log = path.join(root, "move.json");
+  const out = path.join(root, "out");
+  writeFileSync(path.join(root, "provider.mjs"), `export const result = (() => { ${body} })();`);
+  writeFileSync(
+    entry,
+    `import { result } from "./provider.mjs";
+    if (result !== ${JSON.stringify(expected)}) throw "wrong result";
+    export { result };`
+  );
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "provider.mjs",
+        target: "result.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
+      },
+    ])
+  );
+  const run = spawnSync(process.env.DEBUNDLE, ["--host-promise", "ecmascript", entry, log, out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, stop ? 1 : 0, run.stdout + run.stderr);
+  const verdict = JSON.parse(run.stdout);
+  assert.equal(verdict.mode, "certified-startup");
+  assert.equal(verdict.guarantee, "all-outcomes", verdict.reason);
+  assert.equal((await import(pathToFileURL(entry))).result, expected);
+  if (stop) {
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
+    assert.equal(verdict.reference.cause, stop.cause);
+    assert.match(verdict.reference.reason, stop.reason);
+    assert.equal(existsSync(out), false);
+    return;
+  }
+  assert.equal(verdict.reference.end, "normal");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "result.mjs"]);
+  assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);
+
+  // A copied provider and an unused result module would pass the API check.
+  // Only change the moved binding, then require the importer to see it.
+  const changed = path.join(root, "changed");
+  cpSync(out, changed, { recursive: true });
+  writeFileSync(path.join(changed, "result.mjs"), "export const result = null;");
+  await assert.rejects(import(pathToFileURL(path.join(changed, "entry.mjs"))), (error) => error === "wrong result");
+}
+
+test("apply visits a throwing index before spending fuel on the rest of a sparse list", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    function target() { trace += "bad"; }
+    function probe(size) {
+      const list = {
+        get length() { trace += "l"; return size; },
+        get 0() { trace += "0"; throw 17; },
+        get 1() { trace += "bad"; }
+      };
+      try { target.apply(null, list); }
+      catch (e) { if (e !== 17) throw e; trace += "!"; }
+    }
+    probe(32768);
+    probe(32769);
+    probe(1000000);
+    probe("1000000");
+    return trace;
+  `,
+    "l0!l0!l0!l0!"
+  );
+});
+
+// The suspending machine grants each unit 1M transitions; the first accessor
+// stays beyond that budget so these regressions still exercise exhaustion.
+test("apply exhausts fuel on visited holes before a distant getter", async () => {
+  await checkMove(
+    `
+    function target() { throw 31; }
+    try { target.apply(null, { length: 3000000, get 2000000() { throw 29; } }); }
+    catch (e) { return e; }
+  `,
+    29,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+test("an effectful apply length conversion is distinct from exhaustion", async () => {
+  await checkMove(
+    `
+    function target() { throw 31; }
+    const length = { valueOf() { throw 23; } };
+    try { target.apply(null, { length, get 0() { throw 17; } }); }
+    catch (e) { return e; }
+  `,
+    23
+  );
+});
+
+test("apply converts length with the number hint before reading any index", async () => {
+  await checkMove(
+    `
+    let trace = "";
+    const receiver = {};
+    function inner(a) { trace += "i"; return a; }
+    const length = {
+      [Symbol.toPrimitive](hint) {
+        if (this !== length || hint !== "number") throw 1;
+        trace += "c";
+        return inner.apply(null, { length: { valueOf() { return 1; } }, 0: 1.5 });
+      },
+      valueOf() { throw 2; }
+    };
+    const list = {
+      get length() { trace += "l"; return length; },
+      get 0() { trace += "0"; return 7; },
+      get 1() { throw 3; }
+    };
+    function target(a) { if (this !== receiver || a !== 7) throw 4; trace += "t"; }
+    target.apply(receiver, list);
+    return trace;
+  `,
+    "lci0t"
+  );
+});
+
+test("apply length does not fall back after an invalid exotic hook", async () => {
+  await checkMove(
+    `
+    let count = 0;
+    function target() { count += 100; }
+    function probe(length) {
+      try { target.apply(null, { length, get 0() { count += 100; } }); }
+      catch (e) { count++; }
+    }
+    probe({ [Symbol.toPrimitive]: 1, valueOf() { count += 100; } });
+    probe({ [Symbol.toPrimitive]() { return {}; }, valueOf() { count += 100; } });
+    return count;
+  `,
+    2
+  );
+});
+
+test("apply cannot guess the result of an unanswered call during conversion", async () => {
+  await checkMove(
+    `
+    function target() { return "called"; }
+    const length = { valueOf() { return unavailableLength(); } };
+    try { return target.apply(null, { length }); }
+    catch { return "caught"; }
+  `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
+test("borrowed map looks up toString after a reentrant valueOf", async () => {
+  await checkMove(
+    `
+    let log = "";
+    function replace() {
+      log += "replace ";
+      this.toString = function () { log += "new "; return "1"; };
+    }
+    const length = {
+      valueOf() {
+        replace.apply(this, { length: { [Symbol.toPrimitive](hint) { log += hint + " "; return 0; } } });
+        return this;
+      },
+      toString() { throw "stale"; }
+    };
+    const receiver = { check: [].map, length, get 0() { log += "index "; } };
+    try { receiver.check(null); } catch { log += "caught"; }
+    return log;
+    `,
+    "number replace new caught"
+  );
+});
+
+test("borrowed every stops on an unanswered length call before callback rejection", async () => {
+  await checkMove(
+    `
+    const receiver = {
+      check: [].every,
+      length: { [Symbol.toPrimitive]() { return unavailableLength(); } }
+    };
+    try { receiver.check(null); } catch { return "caught"; }
+    `,
+    "caught",
+    { cause: "reference-world", reason: /unavailableLength/ }
+  );
+});
+
+test("borrowed filter preserves exhaustion inside length conversion", async () => {
+  await checkMove(
+    `
+    function target() {}
+    const length = {
+      valueOf() {
+        return target.apply(null, { length: 3000000, get 2000000() { throw 29; } });
+      }
+    };
+    const receiver = { check: [].filter, length };
+    try { receiver.check(null); } catch (e) { return e; }
+    `,
+    29,
+    { cause: "fuel", reason: /evaluation bound ran out/ }
+  );
+});
+
+test("dense Set and Map snapshots consume the entry past 4096", async () => {
+  await checkMove(
+    `
+    function entries(first, last) {
+      let items = [first];
+      while (items.length < 4096) items = items.concat(items);
+      items.push(last);
+      return items;
+    }
+    const keys = new Set(entries(1, 2));
+    const values = new Map(entries([1, "old"], [1, "updated"]));
+    if (keys.size !== 2 || !keys.has(2)) throw 1;
+    return values.get(1);
+  `,
+    "updated"
+  );
+});
+
+for (const name of ["Map", "Set"]) {
+  test(`${name} refuses a sparse snapshot without materializing its declared length`, async () => {
+    await checkMove(
+      `
+      const input = new Array(4294967295);
+      Object.defineProperty(input, "0", { get() { throw 37; } });
+      try { new ${name}(input); } catch (e) { return e; }
+    `,
+      37,
+      { cause: "model", reason: new RegExp(name + " requires a dense array") }
+    );
+  });
+}
+
+test("typed arrays share the byte budget across element widths and preserve aliased tail writes", async () => {
+  await checkMove(
+    `
+    const bytes = new Uint8Array(4194304);
+    const words = new Uint16Array(bytes.buffer, 4194302, 1);
+    const other = new Uint16Array(1048577);
+    if (bytes[4194303] !== 0 || words[0] !== 0) throw 1;
+    words[0] = 257;
+    if (bytes[4194302] !== 1 || bytes[4194303] !== 1) throw 2;
+    bytes[4194303] = 0;
+    bytes[4194302] = 0;
+    if (words[0] !== 0 || bytes[4194304] !== undefined) throw 3;
+    if (other[1048576] !== 0 || other.length !== 1048577) throw 4;
+    return words.buffer.byteLength;
+  `,
+    4194304
+  );
+});
+
+test("copies keep their own bytes and an invalid byte length throws synchronously", async () => {
+  await checkMove(
+    `
+    const original = [4, 5];
+    const copy = new Uint8Array(original);
+    original[0] = 8;
+    new Uint8Array(copy.buffer)[1] = 9;
+    if (copy[0] !== 4 || copy[1] !== 9 || original[1] !== 5) throw 1;
+    try { new Uint32Array(9007199254740991); } catch (e) { return "caught"; }
+  `,
+    "caught"
+  );
+});
+
+test("an over-budget backing store stops before a JavaScript catch can run", async () => {
+  await checkMove(
+    `
+    try { return new Uint32Array(1048577).byteLength; }
+    catch (e) { return -1; }
+  `,
+    4194308,
+    { cause: "reference-world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
+  );
+});

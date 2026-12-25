@@ -1,4 +1,4 @@
-"""Load the release roster and resolve asset paths from the build that produced them.
+"""Load the release roster and fetch assets from the build that produced them.
 
 The registries keep each target and released filename. BES supplies the output
 path; its basename must match that filename, which is part of the pin URL
@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
-from collections.abc import Mapping
+import tempfile
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from devinfra.buildbuddy import cli
 from devinfra.buildbuddy.ci.bes import Output, merge, read
 from skills.skills_registry import parse_skills
-
-#: `bb remote build` materializes an output the stream reports at `path` here.
-BB_OUT_PREFIX = "bb-out/"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,13 +72,47 @@ def resolve_asset_output(by_label: Mapping[str, list[Output]], target: str, file
     return artifact
 
 
-def resolve_asset(by_label: Mapping[str, list[Output]], target: str, filename: str) -> str:
-    """Return the invocation-reported default output under `bb-out/`, checking its basename."""
-    return BB_OUT_PREFIX + resolve_asset_output(by_label, target, filename).path
+def fetch_assets(invocation_ids: list[str], assets: Iterable[tuple[str, str]]) -> list[Path]:
+    """Fetch exactly the named outputs, in roster order, from their producing invocations."""
+    exports = {identifier: read(identifier) for identifier in invocation_ids}
+    merged = merge(exports.values())
+    if merged is None:
+        raise ValueError("--invocations is empty; the build step must expose its bazel_invocation_ids")
+    by_label = merged.by_label()
+    outputs = [resolve_asset_output(by_label, target, filename) for target, filename in assets]
+    if not outputs:
+        return []
 
+    source: dict[Output, str] = {}
+    for identifier, invocation in exports.items():
+        for output in invocation.outputs:
+            source.setdefault(output, identifier)
 
-def release_paths(release: Release, by_label: Mapping[str, list[Output]]) -> list[str]:
-    return [resolve_asset(by_label, target, filename) for target, filename in release.assets]
+    # Stamped and unstamped builds can report identical paths. Never let files
+    # from an earlier step satisfy a missing download. The caller needs the
+    # files until the job ends, including after this process exits.
+    Path("bb-out").mkdir(exist_ok=True)
+    root = Path(tempfile.mkdtemp(dir="bb-out"))
+    paths = [root / str(i) / Path(output.path).name for i, output in enumerate(outputs)]
+    manifest = [
+        {"uri": output.uri, "destination": str(path), "invocation_id": source[output]}
+        for path, output in zip(paths, outputs, strict=True)
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        request = Path(directory) / "manifest.json"
+        request.write_text(json.dumps(manifest))
+        try:
+            cli.run("blob", "download", "--manifest", str(request))
+        except cli.CLIError as error:
+            raise ValueError(f"failed to download {len(outputs)} artifacts: {error}") from error
+
+    for path, output in zip(paths, outputs, strict=True):
+        if not path.is_file():
+            raise ValueError(f"artifact download completed without creating {path} for {output.label}")
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != output.digest:
+                raise ValueError(f"{output.label}: {path} does not match the build digest")
+    return paths
 
 
 @dataclasses.dataclass(frozen=True)
@@ -98,52 +132,44 @@ class _NixWheelInputs:
         )
 
 
-def nix_override_assets(artifact_targets: Path, by_label: Mapping[str, list[Output]]) -> list[tuple[str, Output]]:
-    """(pin name, default output) for every pin whose release is in the nix PR gate."""
-    return [
-        (name, resolve_asset_output(by_label, target, filename))
-        for name, (target, filename) in _NixWheelInputs.load(artifact_targets).assets.items()
-    ]
-
-
 def main(argv: list[str] | None = None) -> None:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--artifact-targets", type=Path, default=Path("devinfra/ci/artifact_targets.json"))
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    paths_cmd = commands.add_parser(
-        "release-paths", parents=[common], help="print one bb-out/ path per asset of --release, in SSOT order"
-    )
-    paths_cmd.add_argument(
-        "--invocations",
-        required=True,
-        help="comma-separated invocation ids of the build that produced the assets "
-        "(a bb-remote step's bazel_invocation_ids output)",
-    )
-    paths_cmd.add_argument("--release", required=True, help="release pkg name (a release.yml matrix row's pkg)")
-    paths_cmd.add_argument("--skills-registry", type=Path, default=Path("skills/skills_registry.json"))
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--artifact-targets", type=Path, default=Path("devinfra/ci/artifact_targets.json"))
     commands.add_parser("nix-wheel-inputs", parents=[common], help="print Bazel targets and Nix checks as step outputs")
+    fetch = argparse.ArgumentParser(parents=[common], add_help=False)
+    fetch.add_argument("--invocations", required=True, help="comma-separated build invocation IDs")
+    commands.add_parser("fetch-nix-overrides", parents=[fetch], help="print a JSON map of pins to absolute paths")
+    release = commands.add_parser("fetch-release", parents=[fetch], help="print one path per asset in release order")
+    release.add_argument("--release", required=True, help="package name from the release matrix")
+    release.add_argument("--skills-registry", type=Path, default=Path("skills/skills_registry.json"))
     args = parser.parse_args(argv)
+
     if args.command == "nix-wheel-inputs":
         inputs = _NixWheelInputs.load(args.artifact_targets)
         print("bazel_targets=" + " ".join(target for target, _ in inputs.assets.values()))
         print("nix_checks=" + " ".join(f".#checks.x86_64-linux.artifact-{name}" for name in inputs.releases))
         return
 
-    merged = merge(read(invocation_id) for invocation_id in args.invocations.split(",") if invocation_id)
-    if merged is None:
-        raise SystemExit("--invocations is empty; the build step must expose its bazel_invocation_ids")
-    by_label = merged.by_label()
-
-    releases = [r for r in load_releases(args.artifact_targets, args.skills_registry) if r.pkg == args.release]
-    if not releases:
-        raise SystemExit(f"no release named {args.release!r} in the SSOT")
-    (release,) = releases
+    ids = [identifier.strip() for identifier in args.invocations.split(",") if identifier.strip()]
     try:
-        paths = release_paths(release, by_label)
+        if args.command == "fetch-nix-overrides":
+            pins = _NixWheelInputs.load(args.artifact_targets).assets
+            paths = fetch_assets(ids, pins.values())
+            print(
+                json.dumps({name: str(path.resolve()) for name, path in zip(pins, paths, strict=True)}, sort_keys=True)
+            )
+        else:
+            roster = load_releases(args.artifact_targets, args.skills_registry)
+            matches = [r for r in roster if r.pkg == args.release]
+            if len(matches) != 1:
+                raise ValueError(f"expected one release named {args.release!r}, found {len(matches)}")
+            (row,) = matches
+            for path in fetch_assets(ids, row.assets):
+                print(path)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    print("\n".join(paths))
 
 
 if __name__ == "__main__":

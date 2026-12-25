@@ -1,0 +1,15 @@
+imports:
+  - module: d3_path/path
+  - module: constant
+  - module: symbol/circle
+  - module: symbol/cross
+  - module: symbol/diamond
+  - module: symbol/star
+  - module: symbol/square
+  - module: symbol/triangle
+  - module: symbol/wye
+source_matches:
+  - match: "var symbols = [symbolCircle, symbolCross, ARRAY_ELEMENTS];"
+    bindings: [symbols]
+  - match: "function symbol() { STMT_LIST; return SEQ_EXPRS, draw.size = EXPR, SEQ_EXPRS; }"
+    bindings: [symbol]

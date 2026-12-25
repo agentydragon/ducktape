@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/eo
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var esErrorMap = AST_CONTAINS_STRING("número de tarjeta de crédito");
+      function localeEs() { return { localeError: esErrorMap() }; }
+    bindings: [esErrorMap, localeEs]

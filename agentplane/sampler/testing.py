@@ -2,10 +2,11 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
+from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Self, override
@@ -15,19 +16,20 @@ import grpc
 from google.protobuf import duration_pb2, json_format
 from google.protobuf.message import Message
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.identity.auth import listener_pb2
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
+from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.testing_store import CommandSnapshot, Store
-from agentplane.testing.go_process import GrpcHealth, go_process
+from agentplane.testing.go_process import GoProcess, GrpcHealth, WhileStopped, go_process
 from agentplane.testing.postgres_url import go_postgres_url
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
@@ -51,6 +53,16 @@ class SamplerTestClient:
     store: Store
     target: str
     client_tls: peertls_config_pb2.ClientTLS
+    process: GoProcess
+    _restart: Callable[[WhileStopped | None], Awaitable[GoProcess]]
+
+    async def crash(self, *, while_stopped: WhileStopped | None = None) -> None:
+        """SIGKILL the sampler as a forced Pod deletion would, then start a successor on the same listeners.
+
+        The dead process keeps its Session leases until they run out or the test ends them.
+        """
+        await self.process.kill()
+        self.process = await self._restart(while_stopped)
 
 
 class Endpoint(ModelEndpoint[Request]):
@@ -110,6 +122,18 @@ def settings(
             config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
         ),
         max_live_sessions=2,
+        # Tests assert on the requests the Code Mode host received.
+        journal_code_mode_frames=True,
+        # Tests run every background migration at once: their databases are small and have no replication slots.
+        background_migrations=runner_pb2.Runner(
+            lease=duration_pb2.Duration(seconds=60),
+            lock_timeout=duration_pb2.Duration(seconds=1),
+            batch_delay=duration_pb2.Duration(),
+            pass_delay=duration_pb2.Duration(),
+            poll=duration_pb2.Duration(seconds=1),
+            max_retained_wal_bytes=1 << 30,
+            status_interval=duration_pb2.Duration(seconds=1),
+        ),
         rpc_timeout=duration_pb2.Duration(seconds=10),
         lease=duration_pb2.Duration(seconds=60),
     )
@@ -205,26 +229,38 @@ async def go_sampler(
                 written["credential_file"] = str(token_path)
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
-        async with (
-            postgres_async_engine(database_url) as engine,
-            go_process(
-                binary,
-                env={
-                    "AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path),
-                    "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL": go_postgres_url(database_url),
-                },
-                stderr=directory / "sampler.log",
-                readiness=GrpcHealth(port=health_port),
-                # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
-                # within shutdown_budget; a shorter grace reports that drain as a hang.
-                grace_s=(
-                    config.shutdown_budget.ToTimedelta()
-                    if config.HasField("shutdown_budget")
-                    else _DEFAULT_SHUTDOWN_BUDGET
-                ).total_seconds(),
-                pass_fds=(fd, health_fd),
-            ),
-        ):
+        generations = count()
+        async with postgres_async_engine(database_url) as engine, AsyncExitStack() as processes:
+
+            async def start() -> GoProcess:
+                generation = next(generations)
+                return await processes.enter_async_context(
+                    go_process(
+                        binary,
+                        env={
+                            "AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path),
+                            "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL": go_postgres_url(database_url),
+                        },
+                        stderr=directory / ("sampler.log" if generation == 0 else f"sampler-{generation}.log"),
+                        readiness=GrpcHealth(port=health_port),
+                        # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
+                        # within shutdown_budget; a shorter grace reports that drain as a hang.
+                        grace_s=(
+                            config.shutdown_budget.ToTimedelta()
+                            if config.HasField("shutdown_budget")
+                            else _DEFAULT_SHUTDOWN_BUDGET
+                        ).total_seconds(),
+                        pass_fds=(fd, health_fd),
+                    )
+                )
+
+            async def restart(while_stopped: WhileStopped | None) -> GoProcess:
+                await processes.aclose()
+                if while_stopped is not None:
+                    await while_stopped()
+                return await start()
+
+            process = await start()
             target = f"localhost:{bound.port}"
             channel = grpc.aio.secure_channel(target, client_credentials)
             async with channel:
@@ -240,6 +276,8 @@ async def go_sampler(
                         key_file=str(client_key),
                         client_uri=GATEWAY_SESSIONS_URI,
                     ),
+                    process=process,
+                    _restart=restart,
                 )
 
 
@@ -307,17 +345,12 @@ async def wait_for_command(
 ) -> CommandSnapshot:
     """Poll the command until it records `outcome`."""
 
-    async def read_command() -> CommandSnapshot:
-        command = await store.get_command(session_id, command_id)
-        assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
-        return command
-
-    return await AsyncRetrying(
-        stop=stop_after_delay(timeout_s),
-        wait=wait_fixed(0.05),
-        retry=retry_if_exception_type(AssertionError),
-        reraise=True,
-    )(read_command)
+    async for attempt in assertion_attempts(timeout=timeout_s, interval=0.05, reraise=True):
+        with attempt:
+            command = await store.get_command(session_id, command_id)
+            assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
+            return command
+    raise AssertionError("No command read attempted")
 
 
 @dataclass

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { stubWatchFetch } from "../testing/watch";
+import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { followMailboxEntries } from "./mailbox_watch";
 
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
 
 it("retries a rejected entry from the last delivered mailbox cursor", async () => {
   vi.useFakeTimers();
-  const fetch = stubWatchFetch();
+  const { served } = stubRpcWatchFetch(SessionDispatcher.method.followMailbox);
   const delivered: bigint[] = [];
   let reject = true;
   const stop = followMailboxEntries(
@@ -28,18 +29,18 @@ it("retries a rejected entry from the last delivered mailbox cursor", async () =
   );
   try {
     await vi.advanceTimersByTimeAsync(0);
-    const first = fetch.served[0]!;
-    expect(first.url.pathname).toBe("/upstream/dispatcher/v1/sessions/session%2Fone/mailbox/entries:watch");
-    first.send({ entry: { cursor: "1" } });
-    first.send({ entry: { cursor: "2" } });
+    const first = served[0]!;
+    expect(first.request.sessionId).toBe("session/one");
+    first.send({ frame: { case: "entry", value: { cursor: 1n } } });
+    first.send({ frame: { case: "entry", value: { cursor: 2n } } });
     await vi.advanceTimersByTimeAsync(1_000);
-    const retry = fetch.served[1]!;
-    expect(retry.url.searchParams.get("after_cursor")).toBe("1");
-    retry.send({ entry: { cursor: "2" } });
+    const retry = served[1]!;
+    expect(retry.request.afterCursor).toBe(1n);
+    retry.send({ frame: { case: "entry", value: { cursor: 2n } } });
     retry.end();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(delivered).toEqual([1n, 2n]);
-    expect(fetch.served[2]!.url.searchParams.get("after_cursor")).toBe("2");
+    expect(served[2]!.request.afterCursor).toBe(2n);
   } finally {
     stop();
   }

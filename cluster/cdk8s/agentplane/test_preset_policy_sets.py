@@ -16,6 +16,7 @@ from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
     GITHUB_AGENTYDRAGON_AGENT_POLICY,
     GITHUB_CLONE_POLICY,
+    INFERENCE_ALL_MODELS_POLICY,
     PUBLIC_INTERNET_POLICY,
 )
 from cluster.cdk8s.testing.manifests import find_resource
@@ -47,8 +48,8 @@ def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
         assert holders == {"finance-agent", "haku"}, policy
 
 
-def test_agentplane_database_reader_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]]) -> None:
-    policy = "agentplane-postgres-read"
+@pytest.mark.parametrize("policy", ["agentplane-postgres-read", INFERENCE_ALL_MODELS_POLICY])
+def test_policy_requires_an_explicit_grant(staging_manifests: list[dict[str, Any]], policy: str) -> None:
     find_resource(staging_manifests, "PolicySet", policy)
     assert staging.ENV.app is not None
     for preset in staging.ENV.app.config.sandbox_preset_list:
@@ -72,7 +73,7 @@ def test_public_coder_presets_can_read_gaffer_archives() -> None:
     holders = {
         preset.name for preset in env.app.config.sandbox_preset_list if gaffer_archive.NAME in preset.policy_sets
     }
-    assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"}
+    assert holders == {"public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"}
 
 
 def test_gaffer_write_policies_are_finance_agent_only() -> None:
@@ -108,7 +109,7 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
     assert staging.ENV.app is not None
     cfg = staging.ENV.app.config
     expected_policies = {GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_CLONE_POLICY, BUILDBUDDY_POLICY}
-    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd"):
+    for name in ("public-coder-ducktape", "public-coder-ducktape-ssd", "public-coder-threads"):
         preset = sandbox_preset_named(cfg, name)
         assert expected_policies <= set(preset.policy_sets), name
         thread = cfg.thread_presets[preset.thread_preset]
@@ -117,6 +118,16 @@ def test_ducktape_presets_keep_fork_and_remote_build_contract() -> None:
         assert "buildbuddy.remote-bazel-remote-name" in thread.setup_script, name
     assert sandbox_preset_named(cfg, "public-coder-ducktape").template == staging.POD_TEMPLATE
     assert sandbox_preset_named(cfg, "public-coder-ducktape-ssd").template == staging.SSD_POD_TEMPLATE
+
+
+def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
+    assert staging.ENV.app is not None
+    cfg = staging.ENV.app.config
+    ducktape = cfg.thread_presets[sandbox_preset_named(cfg, "public-coder-ducktape").thread_preset]
+    threads = cfg.thread_presets[sandbox_preset_named(cfg, "public-coder-threads").thread_preset]
+    assert threads.setup_script == ducktape.setup_script
+    assert threads.instructions.startswith(ducktape.instructions)
+    assert "threads__post_message" in threads.instructions.removeprefix(ducktape.instructions)
 
 
 @pytest.mark.parametrize("policy_set", ["quest-scheduler-read", "thrive-read"])

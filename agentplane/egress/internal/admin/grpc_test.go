@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"errors"
-	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -11,13 +10,15 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -122,7 +123,7 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 	register := func(server *grpc.Server) {
 		egressadminpb.RegisterEgressAdminServer(server, egressadminpb.UnimplementedEgressAdminServer{})
 	}
-	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.NotificationsURI)
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.GitHubObserverURI)
 	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
 			// The stand-in servicer answers Unimplemented to a call the policy admitted.
@@ -134,7 +135,7 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 			}{
 				{"no certificate", "", context.Background(), codes.Unauthenticated},
 				{"bearer alone", "", metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer test-token"), codes.Unauthenticated},
-				{"service not allowed", peertls.NotificationsURI, context.Background(), codes.PermissionDenied},
+				{"service not allowed", peertls.GitHubObserverURI, context.Background(), codes.PermissionDenied},
 				{"allowed", peertls.AppURI, context.Background(), codes.Unimplemented},
 				{"certificate with bearer", peertls.AppURI, metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer test-token"), codes.Unauthenticated},
 			} {
@@ -272,22 +273,25 @@ func TestWatchSendsTheListOnSubscribingAndOnlyWhenItChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := stream.Recv()
-	if err != nil || first.GetSnapshot() == nil || len(first.GetSnapshot().GetDecisions()) != 2 {
-		t.Fatalf("first frame = %v, %v; want the two-record snapshot", first, err)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 2 {
+		t.Fatalf("opening = %v, want the two records", opening)
 	}
 	<-settled
-	// An unchanged read produces no delta.
+	// An unchanged read sends nothing.
 	ticks <- nil
 	<-settled
 	late := record(nil)
 	late.At = older.At.Add(time.Minute)
 	store.set(older, newer, late)
 	ticks <- []uuid.UUID{late.EventID}
-	frame, err := stream.Recv()
-	if err != nil || len(frame.GetDelta().GetAdded()) != 1 || frame.GetDelta().GetAdded()[0].GetEventId() != late.EventID.String() ||
-		len(frame.GetDelta().GetRemovedEventIds()) != 1 || frame.GetDelta().GetRemovedEventIds()[0] != older.EventID.String() {
-		t.Fatalf("late commit and capacity eviction frame = %v, %v", frame, err)
+	if removed := grpcstream.Recv(t, stream).GetRemoved(); removed.GetEventId() != older.EventID.String() {
+		t.Fatalf("removed = %v, want the evicted %s", removed, older.EventID)
+	}
+	if added := grpcstream.Upsert(t, stream); added.GetEventId() != late.EventID.String() {
+		t.Fatalf("upsert = %v, want the late commit %s", added, late.EventID)
+	}
+	if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+		t.Fatalf("frame after the change = %v, want caught_up", frame)
 	}
 }
 
@@ -299,13 +303,14 @@ func TestDrainEndsOpenWatches(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := stream.Recv(); err != nil {
-		t.Fatal(err)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 0 {
+		t.Fatalf("opening = %v, want an empty window", opening)
 	}
 	service.Drain()
-	if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
-		t.Fatalf("draining ended the stream with %v, want a clean end", err)
+	if frame := grpcstream.Recv(t, stream); frame.GetReconnectRequired() == nil {
+		t.Fatalf("frame on drain = %v, want reconnect_required", frame)
 	}
+	grpcstream.WantEnd(t, "WatchDecisions", stream, codes.OK)
 }
 
 type blockedDecisionsWatch struct {
@@ -351,11 +356,7 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 			go func() {
 				done <- service.watchDecisions(&egressadminpb.WatchDecisionsRequest{Filter: unauthenticated}, stream, func(context.Context) error { return nil })
 			}()
-			select {
-			case <-stream.started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("WatchDecisions did not reach its initial write")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.started, "WatchDecisions initial write")
 
 			switch tc.end {
 			case "drain":
@@ -373,11 +374,7 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 			}
 
 			close(release)
-			select {
-			case <-stream.finished:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the blocked Send did not finish after release")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, stream.finished, "blocked Send completion after release")
 		})
 	}
 }
@@ -421,11 +418,11 @@ func TestWatchRevalidatesWhileFeedIsQuiet(t *testing.T) {
 	}()
 	select {
 	case frame := <-stream.frames:
-		if frame.GetSnapshot() == nil {
-			t.Fatalf("first frame = %v, want snapshot", frame)
+		if frame.GetCaughtUp() == nil {
+			t.Fatalf("first frame = %v, want the empty window's caught_up", frame)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("no initial snapshot")
+		t.Fatal("no opening")
 	}
 	select {
 	case err := <-done:
@@ -446,9 +443,8 @@ func TestWatchFailsWhenHistoryFeedEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := stream.Recv()
-	if err != nil || first.GetSnapshot() == nil {
-		t.Fatalf("first frame = %v, error %v", first, err)
+	if opening := grpcstream.Opening(t, stream); len(opening) != 0 {
+		t.Fatalf("opening = %v, want an empty window", opening)
 	}
 	_, err = stream.Recv()
 	if status.Code(err) != codes.Unavailable {
@@ -465,12 +461,5 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 		if got := reasonOf(reason); got != want {
 			t.Errorf("reasonOf(%q) = %v, want %v", reason, got, want)
 		}
-	}
-}
-
-func TestLegacyIdentityDecisionKeepsUnknownUID(t *testing.T) {
-	got := decisionsOf([]decision.Record{record(decision.Identity{Name: "builder"})})[0]
-	if got.GetIdentityUid() != "" {
-		t.Fatalf("legacy decision UID = %q, want unknown", got.GetIdentityUid())
 	}
 }

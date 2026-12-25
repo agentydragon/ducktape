@@ -4,14 +4,15 @@ import (
 	"os"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -41,18 +42,18 @@ var (
 			resources.BasicPassword{Header: "Authorization"},
 		},
 	}
-	githubRule = policyapi.Rule{
+	githubRule = &resourcepb.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"api.github.com"}, Methods: []string{"GET", "POST"},
-		Paths: []string{"/repos/**"}, CredentialRef: &policyapi.CredentialRef{Name: githubCredential.Name, UID: githubCredential.UID},
+		Paths: []string{"/repos/**"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: githubCredential.UID},
 	}
-	openRule = policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"*.example.com"}}
+	openRule = &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*.example.com"}}
 )
 
-func binding(namespace string, identity auth.Identity, name string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+func binding(namespace string, identity auth.Identity, name string, sets ...string) *policypb.PolicyBinding {
+	return &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: name, Namespace: namespace},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}

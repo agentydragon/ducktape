@@ -1,24 +1,24 @@
 import { SandboxStatusTrigger } from "./status_tooltip";
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
-import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
+import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
+import { findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
-import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsTable } from "../policy/table";
@@ -26,6 +26,7 @@ import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
 import { sessionActivityFresh } from "../sessions/thread_status";
+import { pendingThread, threadPath } from "../sessions/authored_client";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsTable } from "../sessions/sandbox_threads";
 import { useThreadsLive } from "../sessions/live";
@@ -83,6 +84,24 @@ function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
       </>
     );
   return <>Sandbox: {sandboxSummary(sandbox).label}. See Status for details.</>;
+}
+
+/** The `/sandboxes/:name` route: each Sandbox gets a fresh page, forms included. */
+export function SandboxRoute(): JSX.Element {
+  const { name } = useParams();
+  if (name === undefined) throw new Error("route parameter name is missing");
+  const navigate = useNavigate();
+  return (
+    <SandboxPage
+      key={name}
+      name={name}
+      onBack={() => void navigate("/sandboxes")}
+      onOpenThread={(threadId) => {
+        const pending = sessionStorage.getItem(pendingThread(threadId));
+        void navigate(pending ? threadPath(pending, threadId) : "/threads/" + encodeURIComponent(threadId));
+      }}
+    />
+  );
 }
 
 export function SandboxPage({
@@ -213,35 +232,26 @@ export function SandboxPage({
     if (projectedPendingThread) openProjectedPending(pendingThreadId);
   }, [pendingThreadId, projectedPendingThread]);
 
-  // No re-read after an action: the change reaches the API server, and the watch behind the
-  // stream brings the sandbox's new state back on its own.
-  async function act(action: "suspend" | "resume"): Promise<void> {
-    if (!sandbox) return;
-    const failure = await (action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox)).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setError(failure ? displayableError(failure) : null);
-  }
-
-  // No refresh after an action: the live stream carries the thread's new archived state back.
-  async function threadAct(threadId: string, action: "archive" | "unarchive"): Promise<void> {
-    try {
-      await archiveThread(threadId, action === "archive");
-      setError(null);
-    } catch (failure: unknown) {
-      setError(displayableError(failure));
-    }
-  }
-
-  async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
+  async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
     if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
     }
     const threadId = crypto.randomUUID();
-    // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
+    if (authored) {
+      const id = crypto.randomUUID();
+      sessionStorage.setItem(pendingThread(threadId), id);
+      spec.instructions += [
+        "",
+        "Your conversation with the operator is in authored Thread " + id + ".",
+        "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
+        "Use threads__post_message for replies, including greetings, questions and final answers. For longer work, promptly say what you're checking and where. Use threads__edit_message for progress only while your status is the last message in the Thread.",
+        "Always answer follow-ups and corrections with a new post at the bottom, even when the operator edited an earlier message. Say what changed. An edit to an old post alone is easy to miss.",
+        "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+      ].join("\n");
+    }
+    // Only the independent IDs survive reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
     beginSessionCreate(threadId, name);
     setLaunching(false);
@@ -373,11 +383,11 @@ export function SandboxPage({
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />
-          <SuspendResume sandbox={sandbox} onAct={(action) => void act(action)} />
+          <SuspendResume sandbox={sandbox} />
           <Menu position="bottom-end">
             <Menu.Target>
               <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Sandbox actions">
-                <IconDotsVertical size={16} />
+                <IconDotsVertical />
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
@@ -390,7 +400,7 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<GrafanaIcon size={18} />}
+                  leftSection={<GrafanaIcon />}
                 >
                   Sandbox traces Grafana
                 </Menu.Item>
@@ -401,7 +411,7 @@ export function SandboxPage({
                   href={langfuseSandboxUrl}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<LangfuseIcon size={18} />}
+                  leftSection={<LangfuseIcon />}
                 >
                   Identity LLM traces Langfuse
                 </Menu.Item>
@@ -414,14 +424,14 @@ export function SandboxPage({
                     href={link.url}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<HeadlampIcon size={15} />}
+                    leftSection={<HeadlampIcon />}
                   >
                     {link.label} Headlamp
                   </Menu.Item>
                 ))}
               <Menu.Item
                 color="red"
-                leftSection={<IconTrash size={15} />}
+                leftSection={<IconTrash />}
                 disabled={!deletable(sandbox)}
                 onClick={() =>
                   setConfirmingDelete({
@@ -454,6 +464,8 @@ export function SandboxPage({
           }}
         />
       )}
+      {/* The suspend and resume in the topbar report here. */}
+      {sandbox && <LifecycleFailure sandbox={sandbox} />}
       {error && (
         <Alert color="red" role="alert">
           {error}
@@ -574,7 +586,7 @@ export function SandboxPage({
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} />
             </Stack>
           )}
         </Tabs.Panel>
@@ -592,7 +604,7 @@ export function SandboxPage({
             )}
             <Group justify="space-between">
               <Button
-                leftSection={<IconPlus size={16} />}
+                leftSection={<IconPlus />}
                 variant={launching ? "light" : "filled"}
                 aria-expanded={launching}
                 onClick={() => setLaunching((open) => !open)}
@@ -616,7 +628,8 @@ export function SandboxPage({
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
-                onCreate={(spec, setupScript) => void createThread(spec, setupScript)}
+                offerAuthored={frontendConfig?.authoredThreads}
+                onCreate={(spec, setupScript, authored) => void createThread(spec, setupScript, authored)}
                 onClose={() => setLaunching(false)}
                 onError={setError}
               />
@@ -629,7 +642,6 @@ export function SandboxPage({
                 traceSearch={traceSearch}
                 fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
-                onArchive={(threadId, action) => void threadAct(threadId, action)}
               />
             )}
             {currentThreads?.more && (

@@ -1,0 +1,20 @@
+imports: []
+members:
+  - selector: { export: InternMap }
+  - selector: { export: InternSet }
+source_matches:
+  - match: |
+      function internGet({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) ? cache.get(token) : value;
+      }
+      function internSet({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) ? cache.get(token) : (cache.set(token, value), value);
+      }
+      function internDelete({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) && (value = cache.get(token), cache.delete(token)), value;
+      }
+      function keyOf(value) { return EXPR ? value.valueOf() : value; }
+    bindings: [internGet, internSet, internDelete, keyOf]

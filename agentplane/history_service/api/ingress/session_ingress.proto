@@ -12,7 +12,7 @@ import "agentplane/proto/identity.proto";
 service SessionJournalIngress {
   // Each call carries one Session; concurrent calls may copy the same immutable journal.
   // The first response answers `announce`.
-  rpc Push(stream PushFrame) returns (stream Acknowledgement);
+  rpc Push(stream PushRequest) returns (stream Acknowledgement);
 }
 
 // The Dispatcher alone may commit a native writer handoff after validating
@@ -31,27 +31,7 @@ message TransferSealedRequest {
 
 message TransferSealedResponse {}
 
-// Temporary, read-only proof for pruning legacy inline Sampler bodies. Only the
-// configured Sampler service can call this method, without Identity delegation.
-service HTTPBodyMaintenance {
-  rpc GetHTTPBodyHandoff(GetHTTPBodyHandoffRequest) returns (GetHTTPBodyHandoffResponse);
-}
-
-message GetHTTPBodyHandoffRequest {
-  string session_id = 1;
-  string source_id = 2;
-  // Both bindings must match the retained journal, even after retirement.
-  agentplane.proto.Identity execution_identity = 3;
-  agentplane.proto.EnvironmentTarget executor = 4;
-}
-
-message GetHTTPBodyHandoffResponse {
-  // The same durable prefix as a Push acknowledgement. No writer is bound,
-  // seal reopened, or snapshot committed by this lookup.
-  Acknowledgement acknowledgement = 1;
-}
-
-message PushFrame {
+message PushRequest {
   oneof frame {
     // First frame, exactly once: the Session's snapshot. Its `session_id` is the UUID the client
     // minted when it created the Session.
@@ -80,7 +60,7 @@ message EventBatch {
 message BatchLimits {
   uint32 max_entries = 1;
   // Sum of serialized EventEntry sizes, excluding batch framing. Send an
-  // oversized entry alone using PushFrame.entry followed by a heartbeat.
+  // oversized entry alone using PushRequest.entry followed by a heartbeat.
   uint32 max_entry_bytes = 2;
 }
 
@@ -91,9 +71,8 @@ message Acknowledgement {
   uint64 cursor = 1;
   // The seal at `cursor` is committed; the ingress accepts nothing more from this journal.
   bool sealed = 2;
-  // Older Sampler exporters require this bit even for digest-only entries.
-  // History commits the decision to discard all HTTP bodies with the cursor.
-  bool http_body_handoff = 3;
+  reserved 3;
+  reserved "http_body_handoff";
   // Initial Sampler acknowledgement only. Absence selects individual entries
   // with a heartbeat at the end of each page for the lifetime of this call.
   BatchLimits batch_limits = 4;

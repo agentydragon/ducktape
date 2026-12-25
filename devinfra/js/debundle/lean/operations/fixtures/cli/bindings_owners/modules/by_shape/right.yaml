@@ -1,3 +1,0 @@
-source_matches:
-  - match: "export const y = 20;"
-    bindings: [y]

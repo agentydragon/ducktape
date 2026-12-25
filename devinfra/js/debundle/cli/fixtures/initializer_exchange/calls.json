@@ -1,0 +1,9 @@
+[
+  {
+    "source": "calls.mjs",
+    "target": "worker.mjs",
+    "units": [1],
+    "importOrder": [],
+    "imports": { "calls.mjs": ["worker.mjs"] }
+  }
+]

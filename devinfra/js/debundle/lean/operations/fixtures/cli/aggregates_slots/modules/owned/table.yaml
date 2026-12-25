@@ -1,3 +1,0 @@
-members:
-  - selector: { binding: { name: cell, kind: variable_declarator } }
-  - selector: { binding: { name: slots, kind: variable_declarator } }

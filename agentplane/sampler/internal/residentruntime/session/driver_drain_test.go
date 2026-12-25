@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -158,11 +159,7 @@ func TestDrainReleasesIdleSessionWithBackgroundProcess(t *testing.T) {
 				cancel()
 				<-done
 			}()
-			select {
-			case <-reached:
-			case <-time.After(5 * time.Second):
-				t.Fatal("the owner did not reach the executor for the background process")
-			}
+			channeltest.ReceiveWithin(t, 5*time.Second, reached, "background process executor call")
 			close(drain)
 			select {
 			case work := <-released:

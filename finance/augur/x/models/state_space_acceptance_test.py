@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -8,8 +8,10 @@ import pytest_bazel
 import yaml
 from pydantic import TypeAdapter
 
+from finance.augur.model.asset_key import PrivateEquityAssetKey
 from finance.augur.model.exogenous import ExogenousSamplingRequest, level_series_request_channels
 from finance.augur.model.series import InflationKey, IssuerId
+from finance.augur.x.models.jsonl import write_jsonl
 from finance.augur.x.models.provider_config import ProviderConfig
 from finance.augur.x.models.state_space import StateSpaceProviderConfig
 from finance.augur.x.models.train import main as train_main
@@ -40,21 +42,25 @@ def test_state_space_private_equity_artifact_models_price_and_sale_event(
 ) -> None:
     private_config = _write_private_equity_fixture(tmp_path)
     provider = _train_state_space(tmp_path, private_equity_config=private_config)
+    issuer = IssuerId("private_company_a")
+    (mark,) = provider.conditioning.observations[PrivateEquityAssetKey(issuer_id=issuer).wire_id]
+    assert mark.observed_at == date(2026, 4, 30)
+    assert mark.source_id == "private:fixture:shareworks"
+    assert mark.log_sigma == 0.07
+    assert mark.notes == "latest mark"
     model = provider.realize_model()
     sampled = model.sample(
         ExogenousSamplingRequest(
-            rollout_seeds=(1, 2),
-            horizon_months=12,
-            required_private_equity_issuers=frozenset({IssuerId("private_company_a")}),
+            rollout_seeds=(1, 2), horizon_months=12, required_private_equity_issuers=frozenset({issuer})
         )
     )
 
     private_company = sampled.private_equity.issuer_float_matrix(
-        "private_company_a", "mark_usd_per_unit", rollout_count=2, horizon_months=12
+        issuer, "mark_usd_per_unit", rollout_count=2, horizon_months=12
     )
     np.testing.assert_allclose(private_company[:, 0], np.array([300.0, 300.0]))
     assert sampled.private_equity.issuer_bool_matrix(
-        "private_company_a", "sale_opportunity_active", rollout_count=2, horizon_months=12
+        issuer, "sale_opportunity_active", rollout_count=2, horizon_months=12
     ).shape == (2, 13)
 
 
@@ -97,8 +103,9 @@ def _write_private_equity_fixture(tmp_path: Path) -> Path:
             "observed_at": "2026-04-15",
             "kind": "ppu_mark",
             "price_usd_per_share": 300.0,
-            "uncertainty_log_sigma": 0.1,
+            "uncertainty_log_sigma": 0.07,
             "source_id": "fixture:shareworks",
+            "notes": "latest mark",
         },
         {
             "type": "valuation_observation",
@@ -109,8 +116,18 @@ def _write_private_equity_fixture(tmp_path: Path) -> Path:
             "valuation_kind": "implied",
             "source_id": "fixture:valuation",
         },
+        # Deliberately out of order. The last row must not supply the current mark.
+        {
+            "type": "price_observation",
+            "issuer_id": "private_company_a",
+            "observed_at": "2025-08-15",
+            "kind": "ppu_mark",
+            "price_usd_per_share": 250.0,
+            "uncertainty_log_sigma": 0.15,
+            "source_id": "fixture:old",
+        },
     ]
-    data_path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    write_jsonl(data_path, rows)
     config_path = tmp_path / "private_company_a_train.yaml"
     config_path.write_text(
         yaml.safe_dump(
@@ -118,7 +135,7 @@ def _write_private_equity_fixture(tmp_path: Path) -> Path:
                 "issuer_id": "private_company_a",
                 "observations_path": str(data_path),
                 "out_model_path": str(tmp_path / "unused_private_company_a_model.json"),
-                "as_of_date": "2026-04-15",
+                "as_of_date": "2026-04-30",
                 "priors": {
                     "macro_capacity_reference_usd": 100_000_000_000.0,
                     "min_monthly_log_return_sigma": 0.03,

@@ -1,0 +1,8 @@
+imports: [{ module: noop }, { module: curve/basis }]
+members:
+  - selector: { export: curveBasisClosed }
+source_matches:
+  - match: "BasisClosed.prototype = { areaStart: noop, ANYTHING, point: AST_CONTAINS_BINDING(basisPoint) };"
+    bindings: [BasisClosed]
+  - match: "BasisClosed.prototype = EXPR;"
+    claim_statement: true

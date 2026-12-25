@@ -1,0 +1,11 @@
+imports: [{ module: curve/basis }]
+members:
+  - selector: { export: curveBasisOpen }
+source_matches:
+  - match: |
+      BasisOpen.prototype = { ANYTHING, lineEnd: function() {
+        (EXPR || (EXPR && this._point === 3)) && EXPR, SEQ_EXPRS;
+      }, point: AST_CONTAINS_BINDING(basisPoint) };
+    bindings: [BasisOpen]
+  - match: "BasisOpen.prototype = EXPR;"
+    claim_statement: true

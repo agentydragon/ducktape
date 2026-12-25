@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var requireIdentifiers = __commonJS((exports, module) => {
-        STMT_LIST;
-        module.exports = { ANYTHING, compareIdentifiers: compare, ANYTHING, rcompareIdentifiers: reverse, ANYTHING };
-      });
-    bindings: [requireIdentifiers]

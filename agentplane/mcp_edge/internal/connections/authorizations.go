@@ -7,6 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/google/uuid"
 )
@@ -51,17 +53,12 @@ type NewEnrollment struct {
 
 // CreateEnrollment records the enrollment and returns the handle its consent URL carries and when it expires. An
 // enrollment of the client, redirect URI and code challenge of an earlier one is refused.
-func (s *Store) CreateEnrollment(ctx context.Context, tx *sql.Tx, e NewEnrollment) (handle string, expiresAt time.Time, err error) {
+func (s *Store) CreateEnrollment(ctx context.Context, tx sqlcdb.Tx, e NewEnrollment) (handle string, expiresAt time.Time, err error) {
 	handle, expiresAt = rand.Text(), now().Add(enrollmentWindow)
-	var created uuid.UUID
-	err = tx.QueryRowContext(
-		ctx, `
-		INSERT INTO connection_enrollment (id, handle_hash, issuer, client_id, client_name, redirect_uri, code_challenge,
-			upstream_url, expires_at, version)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)
-		ON CONFLICT DO NOTHING RETURNING id`,
-		e.ID, digest(handle), e.Issuer, e.ClientID, e.ClientName, e.RedirectURI, e.CodeChallenge, e.UpstreamURL, expiresAt,
-	).Scan(&created)
+	_, err = tx.CreateEnrollment(ctx, sqlcdb.CreateEnrollmentParams{
+		ID: e.ID, HandleHash: digest(handle), Issuer: e.Issuer, ClientID: e.ClientID, ClientName: e.ClientName,
+		RedirectURI: e.RedirectURI, CodeChallenge: e.CodeChallenge, UpstreamURL: e.UpstreamURL, ExpiresAt: expiresAt,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", time.Time{}, refusedReused
 	}
@@ -75,7 +72,7 @@ func (s *Store) CreateEnrollment(ctx context.Context, tx *sql.Tx, e NewEnrollmen
 // With claims on, the bound Identity is claimed before the row is written. On success the caller must call Finish on
 // the returned Activation once its transaction has committed or rolled back; on error Activate has compensated and
 // the Activation is nil.
-func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator) (*Activation, error) {
+func (s *Store) Activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approver Operator) (*Activation, error) {
 	a := &Activation{claimer: s.claims, end: s.claims.bind()}
 	if err := s.activate(ctx, tx, id, approver, a); err != nil {
 		a.Finish(ctx, false)
@@ -84,8 +81,8 @@ func (s *Store) Activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 	return a, nil
 }
 
-func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver Operator, a *Activation) error {
-	e, err := lockEnrollmentWhere(ctx, tx, "id", id)
+func (s *Store) activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approver Operator, a *Activation) error {
+	e, err := enrollmentFromRow(tx.LockEnrollment(ctx, id))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return refusedUnknown
@@ -116,7 +113,7 @@ func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 	}
 	switch allowed := e.allowed.connection.(type) {
 	case reconnection:
-		_, err = changeConnection(ctx, tx, allowed.id, func(tx *sql.Tx, c *connection) (bool, error) {
+		_, err = changeConnection(ctx, tx, allowed.id, func(tx sqlcdb.Tx, c *connection) (bool, error) {
 			if c.version != allowed.expectedVersion {
 				return false, refusedChanged
 			}
@@ -127,9 +124,7 @@ func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 				}
 				a.registered, a.replaced = g.identity, c.boundIdentity
 			}
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
-				c.id, grantRevoked, activatedAt); err != nil {
+			if err := tx.RevokeConnectionGrants(ctx, c.id, string(grantRevoked), &activatedAt); err != nil {
 				return false, err
 			}
 			g.connectionID, g.revision = c.id, 1
@@ -151,12 +146,11 @@ func (s *Store) activate(ctx context.Context, tx *sql.Tx, id uuid.UUID, approver
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE connection_enrollment SET exchange_claimed_at = $2 WHERE id = $1`, id, activatedAt)
-	return err
+	return tx.ClaimExchange(ctx, id, &activatedAt)
 }
 
 // createConnection creates the Connection of the grant, bound to the grant's Identity, with the grant as its first.
-func createConnection(ctx context.Context, tx *sql.Tx, g grant, displayName string) error {
+func createConnection(ctx context.Context, tx sqlcdb.Tx, g grant, displayName string) error {
 	if g.identity == nil {
 		return refusedCaller
 	}
@@ -164,21 +158,19 @@ func createConnection(ctx context.Context, tx *sql.Tx, g grant, displayName stri
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO external_connection (id, display_name, bound_identity_name, bound_identity_uid, binding_version, version,
-			created_at, updated_at)
-		VALUES ($1, $2, $3, $4, 0, 1, $5, $5)`,
-		g.connectionID, displayName, g.identity.Name, uid, g.createdAt); err != nil {
+	if err := tx.CreateConnection(ctx, sqlcdb.CreateConnectionParams{
+		ID: g.connectionID, DisplayName: displayName, BoundIdentityName: &g.identity.Name, BoundIdentityUID: &uid, CreatedAt: g.createdAt,
+	}); err != nil {
 		return err
 	}
 	if err := insertGrant(ctx, tx, g); err != nil {
 		return err
 	}
-	return notify(ctx, tx)
+	return tx.Notify(ctx, UpdatesChannel)
 }
 
 // insertGrant stores a grant active, in a transaction that is never retried.
-func insertGrant(ctx context.Context, tx *sql.Tx, g grant) error {
+func insertGrant(ctx context.Context, tx sqlcdb.Tx, g grant) error {
 	if g.identity == nil {
 		return refusedCaller
 	}
@@ -186,12 +178,11 @@ func insertGrant(ctx context.Context, tx *sql.Tx, g grant) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid,
-			issuer, client_id, status, created_at, activated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		g.id, g.connectionID, g.revision, g.identity.Name, uid, g.issuer, g.clientID, g.status, g.createdAt, g.activatedAt)
-	return err
+	return tx.CreateGrant(ctx, sqlcdb.CreateGrantParams{
+		ID: g.id, ConnectionID: g.connectionID, Revision: g.revision, OriginalIdentityName: g.identity.Name,
+		OriginalIdentityUID: uid, Issuer: g.issuer, ClientID: g.clientID, Status: string(g.status),
+		CreatedAt: g.createdAt, ActivatedAt: g.activatedAt,
+	})
 }
 
 // ResolvedGrant is a live OAuth grant and the exact Connection Identity it currently delegates.
@@ -202,29 +193,19 @@ type ResolvedGrant struct {
 }
 
 // ResolveGrant resolves an active OAuth grant to its Connection's live Identity.
-func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issuer, clientID string) (ResolvedGrant, error) {
-	var status grantStatus
-	var grantIssuer, grantClientID string
-	var connectionID uuid.UUID
-	var boundName *string
-	var boundUID *uuid.UUID
-	err := tx.QueryRowContext(
-		ctx, `
-		SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity_name, c.bound_identity_uid
-		FROM external_connection_grant g JOIN external_connection c ON c.id = g.connection_id
-		WHERE g.id = $1`, id,
-	).Scan(&status, &grantIssuer, &grantClientID, &connectionID, &boundName, &boundUID)
+func (s *Store) ResolveGrant(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, issuer, clientID string) (ResolvedGrant, error) {
+	row, err := tx.ResolveGrant(ctx, id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ResolvedGrant{}, refusedGrant
 	case err != nil:
 		return ResolvedGrant{}, err
-	case status != grantActive || grantIssuer != issuer || grantClientID != clientID:
+	case grantStatus(row.Status) != grantActive || row.Issuer != issuer || row.ClientID != clientID:
 		return ResolvedGrant{}, refusedGrant
-	case boundName == nil && boundUID == nil:
+	case row.BoundIdentityName == nil && row.BoundIdentityUID == nil:
 		return ResolvedGrant{}, refusedUnbound
 	}
-	identity, err := identityFromColumns(boundName, boundUID)
+	identity, err := identityFromColumns(row.BoundIdentityName, row.BoundIdentityUID)
 	if err != nil {
 		return ResolvedGrant{}, err
 	}
@@ -235,25 +216,24 @@ func (s *Store) ResolveGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID, issu
 	if !live {
 		return ResolvedGrant{}, refusedCaller
 	}
-	return ResolvedGrant{ConnectionID: connectionID, GrantID: id, Identity: *identity}, nil
+	return ResolvedGrant{ConnectionID: row.ConnectionID, GrantID: id, Identity: *identity}, nil
 }
 
 // RevokeGrant revokes the grant unless it is revoked already; its Connection keeps its bound caller and its other
 // grants. An unknown grant is no error.
-func (s *Store) RevokeGrant(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
-	var connectionID uuid.UUID
-	err := tx.QueryRowContext(ctx, `SELECT connection_id FROM external_connection_grant WHERE id = $1`, id).Scan(&connectionID)
+func (s *Store) RevokeGrant(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID) error {
+	connectionID, err := tx.GrantConnection(ctx, id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
 	}
-	_, err = changeConnection(ctx, tx, connectionID, func(tx *sql.Tx, c *connection) (bool, error) {
+	_, err = changeConnection(ctx, tx, connectionID, func(tx sqlcdb.Tx, c *connection) (bool, error) {
 		for _, g := range c.grants {
 			if g.id == id && g.status != grantRevoked {
-				_, err := tx.ExecContext(ctx,
-					`UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE id = $1`, id, grantRevoked, now())
+				at := now()
+				err := tx.RevokeGrant(ctx, id, string(grantRevoked), &at)
 				return true, err
 			}
 		}

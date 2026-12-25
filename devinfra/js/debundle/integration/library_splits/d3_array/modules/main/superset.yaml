@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function superset(left, right) {
+        STMT_LIST;
+        for (const item of right) {
+          const key = canonicalKey(item);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [superset, canonicalKey]

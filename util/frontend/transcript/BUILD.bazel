@@ -1,7 +1,7 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 load("//util/frontend:vitest.bzl", "util_vitest_test")
@@ -169,19 +169,14 @@ js_library(
     srcs = ["harness/virtualized_history_scroll.css"],
 )
 
-esbuild(
+vite_script(
     name = "virtualized_history_scroll_harness_bundle",
     testonly = True,
-    config = {"jsx": "automatic"},
-    entry_point = "harness/virtualized_history_scroll.tsx",
-    format = "iife",
-    minify = False,
-    output = "harness/dist/harness.js",
-    output_css = "harness/dist/harness.css",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":virtualized_history_scroll_harness_lib"],
+    srcs = [":virtualized_history_scroll_harness_lib"],
+    out = "harness/dist/harness.js",
+    development = True,
+    entry_point = "harness/virtualized_history_scroll.js",
+    out_css = "harness/dist/harness.css",
 )
 
 py_visual_test(
@@ -271,6 +266,7 @@ ts_library(
         "//:node_modules/react",
         "//util/frontend:clamped_block",
         "//util/frontend:code_block",
+        "//util/frontend:code_block_languages",
     ],
 )
 

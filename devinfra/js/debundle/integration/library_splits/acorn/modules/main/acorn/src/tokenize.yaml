@@ -1,0 +1,65 @@
+imports:
+  - module: acorn/src/identifier
+  - module: acorn/src/tokentype
+  - module: acorn/src/whitespace
+  - module: acorn/src/util
+  - module: acorn/src/locutil
+  - module: acorn/src/state
+  - module: acorn/src/regexp
+source_matches:
+  - match: |
+      function stringToNumber(text, octal) {
+        return octal ? parseInt(text, 8) : parseFloat(text.replace(/_/g, ""));
+      }
+    bindings: [stringToNumber]
+  - match: |
+      function stringToBigInt(text) {
+        return EXPR ? null : BigInt(text.replace(/_/g, ""));
+      }
+    bindings: [stringToBigInt]
+  - match: |
+      var Token = function(parser) {
+        this.type = parser.type, this.value = parser.value, this.start = parser.start, SEQ_EXPRS;
+      }, tokenizeProto = Parser.prototype;
+    bindings: [Token, tokenizeProto]
+  - { match: "tokenizeProto.next = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.getToken = EXPR;", claim_statement: true }
+  - { match: "EXPR && (tokenizeProto[Symbol.iterator] = EXPR);", claim_statement: true }
+  - { match: "tokenizeProto.nextToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.fullCharCodeAt = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.fullCharCodeAtPos = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.skipBlockComment = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.skipLineComment = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.skipSpace = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.finishToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_dot = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_slash = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_mult_modulo_exp = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_pipe_amp = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_caret = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_plus_min = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_lt_gt = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_eq_excl = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_question = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readToken_numberSign = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.getTokenFromCode = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.finishOp = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readRegexp = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readInt = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readRadixNumber = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readNumber = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readCodePoint = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readString = EXPR;", claim_statement: true }
+  - match: |
+      var INVALID_TEMPLATE_ESCAPE_ERROR = {};
+      tokenizeProto.tryReadTemplateToken = EXPR;
+    bindings: [INVALID_TEMPLATE_ESCAPE_ERROR]
+  - { match: "tokenizeProto.tryReadTemplateToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.invalidStringToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readTmplToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readInvalidTemplateToken = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readEscapedChar = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readHexChar = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readWord1 = EXPR;", claim_statement: true }
+  - { match: "tokenizeProto.readWord = EXPR;", claim_statement: true }

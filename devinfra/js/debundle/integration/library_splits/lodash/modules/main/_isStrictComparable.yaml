@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function isStrictComparable(value) { return value === value && !EXPR(value); }
+    bindings: [isStrictComparable]

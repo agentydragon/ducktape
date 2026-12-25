@@ -4,17 +4,19 @@ import (
 	"slices"
 	"testing"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 )
 
 func TestListEffectivePolicies(t *testing.T) {
 	stranger := reader.ServiceAccount{Namespace: namespace, Name: "stranger"}
 	index := standardIndex(
-		[]*policyapi.PolicySet{
+		[]*policypb.PolicySet{
 			policySet("github", githubRule, publicRule),
 			policySet("dangling", egress([]string{"x.example.com"}, nil, nil, "gone")),
-			policySet("another-reader", policyapi.Rule{Type: "actions"}),
+			policySet("another-reader", &resourcepb.Rule{Type: "actions"}),
 		},
 		binding("a", "github", "missing", "another-reader"),
 		binding("b", "github", "dangling"),
@@ -46,7 +48,7 @@ func TestListEffectivePolicies(t *testing.T) {
 }
 
 func TestABindingWhoseEverySetIsAbsentListsNoEffectivePolicies(t *testing.T) {
-	index := standardIndex([]*policyapi.PolicySet{policySet("unrelated", githubRule)}, binding("a", "missing", "also-missing"))
+	index := standardIndex([]*policypb.PolicySet{policySet("unrelated", githubRule)}, binding("a", "missing", "also-missing"))
 
 	if got := index.ListEffectivePolicies(caller); len(got) != 0 {
 		t.Errorf("a binding naming only absent sets lists %v", got)

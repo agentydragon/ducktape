@@ -168,12 +168,6 @@ class AgentplanePolicySetResource(K8sResource):
     rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "forProvider", "rules"))
 
 
-class AgentplaneKubernetesRoleSetResource(K8sResource):
-    """A KubernetesRoleSet whose rules specify native grants."""
-
-    rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "forProvider", "rules"))
-
-
 class RbacRoleRef(CamelCaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -307,7 +301,6 @@ _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("helm.toolkit.fluxcd.io", "HelmRelease"): FluxControllerResource,
     ("infra.contrib.fluxcd.io", "Terraform"): FluxControllerResource,
     ("agentplane.m.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
-    ("agentplane.m.allegedly.works", "KubernetesRoleSet"): AgentplaneKubernetesRoleSetResource,
     ("agentplane.m.allegedly.works", "EnvironmentTemplate"): EnvironmentTemplateResource,
 }
 

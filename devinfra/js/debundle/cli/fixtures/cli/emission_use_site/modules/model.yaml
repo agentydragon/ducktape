@@ -1,0 +1,9 @@
+source_matches:
+  - match: |-
+      class Greeting {
+        greet() {
+          STMT_LIST;
+        }
+      }
+    bindings: [Greeting]
+imports: [{ module: decorate_helper }]

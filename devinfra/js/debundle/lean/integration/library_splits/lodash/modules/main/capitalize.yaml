@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function capitalize(string) { return EXPR(EXPR(string).toLowerCase()); }
-    bindings: [capitalize]

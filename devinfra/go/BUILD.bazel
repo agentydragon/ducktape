@@ -6,6 +6,7 @@ exports_files([
     "gopath_codegen.bzl",
     "kubernetes_clients.bzl",
     "proto_openapi.bzl",
+    "sqlc.bzl",
 ])
 
 # Adds the gRPC-Gateway HTTP/JSON facade (`*.pb.gw.go`) to a `go_proto_library` whose services carry

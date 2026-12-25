@@ -37,6 +37,16 @@ oci_image(
     visibility = ["//agentplane/system_tests/suites:__pkg__"],
 )
 
+# The launcher reads /disk/runner.img from the image volume. The Pod image's loose
+# /bin copy of these programs is redundant for the Firecracker guest.
+oci_image(
+    name = "runner_disk_image",
+    architecture = "amd64",
+    os = "linux",
+    tars = ["//agentplane/env/images:disk_img"],
+    visibility = ["//agentplane/system_tests/suites:__pkg__"],
+)
+
 py_library(
     name = "runtime",
     srcs = ["runtime.py"],

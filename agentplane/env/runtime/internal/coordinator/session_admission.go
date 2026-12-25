@@ -136,6 +136,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	}
 	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
 	record.PlacementGeneration = 1
+	record.PlacementExport = r.config.Launch.GetScopeRuntimeState() && r.config.HarnessStoreUID != ""
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
 		return r.withSessionAdmission(ctx, true, &expected, func() error {
@@ -207,11 +208,11 @@ func (h *harnessHost) InspectHandoff(ctx context.Context, req *harnesshostpb.Ins
 	r := h.runtime
 	r.createMu.Lock()
 	defer r.createMu.Unlock()
-	_, seal, err := r.inspectHandoff(ctx, req)
+	_, seal, _, err := r.inspectHandoff(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	return &harnesshostpb.InspectHandoffResponse{Seal: seal}, nil
+	return &harnesshostpb.InspectHandoffResponse{Seal: seal, LocalClosure: seal == nil}, nil
 }
 
 func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.RestoreHandoffRequest) (_ *harnesshostpb.RestoreHandoffResponse, resultErr error) {
@@ -222,7 +223,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		return nil, err
 	}
 	id := handoff.GetSessionId()
-	if _, err := retained.ValidateSessionID(id); err != nil || req.GetSeal().GetIncarnationUid() == "" {
+	if _, err := retained.ValidateSessionID(id); err != nil || req.GetLocalClosure() != (req.GetSeal() == nil) || (!req.GetLocalClosure() && req.GetSeal().GetIncarnationUid() == "") {
 		return nil, status.Error(codes.InvalidArgument, "Session ID and seal required")
 	}
 	r.createMu.Lock()
@@ -244,7 +245,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		}
 		return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: record.PlacementGeneration}, nil
 	}
-	next, seal, err := r.inspectHandoff(ctx, handoff)
+	next, seal, ack, err := r.inspectHandoff(ctx, handoff)
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +253,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		return nil, status.Error(codes.FailedPrecondition, "handoff seal changed")
 	}
 	if _, err := workspace.Resolve(next.Cwd, r.config.WorkspaceRoot); err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "destination workspace unavailable")
+		return nil, status.Errorf(codes.FailedPrecondition, "destination workspace unavailable: %v", err)
 	}
 	next.Handoff = proto.CloneOf(handoff)
 	next.HandoffSeal = seal
@@ -262,9 +263,12 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 			return err
 		}
 		admitted = true
-		if err := r.store.WriteAcknowledgement(id, retained.Acknowledgement{Cursor: seal.Cursor, Sealed: true}); err != nil {
-			r.failLocked(fmt.Errorf("restore acknowledgement: %w", err))
-			return err
+		// Preserve the actual committed prefix, even when the local seal is ahead.
+		if ack != nil {
+			if err := r.store.WriteAcknowledgement(id, *ack); err != nil {
+				r.failLocked(fmt.Errorf("restore acknowledgement: %w", err))
+				return err
+			}
 		}
 		if err := r.store.Write(id, next); err != nil {
 			r.failLocked(fmt.Errorf("restore Session: %w", err))
@@ -287,73 +291,80 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
 }
 
-func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, error) {
+func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, *retained.Acknowledgement, error) {
 	if _, err := r.authorizeSession(ctx, true); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if _, err := retained.ValidateSessionID(req.GetSessionId()); err != nil {
-		return nil, nil, status.Error(codes.InvalidArgument, err.Error())
+		return nil, nil, nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	launch := r.config.Launch
 	target := req.GetDestination()
 	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
 		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
-		return nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
+		return nil, nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
 	}
 	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
 	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
-		return nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
 	}
 	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
 	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
-		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable: %v", err)
 	}
 	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
 	if err != nil {
-		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "previous Runtime state unavailable or still in use: %v", err)
 	}
 	defer backing.Close()
 	envSeal, found, err := cosistate.ReadEnvironmentSeal(ctx, source)
 	if err != nil || !found {
-		return nil, nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
+		return nil, nil, nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
 	}
 	store, err := retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), source, r.config.HarnessStoreUID)
 	if err != nil {
-		return nil, nil, rpcError(err)
+		return nil, nil, nil, rpcError(err)
 	}
 	record, err := store.Read(req.SessionId)
 	if err != nil {
-		return nil, nil, rpcError(err)
+		return nil, nil, nil, rpcError(err)
 	}
 	ack, err := store.ReadAcknowledgement(req.SessionId)
 	if err != nil {
-		return nil, nil, rpcError(err)
+		return nil, nil, nil, rpcError(err)
 	}
 	next, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	path := filepath.Join(r.config.StateDir, "sessions", req.SessionId, "journal.sqlite")
 	if _, err := os.Stat(path); err != nil {
-		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
+		return nil, nil, nil, status.Errorf(codes.FailedPrecondition, "retained journal unavailable: %v", err)
 	}
 	log, err := journal.Open(ctx, path, record.EventSourceId)
 	if err != nil {
-		return nil, nil, rpcError(err)
+		return nil, nil, nil, rpcError(err)
 	}
 	defer log.Close()
 	end := log.SealState()
-	if end == nil || end.IncarnationUID != envSeal.IncarnationUID || end.Cursor != seal.Cursor || log.LastCursor() != end.Cursor {
-		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
+	if end == nil || end.IncarnationUID != envSeal.IncarnationUID || log.LastCursor() != end.Cursor || !validExportProgress(end.Cursor, seal, ack) {
+		return nil, nil, nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
 	}
-	return next, seal, nil
+	return next, seal, ack, nil
+}
+
+func validExportProgress(end uint64, legacy *sessionpb.Sealed, ack *retained.Acknowledgement) bool {
+	if legacy != nil {
+		return legacy.Cursor == end
+	}
+	return ack == nil || (ack.Cursor <= end && (!ack.Sealed || ack.Cursor == end))
 }
 
 // prepareSuccessor verifies the source records while the destination holds
 // exclusive access to the retained store. Never synthesize a new conversation
 // or event source when the former host did not seal cleanly.
 func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination *sessionpb.ExactEnvironment) (*retained.Record, *sessionpb.Sealed, error) {
-	if record == nil || envSeal.IncarnationUID == "" || ack == nil || !ack.Sealed {
+	if record == nil || envSeal.IncarnationUID == "" || (!record.PlacementExport && (ack == nil || !ack.Sealed)) {
 		return nil, nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
 	}
 	if owner.GetName() == "" || owner.GetUid() == "" || !proto.Equal(owner, record.ExecutionIdentity) {
@@ -374,6 +385,9 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
 	}
 	next.AdmissionFenced = false
+	if record.PlacementExport {
+		return next, nil, nil
+	}
 	return next, &sessionpb.Sealed{Cursor: ack.Cursor, IncarnationUid: &envSeal.IncarnationUID}, nil
 }
 

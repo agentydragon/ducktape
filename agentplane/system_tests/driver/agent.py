@@ -24,11 +24,11 @@ from tenacity import AsyncRetrying, retry_if_exception, retry_if_result, stop_af
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import ThreadView
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import event_log_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tracing import tracer
@@ -44,8 +44,7 @@ RUNNER_ANSWERS_SECONDS = 120.0
 
 
 def _runner_not_answering(error: BaseException) -> bool:
-    """The app's `503`, and only that: it means the runner has not answered yet. Its `409`s -- an
-    unreachable sandbox, a refused Create -- are verdicts, not delays, and must fail immediately."""
+    """Retry only a runner that has yet to answer (503). Fail immediately on a refused request."""
     return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
@@ -124,6 +123,11 @@ class Agent:
         command_id = f"input-{uuid4().hex[:8]}"
         await self.submit_input(command_id, prompt)
         return await self._collect(after=after, awaiting_command_id=command_id)
+
+    def reconnect(self, client: Client, dispatcher: SessionDispatcherClient) -> None:
+        """Use these channels from now on, as after a roll replaced the Pod the earlier ones reached."""
+        self._client = client
+        self._dispatcher = dispatcher
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
         """Send one command by Session ID; Dispatcher resolves the placement."""

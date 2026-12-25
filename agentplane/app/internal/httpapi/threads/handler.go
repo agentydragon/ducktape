@@ -1,25 +1,21 @@
 // Package threads serves App-owned titles. Browsers join Session inventory
-// and History summaries through the owning services' HTTP facades.
+// and History summaries over Connect through the app.
 package threads
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -42,6 +38,7 @@ type SessionReader interface {
 
 // Updates reports the state of the connection that delivers database notifications.
 type Updates interface {
+	SubscribeKey(string, ...string) (<-chan struct{}, func(), error)
 	Connected() bool
 	Subscribe(channels ...string) (<-chan struct{}, func(), error)
 }
@@ -56,10 +53,6 @@ type Dependencies struct {
 
 // Handler implements the app's Thread metadata RPCs and its typed watch stream.
 type Handler struct {
-	// The generated in-process gateway accepts the full aggregate service interface. This owner
-	// intentionally implements only Thread methods; all other RPCs stay unimplemented here and are
-	// not mounted by RegisterRoutes.
-	apppb.UnimplementedAppServiceServer
 	store      Store
 	dispatcher SessionReader
 	updates    Updates
@@ -74,14 +67,6 @@ func NewHandler(dependencies Dependencies) *Handler {
 		updates:    dependencies.Updates,
 		drainDone:  dependencies.DrainDone,
 	}
-}
-
-// Older App replicas require the empty listing object even though the
-// metadata API no longer has filters. All three fields must be present.
-type threadPageToken struct {
-	Listing   *struct{}  `json:"listing"`
-	CreatedAt *time.Time `json:"created_at"`
-	ID        *uuid.UUID `json:"id"`
 }
 
 func threadTargetID(value string) (uuid.UUID, error) {
@@ -100,7 +85,7 @@ func verifiedOperator(ctx context.Context) (threadstore.Operator, error) {
 	return threadstore.Operator{Issuer: caller.Issuer, Subject: caller.Subject}, nil
 }
 
-// Draft presence, draft content and notices all require the exact retained Session.
+// Session draft presence, Session draft content and notices require the exact retained Session.
 func (h *Handler) requireSession(ctx context.Context, threadID string) (uuid.UUID, error) {
 	id, err := threadTargetID(threadID)
 	if err != nil {
@@ -155,14 +140,14 @@ func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadR
 	return threadMetadataProto(thread), nil
 }
 
-func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.ThreadMetadataTarget) (*apppb.ThreadMetadata, error) {
+func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThreadMetadataRequest) (*apppb.ThreadMetadata, error) {
 	id, err := threadTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
 	thread, err := h.store.GetThread(ctx, id)
 	if err != nil {
-		return nil, status.Error(codes.Internal, "read Thread metadata")
+		return nil, rpcerror.Fail(ctx, codes.Internal, "read Thread metadata", err)
 	}
 	if thread == nil {
 		return nil, status.Error(codes.NotFound, "Thread metadata not found")
@@ -170,72 +155,29 @@ func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.ThreadMe
 	return threadMetadataProto(*thread), nil
 }
 
-func (h *Handler) ListThreadMetadata(ctx context.Context, request *apppb.ListThreadMetadataRequest) (*apppb.ListThreadMetadataResponse, error) {
-	limit := int(request.GetLimit())
-	if limit == 0 {
-		limit = 50
-	}
-	if limit < 1 || limit > threadstore.MaxPage {
-		return nil, status.Errorf(codes.InvalidArgument, "limit must be between 1 and %d", threadstore.MaxPage)
-	}
-	after, err := decodeThreadPageToken(request.GetPageToken())
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
-	page, err := h.store.ListPage(ctx, limit, after)
-	if err != nil {
-		return nil, status.Error(codes.Internal, "list Thread metadata")
-	}
-	response := &apppb.ListThreadMetadataResponse{Threads: make([]*apppb.ThreadMetadata, 0, len(page.Threads))}
-	for _, thread := range page.Threads {
-		response.Threads = append(response.Threads, threadMetadataProto(thread))
-	}
-	if page.Next != nil {
-		response.NextPageToken, err = encodeThreadPageToken(page.Next)
+// readThreadMetadata reads every Thread, newest first.
+func (h *Handler) readThreadMetadata(ctx context.Context) ([]*apppb.ThreadMetadata, error) {
+	var threads []*apppb.ThreadMetadata
+	var after *threadstore.PageCursor
+	for {
+		page, err := h.store.ListPage(ctx, threadstore.MaxPage, after)
 		if err != nil {
-			return nil, status.Error(codes.Internal, "encode Thread metadata page token")
+			return nil, err
 		}
+		for _, thread := range page.Threads {
+			threads = append(threads, threadMetadataProto(thread))
+		}
+		if page.Next == nil {
+			return threads, nil
+		}
+		after = page.Next
 	}
-	return response, nil
 }
 
 func threadMetadataProto(thread threadstore.Thread) *apppb.ThreadMetadata {
 	return &apppb.ThreadMetadata{
 		ThreadId: thread.ID.String(), CreatedAt: timestamppb.New(thread.CreatedAt), Name: thread.Name,
 	}
-}
-
-var errMalformedThreadPageToken = errors.New("malformed Thread page token")
-
-func decodeThreadPageToken(token string) (*threadstore.PageCursor, error) {
-	if token == "" {
-		return nil, nil
-	}
-	data, err := base64.URLEncoding.DecodeString(token)
-	if err != nil {
-		data, err = base64.RawURLEncoding.DecodeString(token)
-		if err != nil {
-			return nil, errMalformedThreadPageToken
-		}
-	}
-	var value threadPageToken
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil || value.Listing == nil || value.CreatedAt == nil || value.ID == nil {
-		return nil, errMalformedThreadPageToken
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, errMalformedThreadPageToken
-	}
-	return &threadstore.PageCursor{CreatedAt: *value.CreatedAt, ID: *value.ID}, nil
-}
-
-func encodeThreadPageToken(cursor *threadstore.PageCursor) (string, error) {
-	data, err := json.Marshal(threadPageToken{Listing: &struct{}{}, CreatedAt: &cursor.CreatedAt, ID: &cursor.ID})
-	if err != nil {
-		return "", err
-	}
-	return base64.URLEncoding.EncodeToString(data), nil
 }
 
 func threadMutationRPCError(err error) error {

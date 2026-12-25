@@ -4,7 +4,7 @@ import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { type JSX, type ReactNode, useState } from "react";
 
 import { TargetSchema, type Credential, type Target } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/resourcev1/policy_types_pb";
 import { CodeBlock } from "../../../../util/frontend/code_block";
 import { hasVisibleEgressResolution } from "./metadata";
 

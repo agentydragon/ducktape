@@ -1,0 +1,77 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+go_library(
+    name = "migrations",
+    srcs = ["migrations.go"],
+    embedsrcs = [":sql"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations",
+    visibility = [
+        "//agentplane/controlplane:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
+        "//agentplane/controlplane/environments/internal/recordstore:__pkg__",
+        # Cross-service queue-to-Runtime acceptance moved with the proxy.
+        "//agentplane/controlplane/environments/runtimeproxy:__pkg__",
+        # The Dispatcher Action executor's test runs it against a real Dispatcher.
+        "//agentplane/action_service/session_dispatcher:__pkg__",
+        "//agentplane/controlplane/session_dispatcher:__subpackages__",
+    ],
+    deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/postgres/migrate",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_pressly_goose_v3//:goose",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+go_test(
+    name = "upgrade_integration_test",
+    srcs = [
+        "integration_testmain_test.go",
+        "upgrade_integration_test.go",
+    ],
+    embed = [":migrations"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/internal/store",
+        "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/proto:session_go_proto",
+        "//agentplane/testing/postgres",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = ["//testing:postgres_fixtures"],
+)
+
+py_test(
+    name = "test_migrations",
+    size = "medium",
+    srcs = ["test_migrations.py"],
+    data = ["//agentplane/controlplane/cmd:control-plane"],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/testing:postgres_url",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["dispatcher/*.sql"]) + ["00057_harness_store.sql"],
+    probe_table = "mailbox_content",
+    visibility = [
+        "//agentplane/controlplane/environments/internal/sqlcdb:__pkg__",
+        "//agentplane/controlplane/session_dispatcher/internal/sqlcdb:__pkg__",
+    ],
+)

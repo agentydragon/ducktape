@@ -1,0 +1,9 @@
+[
+  {
+    "source": "dependent.mjs",
+    "target": "snapshot.mjs",
+    "units": [1],
+    "importOrder": ["dependent.mjs"],
+    "imports": { "dependent.mjs": ["snapshot.mjs"] }
+  }
+]

@@ -1,0 +1,8 @@
+imports: [{ module: schema/common/null }, { module: nodes/Scalar }]
+source_matches:
+  - match: |
+      var boolTag = {
+        identify: value => typeof value == "boolean", ANYTHING, tag: "tag:yaml.org,2002:bool", ANYTHING,
+        resolve: str => new Scalar(EXPR), ANYTHING
+      };
+    bindings: [boolTag]

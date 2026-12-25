@@ -1,0 +1,214 @@
+// Package controlplane runs Environment management and Kubernetes reconciliation.
+package controlplane
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"fmt"
+	"net/http"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/kubernetes"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	kubevirtv1 "kubevirt.io/api/core/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+)
+
+// Run manages Environment records, workloads and the Environment API.
+// The control plane owns the database, listener and API handoff.
+func (c Config) Run(ctx context.Context, db *sql.DB, ready chan<- EnvironmentAPI) error {
+	raw, err := recordstore.PublishedURL(ctx, db, c.databaseURL)
+	if err != nil {
+		return err
+	}
+	if raw == "" {
+		return fmt.Errorf("Environment records not published")
+	}
+	c.databaseURL = raw
+	return c.run(ctx, ready)
+}
+
+func (c Config) connectPolicy(ctx context.Context) (policypb.PolicyServiceClient, *identitycache.Cache, func(), error) {
+	peer := identitycache.PeerFromConfig(c.settings.GetPolicyService())
+	if c.shared == nil {
+		return identitycache.Connect(ctx, peer, identitycache.StandardGrace)
+	}
+	// Workload resolution, claims and writes still use the controller SVID.
+	conn, err := peer.Dial()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return policypb.NewPolicyServiceClient(conn), c.shared.Identities, func() { _ = conn.Close() }, nil
+}
+
+func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
+	s := c.settings
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		return err
+	}
+	if err := sandboxapi.AddToScheme(scheme); err != nil {
+		return err
+	}
+	if err := kubevirtv1.AddToScheme(scheme); err != nil {
+		return err
+	}
+	restConfig, err := ctrl.GetConfig()
+	if err != nil {
+		return err
+	}
+	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
+	restConfig.Wrap(func(base http.RoundTripper) http.RoundTripper {
+		return sandboxcontroller.CreateTransport{RoundTripper: base}
+	})
+	options := ctrl.Options{
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
+		HealthProbeBindAddress: s.GetHealthProbeBindAddress(),
+	}
+	kubeVirt, err := servesKubeVirt(restConfig)
+	if err != nil {
+		return err
+	}
+	if !kubeVirt {
+		ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
+	}
+	byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
+	if err != nil {
+		return err
+	}
+	clientset, err := kubernetes.NewForConfig(restConfig)
+	if err != nil {
+		return err
+	}
+	// Use a fresh identity per process, including restarts in the same Pod.
+	owner := "sessions-" + rand.Text()
+	writerTimeout := s.GetEnvironmentService().GetSandboxWriterTimeout().AsDuration()
+	drain := writerTimeout + 5*time.Second
+	options.GracefulShutdownTimeout = &drain
+	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
+	options.Cache = cache.Options{
+		DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
+		ByObject:          byObject,
+	}
+	mgr, err := ctrl.NewManager(restConfig, options)
+	if err != nil {
+		return err
+	}
+	policyClient, identities, stopIdentities, err := c.connectPolicy(ctx)
+	if err != nil {
+		return fmt.Errorf("PolicyService Identity view: %w", err)
+	}
+	defer stopIdentities()
+	credentials, err := requester.NewPolicyService(policyClient)
+	if err != nil {
+		return err
+	}
+	claims, err := identityClaimsOwner(s.GetIdentityClaims(), func() (identityclaims.Claims, error) {
+		return identityclaims.NewClient(policyClient), nil
+	})
+	if err != nil {
+		return err
+	}
+	// Migrations finish before the manager starts.
+	records, err := recordstore.Open(ctx, c.databaseURL, int(s.GetRecordStore().GetDatabaseMaxConnections()))
+	if err != nil {
+		return err
+	}
+	defer records.Close()
+	// A reconcile uses the record pool while holding its lock. Separate the
+	// admission connections so all workers can always make nested row calls.
+	workers := max(1, int(s.GetRecordStore().GetDatabaseMaxConnections())/2)
+	locks, err := postgres.Open(ctx, c.databaseURL, workers+1, 0)
+	if err != nil {
+		return err
+	}
+	defer locks.Close()
+	if err := records.Listen(ctx); err != nil {
+		return err
+	}
+	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
+	gateway, err := runtimecontrol.NewLifecycleGateway(s.GetLifecycleGatewayTarget(), gatewayTLS, owner)
+	if err != nil {
+		return err
+	}
+	defer gateway.Close()
+	watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity()), Gateway: gateway}
+	states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
+	if err := mgr.Add(states); err != nil {
+		return err
+	}
+	reconciler := &sandboxcontroller.Reconciler{
+		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, records), Namespace: s.GetNamespace(),
+		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
+		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
+		Quiescer:  gateway, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
+		Suspender:         gateway,
+		Templates:         records, Rows: records,
+	}
+	if err := reconciler.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
+		return err
+	}
+	server, err := serving.New(
+		s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, c.shared,
+	)
+	if err != nil {
+		return err
+	}
+	if err := mgr.Add(server); err != nil {
+		return err
+	}
+	ready <- server.API()
+	if err := mgr.AddReadyzCheck("serving", server.Check); err != nil {
+		return err
+	}
+	if err := mgr.Start(ctx); err != nil {
+		// Shutdown wasn't clean. Let outstanding claims expire.
+		return err
+	}
+	// The manager has stopped admission and drained its workers.
+	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain-writerTimeout)
+	defer cancel()
+	if err := reconciler.ReleaseOwnership(release); err != nil {
+		ctrl.Log.Error(err, "Sandbox claims will expire after shutdown")
+	}
+	return nil
+}
+
+// servesKubeVirt is whether the cluster serves the VirtualMachine API this controller watches.
+func servesKubeVirt(config *rest.Config) (bool, error) {
+	discoveryClient, err := discovery.NewDiscoveryClientForConfig(config)
+	if err != nil {
+		return false, err
+	}
+	_, err = discoveryClient.ServerResourcesForGroupVersion(kubevirtv1.GroupVersion.String())
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}

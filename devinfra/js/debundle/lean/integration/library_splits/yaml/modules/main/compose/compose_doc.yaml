@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      function composeDoc(options, directives, { offset: offset, start: start, ANYTHING }, onError) {
-        STMT_LIST;
-      }
-    bindings: [composeDoc]

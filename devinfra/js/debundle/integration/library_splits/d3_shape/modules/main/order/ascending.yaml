@@ -1,0 +1,10 @@
+imports: [{ module: order/none }]
+source_matches:
+  - match: |
+      function sum(series) {
+        for (var DECLARATORS; EXPR;) EXPR && (total += value);
+        return total;
+      }
+    bindings: [sum]
+  - match: "function stackOrderAscending(series) { var sums = series.map(sum); return EXPR; }"
+    bindings: [stackOrderAscending]

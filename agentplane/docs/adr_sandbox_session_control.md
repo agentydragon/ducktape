@@ -38,8 +38,8 @@ not redesign storage, the History Service, or policy.
 ## Current state
 
 Current contracts are maintained in [runner control](runner_control.md) for observation, fencing and
-proxy routes; the [Sandbox Controller](../environments/SPEC.md) for lifecycle ownership; the
-[Session Dispatcher](../session_dispatcher/README.md) for delivery; and
+proxy routes; the [Sandbox Controller](../controlplane/environments/SPEC.md) for lifecycle ownership; the
+[Session Dispatcher](../controlplane/session_dispatcher/README.md) for delivery; and
 [service boundaries](service_boundaries.md) for caller authorization. This ADR records the durable
 ownership decisions and rejected approaches behind them.
 
@@ -49,13 +49,13 @@ Dispatcher owns durable Session admission independently of Sandbox availability.
 freezes new commands and mailbox appends, holds queued work, and interrupts a visible active turn;
 `ReopenSession` reopens admission and resumes held work. Pausing a Sandbox does not close its
 Sessions. The implemented behavior and authorization are in the
-[Dispatcher contract](../session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+[Dispatcher contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
 
 ### Dispatcher-owned Session mailboxes
 
 Dispatcher creates a mailbox with each Session and owns its entries, cursors, acknowledgements and
 retention. Notification Service owns subscriptions and provider processing. See the
-[mailbox contract](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
+[mailbox contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
 ## Where the lines could fall
 
@@ -76,14 +76,14 @@ The controller may later split into a generic workload layer and a runner-aware 
 "Session Dispatcher" names the queue service; it is not a controller. Idle is a Sandbox-level fact (every Session in
 the Sandbox idle), which is why its policy sits on the Sandbox. The 2026-10-14 decision that there is no Sandbox Service is superseded: Environments serves
 `EnvironmentService`, through which the app creates and manages Sandboxes
-([environments README](../environments/README.md)); the controller writes `status` (D4).
+([environments README](../controlplane/environments/README.md)); the controller writes `status` (D4).
 
 ## Decisions
 
 ### D1. Who owns the per-Sandbox control Service
 
 This decision is superseded by [state observation and fencing](runner_control.md#state-observation-and-fencing)
-and [Runtime proxy routing](../environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
+and [Runtime proxy routing](../controlplane/environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections). Dispatcher delivery Leases remain independent.
 
 ### D2. How readiness and runner health reach the Sandbox's conditions
 
@@ -358,14 +358,15 @@ passes runner codes through. The first row is already true on `devel`, where the
 | ---------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Runner in lameduck refuses work                                  | `ABORTED`             | back to `QUEUED_IN_DISPATCHER`, retry after resume                                                                                        |
 | Conditional `Quiesce` refused (`if_idle_since` differs, or busy) | `ABORTED`             | none: the controller resets its idle timer                                                                                                |
-| Journal sealed, setup failed, harness stopped, `BootstrapFailed` | `FAILED_PRECONDITION` | terminal: `UNKNOWN` unless non-admission is independently established                                                                     |
+| Journal sealed, setup failed, harness stopped, `BootstrapFailed` | `FAILED_PRECONDITION` | terminal: `FAILED` on the command's first delivery attempt; `UNKNOWN` after an earlier attempt, which may have admitted it                |
 | Redelivered `command_id` already admitted                        | success               | `RUNNER_ADMITTED`, or later, from the runner's answer                                                                                     |
 | Runner `OpenSession` returns `ALREADY_EXISTS`                    | `ALREADY_EXISTS`      | terminal: `FAILED`; the runner returns the existing attachment for exact retries, so this status means a requested spec or setup conflict |
 
 **Ambiguous delivery resolves on redelivery.** The runner's journal lives on the state volume and answers a
 redelivered `command_id` with its existing admission, even after the harness stopped or the journal was sealed. A
 call whose reply was lost across an incarnation boundary is therefore resolved by redelivering to the next
-incarnation. A terminal reply without proven non-admission, or deletion without established effects, remains `UNKNOWN`. For `OpenSession` this holds
+incarnation. A terminal reply without proven non-admission, or deletion without established effects, remains `UNKNOWN`. A
+refusal code proves non-admission only on the first attempt ([`harness_host.proto`](../harness_host/harness_host.proto)). For `OpenSession` this holds
 within one runner build only (D4).
 
 ### D4. The queue service: required or optional, one door or two, separate or merged
@@ -377,7 +378,7 @@ Sandbox's identity, EnvironmentService and the Runtime proxy. Idle policy is the
 **Required or optional.** Decided (operator, 2026-10-14): _required for senders, not for the platform._ Production
 senders use the Dispatcher's command RPCs, so ordinary message delivery has one set of semantics:
 accepted, then delivered, or failed with a reason. The current Runtime proxy path is described in
-[the Runtime proxy contract](../environments/runtimeproxy/SPEC.md). Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
+[the Runtime proxy contract](../controlplane/environments/runtimeproxy/SPEC.md). Dispatcher owns ordinary work submissions (`OpenSession`, `SubmitInput`,
 `ChangeModel`, `ChangeReasoningEffort`, `InterruptTurn`); the runner owns native preparation after
 admission. The controller calls `Quiesce`; reads remain separately authorized.
 

@@ -1,3 +1,0 @@
-members:
-  - name: Backend
-    selector: { binding: { name: Backend, kind: class_declaration } }

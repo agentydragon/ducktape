@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function stackGet(key) { return this.__data__.get(key); }
-    bindings: [stackGet]

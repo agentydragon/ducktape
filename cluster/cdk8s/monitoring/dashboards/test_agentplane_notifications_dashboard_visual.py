@@ -34,7 +34,7 @@ def _samples() -> str:
     lines: list[str] = []
     totals: Counter[tuple[str, str]] = Counter()
 
-    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "notifications") -> None:
+    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "github-observer") -> None:
         if not gauge:
             totals[metric, labels] += value
             value = totals[metric, labels]
@@ -56,7 +56,7 @@ def _samples() -> str:
         pressure = round(
             30 * math.exp(-(((i - 42) / 8) ** 2)) + 48 * math.exp(-(((i - 97) / 12) ** 2)) + 8 * (1 + math.sin(i / 6))
         )
-        for provider, job in (("actions", "actions"), ("github", "notifications")):
+        for provider, job in (("actions", "actions"), ("github", "github-observer")):
             labels = f',provider="{provider}"'
             prefix = "agentplane_notification_provider_"
             sample(prefix + "watch_ready", int(pressure < 54), labels, gauge=True, job=job)
@@ -159,6 +159,24 @@ def _samples() -> str:
         sample(f"{_GITHUB}_matches_total", accepted // 3, ',outcome="matched"')
         sample(f"{_GITHUB}_branch_observations_total", int(i % 5 == 0), ',webhook="seen"')
         sample(f"{_GITHUB}_branch_observations_total", int(i in (42, 97)), ',webhook="not_seen_at_poll"')
+        for resource, pr_state in (("pull_request", "open"), ("issue_comment", "closed")):
+            labels = f',resource="{resource}",pr_state="{pr_state}"'
+            sample(f"{_GITHUB}_repair_observations_total", 3, f'{labels},outcome="unchanged"')
+            sample(
+                f"{_GITHUB}_repair_observations_total", int(i % 7 == 0), f'{labels},outcome="changed_not_seen_at_poll"'
+            )
+        histogram(f"{_GITHUB}_repair_change_age_seconds", 300.0, ',resource="issue_comment",pr_state="closed"')
+        for reason, delivered in (("wake", 2), ("repair", 1), ("budget_deferral", 0)):
+            labels = f',reason="{reason}"'
+            sample(f"{_GITHUB}_passes_total", delivered, f'{labels},outcome="delivered"')
+            sample(f"{_GITHUB}_passes_total", 1 + pressure // 10, f'{labels},outcome="empty"')
+        for clock in ("received", "provider_update"):
+            histogram(f"{_GITHUB}_delivery_latency_seconds", 1.0, f',family="pull_request",clock="{clock}"')
+        sample(f"{_PR_API}api_budget_lag_seconds", pressure, gauge=True)
+        for pr_state, live in (("open", 5), ("merged", 70), ("closed", 10)):
+            labels = f',provider="github",subject_kind="pull_request",pr_state="{pr_state}"'
+            sample("agentplane_notifications_subscriptions", live, labels, gauge=True)
+        sample("agentplane_notifications_expired_subscriptions", 760, ',provider="github"', gauge=True)
         sample(f"{_RECONCILIATION}_completed", accepted * 2, ',outcome="success"')
         sample(f"{_RECONCILIATION}_completed", pressure // 3, ',outcome="deferred"')
         histogram(f"{_RECONCILIATION}_start_delay", 0.25)

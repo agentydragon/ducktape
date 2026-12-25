@@ -18,11 +18,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
@@ -32,7 +34,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // rulesFixture serves the production Rules authentication policy over verified TLS, with live
@@ -43,15 +44,15 @@ type rulesFixture struct {
 }
 
 type rulesReader struct {
-	client.Reader
+	resolver.Records
 	unavailable atomic.Bool
 }
 
-func (r *rulesReader) Get(ctx context.Context, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+func (r *rulesReader) Get(ctx context.Context, namespace, name string) (registration.Registration, error) {
 	if r.unavailable.Load() {
-		return errors.New("test API server unavailable")
+		return registration.Registration{}, errors.New("test registration store unavailable")
 	}
-	return r.Reader.Get(ctx, key, object, options...)
+	return r.Records.Get(ctx, namespace, name)
 }
 
 // rulesCaller is a Workload running as an Identity that policy created, in the Workload's namespace.
@@ -76,7 +77,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(serverFiles.CertFile), KeyFile: proto.String(serverFiles.KeyFile)},
 		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(serverFiles.CAFile)},
 	}
-	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
+	reader := &rulesReader{Records: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +157,9 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader", UID: "credential-uid"},
-		Postgres: &policyapi.PostgresRule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", &resourcepb.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: "db-reader", Uid: "credential-uid"},
+		Postgres: &resourcepb.PostgresRule{
 			Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
 			Username: "app-reader", ClusterInternal: true,
 		},
@@ -202,15 +203,15 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 	for name, uid := range map[string]string{
 		"empty UID":      "",
-		"unresolved UID": policyapi.UnresolvedCredentialUID,
+		"unresolved UID": resolution.UnresolvedCredentialUID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			workload := rulesWorkload(t, "sb")
 			index := policy.NewIndex()
 			index.Rules.PutIdentity(workload.Identity)
-			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", policyapi.Rule{
+			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", &resourcepb.Rule{
 				Type: resources.EgressRuleType, Hosts: []string{"api.github.com"},
-				CredentialRef: &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid},
+				CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid},
 			}))
 			index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "grant", "github"))
 			index.PutCredential(githubCredential)
@@ -274,7 +275,7 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", policyapi.Rule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", &resourcepb.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{},
 	}))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "none"))

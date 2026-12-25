@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireGte = __commonJS((exports, module) => {
-        STMT_LIST;
-        var compare = requireCompare(), gte = (left, right, options) => compare(left, right, ARGS) >= 0;
-        STMT_LIST;
-      });
-    bindings: [requireGte]

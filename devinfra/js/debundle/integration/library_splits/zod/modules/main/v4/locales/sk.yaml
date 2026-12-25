@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/ru
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var skErrorMap = AST_CONTAINS_STRING("číslo kreditnej karty");
+      function localeSk() { return { localeError: skErrorMap() }; }
+    bindings: [skErrorMap, localeSk]

@@ -16,10 +16,11 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 from httpx_sse import aconnect_sse
-from platformdirs import user_cache_dir
 
+from finance.plaid.spend.pace_history_models import PaceHistory
 from util.network_monitor import NetworkMonitor
 
+from . import cache
 from .credentials import EphemeralTokenStore, SecretServiceTokenStore
 from .oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 
@@ -42,52 +43,6 @@ else:
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
-
-
-def _default_view_cache_path() -> Path:
-    return Path(user_cache_dir("plaid-spend")) / "view-v2.json"
-
-
-def _read_cached_snapshot(path: Path) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    try:
-        snapshot = json.loads(path.read_text())
-    except OSError, ValueError:
-        return None, {}
-    if not isinstance(snapshot, dict):
-        return None, {}
-    view = snapshot.get("view")
-    if not _valid_view(view):
-        return None, {}
-    return view, snapshot
-
-
-def _valid_view(view: Any) -> bool:
-    return isinstance(view, dict) and isinstance(view.get("cards"), list) and isinstance(view.get("spending"), dict)
-
-
-def _write_cached_snapshot(
-    path: Path,
-    view: dict[str, Any],
-    *,
-    last_attempt_at: float = 0.0,
-    last_error: str = "",
-    last_error_at: float = 0.0,
-    last_success_at: float = 0.0,
-) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(f"{path.suffix}.tmp-{os.getpid()}")
-        snapshot = {
-            "view": view,
-            "last_attempt_at": last_attempt_at,
-            "last_error": last_error,
-            "last_error_at": last_error_at,
-            "last_success_at": last_success_at,
-        }
-        temporary.write_text(json.dumps(snapshot, separators=(",", ":")))
-        temporary.replace(path)
-    except OSError:
-        logger.warning("Could not persist the Plaid Spend view cache", exc_info=True)
 
 
 class PlaidSpendBusInterface(ServiceInterface):
@@ -130,29 +85,26 @@ class PlaidSpendBusInterface(ServiceInterface):
 
 class PlaidSpendDaemon:
     def __init__(self, *, ephemeral_credentials: bool = False, view_cache_path: Path | None = None) -> None:
-        self.view_cache_path = view_cache_path or _default_view_cache_path()
-        cached_view, metadata = _read_cached_snapshot(self.view_cache_path)
+        self.view_cache_path = view_cache_path or cache.view_cache_path()
+        cached_view, metadata = cache.read_cached_snapshot(self.view_cache_path)
         self.view: dict[str, Any] = cached_view or {
             "generated_at": None,
             "cards": [],
             "spending": {"status": "unconfigured"},
         }
+        self._history = cache.cached_history(metadata)
         self.last_attempt_at = float(metadata.get("last_attempt_at", 0.0) or 0.0)
         self._last_error_at = float(metadata.get("last_error_at", 0.0) or 0.0)
         self._last_success_at = float(metadata.get("last_success_at", 0.0) or 0.0)
         self.status = "offline" if self.view.get("generated_at") is not None else "starting"
         cached_error = metadata.get("last_error")
-        self.error = (
-            f"Using cached view; last refresh failed: {cached_error}"
-            if self.status == "offline" and isinstance(cached_error, str) and cached_error
-            else "Using cached view; it may be stale"
-            if self.status == "offline"
-            else ""
-        )
+        self.error = cached_error if isinstance(cached_error, str) else ""
         self.next_retry_at = 0.0
         self.token_store = EphemeralTokenStore() if ephemeral_credentials else SecretServiceTokenStore()
         self.http = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=15, read=None, write=15, pool=15), follow_redirects=False
+            # The server sends a keepalive every 15 seconds. Detect silent disconnects too.
+            timeout=httpx.Timeout(connect=15, read=45, write=15, pool=15),
+            follow_redirects=False,
         )
         self.auth = Authenticator(
             OAuthConfig(issuer=OIDC_ISSUER, client_id=OIDC_CLIENT_ID), self.http, self.token_store
@@ -241,6 +193,8 @@ class PlaidSpendDaemon:
 
     def _set_view(self, view: dict[str, Any]) -> None:
         self.view = view
+        if view["spending"]["status"] == "unconfigured":
+            self._history = None
         self._last_success_at = time.time()
         self._last_error_at = 0.0
         self._persist_cache()
@@ -248,9 +202,12 @@ class PlaidSpendDaemon:
         self.bus_interface.view_changed(self.view_json)
 
     def _persist_cache(self) -> None:
-        _write_cached_snapshot(
+        if self.view["generated_at"] is None:
+            return
+        cache.write_cached_snapshot(
             self.view_cache_path,
             self.view,
+            pace_history=self._history,
             last_attempt_at=self.last_attempt_at,
             last_error=self.error if self.status in ("error", "authentication-required") else "",
             last_error_at=self._last_error_at,
@@ -258,7 +215,26 @@ class PlaidSpendDaemon:
         )
 
     async def get_pace_history(self) -> str:
-        """Read the separate optional history endpoint with the daemon-owned token."""
+        """Never wait for the network while serving a disconnected view."""
+        if self.status == "ready":
+            view = self.view
+            try:
+                history = await self._fetch_history()
+            except Exception:
+                if self._history is None:
+                    raise
+                logger.warning("Pace history refresh failed, using cached history")
+            else:
+                # An older in-flight request must not repopulate a superseded view's cache.
+                if self.view is view:
+                    self._history = history
+                    self._persist_cache()
+                    return history.model_dump_json()
+        if self._history is None:
+            return "null"
+        return json.dumps({**self._history.model_dump(mode="json"), "cached": True})
+
+    async def _fetch_history(self) -> PaceHistory:
         token = await self.auth.access_token_for_api()
         url = f"{API_URL}/api/v1/pace-history"
         response = await self.http.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=15)
@@ -266,7 +242,7 @@ class PlaidSpendDaemon:
             token = await self.auth.access_token_for_api(force_refresh=True)
             response = await self.http.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=15)
         response.raise_for_status()
-        return json.dumps(response.json(), separators=(",", ":"))
+        return PaceHistory.model_validate_json(response.content)
 
     async def _stream_forever(self) -> None:
         try:
@@ -367,7 +343,7 @@ class PlaidSpendDaemon:
                         if event.event not in ("view", "message") or not event.data:
                             continue
                         payload = event.json()
-                        if not _valid_view(payload):
+                        if not cache.valid_view(payload):
                             raise RuntimeError("Plaid Spend sent an invalid view event")
                         self._set_view(payload)
                         self._set_status("ready", "")

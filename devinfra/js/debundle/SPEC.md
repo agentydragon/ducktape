@@ -1,8 +1,8 @@
 # Debundle: specification
 
 What `debundle` guarantees to spec authors: spec scope, selector resolution and
-assignment, shared by the resolver (`resolver/`) and the Lean Operations
-checker. Operations' acceptance contract: <lean/SPEC.md>. How to write
+assignment, as implemented by the Lean Debundle
+checker. Debundle' acceptance contract: <cli/SPEC.md>. How to write
 selectors: <docs/selectors.md>. Selector-resolution implementation:
 <docs/selector_resolution.md>.
 
@@ -27,10 +27,13 @@ modules and names. Prove that the files actually emitted realize the
 requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
 
-The practical milestone covers the requested modules and names, synchronous
-`all-outcomes` equivalence and [certified startup](lean/SPEC.md#what-success-must-mean).
+The required [execution contract](cli/SPEC.md#acceptance) uses one
+suspending machine. Compare the original and reinstalled split before
+jobs and through the FIFO drain at every original budget, including zero
+and one, in each admitted world and common display. Preserve public live
+cells and [certify normal startup](cli/SPEC.md#what-success-must-mean).
 Equivalence under arbitrary subsequent client interactions is a
-[research objective](lean/operations/PLAN.md#research-client-interaction-equivalence).
+[research objective](cli/PLAN.md#later-calls).
 Test real consumers now, and extend the guarantee one observation at a time.
 
 A sequence of individually proved operations is one implementation choice.
@@ -58,45 +61,49 @@ possible assignments. If the requested partition cannot be certified,
 refuse it. Any future placement planner belongs upstream: it could propose
 YAML for review, outside the debundler.
 
-Import inference is a convenience. Prefer explicit `imports` and
-`chunk_imports` over adding a search for a workable graph. Requiring
-explicit lists is an acceptable design choice. The current rules for
-omitted lists are below.
+Freeze one layout of whole top-level statements and its complete ordered
+request lists. Check it once. A failed check goes back to the author;
+never infer an order, retain earlier requests or retry a different plan.
 
 ## Import priorities
 
 Every materialized chunk requires an `import_order` entry containing each
 emitted nonentry owner exactly once, including retained empty authored modules
-and generated residual modules. Paths are logical module paths relative to the
+and residual modules. Paths are logical module paths relative to the
 chunk's configured module roots. Entry is implicit and must not appear in the
 list. An all-entry chunk declares `[]`; omission does not select a default.
 
-The supplied priority orders each module's canonical intra-chunk import targets,
-including entry's universal fanout. Imports of entry target the already active
-root. Ordinary ESM DFS determines completion order; the priority is not a promise
-that module bodies finish in that list order. Missing, duplicate, unknown or
-entry owners are errors. A rejected priority is never repaired by trying another
-ordering and does not prove that every ordering would fail.
+Owner priority cannot supply or override any request list. Ordinary
+ESM traversal follows the actual ordered edges. Module bodies need not
+finish in owner priority order.
 
 ### Declared module imports
 
-A module YAML may declare its static imports with `imports:`, an ordered list
-of import entries. An entry with `module` alone names a logical module in the
-same chunk. An entry with `chunk` alone names the entry of that chunk. An
-entry with both keys names a logical module relative to the named chunk's
-module roots. Module paths are canonicalized as in `import_order`.
+Every emitted owner needs an explicit ordered list. Use `imports` for
+each module and `chunk_imports` for each chunk entry. Account for retained
+empty modules and residual owners too. Require the same information from
+operation logs. Write `[]` for no requests; omission is an error even if
+the checker could guess the only possible order.
 
-The config's `chunk_imports` map uses the same entry forms for the static
-imports of chunk entries. List order is the declaration order. Omitting a
-chunk leaves its imports to the consumer to derive. An explicit `[]`
-declares that the entry has no static imports. Canonical placement JSON
-includes `chunk_imports` in the chunk's placement row only when declared.
+An entry names a logical `module` in the same chunk, a `chunk` entry, or a
+`module` relative to the specified `chunk`. Resolve paths as in `import_order`.
+Reject missing rows, duplicates, unknown keys or targets and uncovered
+dependencies. Preserve side-effect requests and list order from input
+through placement, linking, printing and physical readback. Refuse a
+layout the input format cannot express.
 
-Module YAML `imports:` requires a nonempty list. Both declaration sites reject repeated entries
-and unknown keys. The Lean operations checker verifies dependency coverage and
-evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
+Lean Debundle requires these rows during conversion, before checking
+any moves. A selector-only resolution report can still describe incomplete
+input; it does not authorize publication.
 
 ## Unassigned source
+
+The destination policy must resolve to authored owners and explicit
+request lists. In particular, replace `split_intervals` expansion with
+named owners for the separate runs and rows for every affected importer.
+Do not invent a sibling module, residual path or edge to satisfy a
+schedule. The policies below describe existing resolver behavior.
+Generated placements need explicit authoring before certification.
 
 Every configured chunk selects one `unassigned_mode` destination policy:
 
@@ -107,7 +114,7 @@ Every configured chunk selects one `unassigned_mode` destination policy:
 | `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
 | `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
 
-Operations refuses `per_atomic_group` and `coarse_atomic_groups` while any
+Debundle refuses `per_atomic_group` and `coarse_atomic_groups` while any
 executable unit of the chunk stays unclaimed; claim all units or use
 `inline_in_entry` or `catchall_file`. `coarse_atomic_groups` may list
 `complete_partial_atomic_groups_for`: chunk-local authored module paths.
@@ -144,9 +151,9 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. a name from the [selector globals](selectors/resolution/selector_resolve/globals.json)
+3. a name from the [selector globals](selectors/globals.json)
    (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
-   level. It matches only itself. The resolver and Lean share this list independently of the host model.
+   level. It matches only itself. This list is independent of the host model.
 4. otherwise alpha-renamed.
 
 A place matches a reference only where the free name binds, throughout the
@@ -162,18 +169,24 @@ is not a place of that entity. A claimed free identifier is the entity's own
 binding, never a reference or a global. A claim of free identifiers only does
 not claim the matched statement.
 
-A `source_matches[]` entry with `exact: true` skips alpha-renaming: its
-identifiers must equal the chunk's. Literals, operators, member property names,
-object keys and tree structure are significant.
+In a `source_matches[]` entry, top-level statements match in order and are
+adjacent by default. A top-level `STMT_LIST;` or `STMT_LIST_name;` matches
+zero or more intervening statements, including statements with side effects.
+The fixed statements share the same identifier correspondence across the gap.
+The gap itself contributes no bindings or claims. If several alignments
+survive reference narrowing, each target still needs a unique place.
+
+Identifiers in every `source_matches[]` entry are alpha-matched. Literals,
+operators, member property names, object keys and tree structure remain
+significant.
 
 A `source_matches[]` entry with `claim_statement: true` claims an anonymous
-statement instead of `bindings[]`; its `match` may contain a contiguous run of
-top-level statements. The final statement is the only claimed place; preceding
-statements constrain the match through their shape and free identifiers and may
-be owned by other entities. The context form requires an anonymous final
-statement. An `exact: true` entry contains exactly one statement. A context
-window does not use a top-level `STMT_LIST` hole. A module's anonymous
-statements are numbered by their order among its `claim_statement` entries.
+statement. Its `match` must end with a single statement pattern. A trailing
+`STMT_LIST` is invalid because it identifies no particular statement. Only
+the final aligned statement is claimed. Earlier patterns constrain the match
+through their shape and free identifiers. Other entities may own any of the
+preceding statements, including those in gaps. A module's anonymous statements
+are numbered by their order among its `claim_statement` entries.
 
 ## Assignment
 
@@ -190,8 +203,7 @@ same place, whichever modules or trees they come from; two that do are
 
 ## Outcomes
 
-Every entity gets exactly one outcome, in the record format of the resolver's
-`--outcomes-out`:
+Every entity gets exactly one outcome:
 
 | Outcome                                   | Meaning                                                                                                                                                                                    | Severity |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
@@ -238,7 +250,7 @@ resolve normally.
 
 `name:` on a member and the name assigned to `source_matches[].bindings[]`
 respell the spec-owned binding in its logical module
-([Operations § Renaming bindings](lean/operations/README.md#renaming-bindings)).
+([Debundle § Renaming bindings](cli/README.md#renaming-bindings)).
 An original chunk's public export names do not change: the printer writes
 `export { count as b }`.
 
@@ -248,7 +260,7 @@ spec. An annotation takes only `comment:` and `note:`.
 
 ## Comments
 
-Operations prints authored `comment:` text into rewritten modules as `//` lines:
+Debundle prints authored `comment:` text into rewritten modules as `//` lines:
 
 - module `comment:` at the top of the module's file, then a blank line;
 - `annotations.<name>.comment` directly above the declaration of the member published as `<name>`;

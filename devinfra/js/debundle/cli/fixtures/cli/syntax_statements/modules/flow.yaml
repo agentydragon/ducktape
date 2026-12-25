@@ -1,0 +1,26 @@
+source_matches:
+  - match: 'if (true) { STMT_SETUP; void "done"; STMT_LIST_TAIL; }'
+    claim_statement: true
+  - match: |
+      function dispatch(ANYTHING) {
+        switch (ANYTHING) {
+          case CASE_REST_BEFORE:
+          case "go": STMT_LIST_GO;
+          case CASE_REST_AFTER:
+        }
+      }
+    bindings: [dispatch]
+  - match: 'function selected(fn) { return (SEQ_EXPRS, "marker", SEQ_EXPRS); }'
+    bindings: [selected]
+  - match: "function helper(value, fn) { return (fn(value), value); }"
+    bindings: [helper]
+  - match: |
+      function trace(write) {
+        STMT;
+        write("pinned");
+        STMT_LIST_MIDDLE;
+        write("end");
+        STMT_LIST_TAIL;
+      }
+    bindings: [trace]
+imports: []

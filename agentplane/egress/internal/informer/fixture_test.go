@@ -12,10 +12,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -31,7 +31,7 @@ const host = "api.informer-test.invalid"
 var (
 	fixtures atomic.Int32
 
-	subject = policyapi.ServiceAccountRef{Namespace: "test-subject", Name: "test-workload"}
+	subject = reader.ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
 
 	apiConfig *rest.Config
 	apiClient client.Client
@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 	os.Exit(policyservice.RunTests(func() int {
 		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
 			apiConfig = server.Config
-			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
+			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme} {
 				if err := add(apiScheme); err != nil {
 					return err
 				}
@@ -121,10 +121,10 @@ func credentialSpec(secret string) *policypb.EgressCredentialSpec {
 	}
 }
 
-func egressRule(credential string) policyapi.Rule {
-	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{host}}
+func egressRule(credential string) *resourcepb.Rule {
+	rule := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{host}}
 	if credential != "" {
-		rule.CredentialRef = &policyapi.CredentialRef{Name: credential}
+		rule.CredentialRef = &resourcepb.CredentialRef{Name: credential}
 	}
 	return rule
 }
@@ -136,7 +136,7 @@ func decide(index *policy.Index, credential string) policy.Decision {
 	if credential != "" {
 		headers.Set("Authorization", "Bearer "+resources.Placeholder(credential))
 	}
-	return index.Evaluate(reader.ServiceAccount(subject), policy.Request{Method: http.MethodGet, Host: host, Path: "/", Headers: headers})
+	return index.Evaluate(subject, policy.Request{Method: http.MethodGet, Host: host, Path: "/", Headers: headers})
 }
 
 func substituted(value string) []presentation.HeaderRewrite {

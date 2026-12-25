@@ -85,7 +85,7 @@ def start_postgres_container(image: str = postgres_18.LAYOUT_RLOCATION) -> Postg
 
     `container_setup.log` records image-lock wait, load, and container-start timings. This runs
     before pytest emits output, so the setup log locates a timeout that an empty test log cannot
-    (<../../devinfra/buildbuddy/debug/2026_08_14_docker_test_timeouts.md>). Image loads are
+    (<../devinfra/buildbuddy/debug/2026_08_14_docker_test_timeouts.md>). Image loads are
     serialized per reference; the daemon's container start remains unbounded.
     """
     with _onto_disk():

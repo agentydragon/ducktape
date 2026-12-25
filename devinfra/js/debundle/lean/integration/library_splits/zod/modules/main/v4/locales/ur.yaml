@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var urErrorMap = AST_CONTAINS_STRING("کریڈٹ کارڈ نمبر");
-      function localeUr() { return { localeError: urErrorMap() }; }
-    bindings: [urErrorMap, localeUr]

@@ -1,9 +1,12 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Box, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 
 import type { PolicyBinding, PolicySet } from "../../../policy/v1/policy_service_pb";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
@@ -44,7 +47,7 @@ export function BindingsTable({
 }: {
   bindings: PolicyBinding[];
   policySets: PolicySet[];
-  onRevoke: ((binding: PolicyBinding) => void) | null;
+  onRevoke: ((binding: PolicyBinding) => Promise<void>) | null;
   canRevoke?: (binding: PolicyBinding) => boolean;
   /** What the table's bindings name, for its empty state. */
 }): JSX.Element {
@@ -189,6 +192,7 @@ export function BindingsTable({
                     {name}
                   </Text>
                 </Tooltip>
+                {onRevoke && <RevokeFailure binding={binding} />}
                 <Stack gap="xs" hiddenFrom="sm" mt="xs">
                   <Text size="xs" c="dimmed">
                     {sourceLabel} · expires {expiresAt ? <TimeAgo value={expiresAt} /> : "never"}
@@ -208,15 +212,7 @@ export function BindingsTable({
               {onRevoke && (
                 <Table.Td>
                   {(canRevoke ? canRevoke(binding) : source === "operator" || source === "sandboxGrant") ? (
-                    <Button
-                      size="compact-xs"
-                      color="red"
-                      variant="light"
-                      aria-label={`Revoke ${binding.identity?.name}`}
-                      onClick={() => onRevoke(binding)}
-                    >
-                      Revoke
-                    </Button>
+                    <RevokeButton binding={binding} revoke={onRevoke} />
                   ) : (
                     <Tooltip
                       label={
@@ -238,4 +234,36 @@ export function BindingsTable({
       </Table.Tbody>
     </Table>
   );
+}
+
+function revokeChange(binding: PolicyBinding): ReturnType<typeof itemMutation> {
+  return itemMutation("policy-binding", binding.identity?.uid ?? "", "revoke");
+}
+
+/** Holds only this binding while its revoke is sent; the watch then drops the row. */
+function RevokeButton({
+  binding,
+  revoke,
+}: {
+  binding: PolicyBinding;
+  revoke: (binding: PolicyBinding) => Promise<void>;
+}): JSX.Element {
+  const change = revokeChange(binding);
+  const { mutate } = useMutation({ ...change, mutationFn: () => revoke(binding) });
+  return (
+    <Button
+      size="compact-xs"
+      color="red"
+      variant="light"
+      aria-label={`Revoke ${binding.identity?.name}`}
+      loading={useMutationProgress(change.mutationKey).pending}
+      onClick={() => mutate()}
+    >
+      Revoke
+    </Button>
+  );
+}
+
+function RevokeFailure({ binding }: { binding: PolicyBinding }): JSX.Element | null {
+  return <ChangeFailure error={useMutationProgress(revokeChange(binding).mutationKey).error} size="xs" />;
 }

@@ -19,6 +19,9 @@ service HarnessHost {
   // the existing generation instead of reconstructing another reservation.
   rpc RestoreHandoff(RestoreHandoffRequest) returns (RestoreHandoffResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
+  // A command call that fails with INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE, NOT_FOUND,
+  // ALREADY_EXISTS, PERMISSION_DENIED, UNAUTHENTICATED or UNIMPLEMENTED admitted nothing. Proxies
+  // forward these codes unchanged, and the Dispatcher fails a command refused on its first attempt.
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse);
@@ -53,10 +56,13 @@ message InspectHandoffRequest {
 }
 
 message InspectHandoffResponse {
+  // The Runtime checked local closure; no History cursor crosses this RPC.
+  bool local_closure = 2;
   agentplane.proto.Sealed seal = 1;
 }
 
 message RestoreHandoffRequest {
+  bool local_closure = 3;
   InspectHandoffRequest handoff = 1;
   agentplane.proto.Sealed seal = 2;
 }

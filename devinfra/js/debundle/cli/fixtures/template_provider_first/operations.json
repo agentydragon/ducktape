@@ -1,0 +1,9 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "templates.mjs",
+    "units": [1, 2],
+    "importOrder": ["vendor.js"],
+    "imports": { "entry.mjs": ["vendor.js", "templates.mjs"] }
+  }
+]

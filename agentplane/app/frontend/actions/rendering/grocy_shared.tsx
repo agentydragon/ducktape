@@ -1,7 +1,7 @@
 import { Anchor, Code } from "@mantine/core";
 import { createContext, type JSX, type ReactNode, useContext } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { GrocyReferenceSummary } from "../../../../action_service/api/contracts/operator_action_service_pb";
 import type { grocyTitles } from "../schemas/grocy_titles";

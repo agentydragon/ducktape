@@ -728,12 +728,14 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 
 @DESKTOP_AND_MOBILE
 async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
     await app.mount_thread(RUNNING_THREAD)
-    status = view.page.get_by_role("status").filter(has_text="History sync failed: HTTP 503; retrying")
+    status = view.page.get_by_role("status").filter(
+        has_text="History sync failed: thread stream is temporarily unavailable; retrying"
+    )
     await expect(status).to_be_visible()
     await view.capture()
-    await app.set_flag(Flag.ENTITY_STREAM_DISCONNECTED, on=False)
+    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING, on=False)
     await expect(status).to_have_count(0, timeout=15000)
 
 
@@ -759,7 +761,7 @@ async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: A
 @DESKTOP_AND_MOBILE
 async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.DISPATCH_WORKSET)
-    await app.set_flag(Flag.THREAD_SCOPE_UNAVAILABLE)
+    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE)
     await app.mount_thread(RUNNING_THREAD)
     queued = view.page.locator('[data-command-id="7988d401-0000-4000-8000-000000000002"]')
     unknown = view.page.locator('[data-command-id="5034baaf-0000-4000-8000-000000000001"]')
@@ -768,7 +770,7 @@ async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> N
     history = view.page.get_by_role("region", name="Thread history")
     await expect(history).to_have_count(0)
     await view.capture(name="pending_before_history")
-    await app.set_flag(Flag.THREAD_SCOPE_UNAVAILABLE, on=False)
+    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE, on=False)
     await expect(history).to_be_visible()
     await expect(queued).to_have_count(1)
     await expect(unknown).to_contain_text("Outcome unknown")
@@ -968,6 +970,10 @@ async def test_outstanding_command_conversation(view: VisualPage, app: Agentplan
     label = archive.get_by_text("Change model to chatgpt-sub/oai-responses/gpt-6-astra · Outcome unknown", exact=True)
     await expect(label).to_be_visible()
     await view.page.mouse.move(0, 0)
+    # The menu click can leave the pointer over the newly opened ScrollArea. Mantine
+    # delays hiding its hover scrollbar after pointer exit.
+    scrollbar = archive.locator('[data-mantine-scrollbar][data-state="visible"]')
+    await expect(scrollbar).to_be_hidden()
     await view.capture(name="delivery_history_with_original_excerpts", target=archive)
     queued_receipt = archive.locator('[data-receipt-id="4d396206-d814-4443-8978-000000000011"]')
     await queued_receipt.get_by_role("button", name="Show original command").click()
@@ -1033,6 +1039,17 @@ async def test_dispatcher_reports_failed_and_unknown_outcomes_inline(view: Visua
     await unknown.scroll_into_view_if_needed()
     await expect(status).to_be_in_viewport(ratio=1)
     await view.capture()
+    await view.page.keyboard.press("Escape")
+    await expect(details).to_have_count(0)
+    refused = view.page.locator('[data-command-id="runner-refused-dispatch"]')
+    refusal = refused.get_by_role("alert")
+    await expect(refusal).to_have_text("Runner refused")
+    await _expect_command_lights(refused, ["done", "done", "failed", "future"])
+    await refusal.get_by_role("button", name="Runner refused · delivery details").click()
+    await expect(details).to_contain_text("runner FailedPrecondition: session is blocked")
+    await refused.scroll_into_view_if_needed()
+    await expect(refusal).to_be_in_viewport(ratio=1)
+    await view.capture(name="runner_refused")
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])

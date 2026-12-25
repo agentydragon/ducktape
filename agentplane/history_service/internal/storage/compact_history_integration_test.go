@@ -14,8 +14,8 @@ import (
 
 	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	dbpostgres "github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	testpostgres "github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -79,7 +79,11 @@ func logicalFrames(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[uint64][]b
 		t.Fatal(err)
 	}
 	for rows.Next() {
-		block, err := scanStoredBlock(rows)
+		var block storedBlock
+		err := rows.Scan(&block.first, &block.last, &block.kind, &block.cursors, &block.sizes, &block.payload, &block.storedBytes)
+		if err == nil {
+			block, err = validateStoredBlock(block)
+		}
 		if err != nil {
 			rows.Close()
 			t.Fatal(err)
@@ -551,13 +555,16 @@ func TestEventBlockInventoryCountsInvalidSeparately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO session_event_block
-		(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload) VALUES($1,1,1,$2,'{1}','{9}','\x41')`,
-		id, historypb.EventKind_EVENT_KIND_NATIVE); err != nil {
-		t.Fatal(err)
+	const perSession = blockReadBatch + 1
+	for _, session := range []uuid.UUID{id, opened(t, store)} {
+		if _, err := store.db.ExecContext(t.Context(), `INSERT INTO session_event_block
+ (session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
+ SELECT $1,c,c,$2,ARRAY[c],'{9}','\x4150420100000009' FROM generate_series(1,$3::bigint) c`, session, historypb.EventKind_EVENT_KIND_NATIVE, perSession); err != nil {
+			t.Fatal(err)
+		}
 	}
 	after, err := store.InventoryEventBlocks(t.Context())
-	if err != nil || after.InvalidBlocks != before.InvalidBlocks+1 || after.Blocks != before.Blocks+1 {
+	if err != nil || after.InvalidBlocks != before.InvalidBlocks+2*perSession || after.Blocks != before.Blocks+2*perSession {
 		t.Fatalf("invalid block inventory: before %+v, after %+v, err %v", before, after, err)
 	}
 }
@@ -588,6 +595,31 @@ func TestRepackGroupsOutputBlocksInBoundedTransactions(t *testing.T) {
 		got := testpostgres.Count(t, writer.db, `SELECT max(n) FROM (SELECT count(*) AS n FROM session_event_block WHERE session_id=$1 GROUP BY xmin) AS batches`, id)
 		if got != limit {
 			t.Fatalf("largest transaction installed %d blocks, want %d", got, limit)
+		}
+	}
+}
+
+func TestSparseReadsAcrossBlockBatches(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	var sequences []uint64
+	for i := 1; i <= blockReadBatch+1; i++ {
+		cursor := uint64(i)
+		appendEntries(t, store, id, nativeEntry(cursor, "sparse"))
+		seedBlockFromRows(t, store.db, id, []int64{int64(i)}, false)
+		sequences = append(sequences, blockReadBatch+2-cursor)
+	}
+	sequences = append(sequences, 1)
+	page, err := store.ReadSequences(t.Context(), id, sequences, len(sequences))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Reads) != len(sequences) {
+		t.Fatalf("got %d reads, want %d", len(page.Reads), len(sequences))
+	}
+	for i, want := range sequences {
+		if got := page.Reads[i].NextEntry.GetCursor(); got != want {
+			t.Fatalf("read %d: got cursor %d, want %d", i, got, want)
 		}
 	}
 }

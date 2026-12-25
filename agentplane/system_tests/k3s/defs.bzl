@@ -82,7 +82,7 @@ _PKI_INSTALL_MANIFESTS = {
     "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
 }
 KUBEVIRT_INSTALL = {
-    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_operator_bundle//file",
+    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_k3s_operator_bundle//file",
     "KYVERNO_INSTALL_RLOCATION": "@kyverno_install//file",
 }
 
@@ -116,11 +116,10 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
     "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
     "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
-    "//agentplane/notification_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset",
-    "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
-    "//agentplane/session_dispatcher:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
-    "//agentplane/environments:runtime_gateway_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset",
-    "//agentplane/environments:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
+    "//agentplane/github_observer:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer:unset",
+    "//agentplane/policy:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
+    "//agentplane/controlplane/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane:unset",
+    "//agentplane/runtime_gateway:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset",
     "@postgres_18_minimal_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-postgres:unset",
 }
 APP_IMAGES = {
@@ -132,11 +131,6 @@ HARNESSES_IMAGES = {
 }
 CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
-}
-MCP_FIXTURE_IMAGES = {
-    "@dex_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-dex:unset",
-    "@mcp_everything_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-everything:unset",
-    "//agentplane/action_service/testing:oauth_mcp_server_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-oauth-fixture:unset",
 }
 PKI_IMAGES = {
     "@cert_manager_controller_linux_amd64": CERT_MANAGER_CONTROLLER_REFERENCE,
@@ -172,6 +166,9 @@ VM_RUNNER_DISK_IMAGE = {
     "//agentplane/system_tests/vm:test_runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 
+FIRECRACKER_RUNNER_DISK_IMAGE = {
+    "//agentplane/system_tests/firecracker:runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
+}
 FIRECRACKER_GUEST_IMAGES = {
     "//agentplane/firecracker:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher:unset",
     "//agentplane/system_tests/firecracker:boot_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker:unset",

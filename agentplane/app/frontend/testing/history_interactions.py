@@ -1,12 +1,30 @@
 """Real Chromium gestures and position assertions shared by fixture and integration histories."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import cast
+from urllib.parse import urlsplit
 
-from playwright.async_api import Locator, Page, expect
+from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
+from python.runfiles import Runfiles
 
 from agentplane.app.testing import thread_view_marks
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+
+
+def thread_page_script() -> Path:
+    """`window.__threadPage`, the page-side half of the reading-anchor and gesture helpers."""
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/frontend/testing/thread_page.js"
+
+
+async def install_history_recorders(page: Page) -> None:
+    """Load `window.__threadPage` and the thread-view mark recorder into a page whose app is not
+    mounted yet, as the integration browser tests install them before each page loads."""
+    await page.add_script_tag(path=thread_view_marks.script_path())
+    await page.add_script_tag(path=thread_page_script())
 
 
 async def frames(page: Page) -> None:
@@ -125,3 +143,84 @@ async def scroll_into_tool_output(page: Page, call: Locator, show_all: Locator) 
     await read_at(page, output_line, 0.5)
     await expect(collapse).to_be_in_viewport()
     return collapse, output_line
+
+
+async def expect_projected_cursor(page: Page, cursor: int) -> None:
+    await page.wait_for_function(
+        """cursor => {
+            const value = document.querySelector('[data-projection-cursor]')?.dataset.projectionCursor;
+            return value !== undefined && BigInt(value) >= BigInt(cursor);
+        }""",
+        arg=str(cursor),
+    )
+
+
+async def capture_reading_anchor(area: Locator) -> dict[str, str | float]:
+    """The first row whose bottom is below the viewport top, and its position -- the reader's
+    place, sampled once two consecutive frames agree so a pending re-measure right after a
+    just-ended gesture cannot register as a false position."""
+    return cast("dict[str, str | float]", await area.evaluate("area => window.__threadPage.settledAnchor(area)"))
+
+
+async def wheel_and_capture_anchor_at_scrollend(page: Page, area: Locator, delta_y: float) -> dict[str, str | float]:
+    """Wheel `area` and return the reader's place as the gesture's scrollend event sees it -- the
+    instant the app adopts it. capture_reading_anchor samples frames later, which is too late when
+    older pages land right after the scrollend: it can catch the position part-way through the
+    scroll restorations they trigger, not the one the reader left."""
+    gesture = await area.evaluate_handle("area => window.__threadPage.anchorAtScrollend(area)")
+    await page.mouse.wheel(0, delta_y)
+    async with asyncio.timeout(30):
+        anchor = cast("dict[str, str | float]", await gesture.evaluate("gesture => gesture.anchor"))
+    await gesture.dispose()
+    return anchor
+
+
+async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> None:
+    try:
+        await page.wait_for_function(
+            """anchor => {
+            const area = document.querySelector('[aria-label="Thread history"]');
+            const item = area.querySelector(`[data-thread-anchor="${anchor.cursor}"]`);
+            return item !== null && Math.abs(
+                item.getBoundingClientRect().top - area.getBoundingClientRect().top - anchor.offset
+            ) <= 2;
+        }""",
+            arg=anchor,
+        )
+    except PlaywrightTimeoutError:
+        geometry = await page.evaluate(
+            """expected => {
+                const area = document.querySelector('[aria-label="Thread history"]');
+                const top = area.getBoundingClientRect().top;
+                return {
+                    expected,
+                    scrollTop: area.scrollTop,
+                    scrollHeight: area.scrollHeight,
+                    viewportHeight: area.clientHeight,
+                    viewportWidth: area.clientWidth,
+                    rows: [...area.querySelectorAll('[data-thread-anchor]')].map(item => ({
+                        cursor: item.dataset.threadAnchor,
+                        offset: item.getBoundingClientRect().top - top,
+                        height: item.getBoundingClientRect().height,
+                    })),
+                };
+            }""",
+            anchor,
+        )
+        thread_id = urlsplit(page.url).fragment.split("/")[-1]
+        (undeclared_outputs_dir() / f"reading-anchor-{thread_id}.json").write_text(json.dumps(geometry, indent=2))
+        raise
+
+
+async def expect_history_bottom(page: Page) -> None:
+    try:
+        await page.wait_for_function(
+            """() => {
+                const area = document.querySelector('[aria-label="Thread history"]');
+                return area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
+            }"""
+        )
+    except PlaywrightTimeoutError:
+        raise AssertionError(
+            f"the history never reached its bottom; its last events:\n{await thread_view_marks.recent(page, 60)}"
+        ) from None

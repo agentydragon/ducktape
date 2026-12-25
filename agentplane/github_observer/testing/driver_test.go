@@ -1,0 +1,360 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+const (
+	processConfigEnv = "DUCKTAPE_NOTIFICATION_PROCESS_CONFIG"
+	testNamespace    = "notification-process-test"
+)
+
+// processConfig is the explicit test-only boundary between the owning fixture and the child service process.
+type processConfig struct {
+	DatabaseURL string `json:"database_url"`
+	Namespace   string `json:"namespace"`
+	// The Python test asks the child to register the URI from its caller certificate in a local PolicyService and
+	// own the subscription as that Identity.
+	Owner            model.Identity `json:"owner"`
+	LocalWorkloadURI string         `json:"local_workload_uri,omitempty"`
+	ServerCertFile   string         `json:"server_cert_file"`
+	ServerKeyFile    string         `json:"server_key_file"`
+	ClientCAFile     string         `json:"client_ca_file"`
+}
+
+type seededSubscription struct {
+	ID        string `json:"id"`
+	RequestID string `json:"request_id"`
+}
+
+type processReady struct {
+	Address      string             `json:"grpc_address"`
+	Subscription seededSubscription `json:"subscription"`
+}
+
+// Only the process hosting PolicyService needs a PostgreSQL container here.
+// The Go parent gives the driver both endpoints. Python supplies its own Notification
+// database and asks the driver to host PolicyService.
+func processPostgres(t *testing.T) *postgres.Database {
+	t.Helper()
+	database, err := postgres.Start(t.Context(), postgres.NoMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("stop PostgreSQL fixture: %v", err)
+		}
+	})
+	return database
+}
+
+func processPolicy(t *testing.T, databaseURL, namespace string) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.NewAPIOnlyWithWorkloadReader(
+		t, databaseURL, namespace, []string{peertls.GitHubObserverURI}, nil, peertlstesting.NewCA(t),
+		peertls.GitHubObserverURI, []string{namespace},
+	)
+}
+
+func TestProductionNotificationProcessRejectsLegacyWatches(t *testing.T) {
+	database := processPostgres(t)
+	databaseURL := database.Clone(t)
+	if err := migrations.Up(t.Context(), postgres.Open(t, databaseURL)); err != nil {
+		t.Fatal(err)
+	}
+	policy := processPolicy(t, database.URL, testNamespace)
+	apiServer := kubeapiserver.StartForTest(t)
+	workload := workloadauthtesting.NewWorkload(t, apiServer, policy, testNamespace, "notification-owner")
+
+	ca := peertlstesting.NewCA(t)
+	serverTLS := ca.IssueWithUsage(t, peertls.GitHubObserverURI, x509.ExtKeyUsageServerAuth)
+
+	driverConfigPath := filepath.Join(t.TempDir(), "notification-process.json")
+	encodedConfig, err := json.Marshal(processConfig{
+		DatabaseURL:    databaseURL,
+		Namespace:      testNamespace,
+		ServerCertFile: serverTLS.CertFile,
+		ServerKeyFile:  serverTLS.KeyFile,
+		ClientCAFile:   ca.RootFile,
+		Owner:          model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(driverConfigPath, encodedConfig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	process := startNotificationProcess(t, driverConfigPath)
+	// Use client-only leaves for every caller and retain the original connection across rotation.
+	connect := func(uri string) *grpc.ClientConn {
+		t.Helper()
+		creds, err := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth).ClientCredentials(peertls.GitHubObserverURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection, err := grpc.NewClient(process.ready.Address, grpc.WithTransportCredentials(creds))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := connection.Close(); err != nil {
+				t.Errorf("close GitHub Observer client: %v", err)
+			}
+		})
+		return connection
+	}
+	client := connect(workload.URI)
+	for _, method := range []string{"WatchSubscriptions", "WatchProviderSubscriptionStatus"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		err := client.Invoke(ctx, "/agentplane.notification_service.Notifications/"+method, &emptypb.Empty{}, &emptypb.Empty{}, grpc.WaitForReady(true))
+		cancel()
+		if status.Code(err) != codes.Unimplemented {
+			t.Fatalf("%s: got %v, want Unimplemented", method, err)
+		}
+	}
+}
+
+// TestNotificationProcessDriver runs only in the child copy of this test binary. Missing configuration is a test
+// failure, so this driver cannot silently skip when someone targets it directly.
+func TestNotificationProcessDriver(t *testing.T) {
+	path := os.Getenv(processConfigEnv)
+	if path == "" {
+		t.Fatalf("%s is required", processConfigEnv)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(contents))
+	decoder.DisallowUnknownFields()
+	var input processConfig
+	if err := decoder.Decode(&input); err != nil {
+		t.Fatal(err)
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		t.Fatalf("driver configuration must contain one JSON object, got trailing decode error %v", err)
+	}
+	for name, value := range map[string]string{
+		"database_url": input.DatabaseURL, "namespace": input.Namespace,
+		"server_cert_file": input.ServerCertFile, "server_key_file": input.ServerKeyFile,
+		"client_ca_file": input.ClientCAFile,
+	} {
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("driver configuration field %q is required", name)
+		}
+	}
+
+	// Dispatcher connects lazily. The seeded row is not due for delivery.
+	peers := peertlstesting.NewCA(t)
+	owner := input.Owner
+	if input.LocalWorkloadURI != "" {
+		owner = localProcessOwner(t, input.Namespace, input.LocalWorkloadURI)
+	}
+	c := config{
+		settings: &observerconfig.Settings{
+			Namespace: proto.String(input.Namespace),
+			Rpc: &listenerconfig.Listener{
+				ListenAddress: proto.String("127.0.0.1:0"),
+				Tls:           &listenerconfig.TLS{CertFile: proto.String(input.ServerCertFile), KeyFile: proto.String(input.ServerKeyFile)},
+				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(input.ClientCAFile)},
+			},
+			SessionDispatcher: &observerconfig.SessionDispatcher{
+				Target: proto.String("127.0.0.1:1"),
+				Tls:    peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.GitHubObserverURI, peertls.SessionDispatcherURI)),
+			},
+		},
+		databaseURL: input.DatabaseURL,
+	}
+	if err := protosettings.Validate(c.settings); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(owner.Name) == "" || strings.TrimSpace(owner.UID) == "" {
+		t.Fatal("the subscription owner needs a name and UID")
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	seeded := seedSubscription(t, c, owner)
+
+	grpcListener, err := net.Listen("tcp", c.settings.GetRpc().GetListenAddress())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = grpcListener.Close() })
+	httpListener := listenertest.Loopback(t)
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// Announce the bound listener. The client waits for the connection before probing.
+	if err := json.NewEncoder(os.Stdout).Encode(processReady{Address: grpcListener.Addr().String(), Subscription: seeded}); err != nil {
+		t.Fatal(err)
+	}
+	if err := serve(ctx, c, grpcListener, httpListener); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscription {
+	t.Helper()
+	db := postgres.Open(t, c.databaseURL)
+	requestID := uuid.New()
+	id := uuid.New()
+	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, subscriptionstore.Owner{Identity: owner},
+		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID}), sourceadapter.ActionsAuthorization{},
+		time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the real row without letting the worker call an absent Action Service.
+	if _, err := db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	return seededSubscription{ID: id.String(), RequestID: requestID.String()}
+}
+
+// localProcessOwner registers uri's workload in a local PolicyService and returns its Identity.
+func localProcessOwner(t *testing.T, namespace, uri string) model.Identity {
+	t.Helper()
+	id, err := workloadid.Parse(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Namespace != namespace {
+		t.Fatalf("local workload namespace %q differs from service namespace %q", id.Namespace, namespace)
+	}
+	policy := processPolicy(t, processPostgres(t).URL, namespace)
+	identity := policy.CreateIdentityAndWait(t, id.Name)
+	binding := registration.Pod{Name: "notification-process", UID: "notification-process-pod"}
+	policy.RegisterWorkload(t, &registration.Registration{
+		Namespace: namespace, Name: id.Name, Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)}, Binding: binding,
+		Status: registration.Status{CredentialID: id.CredentialID, Accepted: binding.Incarnation()},
+	})
+	return model.Identity{Name: identity.Name, UID: identity.UID}
+}
+
+type childProcess struct {
+	command    *exec.Cmd
+	stdout     io.ReadCloser
+	done       chan struct{}
+	waitErr    error
+	stderrPath string
+	ready      processReady
+	test       *testing.T
+}
+
+func startNotificationProcess(t *testing.T, configPath string) *childProcess {
+	t.Helper()
+	command := exec.Command(os.Args[0], "-test.run=^TestNotificationProcessDriver$")
+	// In case a package checks cluster discovery during initialization, clear it before exec.
+	command.Env = append(os.Environ(), processConfigEnv+"="+configPath,
+		"KUBECONFIG="+filepath.Join(t.TempDir(), "missing-kubeconfig"),
+		"KUBERNETES_SERVICE_HOST=", "KUBERNETES_SERVICE_PORT=",
+	)
+	outputsDir := os.Getenv("TEST_UNDECLARED_OUTPUTS_DIR")
+	if outputsDir == "" {
+		outputsDir = t.TempDir()
+	}
+	stderrPath := filepath.Join(outputsDir, "notification-process-"+uuid.NewString()+".stderr")
+	stderr, err := os.Create(stderrPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stderr.Close() })
+	command.Stderr = stderr
+
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	process := &childProcess{command: command, stdout: stdout, done: make(chan struct{}), stderrPath: stderrPath, test: t}
+	t.Cleanup(process.stop)
+	ready := make(chan error, 1)
+	go func() {
+		// Wait closes StdoutPipe. Read the announcement and drain any test output before reaping the child.
+		reader := bufio.NewReader(stdout)
+		line, err := reader.ReadBytes('\n')
+		if err == nil {
+			err = json.Unmarshal(line, &process.ready)
+		}
+		if err != nil {
+			_, _ = stderr.Write(line)
+		}
+		ready <- err
+		_, _ = io.Copy(stderr, reader)
+		process.waitErr = command.Wait()
+		close(process.done)
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("read GitHub Observer readiness: %v; stderr artifact: %s", err, stderrPath)
+		}
+		if process.ready.Address == "" || process.ready.Subscription.ID == "" {
+			t.Fatalf("missing GitHub Observer address or subscription ID; stderr artifact: %s", stderrPath)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("GitHub Observer driver did not report its listener; stderr artifact: %s", stderrPath)
+	}
+	return process
+}
+
+func (p *childProcess) stop() {
+	if err := p.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		p.test.Errorf("signal GitHub Observer child to stop: %v", err)
+		_ = p.command.Process.Kill()
+	}
+	select {
+	case <-p.done:
+	case <-time.After(10 * time.Second):
+		_ = p.command.Process.Kill()
+		_ = p.stdout.Close() // A descendant could still hold the write end.
+		<-p.done
+		p.test.Errorf("GitHub Observer child did not stop after SIGTERM; stderr artifact: %s", p.stderrPath)
+	}
+	if p.waitErr != nil {
+		p.test.Errorf("GitHub Observer child exited with an error: %v; stderr artifact: %s", p.waitErr, p.stderrPath)
+	}
+}

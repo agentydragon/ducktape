@@ -55,8 +55,10 @@ const EgressProxyURI = "spiffe://agentplane/egress-proxy"
 // HistoryIngressURI is the History Service workload listener.
 const HistoryIngressURI = "spiffe://agentplane/history-ingress"
 
-// NotificationsURI is the Notification Service workload listener.
-const NotificationsURI = "spiffe://agentplane/notifications"
+// ThreadsURI identifies the authored Thread service.
+const ThreadsURI = "spiffe://agentplane/threads"
+
+const GitHubObserverURI = "spiffe://agentplane/github-observer"
 
 // LLMIngressURI is the LLM ingress listener that authenticates Sandbox SVIDs.
 const LLMIngressURI = "spiffe://agentplane/llm-ingress"
@@ -84,7 +86,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
-	case EgressProxyURI, HistoryIngressURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
+	case EgressProxyURI, HistoryIngressURI, ThreadsURI, GitHubObserverURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
 		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
@@ -275,78 +277,6 @@ func (c Config) workloadServerTLSConfig(localURI string, allowNoCertificate, ser
 		}
 	}
 	return config, nil
-}
-
-// BearerServerTLSConfig serves TLS without admitting certificate authentication.
-// Its certificate reloads with the same identity and server EKU checks as mTLS.
-// A client presenting a certificate is refused because that method is disabled.
-func (c Config) BearerServerTLSConfig(localURI string) (*tls.Config, error) {
-	if c.CAFile != "" || c.ClientCAFile != "" || c.WorkloadAPISocket != "" || !filepath.IsAbs(c.CertFile) || !filepath.IsAbs(c.KeyFile) {
-		return nil, errors.New("bearer TLS requires absolute cert_file and key_file paths only")
-	}
-	svid, err := loadSVID(c, x509.ExtKeyUsageServerAuth)
-	if err != nil {
-		return nil, err
-	}
-	if svid.ID.String() != localURI {
-		return nil, fmt.Errorf("local certificate identity %q does not match expected identity %q", svid.ID, localURI)
-	}
-	source := &fileSource{config: c, usage: x509.ExtKeyUsageServerAuth, identity: svid.ID}
-	config := tlsconfig.TLSServerConfig(source)
-	config.ClientAuth = tls.RequestClientCert
-	config.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-		if len(rawCerts) != 0 {
-			return errors.New("certificate authentication is not enabled")
-		}
-		return nil
-	}
-	return config, nil
-}
-
-// ServerTLSListener describes an additional verified TLS listener. ClientCAFile
-// opts into verifying service client certificates; method rules grant admission.
-type ServerTLSListener struct {
-	Listen       string
-	CertFile     string
-	KeyFile      string
-	ClientCAFile string
-}
-
-func (c ServerTLSListener) Validate() error {
-	if c.ClientCAFile != "" && !filepath.IsAbs(c.ClientCAFile) {
-		return errors.New("server TLS client_ca_file must be an absolute path")
-	}
-	if c.Listen == "" {
-		return errors.New("server TLS listener requires a listen address")
-	}
-	for _, file := range []struct{ name, path string }{
-		{name: "cert_file", path: c.CertFile},
-		{name: "key_file", path: c.KeyFile},
-	} {
-		if !filepath.IsAbs(file.path) {
-			return fmt.Errorf("server TLS listener %s must be an absolute path", file.name)
-		}
-	}
-	return nil
-}
-
-// Credentials serves the configured SVID and verifies client certificates when
-// ClientCAFile is configured. Certificate-free callers retain bearer admission.
-func (c ServerTLSListener) Credentials(localURI string) (credentials.TransportCredentials, error) {
-	if err := c.Validate(); err != nil {
-		return nil, err
-	}
-	var config *tls.Config
-	var err error
-	if c.ClientCAFile != "" {
-		config, err = (Config{CertFile: c.CertFile, KeyFile: c.KeyFile, CAFile: c.ClientCAFile}).WorkloadServerTLSConfigWithServices(localURI, true)
-	} else {
-		config, err = (Config{CertFile: c.CertFile, KeyFile: c.KeyFile}).BearerServerTLSConfig(localURI)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return credentials.NewTLS(config), nil
 }
 
 // LocalIdentity returns the certificate URI after validating its chain and the

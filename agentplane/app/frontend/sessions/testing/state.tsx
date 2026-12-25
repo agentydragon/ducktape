@@ -32,7 +32,7 @@ import {
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
   SessionStatusSchema,
-} from "../../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 // The Dispatcher package also exports Session, so name this host-side Session schema explicitly.
 import {
   HarnessAttachment_State,

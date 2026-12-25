@@ -1,0 +1,9 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function chain(value) {
+        var wrapper = EXPR(value);
+        return wrapper.__chain__ = !0, wrapper;
+      }
+    bindings: [chain]

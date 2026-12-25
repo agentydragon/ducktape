@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { createAppQueryClient } from "../transport/query";
+import * as sessionsLive from "../sessions/live";
+import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
 import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
@@ -11,31 +15,36 @@ import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults 
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
+import { VolumesPage } from "./volumes";
 import { SandboxesLiveProvider } from "./live";
 import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./sandbox_status";
-import { clone, create, toJson } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
+  EnvironmentService,
   VolumeSchema,
+  type Volume,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
   EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
-import { latestOn, serveEventStreams } from "../testing/watch";
+import { PolicyService } from "../../../policy/v1/policy_service_pb";
+import { rpcFetch } from "../testing/connect_fetch";
+import { rpcWatchRoute } from "../testing/rpc_watch";
 
-const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
-  snapshot: { environments: [] },
+const liveSandboxData: { opening: { environments: EnvironmentDescriptor[] } | null } = {
+  opening: { environments: [] },
 };
 
 afterEach(async () => {
   await cleanupMounted();
-  liveSandboxData.snapshot = { environments: [] };
+  liveSandboxData.opening = { environments: [] };
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -52,27 +61,29 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 // What the app serves when its configuration leaves the new-Sandbox defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
-async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [] });
-  const watches = serveEventStreams(
-    (stream) => {
-      if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {
-        stream.send({ snapshot: { identities: identityNames.map((name) => ({ identity: { name, uid: name } })) } });
-        stream.send({ snapshotComplete: {} });
-      } else if (liveSandboxData.snapshot !== null) {
-        stream.send({
-          snapshot: {
-            environments: liveSandboxData.snapshot.environments.map((sandbox) =>
-              toJson(EnvironmentDescriptorSchema, sandbox)
-            ),
-          },
-        });
-        stream.send({ snapshotComplete: {} });
-      }
-    },
-    undefined,
-    new Set(["/upstream/environments/v1/environments:watch", "/upstream/policy/v1/identities:watch"])
+async function render(
+  newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
+  identityNames: string[] = [],
+  initialVolumes: Volume[] = []
+) {
+  const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
+    for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  const assignments = rpcWatchRoute(EnvironmentService.method.watchRuntimeAssignments, (watch) =>
+    watch.send({ frame: { case: "caughtUp", value: {} } })
   );
+  const identities = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
+    for (const name of identityNames)
+      watch.send({ frame: { case: "upsert", value: { identity: { name, uid: name } } } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
+    if (!liveSandboxData.opening) return;
+    for (const value of liveSandboxData.opening.environments) watch.send({ frame: { case: "upsert", value } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route, volumes.route]));
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
@@ -97,14 +108,16 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     newSandboxDefaults,
   });
   const container = await renderWithMantine(
-    <MemoryRouter>
-      <SandboxesLiveProvider>
-        <SandboxList onOpen={onOpen} />
-      </SandboxesLiveProvider>
-    </MemoryRouter>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter>
+        <SandboxesLiveProvider>
+          <SandboxList onOpen={onOpen} />
+        </SandboxesLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   await choose(container, "Launch preset", "Test preset");
-  return { container, onOpen, watches };
+  return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
 }
 
 function input(container: HTMLElement, label: string): HTMLInputElement {
@@ -219,6 +232,20 @@ it("keeps the creation form and reports rejection without navigating", async () 
   expect(container.textContent).toContain("Test creation refused");
 });
 
+it("holds New sandbox while it is created, so a second click creates nothing more", async () => {
+  const { container, onOpen } = await render();
+  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockImplementation(() => new Promise<never>(() => {}));
+  await type(input(container, "Name"), "test-being-created");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
+  if (!button) throw new Error("Missing New sandbox button");
+  await act(async () => button.click());
+  await vi.waitFor(() => expect(button.dataset.loading).toBe("true"));
+  await act(async () => button.click());
+
+  expect(launch).toHaveBeenCalledOnce();
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 it("lets a suspended sandbox be deleted", () => {
   const suspended = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
@@ -231,8 +258,11 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
   const unknown = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
     observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
   });
-  const onAct = vi.fn();
-  const container = await renderWithMantine(<SuspendResume sandbox={unknown} onAct={onAct} />);
+  const container = await renderWithMantine(
+    <QueryClientProvider client={createAppQueryClient()}>
+      <SuspendResume sandbox={unknown} />
+    </QueryClientProvider>
+  );
 
   expect(container.querySelector<HTMLButtonElement>('[aria-label="Sandbox mode unavailable"]')?.disabled).toBe(true);
   expect(deletable(unknown)).toBe(false);
@@ -253,7 +283,7 @@ it("creates under the preset-derived placeholder when the name is left empty", a
 });
 
 it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
-  liveSandboxData.snapshot = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
+  liveSandboxData.opening = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
   const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
   expect(input(container, "Name").placeholder).toBe("test-preset-3");
   expect(input(container, "Identity name").value).toBe("test-preset-3");
@@ -285,13 +315,16 @@ it("allows explicitly choosing a retained identity with its current grants", asy
 });
 
 it("requires choosing an existing Identity again after its name is reused", async () => {
-  const { container, watches } = await render(UNSET_DEFAULTS, ["retained"]);
+  const { container, identities } = await render(UNSET_DEFAULTS, ["retained"]);
   const identityInput = input(container, "Identity name");
   await type(identityInput, "retained");
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(false);
-  const identityWatch = latestOn(watches, "/upstream/policy/v1/identities:watch");
-  await act(async () => identityWatch.send({ upsert: { identity: { name: "retained", uid: "replacement-uid" } } }));
+  await act(async () =>
+    identities
+      .at(-1)!
+      .send({ frame: { case: "upsert", value: { identity: { name: "retained", uid: "replacement-uid" } } } })
+  );
   expect(button.disabled).toBe(true);
   expect(container.textContent).toContain("Choose the current Identity again.");
 
@@ -303,7 +336,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
-  liveSandboxData.snapshot = null;
+  liveSandboxData.opening = null;
   const { container } = await render();
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(true);
@@ -355,7 +388,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
 it("shows existing wake policy and updates the displayed Sandbox incarnation", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.wakeOnSend = true;
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
@@ -376,7 +409,7 @@ it("shows existing wake policy and updates the displayed Sandbox incarnation", a
 it("clears the pending wake policy when the request fails at the transport", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.wakeOnSend = false;
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
@@ -432,7 +465,7 @@ async function press(element: HTMLElement, key: string): Promise<void> {
 it("shows a Sandbox's idle suspension time and saves an edit to the incarnation shown", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   expect(idleInput(container).value).toBe("30");
 
@@ -449,7 +482,7 @@ it("shows a Sandbox's idle suspension time and saves an edit to the incarnation 
 it("turns idle suspension off when the time is cleared", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   const patch = vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockResolvedValue(undefined);
 
@@ -465,15 +498,55 @@ it("turns idle suspension off when the time is cleared", async () => {
 it("puts back the stored idle suspension time and reports a refused edit", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
-  liveSandboxData.snapshot = { environments: [sandbox] };
+  liveSandboxData.opening = { environments: [sandbox] };
   const { container } = await render();
   vi.spyOn(sandboxClient, "setEnvironmentIdleSuspend").mockRejectedValue(new Error("Test edit refused"));
 
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
 
+  await vi.waitFor(() => expect(container.textContent).toContain("Test edit refused"));
   expect(idleInput(container).value).toBe("30");
-  expect(container.textContent).toContain("Test edit refused");
+});
+
+it("holds and reports only the Sandbox being suspended while another one is suspended too", async () => {
+  liveSandboxData.opening = {
+    environments: [readySandbox("test-sandbox-a", "test-uid-a"), readySandbox("test-sandbox-b", "test-uid-b")],
+  };
+  const { container } = await render();
+  let refuse!: (reason: Error) => void;
+  const suspend = vi
+    .spyOn(sandboxClient, "suspendEnvironment")
+    .mockImplementation((target) =>
+      target.uid === "test-uid-a" ? new Promise<void>((_, reject) => (refuse = reject)) : Promise.resolve()
+    );
+  const row = (name: string) => {
+    const found = [...container.querySelectorAll("tr")].find((tr) =>
+      [...tr.querySelectorAll("button")].some((button) => button.textContent === name)
+    );
+    if (!found) throw new Error(`Missing row for ${name}`);
+    return found;
+  };
+  const suspendButton = (name: string) => {
+    const button = row(name).querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
+    if (!button) throw new Error(`Missing Suspend for ${name}`);
+    return button;
+  };
+
+  await act(async () => suspendButton("test-sandbox-a").click());
+  await vi.waitFor(() => expect(suspendButton("test-sandbox-a").dataset.loading).toBe("true"));
+  expect(suspendButton("test-sandbox-b").disabled).toBe(false);
+  await act(async () => suspendButton("test-sandbox-b").click());
+  await act(async () => refuse(new Error("Test suspend refused")));
+
+  await vi.waitFor(() =>
+    expect(row("test-sandbox-a").nextElementSibling?.textContent).toContain("Test suspend refused")
+  );
+  expect([...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent)).toEqual([
+    "Test suspend refused",
+  ]);
+  expect(suspendButton("test-sandbox-a").dataset.loading).toBeUndefined();
+  expect(suspend.mock.calls.map(([target]) => target.uid)).toEqual(["test-uid-a", "test-uid-b"]);
 });
 
 it("requires a sample of the pressured resource before declaring recovery", () => {
@@ -497,16 +570,16 @@ it("requires a sample of the pressured resource before declaring recovery", () =
 });
 
 it("retains Sandbox rows but fences their controls until the replacement inventory completes", async () => {
-  liveSandboxData.snapshot = null;
-  const { container, watches } = await render();
-  const inventory = () => latestOn(watches, "/upstream/environments/v1/environments:watch");
+  liveSandboxData.opening = null;
+  const { container, inventory: watches } = await render();
+  const inventory = () => watches.at(-1)!;
   const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
-  const snapshot = (name: string, uid: string) => ({
-    snapshot: { environments: [toJson(EnvironmentDescriptorSchema, readySandbox(name, uid))] },
+  const upsert = (name: string, uid: string) => ({
+    frame: { case: "upsert" as const, value: readySandbox(name, uid) },
   });
   await act(async () => {
-    inventory().send(snapshot("original", "u1"));
-    inventory().send({ snapshotComplete: {} });
+    inventory().send(upsert("original", "u1"));
+    inventory().send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(button()?.disabled).toBe(false);
   vi.useFakeTimers();
@@ -516,19 +589,23 @@ it("retains Sandbox rows but fences their controls until the replacement invento
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
-    await act(async () => inventory().send(snapshot("replacement", "u2")));
+    await act(async () => inventory().send(upsert("replacement", "u2")));
     expect(container.textContent).toContain("original");
     expect(container.textContent).not.toContain("replacement");
     expect(button()?.disabled).toBe(true);
-    await act(async () => inventory().send({ removed: { namespace: "agentplane-test", name: "original", uid: "u1" } }));
+    await act(async () =>
+      inventory().send({
+        frame: { case: "removed", value: { uid: "u1" } },
+      })
+    );
     expect(container.textContent).toContain("original");
     expect(button()?.disabled).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     await act(async () => {
-      inventory().send(snapshot("replacement", "u2"));
-      inventory().send({ snapshotComplete: {} });
+      inventory().send(upsert("replacement", "u2"));
+      inventory().send({ frame: { case: "caughtUp", value: {} } });
     });
     expect(container.textContent).toContain("replacement");
     expect(container.textContent).not.toContain("original");
@@ -538,37 +615,242 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   }
 });
 
-it("passes only available retained slots to the launch request", async () => {
-  const { container } = await render();
-  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([
+function volumeButton(container: HTMLElement, label: string): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(label);
+  return button;
+}
+
+async function renderVolumes(volumes: Volume[]) {
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
+    if (inventory.served.length > 1) return;
+    for (const value of volumes) watch.send({ frame: { case: "upsert", value } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  vi.stubGlobal("fetch", rpcFetch([inventory.route]));
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  return { container, watch: inventory.served[0]!, watches: inventory.served };
+}
+
+it("invalidates an open confirmation when another client attaches a volume", async () => {
+  const volume = create(VolumeSchema, {
+    request: { uid: "workspace", purpose: "Workspace" },
+    claimUid: "claim",
+    backingState: "Bound",
+  });
+  const { container, watch } = await renderVolumes([volume]);
+  await act(async () => volumeButton(container, "Delete volume workspace").click());
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (b) => b.textContent === "Delete volume"
+  )!;
+  expect(confirm.disabled).toBe(false);
+  await act(async () => watch.send({ frame: { case: "upsert", value: { ...volume, environmentUid: "other" } } }));
+  expect(confirm.disabled).toBe(true);
+  expect(container.textContent).toContain("Attached");
+});
+
+it("keeps the last rows read-only until the full replacement arrives", async () => {
+  vi.useFakeTimers();
+  try {
+    const volume = create(VolumeSchema, { request: { uid: "disk" }, claimUid: "claim", backingState: "Bound" });
+    const { container, watch, watches } = await renderVolumes([volume]);
+    await act(async () => watch.drop());
+    expect(container.textContent).toContain("Last seen volumes");
+    expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    const replacement = create(VolumeSchema, { request: { uid: "new" }, claimUid: "other", backingState: "Bound" });
+    await act(async () => watches[1]!.send({ frame: { case: "upsert", value: replacement } }));
+    expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+    expect(container.textContent).not.toContain("new");
+    await act(async () => watches[1]!.send({ frame: { case: "caughtUp", value: {} } }));
+    expect(container.textContent).not.toContain("disk");
+    expect(volumeButton(container, "Delete volume new").disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("links a detached Session instead of offering its retained store for deletion", async () => {
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
+    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } }),
+  ]);
+  const { container } = await renderVolumes([
     create(VolumeSchema, {
-      request: { uid: "tree", purpose: "Workspace", layout: "DirectoryTree", storageClass: "hdd" },
-      claimUid: "a",
+      request: { uid: "store", purpose: "HarnessStore" },
+      claimUid: "owned",
       backingState: "Bound",
-    }),
-    create(VolumeSchema, {
-      request: { uid: "store", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
-      claimUid: "b",
-      backingState: "Pending",
-    }),
-    create(VolumeSchema, {
-      request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
-      claimUid: "c",
-      backingState: "Bound",
-      environmentUid: "other",
     }),
   ]);
+  expect(container.querySelector('a[href="/threads/detached"]')).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Delete volume store"]')).toBeNull();
+});
+
+it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {
+  const rows = ["Pending", "Bound", "Lost", "Missing", "Unknown", "Replaced", "Provisioning", "Terminating"].map(
+    (backingState) => create(VolumeSchema, { request: { uid: backingState }, claimUid: "pinned", backingState })
+  );
+  const { container } = await renderVolumes([
+    ...rows,
+    create(VolumeSchema, {
+      request: { uid: "attached" },
+      claimUid: "pinned",
+      backingState: "Bound",
+      environmentUid: "sandbox",
+    }),
+    create(VolumeSchema, { request: { uid: "no-pin" }, backingState: "Bound" }),
+  ]);
+  expect([...container.querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(
+    ["Pending", "Bound", "Lost", "Missing"].map((uid) => "Delete volume " + uid)
+  );
+});
+
+it("only submits confirmed unused volumes and continues after a per-volume refusal", async () => {
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue([
+    create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "keep" } }),
+  ]);
+  const workspace = create(VolumeSchema, {
+    request: { uid: "workspace", purpose: "Workspace" },
+    claimUid: "pinned",
+    backingState: "Bound",
+  });
+  const store = (uid: string) =>
+    create(VolumeSchema, {
+      request: { uid, purpose: "HarnessStore" },
+      claimUid: uid,
+      backingState: "Bound",
+    });
+  const protectedRows = [
+    store("keep"),
+    { ...workspace, request: { ...workspace.request!, uid: "attached" }, environmentUid: "sandbox" },
+    { ...store("uncertain"), backingState: "Replaced" },
+    { ...store("retry"), deleting: true, backingState: "Terminating" },
+  ];
+  const { container } = await renderVolumes([workspace, ...protectedRows, store("unused")]);
+  const remove = vi
+    .spyOn(sandboxClient, "deleteVolume")
+    .mockRejectedValueOnce(new Error("Now attached"))
+    .mockResolvedValue(undefined);
+  const bulk = [...container.querySelectorAll("button")].find((b) => b.textContent === "Delete unused (2)")!;
+  await act(async () => bulk.click());
+  expect(remove).not.toHaveBeenCalled();
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (b) => b.textContent === "Delete 2 volumes"
+  )!;
+  await act(async () => confirm.click());
+  expect(remove.mock.calls).toEqual([["workspace"], ["unused"]]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("workspace. Now attached");
+});
+
+it("observes claim changes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
+  const request = { uid: "volume-a", purpose: "Workspace" };
+  const volume = create(VolumeSchema, { request, claimUid: "pinned", backingState: "Bound" });
+  const { container, watch } = await renderVolumes([volume]);
+  const remove = vi
+    .spyOn(sandboxClient, "deleteVolume")
+    .mockRejectedValueOnce(new Error("PVC still terminating"))
+    .mockResolvedValue(undefined);
+  const confirm = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (button) => button.textContent === "Delete volume"
+    )!;
+  const search = container.querySelector('input[type="search"]');
+  await act(async () => volumeButton(container, "Delete volume volume-a").click());
+  expect(remove).not.toHaveBeenCalled();
+  await act(async () => confirm().click());
+  expect(remove).toHaveBeenCalledExactlyOnceWith("volume-a");
+  expect(container.querySelector('input[type="search"]')).toBe(search);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("PVC still terminating");
+  await act(async () =>
+    watch.send({ frame: { case: "upsert", value: { ...volume, backingState: "Terminating", deleting: true } } })
+  );
+  await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
+  await act(async () => confirm().click());
+  expect(remove).toHaveBeenCalledTimes(2);
+  await act(async () => watch.send({ frame: { case: "removed", value: { uid: request.uid } } }));
+  expect(container.textContent).toContain("No retained volumes.");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("blocks an unavailable selection but lets the operator switch to defaults while offline", async () => {
+  const { container, volumes } = await render();
+  const disk = create(VolumeSchema, {
+    request: { uid: "external", purpose: "Workspace" },
+    claimUid: "owned",
+    backingState: "Bound",
+  });
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
+  await act(async () => volumeButton(container, "Select external").click());
+  await type(input(container, "Name"), "picked");
+  const launch = [...container.querySelectorAll("button")].find((b) => b.textContent === "New sandbox")!;
+  expect(launch.disabled).toBe(false);
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: { ...disk, environmentUid: "another" } } }));
+  expect(launch.disabled).toBe(true);
+  expect(container.textContent).toContain("selected workspace volume is unavailable");
+  await act(async () => volumes[0]!.send({ frame: { case: "upsert", value: disk } }));
+  expect(launch.disabled).toBe(false);
+  await act(async () => volumes[0]!.drop());
+  expect(launch.disabled).toBe(true);
+  expect(volumeButton(container, "Choose Harness store").disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Use template default")!.click()
+  );
+  expect(launch.disabled).toBe(false);
+});
+
+it("passes only available retained slots to the launch request", async () => {
+  const { container } = await render(
+    UNSET_DEFAULTS,
+    [],
+    [
+      create(VolumeSchema, {
+        request: {
+          uid: "tree",
+          purpose: "Workspace",
+          layout: "DirectoryTree",
+          storageClass: "hdd",
+          capacityBytes: 10737418240n,
+        },
+        claimUid: "a",
+        backingState: "Bound",
+      }),
+      create(VolumeSchema, {
+        request: {
+          uid: "store",
+          purpose: "HarnessStore",
+          layout: "DirectoryTree",
+          storageClass: "ssd",
+          capacityBytes: 10737418240n,
+        },
+        claimUid: "b",
+        backingState: "Pending",
+      }),
+      create(VolumeSchema, {
+        request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+        claimUid: "c",
+        backingState: "Bound",
+        environmentUid: "other",
+      }),
+    ]
+  );
   const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
     if (!button) throw new Error(label);
     await act(async () => button.click());
   };
-  await click("Load volumes");
-  await choose(container, "Workspace volume", "hdd · DirectoryTree · tree");
-  await act(async () => input(container, "Harness store").click());
-  expect(options(container, "Harness store").map((node) => node.textContent)).toEqual(["ssd · DirectoryTree · store"]);
-  await act(async () => options(container, "Harness store")[0]!.click());
+
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Select tree").click());
+  await act(async () => volumeButton(container, "Choose Harness store").click());
+  expect(container.querySelector('button[aria-label="Select busy"]')).toBeNull();
+  await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
   await click("New sandbox");
   expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });

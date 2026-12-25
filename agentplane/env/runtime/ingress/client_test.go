@@ -16,6 +16,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
@@ -121,18 +122,6 @@ func pushOnceAsync(ctx context.Context, client *Client, source Source) <-chan er
 	return delivered
 }
 
-func await[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
-	t.Helper()
-	select {
-	case value := <-ch:
-		return value
-	case <-ctx.Done():
-		t.Fatalf("timed out waiting for %s: %v", what, ctx.Err())
-		var zero T
-		return zero
-	}
-}
-
 func (s ingressTestStore) waitForUnsealedCursor(t *testing.T, ctx context.Context, id string, cursor uint64) {
 	t.Helper()
 	ptr := retained.AcknowledgementResource(id, retained.Acknowledgement{}).Metadata()
@@ -151,13 +140,13 @@ type testIngress struct {
 }
 
 type pushCall struct {
-	grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]
 	finish chan error
 }
 
 // Keep Push alive while the test drives the server side of the RPC. Only an
 // accepted call waits for finish. The test also releases it on early failure.
-func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, ingresspb.Acknowledgement]) error {
+func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
 	call := &pushCall{BidiStreamingServer: stream, finish: make(chan error)}
 	select {
 	case s.calls <- call:
@@ -169,7 +158,7 @@ func (s *testIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushFrame, 
 
 func (s *testIngress) accept(t *testing.T, ctx context.Context, tail uint64) *pushCall {
 	t.Helper()
-	call := await(t, ctx, s.calls, "journal push")
+	call := channeltest.Receive(t, ctx, s.calls, "journal push")
 	t.Cleanup(func() { close(call.finish) })
 	if auth := metadata.ValueFromIncomingContext(call.Context(), "authorization"); len(auth) != 1 || auth[0] != "Bearer test-ingress-token" {
 		t.Fatalf("ingress authorization = %q", auth)
@@ -188,7 +177,7 @@ func (c *pushCall) acknowledge(t *testing.T, cursor uint64, sealed bool) {
 	}
 }
 
-func (c *pushCall) receive(t *testing.T) *ingresspb.PushFrame {
+func (c *pushCall) receive(t *testing.T) *ingresspb.PushRequest {
 	t.Helper()
 	frame, err := c.Recv()
 	if err != nil {
@@ -197,7 +186,7 @@ func (c *pushCall) receive(t *testing.T) *ingresspb.PushFrame {
 	return frame
 }
 
-func checkEntry(t *testing.T, frame *ingresspb.PushFrame, want *eventlogpb.EventEntry) {
+func checkEntry(t *testing.T, frame *ingresspb.PushRequest, want *eventlogpb.EventEntry) {
 	t.Helper()
 	if got := frame.GetEntry(); got == nil || !proto.Equal(got, want) {
 		t.Fatalf("journal frame = %v, want entry %v", frame, want)
@@ -264,7 +253,7 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 	checkEntry(t, first.receive(t), entries[1])
 	store.waitForUnsealedCursor(t, ctx, source.ID, 1)
 	first.finish <- status.Error(codes.Unavailable, "history replica restarted")
-	await(t, ctx, secondAnnounce, "reconnect announcement callback")
+	channeltest.Closed(t, ctx, secondAnnounce, "reconnect announcement callback")
 	newEntry, err := source.Journal.Append(ctx, &eventpb.Event{
 		Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("after reconnect")}},
 	}, journal.AppendOptions{})
@@ -281,10 +270,10 @@ func TestDeliverReconnectsWithFreshAnnouncement(t *testing.T) {
 	cancel()
 	joinCtx, joinCancel := context.WithTimeout(context.Background(), time.Second)
 	defer joinCancel()
-	if err := await(t, joinCtx, delivered, "delivery cancellation"); err != nil {
+	if err := channeltest.Receive(t, joinCtx, delivered, "delivery cancellation"); err != nil {
 		t.Fatalf("delivery after cancellation = %v", err)
 	}
-	await(t, joinCtx, second.Context().Done(), "reconnected stream shutdown")
+	channeltest.Closed(t, joinCtx, second.Context().Done(), "reconnected stream shutdown")
 	if err := second.Context().Err(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("reconnected server stream shutdown = %v", err)
 	}
@@ -310,7 +299,7 @@ func TestDeliverRecoversLostSealAcknowledgement(t *testing.T) {
 	retry := service.accept(t, ctx, 1)
 	store.checkAcknowledgement(t, source.ID, 0, false)
 	retry.acknowledge(t, 1, true)
-	if err := await(t, ctx, delivered, "delivery with a previously committed seal"); err != nil || ctx.Err() != nil {
+	if err := channeltest.Receive(t, ctx, delivered, "delivery with a previously committed seal"); err != nil || ctx.Err() != nil {
 		t.Fatalf("seal recovery = %v, context = %v", err, ctx.Err())
 	}
 	store.checkAcknowledgement(t, source.ID, 1, true)
@@ -329,7 +318,7 @@ func TestIngressRejectsInitialCursorBeyondLocalJournal(t *testing.T) {
 	call := service.accept(t, ctx, 1)
 	call.acknowledge(t, 2, false)
 	call.finish <- nil
-	if err := await(t, ctx, delivered, "cursor beyond journal"); status.Code(err) != codes.FailedPrecondition {
+	if err := channeltest.Receive(t, ctx, delivered, "cursor beyond journal"); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("initial cursor beyond journal = %v, want FailedPrecondition", err)
 	}
 	if ack, err := store.ReadAcknowledgement(source.ID); err != nil || ack != nil {
@@ -348,7 +337,7 @@ func TestIngressRejectsAcknowledgementBeyondSentCursor(t *testing.T) {
 	call.expectEntries(t, entries[:inFlightLimit])
 	call.acknowledge(t, inFlightLimit+1, false)
 	call.finish <- nil
-	if err := await(t, ctx, delivered, "acknowledgement beyond sent cursor"); status.Code(err) != codes.FailedPrecondition {
+	if err := channeltest.Receive(t, ctx, delivered, "acknowledgement beyond sent cursor"); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ack beyond sent cursor = %v, want FailedPrecondition", err)
 	}
 	store.checkAcknowledgement(t, source.ID, 0, false)
@@ -372,7 +361,7 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	// Keep the same receive pending across the acknowledgement. An early
 	// frame violates backpressure, and a receive error must fail either way.
 	type receivedFrame struct {
-		frame *ingresspb.PushFrame
+		frame *ingresspb.PushRequest
 		err   error
 	}
 	next := make(chan receivedFrame, 1)
@@ -390,14 +379,14 @@ func TestBackpressureSendsSealAfterTheFinalAcknowledgedWindow(t *testing.T) {
 	}
 	store.checkAcknowledgement(t, source.ID, 0, false)
 	call.acknowledge(t, inFlightLimit, false)
-	got := await(t, ctx, next, "first entry after window acknowledgement")
+	got := channeltest.Receive(t, ctx, next, "first entry after window acknowledgement")
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
 	checkEntry(t, got.frame, entries[inFlightLimit])
 	call.expectEntries(t, entries[inFlightLimit+1:])
 	call.confirmSeal(t, tail)
-	if err := await(t, ctx, delivered, "sealed push"); err != nil {
+	if err := channeltest.Receive(t, ctx, delivered, "sealed push"); err != nil {
 		t.Fatalf("push failed: %v", err)
 	}
 	store.checkAcknowledgement(t, source.ID, tail, true)
@@ -438,7 +427,7 @@ func TestJournalChangesWakeDeliveryWithoutRuntimeNotification(t *testing.T) {
 				t.Fatalf("journal seal = cursor %d, err %v, want %d", cursor, err, tail)
 			}
 			call.confirmSeal(t, tail)
-			if err := await(t, ctx, delivered, "sealed push"); err != nil {
+			if err := channeltest.Receive(t, ctx, delivered, "sealed push"); err != nil {
 				t.Fatalf("push failed: %v", err)
 			}
 			store.checkAcknowledgement(t, source.ID, tail, true)
@@ -479,7 +468,7 @@ func TestJournalReadFailureStopsDelivery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := await(t, ctx, delivered, "local journal failure")
+			err := channeltest.Receive(t, ctx, delivered, "local journal failure")
 			var local *localError
 			if !errors.As(err, &local) || ctx.Err() != nil {
 				t.Fatalf("journal failure retried or timed out: err=%v ctxerr=%v", err, ctx.Err())
@@ -488,7 +477,7 @@ func TestJournalReadFailureStopsDelivery(t *testing.T) {
 			if frame, err := call.Recv(); err == nil {
 				t.Fatalf("unexpected frame after a local journal failure: %v", frame)
 			}
-			await(t, ctx, call.Context().Done(), "journal failure stream cancellation")
+			channeltest.Closed(t, ctx, call.Context().Done(), "journal failure stream cancellation")
 			call.finish <- call.Context().Err()
 		})
 	}

@@ -28,8 +28,11 @@ agentplane_vitest_test(
     name = "client_test",
     srcs = ["client.test.ts"],
     deps = [
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
+        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/app_config:client",
+        "//agentplane/app/frontend/testing:connect_fetch",
         "//agentplane/proto:session_pb",
     ],
 )

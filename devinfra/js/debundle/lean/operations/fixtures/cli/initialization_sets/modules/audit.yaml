@@ -1,3 +1,0 @@
-members:
-  - name: trace
-    selector: { binding: { name: trace, kind: variable_declarator } }

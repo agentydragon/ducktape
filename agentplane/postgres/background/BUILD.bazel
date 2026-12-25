@@ -1,0 +1,81 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "background",
+    srcs = [
+        "background.go",
+        "runner.go",
+        "status.go",
+    ],
+    embedsrcs = ["table.sql"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/postgres/background",
+    deps = [
+        ":runner_go_proto",
+        "//agentplane/postgres",
+        "//agentplane/postgres/lease",
+        "@com_github_lib_pq//:pq",
+    ],
+)
+
+proto_library(
+    name = "runner_proto",
+    srcs = ["runner.proto"],
+    deps = [
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "runner_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig",
+    proto = ":runner_proto",
+    deps = [
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "runner_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":runner_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_test(
+    name = "integration_test",
+    size = "medium",
+    srcs = [
+        "background_test.go",
+        "integration_testmain_test.go",
+    ],
+    embed = [":background"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/postgres",
+        "//agentplane/postgres/lease",
+        "//agentplane/testing/postgres",
+    ],
+)
+
+py_library(
+    name = "testing",
+    testonly = True,
+    srcs = ["testing.py"],
+    deps = [
+        "//agentplane/postgres/background:runner_pb2",
+        "@pypi//protobuf",
+    ],
+)

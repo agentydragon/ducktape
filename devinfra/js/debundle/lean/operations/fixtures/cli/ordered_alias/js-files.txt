@@ -1,2 +1,0 @@
-entry.mjs
-inline.mjs

@@ -1,13 +1,12 @@
 # Session access by Identity
 
-A PolicyBinding names the requesting Identity. Each `session_access` rule in its PolicySets
-names one execution Identity by name and UID. For example, to grant the parent read and
+A PolicyBinding pins the requesting Identity by UID. Each `session_access` rule in its
+PolicySets pins one execution Identity by UID. For example, to grant the parent read and
 control of every current and future Session of one worker:
 
 ```yaml
 type: session_access
 targetIdentity:
-  name: worker
   uid: 10000000-0000-4000-8000-000000000001
 operations: [control]
 ```

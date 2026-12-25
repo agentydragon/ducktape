@@ -1,0 +1,19 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "parity.mjs",
+    "units": [2],
+    "importOrder": ["odd.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "odd.mjs", "parity.mjs"] }
+  },
+  {
+    "source": "odd.mjs",
+    "target": "odd-impl.mjs",
+    "units": [2],
+    "importOrder": ["log.mjs", "entry.mjs"],
+    "imports": {
+      "odd.mjs": ["log.mjs", "entry.mjs", "odd-impl.mjs"],
+      "entry.mjs": ["log.mjs", "odd.mjs", "parity.mjs"]
+    }
+  }
+]

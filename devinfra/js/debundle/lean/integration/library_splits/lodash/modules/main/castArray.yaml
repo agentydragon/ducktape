@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function castArray() {
-        if (!arguments.length) return [];
-        var value = arguments[0];
-        return EXPR(value) ? value : [value];
-      }
-    bindings: [castArray]

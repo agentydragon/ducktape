@@ -1,0 +1,7 @@
+members:
+  - selector: { binding: { name: tag } }
+  - selector: { binding: { name: lock } }
+  - selector: { binding: { name: kind } }
+  - selector: { binding: { name: settings } }
+  - selector: { binding: { name: list } }
+imports: []

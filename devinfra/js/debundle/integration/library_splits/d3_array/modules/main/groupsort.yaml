@@ -1,0 +1,3 @@
+imports: [{ module: ascending }, { module: group }, { module: sort }]
+members:
+  - selector: { export: groupSort }

@@ -1,3 +1,0 @@
-members:
-  - name: inner
-    selector: { binding: { name: outer, kind: function_declaration } }

@@ -47,7 +47,7 @@ manual targets below are the cold comparison lane. The
 has the measured phases from the first manual runs.
 
 The manual `kvm_vm_test` target runs the same `/dev/kvm` smoke check on pool
-`kvm-vm`, using Docker workload isolation. After that pool is deployed,
+`kvm-vm`, using Docker workload isolation. The manual target
 `//agentplane/system_tests/x/vm_kvm:test_vm_kvm` runs the existing `test_vm.py`
 scenarios with KubeVirt hardware acceleration (`useEmulation: false`). Both
 targets inherit the repository's pinned Ubuntu RBE action image and set
@@ -56,10 +56,11 @@ the K3s fixture uses its own containerd and needs no nested Docker daemon.
 Before starting K3s, the suite opens `/dev/kvm`, checks API version 12, and
 creates a temporary VM and vCPU.
 
-The KVM suite starts and removes its K3s stack inside each action. It does not
-opt into BuildBuddy's retained-baseline or remote-snapshot settings. The worker
-VM can persist between actions, with its executor limited to one concurrent
-task. This is a trusted-code lane: the privileged action can access `/dev/kvm`,
+The manual `test_vm_kvm` starts and removes its stack in each action. In ordinary CI,
+[`test_vm` and `test_firecracker`](../../../agentplane/system_tests/suites/BUILD.bazel)
+opt into Docker runner recycling on separate keys. The former keeps the image
+store and starts K3s afresh. The latter can reuse a validated running baseline.
+Each worker admits one task at a time and allows 2 GiB total for paused runners. This is a trusted-code lane: the privileged action can access `/dev/kvm`,
 and root in the test can control its guest. It does not provide isolation
 between mutually hostile jobs.
 

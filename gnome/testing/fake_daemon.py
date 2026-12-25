@@ -15,7 +15,9 @@ class FakeDaemon:
     address: str | None = None
 
     def call(self, method: str, *args: str) -> bytes:
-        return self.session.dbus_call(self.session.fake_destination, method, *args, address=self.address)
+        return self.session.dbus_call(
+            self.session.fake_destination, method, *args, interface=self.session.fake_destination, address=self.address
+        )
 
     def is_running(self) -> bool:
         return self.session.control_available(self.session.fake_destination, address=self.address)

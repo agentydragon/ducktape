@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/google/uuid"
 )
 
@@ -20,16 +20,16 @@ const (
 )
 
 type Rule struct {
-	Target      policyapi.SessionIdentity
+	Target      *resourcepb.SessionIdentity
 	Permissions Permission
 }
 
-func ParseRule(r policyapi.Rule) (Rule, error) {
+func ParseRule(r *resourcepb.Rule) (Rule, error) {
 	target := r.TargetIdentity
-	if r.Type != RuleType || target == nil || target.Name == "" || len(r.Operations) == 0 {
+	if r.Type != RuleType || target == nil || len(r.Operations) == 0 {
 		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
 	}
-	if err := uuid.Validate(string(target.UID)); err != nil {
+	if err := uuid.Validate(target.GetUid()); err != nil {
 		return Rule{}, fmt.Errorf("invalid target Identity UID: %w", err)
 	}
 	var permissions Permission
@@ -53,5 +53,5 @@ func ParseRule(r policyapi.Rule) (Rule, error) {
 	if permissions&Control != 0 {
 		permissions |= Read
 	}
-	return Rule{Target: *target, Permissions: permissions}, nil
+	return Rule{Target: target, Permissions: permissions}, nil
 }

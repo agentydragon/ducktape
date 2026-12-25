@@ -1,0 +1,129 @@
+package migrations
+
+import (
+	"database/sql"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+)
+
+var integrationDatabase *postgres.Database
+
+func TestMain(m *testing.M) {
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
+}
+
+func cloneDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	db.SetMaxOpenConns(4)
+	return db
+}
+
+// seedHistoricalSubscription inserts an Action watch as releases before migration 53 wrote it, including
+// the legacy columns that the schemas of those releases require.
+func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
+	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
+	id := uuid.New()
+	if err := subscriptionstore.New(db, transaction.New(db)).Follow(t.Context(), id, owner,
+		sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), sourceadapter.ActionsAuthorization{},
+		time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var owned int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM subscription WHERE id = $1
+		AND owner_identity_name = $2 AND owner_identity_uid = $3`,
+		id, owner.Identity.Name, owner.Identity.UID).Scan(&owned); err != nil || owned != 1 {
+		t.Fatalf("fresh owned subscription rows = %d, error %v", owned, err)
+	}
+	assertApplied(t, db, 63)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("second startup:", err)
+	}
+}
+
+func TestBaselineRejectsUnknownObjectsOnFreshHistory(t *testing.T) {
+	db := cloneDatabase(t)
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE retained_user_data (id int)`); err != nil {
+		t.Fatal(err)
+	}
+	err := Up(t.Context(), db)
+	if err == nil || !strings.Contains(err.Error(), "unrecognized objects") {
+		t.Fatalf("Up error = %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM retained_user_data`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentUpSerializesFreshBaseline(t *testing.T) {
+	db := cloneDatabase(t)
+	start := make(chan struct{})
+	errors := make(chan error, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() { defer wg.Done(); <-start; errors <- Up(t.Context(), db) }()
+	}
+	close(start)
+	wg.Wait()
+	close(errors)
+	for err := range errors {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertApplied(t, db, 63)
+}
+
+type gooseRow struct {
+	id      int64
+	version int64
+	applied bool
+	stamp   time.Time
+}
+
+func readHistory(t *testing.T, db *sql.DB) []gooseRow {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), `SELECT id, version_id, is_applied, tstamp FROM notification_service_goose_version ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var result []gooseRow
+	for rows.Next() {
+		var row gooseRow
+		if err := rows.Scan(&row.id, &row.version, &row.applied, &row.stamp); err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func assertApplied(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+	for _, row := range readHistory(t, db) {
+		if row.version == version && row.applied {
+			return
+		}
+	}
+	t.Fatalf("Goose version %d is not applied", version)
+}

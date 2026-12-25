@@ -10,7 +10,7 @@ from unittest.mock import create_autospec
 import pytest
 import pytest_bazel
 
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import native_pod_pool
 from agentplane.system_tests.driver.cluster import Cluster

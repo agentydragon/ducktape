@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+source_matches:
+  - match: |
+      var requireCompareLoose = __commonJS((exports, module) => {
+        STMT_LIST;
+        var compare = requireCompare(), loose = (left, right) => compare(left, right, EXPR);
+        STMT_LIST;
+      });
+    bindings: [requireCompareLoose]

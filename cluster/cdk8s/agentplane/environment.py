@@ -22,6 +22,7 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
+from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
@@ -33,7 +34,6 @@ from agentplane.llm_ingress.models import default_attribution
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
-from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 
@@ -68,6 +68,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     rpc_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
+    journal_code_mode_frames: bool
     context_compatibility_route_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
@@ -87,8 +88,6 @@ class CentralSamplerProps:
     provider_idle_timeout: duration_pb2.Duration | None = None
     provider_batch_events: int | None = None
     provider_read_buffer_bytes: int | None = None
-    provider_retry_initial_backoff: duration_pb2.Duration | None = None
-    provider_retry_max_backoff: duration_pb2.Duration | None = None
     provider_retry_window: duration_pb2.Duration | None = None
     provider_attempt_budget: int | None = None
     turn_timeout: duration_pb2.Duration | None = None
@@ -229,6 +228,7 @@ class ActionsProps:
     environments: ServiceActionGroupProps | None = None
     sessions: ServiceActionGroupProps | None = None
     history: ServiceActionGroupProps | None = None
+    threads: ServiceActionGroupProps | None = None
 
 
 @dataclass(frozen=True)
@@ -253,6 +253,15 @@ class FirecrackerImageSizes:
 
     state_mib: int
     workspace_mib: int
+
+
+@dataclass(frozen=True)
+class SandboxOwnership:
+    """The Sandbox controller's pass bound, and how long a crashed controller's claims block its successor."""
+
+    writer_timeout: duration_pb2.Duration
+    # The receiver requires more than two writer passes.
+    duration: duration_pb2.Duration
 
 
 @dataclass(frozen=True)
@@ -283,6 +292,13 @@ class Environment:
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    sandbox_ownership: SandboxOwnership = field(
+        default_factory=lambda: SandboxOwnership(
+            writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)
+        )
+    )
+    # The shortest idle suspend duration EnvironmentService accepts.
+    minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
@@ -305,10 +321,8 @@ class Environment:
     # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
     # subresource. Only meaningful with `vm_sandboxes`.
     vm_console_autologin: bool = False
+    threads: bool = False
     notifications_github: GitHubAppProps | None = None
-    # Binding scopes delegated (binding_delegation.py) after their catalog entries are removed, so
-    # the bindings existing Sandboxes still hold can be cleaned up.
-    kubernetes_binding_cleanup_namespaces: frozenset[str] = frozenset()
     # Non-secret environment defaults shared by every runner template workload container;
     # the common pod builder applies them, and the runner explicitly forwards these names to harnesses.
     sandbox_workload_env: Mapping[str, str] = field(default_factory=lambda: {"TZ": "America/Los_Angeles"})

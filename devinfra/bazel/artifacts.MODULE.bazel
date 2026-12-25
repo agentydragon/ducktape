@@ -28,7 +28,7 @@ http_archive(
 )
 
 artifact_pins = use_extension("//devinfra:artifact_pins.bzl", "artifact_pins")
-use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
+use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_k3s_operator_bundle", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
 
 # Bare-k3s PKI fixture inputs. cert-manager's release bundle is the upstream
 # complete installation manifest; trust-manager has no release YAML, so Bazel
@@ -121,6 +121,45 @@ http_archive(
     urls = ["https://snapshot.debian.org/archive/debian/20260301T000000Z/pool/main/c/ca-certificates/ca-certificates_20250419_all.deb"],
 )
 
+# x11vnc and its two additional shared libraries for the headed Playwright Noble image.
+http_archive(
+    name = "attendant_x11vnc_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "d06a915a3cf2cb590c7b8dbc331a1c061d2bbd33d01923c3db3f5cda29a08e81",
+    type = "deb",
+    urls = ["https://archive.ubuntu.com/ubuntu/pool/universe/x/x11vnc/x11vnc_0.9.16-10_amd64.deb"],
+)
+
+http_archive(
+    name = "attendant_libvncserver_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "33706df1bd90624069ab187a0979fca7151beb623f2cd5911f2645b0305c08a0",
+    type = "deb",
+    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncserver1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
+)
+
+http_archive(
+    name = "attendant_libvncclient_noble_amd64",
+    build_file_content = 'exports_files(["data.tar.zst"])',
+    sha256 = "87a569c0c4764edd7571eaf4bdb4977dd2b88a1d99ef1cd22625ee6db6dee3ad",
+    type = "deb",
+    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncclient1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
+)
+
+# PGDG's pg_squeeze for PostgreSQL 18 on trixie, packaged by //third_party/pg_squeeze as a CNPG
+# extension image. The package requires a postgresql-18 newer than 18.7, so the Cluster that
+# mounts it must run an 18.7 or newer operand. apt-archive keeps the file after the pool drops it.
+http_archive(
+    name = "postgresql_18_squeeze_deb",
+    build_file_content = 'exports_files(["data.tar.xz"])',
+    sha256 = "a235b909f2559a6adf17696e43401b09fd9de2465a6ec4162fbd6cfab233564c",
+    type = "deb",
+    urls = [
+        "https://apt.postgresql.org/pub/repos/apt/pool/main/p/pg-squeeze/postgresql-18-squeeze_1.9.6-1.pgdg13+1_amd64.deb",
+        "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pg-squeeze/postgresql-18-squeeze_1.9.6-1.pgdg13+1_amd64.deb",
+    ],
+)
+
 # NLTK data for the Wordle environment (//x/rl_finetune:wordle_env), pinned to an nltk_data
 # commit so its tests need no network. NLTK reads <root>/corpora/words/ and
 # <root>/taggers/averaged_perceptron_tagger_eng/ as directories (its zip lookup does not cover the
@@ -150,7 +189,7 @@ http_archive(
 http_archive(
     name = "codex",
     patch_strip = 1,
-    patches = ["//x/codex_execpolicy_audit:codex_bazel_overlay.patch"],
+    patches = ["//third_party/codex:bazel_overlay.patch"],
     sha256 = "6e84a59661aab07686061da4e8f37b9bb828ac3ecf2ea5e69ee482fcc72fed13",
     strip_prefix = "codex-9e552e9d15ba52bed7077d5357f3e18e330f8f38",
     urls = ["https://github.com/openai/codex/archive/9e552e9d15ba52bed7077d5357f3e18e330f8f38.tar.gz"],
@@ -411,13 +450,13 @@ http_file(
     urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
 )
 
-# Match gateway_api_version in cluster/terraform/main/cilium.tf. Cilium 1.19 requires
-# the experimental channel for TLSRoute v1alpha2.
+# Match gateway_api_version in cluster/terraform/main/cilium.tf. Keep the experimental
+# channel (TLSRoute v1alpha2 beside v1; see the comment there).
 http_file(
     name = "gateway_api_httproute_crd",
     downloaded_file_path = "gateway.networking.k8s.io_httproutes.yaml",
-    sha256 = "9012253cf248583189ff74426140556fafa38b66dc57553fd79f9ae34b2eee9f",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_httproutes.yaml"],
+    sha256 = "a3615d380381a768edbca2cfec067c037afa82e86bc9b1e29a0b84c8a28d76b3",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_httproutes.yaml"],
 )
 
 # Match the ExternalDNS app version in cluster/cdk8s/external_dns.py.
@@ -439,15 +478,15 @@ http_file(
 http_file(
     name = "gateway_api_gateway_crd",
     downloaded_file_path = "gateway.networking.k8s.io_gateways.yaml",
-    sha256 = "ecb21e3a23757108e74399c49365864f5e0d87c694679d63e4c34c7ccf579e2a",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_gateways.yaml"],
+    sha256 = "97092d53c4f61a9d1754f608ad1dc85566e197facb35d629132ff08954bd4422",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_gateways.yaml"],
 )
 
 http_file(
     name = "gateway_api_tlsroute_crd",
     downloaded_file_path = "gateway.networking.k8s.io_tlsroutes.yaml",
-    sha256 = "6a74bbe019916d1b53ec270634185aec2eeee1a4e100d6029a53f63ae448f77c",
-    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.5.1/config/crd/experimental/gateway.networking.k8s.io_tlsroutes.yaml"],
+    sha256 = "c7fcddb73966fc83ad7001eff8bb910d8a640c7c1f280254e88b93541fc9a82b",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.1/config/crd/experimental/gateway.networking.k8s.io_tlsroutes.yaml"],
 )
 
 # Upstream publishes one bundle; the bindings BUILD extracts each needed CRD. Match
@@ -487,22 +526,22 @@ http_file(
 http_file(
     name = "cnpg_cluster_crd",
     downloaded_file_path = "postgresql.cnpg.io_clusters.yaml",
-    sha256 = "3a96b6aacc23ef070e9eaca232f79ba12856d0229dea932794d1894cca354bf1",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
+    sha256 = "c52d637d96fde0a1b5169b7da322b01fdf2e1530c9446b64c601a579c4a36fce",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
 )
 
 http_file(
     name = "cnpg_database_crd",
     downloaded_file_path = "postgresql.cnpg.io_databases.yaml",
-    sha256 = "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
+    sha256 = "22095d584949042602b8804407017db7f133a79c8c8f2df1890c16f28cab9446",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
 )
 
 http_file(
     name = "cnpg_scheduledbackup_crd",
     downloaded_file_path = "postgresql.cnpg.io_scheduledbackups.yaml",
     sha256 = "4613bd236e1087f499e6f01a98740998d28e025a074ccac3db9b4a3911c1e768",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
 )
 
 # Match the plugin-barman-cloud chart 0.9.0 (appVersion v0.16.0) in cluster/cdk8s/cnpg/operator.py;
@@ -518,29 +557,29 @@ http_file(
 http_file(
     name = "cert_manager_certificate_crd",
     downloaded_file_path = "cert-manager.io_certificates.yaml",
-    sha256 = "d9b9fc3e214fcfb920b82fe07e91fcb527d2920ddd29fcd0c6fa6c18399408a2",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificates.yaml"],
+    sha256 = "c437e5e36ecb6d324ed24460dc404621078cf64271df168eb0379dd2d6a8874c",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.22.0/deploy/crds/cert-manager.io_certificates.yaml"],
 )
 
 http_file(
     name = "cert_manager_clusterissuer_crd",
     downloaded_file_path = "cert-manager.io_clusterissuers.yaml",
-    sha256 = "30008001b78aafb8e110af61359561104b5fafc3a4dc6ac0013245d0ee3fe4ca",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_clusterissuers.yaml"],
+    sha256 = "2860a7d8ee71472f5be442d5420aa058558145a75ceef1d8c53d82af0cc6bd09",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.22.0/deploy/crds/cert-manager.io_clusterissuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_issuer_crd",
     downloaded_file_path = "cert-manager.io_issuers.yaml",
-    sha256 = "05e37efb02777e0362d24269fa103c2fc11419f9c85e31854ef873e5d9e5c5cc",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_issuers.yaml"],
+    sha256 = "86a263ddda5caec1b085a7eb4a22212e37c8cca333c27280b974b936d402a418",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.22.0/deploy/crds/cert-manager.io_issuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_certificaterequest_crd",
     downloaded_file_path = "cert-manager.io_certificaterequests.yaml",
-    sha256 = "74cf3801ab146a1745498de5f3b619cde6f2dc89ae03755084be08129ce726c3",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificaterequests.yaml"],
+    sha256 = "351ed873ae8ef234098eaa4746fac09760deba7eb13dfc2237fb3cf0db706857",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.22.0/deploy/crds/cert-manager.io_certificaterequests.yaml"],
 )
 
 # Match the deployed version in cluster/cdk8s/cert_manager/trust.py.
@@ -639,26 +678,26 @@ http_file(
     urls = ["https://raw.githubusercontent.com/grafana/grafana-operator/v5.22.2/config/crd/bases/grafana.integreatly.org_grafanaserviceaccounts.yaml"],
 )
 
-# Match the kyverno chart 3.9.2 (appVersion v1.19.2) in cluster/cdk8s/kyverno/app.py.
+# Match the kyverno chart 3.10.0 (appVersion v1.20.0) in cluster/cdk8s/kyverno/app.py.
 http_file(
     name = "kyverno_mutatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_mutatingpolicies.yaml",
-    sha256 = "7a71c76ed2ae76bedfa1e285fa919a2e8bb0bc7ea7a2122bebc6d9c183659688",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
+    sha256 = "cd7f022142faa7125af04c518803db62b4045fc56fc471e129d133b35d1c5791",
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_mutatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_validatingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_validatingpolicies.yaml",
-    sha256 = "87d8700778623b26ae2c9b2f512713e478714ddd0fbcb4e44574c76ae015f10f",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
+    sha256 = "3fce1ee9de3cbd46149e27ae88a598f14d29ce5b6592c6dda068bb12394812b2",
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_validatingpolicies.yaml"],
 )
 
 http_file(
     name = "kyverno_namespaceddeletingpolicy_crd",
     downloaded_file_path = "policies.kyverno.io_namespaceddeletingpolicies.yaml",
     sha256 = "e722c8415fb040b02e2a24bf0d093ba0a35647a4e6e73265ac1f4f92d4bd2806",
-    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.19.2/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
+    urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
 )
 
 # The k3s fixture's Kyverno (agentplane/system_tests/vm/sandboxes.py); keep the `kyverno_*` images'
@@ -666,8 +705,8 @@ http_file(
 artifact_pins.file(
     name = "kyverno_install",
     downloaded_file_path = "install.yaml",
-    sha256 = "d3322cb346d3d42dd0f41e230b0d1d7bc5619960e1c36fdac4d9151d724b88e6",
-    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml"],
+    sha256 = "a93cbe980ce77142f6a5b2c0fdee72a2aaa7b1d0434116d2adbed1909dc9483e",
+    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml"],
 )
 
 # Match the volsync chart 0.17.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
@@ -694,10 +733,22 @@ http_file(
     urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.27.0/charts/redis-operator/crds/crds.yaml"],
 )
 
-# The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs, and the
-# `kubevirt_*` images' tags, equal. The bindings BUILD extracts the operator CRs' CRDs.
+# The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs equal.
+# The bindings BUILD extracts the operator CRs' CRDs.
 artifact_pins.file(
     name = "kubevirt_operator_bundle",
+    downloaded_file_path = "kubevirt-operator.yaml",
+    sha256 = "ad36ebf8aab206c538e1746e9ac295cb7ac473489dc27b99a6225a17915e9bf2",
+    urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.10.0/kubevirt-operator.yaml"],
+)
+
+# The k3s fixture's KubeVirt (agentplane/system_tests/k3s, x/shared_cluster); keep the
+# `kubevirt_*` images' tags equal. Not production's version: the VM system tests read the
+# launcher's QEMU binary by build id, hash and instruction offsets
+# (agentplane/system_tests/vm/iotlb_profile.py), so moving these means re-deriving the
+# probes and the `vm_qemu_*debuginfo_rpm` pins first.
+artifact_pins.file(
+    name = "kubevirt_k3s_operator_bundle",
     downloaded_file_path = "kubevirt-operator.yaml",
     sha256 = "57e0822062e6617964fd7e1731f9ace531f8ee34a0e48cf8dd0ccce72196e1d6",
     urls = ["https://github.com/kubevirt/kubevirt/releases/download/v1.8.2/kubevirt-operator.yaml"],
@@ -706,8 +757,8 @@ artifact_pins.file(
 http_file(
     name = "cdi_operator_bundle",
     downloaded_file_path = "cdi-operator.yaml",
-    sha256 = "e96d59abdf358c5161cb96adcfdcc6107efc3fb608ec93ade11578c94a222015",
-    urls = ["https://github.com/kubevirt/containerized-data-importer/releases/download/v1.65.0/cdi-operator.yaml"],
+    sha256 = "9f21aa1a6fca9fa4f4aa57f41e5c762f039bd65645206fbc20f691ff23ae8703",
+    urls = ["https://github.com/kubevirt/containerized-data-importer/releases/download/v1.67.0/cdi-operator.yaml"],
 )
 
 # The operators create their other CRDs (VirtualMachine, StorageProfile) at runtime and upstream
@@ -716,15 +767,15 @@ http_file(
 http_file(
     name = "kubevirt_crd_validations",
     downloaded_file_path = "validations_generated.go",
-    sha256 = "96a643d3f39ca676a56717d91d85e6ef248b8a18e2b9d080cd4ff98e520591d6",
-    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.8.2/pkg/virt-operator/resource/generate/components/validations_generated.go"],
+    sha256 = "bd78f9560629adeb0a4d4d8e8e4830fefc16fb6f62b2de7f109ef151cde07368",
+    urls = ["https://raw.githubusercontent.com/kubevirt/kubevirt/v1.10.0/pkg/virt-operator/resource/generate/components/validations_generated.go"],
 )
 
 http_file(
     name = "cdi_crds_generated",
     downloaded_file_path = "crds_generated.go",
-    sha256 = "431213f286f0a4939dc0a7cf37b42f2472fdc9bc9c5e839eba50adafdeb677d5",
-    urls = ["https://raw.githubusercontent.com/kubevirt/containerized-data-importer/v1.65.0/pkg/operator/resources/crds_generated.go"],
+    sha256 = "45b9fd9f13c7408742f212b5d9f7caf07bd71125c4e6e98812dc9c5b3510d826",
+    urls = ["https://raw.githubusercontent.com/kubevirt/containerized-data-importer/v1.67.0/pkg/operator/resources/crds_generated.go"],
 )
 
 # Match the keda chart 2.20.2 in cluster/cdk8s/keda.py.

@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -37,6 +38,10 @@ type Driver struct {
 	// continuation is the Session's last completed response that a later request may continue. Only one provider
 	// call runs at a time per Driver.
 	continuation *continuation.Response
+	// socket is the Session's Responses WebSocket on a WEBSOCKET continuation route, opened with the handshake that
+	// socketKey names. A continuation on such a route is one of this socket's responses.
+	socket    *responses.Socket
+	socketKey string
 }
 
 type Dependencies struct {
@@ -78,6 +83,13 @@ type Slot interface {
 	ReleaseExecution()
 }
 
+// A deferred step leaves its durable state for a successor owner. It must not pass through
+// generic effect-failure settlement, which would block the Session or forgive unrelated work.
+type deferredError struct{ cause error }
+
+func (e *deferredError) Error() string { return e.cause.Error() }
+func (e *deferredError) Unwrap() error { return e.cause }
+
 func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 	loadCtx, cancelLoad := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 	session, err := r.store.GetSession(loadCtx, sessionID, "")
@@ -118,6 +130,7 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 		heartbeatDone <- err
 	}()
 	activeCommand, executionErr := r.execute(executionCtx, sessionID, owner)
+	r.closeSocket()
 	cancelExecution()
 	heartbeatErr := <-heartbeatDone
 	reason := releaseSettled
@@ -130,9 +143,9 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 		// The host refused the new binding before any cell could be dispatched. Leave
 		// the active command for the successor to reconcile under its lease.
 		reason = releaseDrain
-	case errors.As(executionErr, new(*deferredProviderError)):
+	case errors.As(executionErr, new(*deferredError)):
 		reason = releaseFailed
-		slog.Warn("central sampler retained provider recovery state", "session_id", sessionID, "error", executionErr)
+		slog.Warn("central sampler left execution state for a successor", "session_id", sessionID, "error", executionErr)
 	case executionErr != nil:
 		var known *protocol.KnownFailureError
 		if errors.As(executionErr, &known) {
@@ -346,7 +359,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			live = nil
 			reconciled = nil
 		}
-		changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
+		changed, err := r.reconcileCodeHostLoss(ctx, owner, encoding)
 		if err != nil {
 			return activeCommand, err
 		}
@@ -534,7 +547,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 					closeCancel()
 					live = nil
 				}
-				changed, reconcileErr := r.store.ReconcileCodeHostLoss(turnCtx, owner, r.codeHost.InstanceID(), encoding)
+				changed, reconcileErr := r.reconcileCodeHostLoss(turnCtx, owner, encoding)
 				if reconcileErr != nil {
 					err = reconcileErr
 					break
@@ -589,6 +602,12 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				if err != nil || result.EndsTurn() {
 					break
 				}
+				if result == sessionstore.TurnSteer {
+					// Steering can change the model; the turn's next step samples the replacement.
+					if session, err = r.store.GetSession(turnCtx, sessionID, ""); err != nil {
+						break
+					}
+				}
 			}
 		}
 		samplermetrics.EndTurn(turnCtx, result == sessionstore.TurnInterrupted)
@@ -614,7 +633,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		if expired && err != nil {
 			settled, settleErr := r.settleExpiredProviderCommand(ctx, owner, sessionID, command.ID)
 			if settleErr != nil {
-				return activeCommand, &deferredProviderError{cause: settleErr}
+				return activeCommand, &deferredError{cause: settleErr}
 			}
 			if settled {
 				activeCommand = nil
@@ -655,6 +674,17 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 			live = nil
 		}
 	}
+}
+
+// reconcileCodeHostLoss settles lost host and owner work before a model step. When the Store's
+// own deadline expires first, as behind a table lock, the work stays durable for the next claim:
+// failing the execution instead would block a Session whose only open work is a provider request.
+func (r *Driver) reconcileCodeHostLoss(ctx context.Context, owner sessionstore.Owner, encoding protocol.ExecEncoding) (bool, error) {
+	changed, err := r.store.ReconcileCodeHostLoss(ctx, owner, r.codeHost.InstanceID(), encoding)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return false, &deferredError{cause: err}
+	}
+	return changed, err
 }
 
 // A configured turn limit stops provider work after the call has joined. A response whose

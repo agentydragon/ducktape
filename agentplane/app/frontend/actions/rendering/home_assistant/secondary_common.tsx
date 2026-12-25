@@ -1,6 +1,6 @@
 import { Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { homeAssistantTitles, type HomeAssistantAction } from "../../schemas/home_assistant_titles";
 import { Line } from "../../../ui/line";

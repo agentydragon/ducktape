@@ -1,43 +1,38 @@
 // Package requester is how an owner asks for the credential one of its workloads runs with. It
-// writes the owner's WorkloadCredential and reads back what the workload-identity component issued;
-// it never creates a Certificate.
+// writes the owner's workload registration and reads back what the workload-identity component
+// issued; it never creates a Certificate.
 package requester
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"strconv"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"k8s.io/apimachinery/pkg/types"
 )
 
 // Requester declares the credential one owner's workload runs with and reports what is issued.
-// The Sandbox Controller and the Action Service call it; cdk8s renders the same object for Flux.
+// The Sandbox Controller and the Action Service call it through PolicyService.
 type Requester interface {
-	// Ensure creates or updates the owner's WorkloadCredential and returns its current status:
+	// Ensure creates or updates the owner's registration and returns its current status:
 	// pending until cert-manager is Ready, then the credential ID, URI and Secret name to mount.
-	// Binding names the incarnation (Pod or VMI UID) the owner accepts, or none for a standing
+	// Binding names the incarnation (Pod or VMI) the owner accepts, or none for a standing
 	// workload. A credential ID lives exactly as long as the binding it was accepted for: when
 	// Binding leaves it, the component mints a fresh ID, and never otherwise.
 	Ensure(ctx context.Context, request Request) (Credential, error)
-	// Revoke deletes the owner's WorkloadCredential; the next request presenting it fails.
+	// Revoke ends the owner's registration; the next request presenting it fails.
 	Revoke(ctx context.Context, owner Owner) error
 }
 
 // Snapshot is the owner-visible lifecycle state, not evidence that a peer was authenticated.
 type Snapshot struct {
+	ResourceVersion string
 	UID             types.UID
-	Subject         Identity
+	Subject         registration.Identity
 	CredentialID    string
 	RequestedPodUID types.UID
-	Deleting        bool
 }
 
 // Inspector returns nil for an absent, replaced or foreign record. Availability errors propagate.
@@ -51,125 +46,61 @@ type Lifecycle interface {
 }
 
 // InspectRecord projects a record only for its exact owner.
-func InspectRecord(record *workloadapi.WorkloadCredential, owner Owner) *Snapshot {
-	if record == nil || (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+func InspectRecord(record *registration.Registration, owner Owner) *Snapshot {
+	if record == nil || (owner.ExpectedUID != "" && uidOf(*record) != owner.ExpectedUID) || record.Holder != owner.Holder {
 		return nil
 	}
-	result := &Snapshot{UID: record.UID, CredentialID: record.Status.CredentialID, Deleting: !record.DeletionTimestamp.IsZero()}
-	if subject := record.Spec.Subject.Identity; subject != nil {
-		result.Subject = Identity{Name: subject.Name, UID: subject.UID}
-	}
-	if binding := record.Spec.Binding; binding != nil {
-		result.RequestedPodUID = binding.PodUID
+	result := &Snapshot{ResourceVersion: versionOf(*record), UID: uidOf(*record), CredentialID: record.Status.CredentialID, Subject: record.Subject}
+	if pod, ok := record.Binding.(registration.Pod); ok {
+		result.RequestedPodUID = pod.UID
 	}
 	return result
 }
 
-// Identity names an Identity in the policy namespace by name and UID.
-type Identity struct {
-	Name string
-	UID  types.UID
+func uidOf(record registration.Registration) types.UID { return types.UID(record.UID.String()) }
+
+func versionOf(record registration.Registration) string {
+	return strconv.FormatInt(record.Revision, 10)
 }
 
-// Binding is the incarnation an owner accepts. A nil Binding is none.
-type Binding interface{ isBinding() }
-
-// Pod binds a Pod incarnation, including a Firecracker launcher Pod; it is also the caller's Pod.
-type Pod struct {
-	Name string
-	UID  types.UID
-}
-
-// VMI binds a KubeVirt VirtualMachineInstance incarnation. Launcher, its virt-launcher Pod, is the
-// caller's Pod; it is named once KubeVirt has created it, and stays for the VMI's life.
-type VMI struct {
-	UID      types.UID
-	Launcher *Pod
-}
-
-func (Pod) isBinding() {}
-func (VMI) isBinding() {}
-
-// Owner is whose a WorkloadCredential is: the record is Namespace/Name, and Holder is how the
+// Owner is whose a registration is: the record is Namespace/Name, and Holder is how the
 // requester tells that record from another's. A Sandbox's record takes the Sandbox's name
 // (ForSandbox); an owner of several workloads names each record after its workload, as the Action
-// Service names a box's after the box.
+// Service names a box's after the box. A record of the name held by a gone Environment of the same
+// name is a predecessor's, which Ensure revokes; any other holder's is never adopted or revoked.
 type Owner struct {
 	Namespace, Name string
-	Holder          Holder
+	Holder          registration.Holder
 	// ExpectedUID pins operations on a record already observed by its owner.
 	ExpectedUID types.UID
+	// ExpectedVersion also fences changes to an existing registration.
+	ExpectedVersion string
 	// ExpectedPodUID and ExpectedCredentialID pin an Action box revocation to the Pod and
 	// credential it started with. They are checked against the same record snapshot that is
-	// conditionally deleted. Both are empty for other workload owners.
+	// conditionally revoked. Both are empty for other workload owners.
 	ExpectedPodUID       types.UID
 	ExpectedCredentialID string
 }
 
-// Holder is a Sandbox or Unowned.
-type Holder interface{ isHolder() }
-
-// Sandbox is the Sandbox whose workload the record is for. The requester writes the Sandbox's name
-// and UID labels on the record and no owner reference, since a Sandbox need not be a Kubernetes
-// object: the record lives until the Sandbox's teardown revokes it. A record labelled for another
-// Sandbox of the same name is a gone predecessor's, which Ensure deletes.
-type Sandbox struct {
-	Name string
-	UID  types.UID
-}
-
-// sandboxOf returns the Sandbox a record is for, or nil for any other record. A record that also
-// carries UnownedLabel is neither holder's.
-func sandboxOf(record *workloadapi.WorkloadCredential) *Sandbox {
-	name, uid, ok := record.Sandbox()
-	if !ok || record.Labels[UnownedLabel] != "" {
-		return nil
-	}
-	return &Sandbox{Name: name, UID: uid}
-}
-
-func (s Sandbox) labels() map[string]string {
-	return map[string]string{reference.SandboxLabel: s.Name, reference.SandboxUIDLabel: string(s.UID)}
-}
-
-// Unowned is a record no object owns, which lives until it is revoked. The requester writes Labels
-// and UnownedLabel on the record, and a record of the name with no Sandbox labels that carries all
-// of them is the owner's; any other is another's, never adopted or deleted,
-// whatever happened to its owner.
-type Unowned struct{ Labels map[string]string }
-
-func (Sandbox) isHolder() {}
-func (Unowned) isHolder() {}
-
-// UnownedLabel marks a record an Unowned owner requested.
-const UnownedLabel = "agentplane.allegedly.works/unowned-workload-credential"
-
-// ActionBoxLabels identify an ownerless box by the exact delegated Identity.
-func ActionBoxLabels(name, uid string) map[string]string {
-	return map[string]string{
-		ActionBoxIdentityLabel:    name,
-		ActionBoxIdentityUIDLabel: uid,
-	}
-}
-
 // ForSandbox names the Sandbox as the holder of the record of its own name.
 func ForSandbox(namespace, name string, uid types.UID) Owner {
-	return Owner{Namespace: namespace, Name: name, Holder: Sandbox{Name: name, UID: uid}}
+	return Owner{Namespace: namespace, Name: name, Holder: registration.Environment{Name: name, UID: uid}}
 }
 
-// Request is what an owner asks for.
 // ErrRecordChanged means the observed incarnation or its credential is gone.
 var ErrRecordChanged = errors.New("workload credential changed")
 
+// Request is what an owner asks for.
 type Request struct {
+	RequireAbsent bool
 	// ExpectedCredentialID optionally fences acceptance to the ID delivered to the workload.
 	ExpectedCredentialID string
 	// RequireExisting forbids creating an already-bound registration. WaitForGC never deletes
 	// the registration of a different Sandbox incarnation, even if the live owner was read.
 	RequireExisting, WaitForGC bool
 	Owner                      Owner
-	Subject                    Identity
-	Binding                    Binding
+	Subject                    registration.Identity
+	Binding                    registration.Binding
 }
 
 // Credential is the outcome of Ensure: Pending or Issued.
@@ -189,13 +120,15 @@ type Issued struct {
 func (Pending) isCredential() {}
 func (Issued) isCredential()  {}
 
-// Records is the requester's storage contract. Implementations must fence writes to
-// the UID and version in the observed record.
+// Records is the requester's storage contract. Implementations fence Update and Revoke to the
+// UID and Revision of the record they are given, and fail with registration.ErrChanged otherwise.
 type Records interface {
-	Get(context.Context, types.NamespacedName) (*workloadapi.WorkloadCredential, error)
-	Create(context.Context, *workloadapi.WorkloadCredential) error
-	Update(context.Context, *workloadapi.WorkloadCredential) error
-	Delete(context.Context, *workloadapi.WorkloadCredential) error
+	// Get fails with registration.ErrNotFound when no live record has the name.
+	Get(ctx context.Context, namespace, name string) (registration.Registration, error)
+	// Create stores an unissued record with a fresh UID; registration.ErrExists if the name is taken.
+	Create(ctx context.Context, record registration.Registration) error
+	Update(ctx context.Context, record registration.Registration) error
+	Revoke(ctx context.Context, record registration.Registration) error
 }
 
 type requester struct{ records Records }
@@ -204,14 +137,14 @@ func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error)
 	if err := checkOwner(owner); err != nil {
 		return nil, err
 	}
-	record, err := r.records.Get(ctx, types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name})
-	if apierrors.IsNotFound(err) {
+	record, err := r.records.Get(ctx, owner.Namespace, owner.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read WorkloadCredential %s/%s: %w", owner.Namespace, owner.Name, err)
+		return nil, fmt.Errorf("read workload registration %s/%s: %w", owner.Namespace, owner.Name, err)
 	}
-	return InspectRecord(record, owner), nil
+	return InspectRecord(&record, owner), nil
 }
 
 // ForRecords is the requester over records. PolicyService serves its workload writers with it over its
@@ -219,187 +152,153 @@ func (r *requester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error)
 func ForRecords(records Records) Lifecycle { return &requester{records: records} }
 
 func (r *requester) Ensure(ctx context.Context, request Request) (Credential, error) {
-	spec, err := specFor(request)
-	if err != nil {
+	if err := checkRequest(request); err != nil {
 		return nil, err
 	}
 	owner := request.Owner
-	key := types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}
-	record, err := r.records.Get(ctx, key)
-	if apierrors.IsNotFound(err) {
+	key := owner.Namespace + "/" + owner.Name
+	record, err := r.records.Get(ctx, owner.Namespace, owner.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		if request.RequireExisting || owner.ExpectedUID != "" || request.ExpectedCredentialID != "" {
 			return nil, ErrRecordChanged
 		}
-		record = &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Spec: spec}
-		switch holder := owner.Holder.(type) {
-		case Sandbox:
-			record.Labels = holder.labels()
-		case Unowned:
-			record.Labels = maps.Clone(holder.Labels)
-			record.Labels[UnownedLabel] = "true"
+		err := r.records.Create(ctx, registration.Registration{
+			Namespace: owner.Namespace, Name: owner.Name, Holder: owner.Holder, Subject: request.Subject, Binding: request.Binding,
+		})
+		if err != nil && !errors.Is(err, registration.ErrExists) {
+			return nil, fmt.Errorf("create workload registration %s: %w", key, err)
 		}
-		if err := r.records.Create(ctx, record); err != nil && !apierrors.IsAlreadyExists(err) {
-			return nil, fmt.Errorf("create WorkloadCredential %s: %w", key, err)
-		}
-		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", key)}, nil
+		return Pending{Reason: "Requested", Message: fmt.Sprintf("workload registration %s is waiting for issuance", key)}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read WorkloadCredential %s: %w", key, err)
+		return nil, fmt.Errorf("read workload registration %s: %w", key, err)
 	}
-	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) ||
+	if request.RequireAbsent || (owner.ExpectedVersion != "" && (versionOf(record) != owner.ExpectedVersion || uidOf(record) != owner.ExpectedUID)) {
+		return Pending{Reason: "RecordUpdating", Message: "registration changed after inspection"}, nil
+	}
+	if (owner.ExpectedUID != "" && uidOf(record) != owner.ExpectedUID) ||
 		(request.ExpectedCredentialID != "" && record.Status.CredentialID != request.ExpectedCredentialID) {
 		return nil, ErrRecordChanged
 	}
-	if !record.DeletionTimestamp.IsZero() {
-		return Pending{Reason: "RecordDeleting", Message: fmt.Sprintf("WorkloadCredential %s is being deleted", key)}, nil
-	}
-	if !holds(record, owner.Holder) {
-		if holder, ok := owner.Holder.(Sandbox); ok && !request.WaitForGC {
-			if prior := sandboxOf(record); prior != nil && prior.Name == holder.Name {
+	if record.Holder != owner.Holder {
+		if holder, ok := owner.Holder.(registration.Environment); ok && !request.WaitForGC {
+			if prior, ok := record.Holder.(registration.Environment); ok && prior.Name == holder.Name {
 				// An earlier Sandbox of the same name is gone, since this one holds the name now,
 				// and its record was left behind.
-				if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
-					return nil, fmt.Errorf("delete predecessor's WorkloadCredential %s: %w", key, err)
+				if err := r.records.Revoke(ctx, record); err != nil && !errors.Is(err, registration.ErrNotFound) {
+					return nil, fmt.Errorf("revoke predecessor's workload registration %s: %w", key, err)
 				}
-				return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("WorkloadCredential %s belonged to an earlier Sandbox and is being deleted", key)}, nil
+				return Pending{Reason: "PredecessorDeleting", Message: fmt.Sprintf("workload registration %s belonged to an earlier Sandbox and is being revoked", key)}, nil
 			}
 		}
-		return Pending{Reason: "RecordConflict", Message: fmt.Sprintf("WorkloadCredential %s belongs to another owner", key)}, nil
+		return Pending{Reason: "RecordConflict", Message: fmt.Sprintf("workload registration %s belongs to another owner", key)}, nil
 	}
-	if !equality.Semantic.DeepEqual(record.Spec, spec) {
-		record.Spec = spec
+	if record.Subject != request.Subject || !registration.SameBinding(record.Binding, request.Binding) {
+		record.Subject, record.Binding = request.Subject, request.Binding
 		if err := r.records.Update(ctx, record); err != nil {
-			if apierrors.IsConflict(err) {
-				return Pending{Reason: "RecordUpdating", Message: fmt.Sprintf("WorkloadCredential %s changed while being updated", key)}, nil
+			if errors.Is(err, registration.ErrChanged) {
+				return Pending{Reason: "RecordUpdating", Message: fmt.Sprintf("workload registration %s changed while being updated", key)}, nil
 			}
-			return nil, fmt.Errorf("update WorkloadCredential %s: %w", key, err)
+			return nil, fmt.Errorf("update workload registration %s: %w", key, err)
 		}
-		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", key)}, nil
+		return Pending{Reason: "Requested", Message: fmt.Sprintf("workload registration %s is waiting for issuance", key)}, nil
 	}
-	return credentialOf(record), nil
+	return credentialOf(record)
 }
 
 func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 	if err := checkOwner(owner); err != nil {
 		return err
 	}
-	key := types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}
-	record, err := r.records.Get(ctx, key)
-	if apierrors.IsNotFound(err) {
+	key := owner.Namespace + "/" + owner.Name
+	record, err := r.records.Get(ctx, owner.Namespace, owner.Name)
+	if errors.Is(err, registration.ErrNotFound) {
 		return nil
 	} else if err != nil {
-		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
+		return fmt.Errorf("read workload registration %s: %w", key, err)
 	}
-	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(record, owner.Holder) {
+	if owner.ExpectedVersion != "" && (versionOf(record) != owner.ExpectedVersion || uidOf(record) != owner.ExpectedUID) {
+		return ErrRecordChanged
+	}
+	if (owner.ExpectedUID != "" && uidOf(record) != owner.ExpectedUID) || record.Holder != owner.Holder {
 		if owner.ExpectedPodUID != "" {
 			return ErrRecordChanged
 		}
 		return nil
 	}
-	if owner.ExpectedPodUID != "" {
-		binding := record.Spec.Binding
-		if record.Status.CredentialID != owner.ExpectedCredentialID ||
-			(binding != nil && binding.PodUID != owner.ExpectedPodUID) {
-			return ErrRecordChanged
-		}
+	if owner.ExpectedPodUID != "" && (record.Status.CredentialID != owner.ExpectedCredentialID ||
+		(record.Binding != nil && record.Binding.Incarnation() != registration.PodIncarnation{UID: owner.ExpectedPodUID})) {
+		return ErrRecordChanged
 	}
-	if err := r.records.Delete(ctx, record); err != nil && !apierrors.IsNotFound(err) {
-		if apierrors.IsConflict(err) {
-			return fmt.Errorf("%w: delete WorkloadCredential %s: %v", ErrRecordChanged, key, err)
+	if err := r.records.Revoke(ctx, record); err != nil && !errors.Is(err, registration.ErrNotFound) {
+		if errors.Is(err, registration.ErrChanged) {
+			return fmt.Errorf("%w: revoke workload registration %s: %v", ErrRecordChanged, key, err)
 		}
-		return fmt.Errorf("delete WorkloadCredential %s: %w", key, err)
+		return fmt.Errorf("revoke workload registration %s: %w", key, err)
 	}
 	return nil
 }
 
-func credentialOf(record *workloadapi.WorkloadCredential) Credential {
+func credentialOf(record registration.Registration) (Credential, error) {
 	status := record.Status
-	if status.ObservedGeneration != record.Generation {
-		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", record.Name)}
+	if status.ObservedGeneration != record.Generation || status.Ready == nil {
+		return Pending{Reason: "Requested", Message: fmt.Sprintf("workload registration %s is waiting for issuance", record.Name)}, nil
 	}
-	ready := meta.FindStatusCondition(status.Conditions, workloadapi.ConditionReady)
-	if ready == nil {
-		return Pending{Reason: "Requested", Message: fmt.Sprintf("WorkloadCredential %s is waiting for issuance", record.Name)}
+	if !status.Ready.True {
+		return Pending{Reason: status.Ready.Reason, Message: status.Ready.Message}, nil
 	}
-	if ready.Status != metav1.ConditionTrue {
-		return Pending{Reason: ready.Reason, Message: ready.Message}
+	uri, err := record.URI()
+	if err != nil {
+		return nil, fmt.Errorf("workload registration %s/%s: %w", record.Namespace, record.Name, err)
 	}
 	return Issued{
-		ID: status.CredentialID, URI: status.URI, SecretName: status.SecretName,
-		Accepted: record.Spec.Binding != nil && equality.Semantic.DeepEqual(status.AcceptedBinding, record.Spec.Binding),
-	}
+		ID: status.CredentialID, URI: uri, SecretName: status.SecretName,
+		Accepted: record.Binding != nil && status.Accepted == record.Binding.Incarnation(),
+	}, nil
 }
 
-func specFor(request Request) (workloadapi.WorkloadCredentialSpec, error) {
+func checkRequest(request Request) error {
 	if err := checkOwner(request.Owner); err != nil {
-		return workloadapi.WorkloadCredentialSpec{}, err
+		return err
 	}
 	if request.Subject.Name == "" || request.Subject.UID == "" {
-		return workloadapi.WorkloadCredentialSpec{}, errors.New("a WorkloadCredential needs a pinned Identity subject")
+		return errors.New("a workload registration needs a pinned Identity subject")
 	}
-	var spec workloadapi.WorkloadCredentialSpec
-	spec.Subject.Identity = &workloadapi.IdentitySubject{Name: request.Subject.Name, UID: request.Subject.UID}
 	switch binding := request.Binding.(type) {
-	case nil:
-	case Pod:
-		spec.Binding = &workloadapi.Binding{PodUID: binding.UID}
-		spec.Pod = &workloadapi.PodRef{Name: binding.Name, UID: binding.UID}
-	case VMI:
-		spec.Binding = &workloadapi.Binding{VMIUID: binding.UID}
-		if binding.Launcher != nil {
-			spec.Pod = &workloadapi.PodRef{Name: binding.Launcher.Name, UID: binding.Launcher.UID}
+	case nil, registration.Pod:
+	case registration.VMI:
+		if binding.Launcher != nil && (binding.Launcher.Name == "" || binding.Launcher.UID == "") {
+			return errors.New("a VMI's launcher Pod needs its name and UID")
 		}
 	default:
-		return workloadapi.WorkloadCredentialSpec{}, fmt.Errorf("unknown binding %T", request.Binding)
+		return fmt.Errorf("unknown binding %T", request.Binding)
 	}
-	return spec, nil
+	return nil
 }
 
 func checkOwner(owner Owner) error {
 	if owner.Namespace == "" || owner.Name == "" {
-		return errors.New("a WorkloadCredential owner needs a record namespace and name")
+		return errors.New("a workload registration owner needs a record namespace and name")
 	}
 	if (owner.ExpectedPodUID == "") != (owner.ExpectedCredentialID == "") ||
 		(owner.ExpectedPodUID != "" && owner.ExpectedUID == "") {
 		return errors.New("an exact box revocation needs its registration UID, Pod UID, and credential ID")
 	}
 	switch holder := owner.Holder.(type) {
-	case Sandbox:
+	case registration.Environment:
 		if holder.Name == "" || holder.UID == "" {
 			return errors.New("a Sandbox holder needs the Sandbox's name and UID")
 		}
-	case Unowned:
-		if len(holder.Labels) == 0 {
-			return errors.New("an unowned record needs the labels that tell it from another's")
+	case registration.ActionBox:
+		if holder.Caller.Name == "" || holder.Caller.UID == "" {
+			return errors.New("an Action box holder needs its caller's name and UID")
 		}
-		for _, label := range []string{UnownedLabel, reference.SandboxLabel, reference.SandboxUIDLabel} {
-			if _, reserved := holder.Labels[label]; reserved {
-				return fmt.Errorf("label %s is the requester's", label)
-			}
+	case registration.Standing:
+		if holder.DeclarationUID == "" {
+			return errors.New("a standing holder needs its declaration UID")
 		}
 	default:
 		return fmt.Errorf("unknown holder %T", owner.Holder)
 	}
 	return nil
-}
-
-// holds reports whether record is the one holder requested.
-func holds(record *workloadapi.WorkloadCredential, holder Holder) bool {
-	switch holder := holder.(type) {
-	case Sandbox:
-		sandbox := sandboxOf(record)
-		return sandbox != nil && *sandbox == holder
-	case Unowned:
-		if record.Labels[UnownedLabel] != "true" || record.Labels[reference.SandboxUIDLabel] != "" {
-			return false
-		}
-		for key, value := range holder.Labels {
-			if record.Labels[key] != value {
-				return false
-			}
-		}
-		return true
-	default:
-		panic(fmt.Sprintf("unknown holder %T", holder))
-	}
 }

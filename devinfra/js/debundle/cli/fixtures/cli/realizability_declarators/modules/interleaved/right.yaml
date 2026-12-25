@@ -1,0 +1,4 @@
+members:
+  - selector: { binding: { name: other } }
+  - selector: { binding: { name: second } }
+imports: []

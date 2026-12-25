@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      function arrayIncludesWith(array, value, comparator) {
-        for (var index = EXPR, length = EXPR; ANYTHING;)
-          if (comparator(value, array[index])) return !0;
-        return EXPR;
-      }
-    bindings: [arrayIncludesWith]

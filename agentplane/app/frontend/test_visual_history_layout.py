@@ -1,7 +1,8 @@
 """Finished command history layout and interaction in the production frontend's fixture app.
 
-Replication, cursor/replay, reconnect, delayed chunks, streaming and admission recovery remain
-in test_thread_browser.py; these finished histories exercise Chromium layout and reader gestures.
+Streaming rows are in test_visual_live_history.py; replication, cursor/replay, reconnect, delayed
+chunks and admission recovery remain in test_thread_browser.py. These finished histories exercise
+Chromium layout and reader gestures.
 """
 
 from typing import Literal

@@ -1,7 +1,9 @@
 /* The Sandbox-grouped thread list (`thread_list.tsx`), in the sidebar and on the landing page.
    Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
 
-.agentplane-thread-list {
+.agentplane-thread-list,
+.agentplane-thread-list-filters,
+.agentplane-thread-list-results {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -11,6 +13,7 @@
 .agentplane-thread-group-links {
   display: flex;
   align-items: stretch;
+  border-radius: 7px;
   font-size: var(--mantine-font-size-xs);
   line-height: max(16px, 1.5em);
 }
@@ -49,7 +52,7 @@
   width: 100%;
 }
 
-.agentplane-thread-list-group-link:hover:not(.current) {
+.agentplane-thread-group-links:has(.agentplane-thread-list-group-link:hover) {
   background: var(--mantine-color-default-hover);
 }
 
@@ -170,9 +173,10 @@
    the full width otherwise. `:focus-visible` rather than `:focus-within`, so a row focused by a click
    does not keep it open. Hidden, it stays out of flow but focusable: with `display: none`, Tab toward it
    drops focus to the page, because the row stops matching as focus moves. Without hover (touch), it
-   always shows, since a tap on the row opens the Thread. */
+   always shows, since a tap on the row opens the Thread. While its change is sent, it shows either way. */
 @media (hover: hover) {
-  .agentplane-thread-list-row:not(:hover, :focus-visible, :has(:focus-visible)) .agentplane-thread-list-row-action {
+  .agentplane-thread-list-row:not(:hover, :focus-visible, :has(:focus-visible))
+    .agentplane-thread-list-row-action:not([data-loading]) {
     position: absolute;
     opacity: 0;
   }
@@ -182,9 +186,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 6px 4px;
-  margin-top: 4px;
-  border-top: 1px solid var(--mantine-color-default-border);
+  gap: 8px;
+  padding: 4px 6px;
 }
 
 .agentplane-thread-metadata {
@@ -205,4 +208,9 @@
   .agentplane-thread-metadata {
     flex-basis: 100%;
   }
+}
+
+/* A failed archive or unarchive, under the row's name until the Thread's next one. */
+.agentplane-thread-list-row-failure {
+  flex: 1 0 100%;
 }

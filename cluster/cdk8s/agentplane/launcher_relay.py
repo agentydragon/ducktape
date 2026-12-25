@@ -85,7 +85,7 @@ RUNNER_CREDENTIAL_ID_ANNOTATION = "agentplane.allegedly.works/environment-runtim
 RUNNER_CREDENTIAL_VMI_UID_ANNOTATION = "agentplane.allegedly.works/environment-runtime-credential-vmi-uid"
 RUNNER_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
 # The VMI volume holding the credential Secret. Keep in sync with `EnvironmentRuntimeTLSVolumeName` in
-# agentplane/environments/internal/controller/environment_runtime_credential.go.
+# agentplane/controlplane/environments/internal/controller/environment_runtime_credential.go.
 RUNNER_TLS_SECRET_VOLUME_NAME = "agentplane-environment-runtime-tls"
 
 
@@ -161,7 +161,7 @@ def _launcher_validations(*, relay_name: str) -> list[ValidatingPolicySpecValida
         ),
         (
             # The Sandbox's controller writes the VMI UID annotation only after PolicyService accepted that VMI's
-            # binding to the annotated credential (agentplane/environments/internal/controller/vm.go).
+            # binding to the annotated credential (agentplane/controlplane/environments/internal/controller/vm.go).
             "The launcher's VirtualMachine must be labelled as a Sandbox's that accepted its VMI's credential.",
             f"{on_create}(variables.sandboxName != '' && variables.sandboxUID != '' "
             f"&& {annotations}['{RUNNER_CREDENTIAL_VMI_UID_ANNOTATION}'] == {uid} "

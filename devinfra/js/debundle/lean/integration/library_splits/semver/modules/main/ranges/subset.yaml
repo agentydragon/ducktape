@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireSubset = __commonJS((exports, module) => {
-        AST_CONTAINS_BINDING(requireComparator);
-        var ANYTHING = [new Comparator(">=0.0.0-0")];
-        STMT_LIST;
-      });
-    bindings: [requireSubset]

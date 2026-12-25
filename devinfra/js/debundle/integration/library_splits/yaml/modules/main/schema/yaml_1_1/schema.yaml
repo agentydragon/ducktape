@@ -1,0 +1,17 @@
+imports:
+  - module: schema/yaml_1_1/timestamp
+  - module: schema/yaml_1_1/merge
+  - module: schema/common/map
+  - module: schema/common/seq
+  - module: schema/common/string
+  - module: schema/common/null
+  - module: schema/yaml_1_1/binary
+  - module: schema/yaml_1_1/pairs
+  - module: schema/yaml_1_1/omap
+  - module: schema/yaml_1_1/bool
+  - module: schema/yaml_1_1/float
+  - module: schema/yaml_1_1/int
+  - module: schema/yaml_1_1/set
+source_matches:
+  - match: 'var schemas = new Map([ARRAY_ELEMENTS, ["yaml-1.1", yaml11Schema], ARRAY_ELEMENTS]);'
+    bindings: [yaml11Schema]

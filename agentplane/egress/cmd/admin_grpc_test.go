@@ -22,16 +22,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -221,7 +221,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 		t.Fatalf("service certificate was combined with a bearer: %v", err)
 	}
 
-	unlisted := dial(t, serviceTLS(peertls.NotificationsURI))
+	unlisted := dial(t, serviceTLS(peertls.GitHubObserverURI))
 	if _, err := egressadminpb.NewEgressAdminClient(unlisted).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service peer called EgressAdmin: %v", err)
 	}
@@ -295,11 +295,14 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, err := stream.Recv(); err != nil || first.GetSnapshot() == nil {
-		t.Fatalf("initial watch snapshot: %v, %v", first, err)
+	if first, err := stream.Recv(); err != nil || first.GetCaughtUp() == nil {
+		t.Fatalf("opening of an empty window: %v, %v", first, err)
 	}
 
 	shutdown()
+	if frame, err := stream.Recv(); err != nil || frame.GetReconnectRequired() == nil {
+		t.Fatalf("frame on shutdown: %v, %v; want reconnect_required", frame, err)
+	}
 	if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
 		t.Fatalf("the watch ended with %v, want a clean end", err)
 	}
@@ -367,11 +370,11 @@ const (
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
-	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
-	index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: testAgent.Name},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testAgent.Name, UID: testAgent.UID}},
+	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
+	index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: testPolicyNS, Name: testAgent.Name},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: testAgent.UID}},
 			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})
@@ -393,16 +396,11 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 	}
 	policies := policyservice.New(t, testPolicyNS, peertls.SessionsURI)
 	testAgent := policies.CreateIdentityAndWait(t, "test-agent")
-	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", Labels: map[string]string{
-			reference.SandboxLabel: "test-sandbox", reference.SandboxUIDLabel: "00000000-0000-4000-8000-000000000002",
-		}},
-		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,
-			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
-		},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
+	pod := registration.Pod{Name: "runner", UID: "00000000-0000-4000-8000-000000000001"}
+	record := &registration.Registration{
+		Namespace: "test-ns", Name: "test-sandbox", Holder: registration.Environment{Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002"},
+		Subject: registration.Identity{Name: testAgent.Name, UID: types.UID(testAgent.UID)}, Binding: pod,
+		Status: registration.Status{CredentialID: runnerCredentialID, Accepted: pod.Incarnation()},
 	}
 	policies.RegisterWorkload(t, record)
 	agentURI := policies.RegisterStandingWorkload(t, testAgent, workloadid.ID{

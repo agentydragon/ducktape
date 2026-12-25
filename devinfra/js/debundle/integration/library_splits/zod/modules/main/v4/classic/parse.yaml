@@ -1,0 +1,26 @@
+imports:
+  - module: v4/classic/errors
+  - module: v4/core/parse
+source_matches:
+  - match: |
+      register(external, {
+        ANYTHING, decode: () => classicDecode, decodeAsync: () => classicDecodeAsync,
+        ANYTHING, encode: () => classicEncode, encodeAsync: () => classicEncodeAsync,
+        ANYTHING, parse: () => classicParse, parseAsync: () => classicParseAsync, ANYTHING
+      });
+    bindings: [classicDecode, classicDecodeAsync, classicEncode, classicEncodeAsync, classicParse, classicParseAsync]
+  - match: |
+      register(external, {
+        ANYTHING, safeDecode: () => classicSafeDecode, safeDecodeAsync: () => classicSafeDecodeAsync,
+        ANYTHING, safeEncode: () => classicSafeEncode, safeEncodeAsync: () => classicSafeEncodeAsync,
+        ANYTHING, safeParse: () => classicSafeParse, safeParseAsync: () => classicSafeParseAsync, ANYTHING
+      });
+    bindings:
+      [
+        classicSafeDecode,
+        classicSafeDecodeAsync,
+        classicSafeEncode,
+        classicSafeEncodeAsync,
+        classicSafeParse,
+        classicSafeParseAsync,
+      ]

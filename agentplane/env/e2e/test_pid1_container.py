@@ -88,7 +88,7 @@ async def acknowledging_history() -> AsyncIterator[str]:
     class Ingress(session_ingress_pb2_grpc.SessionJournalIngressServicer):
         @override
         async def Push(
-            self, frames: AsyncIterator[session_ingress_pb2.PushFrame], context: grpc.aio.ServicerContext
+            self, frames: AsyncIterator[session_ingress_pb2.PushRequest], context: grpc.aio.ServicerContext
         ) -> AsyncIterator[session_ingress_pb2.Acknowledgement]:
             first = await anext(frames)
             assert first.HasField("announce")
@@ -182,7 +182,7 @@ async def test_production_runner_selects_pid1(
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
     launches.write_launch(
-        tmp_path / "launch.json",
+        tmp_path / "launch.pb",
         sandbox,
         "exec /pid1-proof --pid1-proof-native crash" if abrupt else "printf ready > /proof/ready",
     )
@@ -193,7 +193,7 @@ async def test_production_runner_selects_pid1(
         .with_volume_mapping(str(runner), "/environment-runtime", mode="ro")
         .with_volume_mapping(str(fixture), "/pid1-proof", mode="ro")
         .with_env("OTEL_SDK_DISABLED", "true")
-        .with_command("/environment-runtime --config /proof/environment-runtime.json --launch-file /proof/launch.json")
+        .with_command("/environment-runtime --config /proof/environment-runtime.json --launch-file /proof/launch.pb")
     )
     state = tmp_path / "state"
     state.mkdir()
@@ -251,7 +251,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
-    launches.write_launch(tmp_path / "launch.json", sandbox, None)
+    launches.write_launch(tmp_path / "launch.pb", sandbox, None)
     container = (
         LoggedContainer(debian_image, test_name="production-pid1-embedded-host")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")
@@ -260,7 +260,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         .with_volume_mapping(str(fixture), "/pid1-proof", mode="ro")
         .with_env("OTEL_SDK_DISABLED", "true")
         .with_env("OPENAI_API_KEY", "test-key")
-        .with_command("/environment-runtime --config /proof/environment-runtime.json --launch-file /proof/launch.json")
+        .with_command("/environment-runtime --config /proof/environment-runtime.json --launch-file /proof/launch.pb")
     )
     pid1_evidence.waiting("Runtime container started", "Docker create/start response")
     with container:

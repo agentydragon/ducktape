@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/be
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var bgErrorMap = AST_CONTAINS_STRING("номер на кредитна карта");
+      function localeBg() { return { localeError: bgErrorMap() }; }
+    bindings: [bgErrorMap, localeBg]

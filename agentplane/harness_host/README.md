@@ -8,7 +8,7 @@ Runtime for Sessions whose native harness runs in its Sandbox, and the central s
 The Runtime serves HarnessHost beside `EnvironmentRuntime`
 (`env/runtime/internal/coordinator/harness_host.go`), and its commands pass the same lifecycle
 admission fence, so `Quiesce` and `PrepareSuspend` close them. Environments forwards it per Sandbox
-with the [Runtime proxy](../environments/runtimeproxy/SPEC.md)'s routing, incarnation fencing and
+with the [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md)'s routing, incarnation fencing and
 status version check.
 
 ## Session status

@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/pl
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var ptErrorMap = AST_CONTAINS_STRING("o intervalo de endereços IPv4");
+      function localePt() { return { localeError: ptErrorMap() }; }
+    bindings: [ptErrorMap, localePt]

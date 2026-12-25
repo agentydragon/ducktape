@@ -27,7 +27,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from ai_session_archive.web_settings import WebSettings
-from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, session_backup
+from cluster.cdk8s import cilium, disruption_budget, node_scheduling, pod_policy, probes, public_web_pki, session_backup
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import (
@@ -83,8 +83,8 @@ def _database(chart: Chart) -> None:
             "cnpg.io/skipWalArchiving": "enabled",
         },
         profile=cluster.OVH_PIRAEUS_HDD,
-        size="100Gi",
-        resize_in_use_volumes=False,
+        # The archive grew about 1.3 GiB/day through 2026-12; the volume sits in one node's HDD pool.
+        size="250Gi",
         instances=1,
         # The default 5s replication timeouts disconnect the HDD standby during
         # observed multi-second storage and network stalls.
@@ -112,6 +112,8 @@ def _web_environment(chart: Chart) -> dict[str, EnvValue]:
         env_name(WebSettings, "database_url"): DATABASE.app_secret.key("uri").env_value(chart, "database-url-ref"),
         env_name(WebSettings, "public_base_url"): EnvValue.from_value(f"https://{HOSTNAME}"),
         env_name(WebSettings, "port"): EnvValue.from_value(str(_WEB.pod_port)),
+        # OIDC discovery runs on httpx2, which verifies against the system trust store.
+        "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
         **{
             env_name(WebSettings, field): _OIDC.key(env_name(WebSettings, field)).env_value(chart, f"{field}-ref")
             for field in (
@@ -145,7 +147,7 @@ def _web(chart: Chart) -> None:
     )
     # Deployment selectors are immutable, so keep the existing labels.
     workload.select(LabelSelector.of(labels=_WEB.pods.selector))
-    workload.add_container(
+    web = workload.add_container(
         name=NAME,
         image=_WEB_IMAGE,
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
@@ -160,6 +162,7 @@ def _web(chart: Chart) -> None:
         # The Aspect launcher materializes its runtime venv under runfiles at startup.
         security_context=ContainerSecurityContextProps(read_only_root_filesystem=False),
     )
+    public_web_pki.mount(chart, web)
     # This core typed container is also shared by the importer CronJobs below.
     ApiObject.of(workload).add_json_patch(JsonPatch.add("/spec/template/spec/initContainers", [_migration_container()]))
     pod_policy.harden(workload)

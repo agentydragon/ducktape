@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function stubFalse() { return !1; }
+    bindings: [stubFalse]

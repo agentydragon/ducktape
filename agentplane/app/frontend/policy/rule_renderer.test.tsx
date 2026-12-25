@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
-import { fromJson } from "@bufbuild/protobuf";
+import { create, fromJson } from "@bufbuild/protobuf";
+import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { MantineProvider, Stack } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 
-import { CredentialSchema, type Credential } from "../../../egress/api/rules/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../../policy/api/v1alpha1/policy_types_pb";
+import { CredentialSchema, Target_Method, type Credential } from "../../../egress/api/rules/egress_rules_pb";
+import { RuleSchema, type Rule } from "../../../policy/api/resourcev1/policy_types_pb";
 import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
 
 async function mountRules(
@@ -38,9 +39,20 @@ async function unmount(container: HTMLDivElement, root: ReturnType<typeof create
   container.remove();
 }
 
+function actionNameLists(values: Record<string, string[]>): Record<string, ListValue> {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, names]) => [
+      key,
+      create(ListValueSchema, {
+        values: names.map((value) => create(ValueSchema, { kind: { case: "stringValue", value } })),
+      }),
+    ])
+  );
+}
+
 it("shows structured fields first and the full known rule JSON on request", async () => {
   const { container, root } = await mountRules([
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "egress",
       hosts: ["api.test.example"],
       methods: ["GET"],
@@ -65,48 +77,48 @@ it("shows structured fields first and the full known rule JSON on request", asyn
 
 it("renders every supported rule family with its configured scope and restrictions", async () => {
   const { container, root } = await mountRules([
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
-      policy: { type: "exact_actions", actions: { test_group: ["read", "write"] } },
+      policy: { type: "exact_actions", actions: actionNameLists({ test_group: ["read", "write"] }) },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
       policy: {
         type: "exact_actions",
         executionProfileId: "action_service",
-        actions: { test_group: ["profiled_write"] },
+        actions: actionNameLists({ test_group: ["profiled_write"] }),
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
       policy: {
         type: "argument_schema",
-        actions: { test_group: ["write_value"] },
+        actions: actionNameLists({ test_group: ["write_value"] }),
         schema: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
       policy: {
         type: "github_repository",
-        actions: { test_github: ["search"] },
+        actions: actionNameLists({ test_github: ["search"] }),
         owner: "test-owner",
         repository: "test-repo",
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
-      policy: { type: "github_public_repository", actions: { test_github: ["search"] } },
+      policy: { type: "github_public_repository", actions: actionNameLists({ test_github: ["search"] }) },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
       policy: {
         type: "home_assistant_entity_control",
-        actions: { test_home: ["call_service"] },
-        entities: { "light.test_room": ["turn_on", "turn_off"] },
+        actions: actionNameLists({ test_home: ["call_service"] }),
+        entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"] }),
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "session_inbox_access",
       operations: ["send_message"],
       targets: {
@@ -114,7 +126,7 @@ it("renders every supported rule family with its configured scope and restrictio
         inboxTags: ["test-group"],
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "environment",
       operations: ["resume", "bind_session"],
       environments: [
@@ -123,13 +135,13 @@ it("renders every supported rule family with its configured scope and restrictio
         { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
       ],
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "kubernetes_role_binding",
       role: { kind: "Role", name: "test-reader" },
       namespaces: ["test-apps", "test-tools"],
     }),
-    fromJson(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
+    create(RuleSchema, {
       type: "gitSmartHttp",
       credentialRef: { name: "test-git-credential" },
       gitSmartHttp: {
@@ -138,7 +150,7 @@ it("renders every supported rule family with its configured scope and restrictio
         push: [{ refs: "refs/heads/test-*", operations: ["create", "delete"] }],
       },
     }),
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "githubApi",
       credentialRef: { name: "test-github-credential" },
       githubApi: {
@@ -181,12 +193,12 @@ it("renders every supported rule family with its configured scope and restrictio
 });
 
 it("includes the selected execution profile in the policy rule list title", () => {
-  const rule = fromJson(RuleSchema, {
+  const rule = create(RuleSchema, {
     type: "action_auto_approve",
     policy: {
       type: "exact_actions",
       executionProfileId: "action_service",
-      actions: { test_group: ["profiled_write"] },
+      actions: actionNameLists({ test_group: ["profiled_write"] }),
     },
   });
   expect(policyRuleTitle(rule)).toContain("action_service");
@@ -228,11 +240,11 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
 
 it("labels common argument schema constraints and keeps other serialized keywords available in full JSON", async () => {
   const { container, root } = await mountRules([
-    fromJson(RuleSchema, {
+    create(RuleSchema, {
       type: "action_auto_approve",
       policy: {
         type: "argument_schema",
-        actions: { test_jobs: ["rerun_failed_jobs"] },
+        actions: actionNameLists({ test_jobs: ["rerun_failed_jobs"] }),
         schema: {
           type: "object",
           required: ["job_id"],
@@ -275,7 +287,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     root.render(
       <MantineProvider>
         <PolicyRulePreview
-          rule={fromJson(RuleSchema, {
+          rule={create(RuleSchema, {
             type: "egress",
             hosts: ["one.test.example", "two.test.example", "three.test.example"],
             methods: ["GET"],
@@ -284,7 +296,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
           egressResolution="resolution unavailable for this version"
         />
         <PolicyRulePreview
-          rule={fromJson(RuleSchema, {
+          rule={create(RuleSchema, {
             type: "githubApi",
             githubApi: {
               repository: "test-owner/test-repo",
@@ -293,7 +305,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
           })}
         />
         <PolicyRulePreview
-          rule={fromJson(RuleSchema, {
+          rule={create(RuleSchema, {
             type: "postgres",
             credentialRef: { name: "db-reader" },
             postgres: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
@@ -323,7 +335,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
 it("preserves credential metadata and safe target labels for egress rules", async () => {
   const { container, root } = await mountRules(
     [
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "egress",
         hosts: ["api.test.example"],
         credentialRef: { name: "test-api-token" },
@@ -332,10 +344,10 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
     new Map([
       [
         "test-api-token",
-        fromJson(CredentialSchema, {
+        create(CredentialSchema, {
           name: "test-api-token",
           description: "Test-only API credential metadata.",
-          targets: [{ method: "METHOD_SCHEME_TOKEN", header: "Authorization", scheme: "Bearer" }],
+          targets: [{ method: Target_Method.SCHEME_TOKEN, header: "Authorization", scheme: "Bearer" }],
         }),
       ],
     ])
@@ -350,15 +362,15 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
 
 it("renders PostgreSQL fields without duplicating backend validation", async () => {
   const privatePlaceholder = "do-not-render-postgres-placeholder";
-  const credential = fromJson(CredentialSchema, {
+  const credential = create(CredentialSchema, {
     name: "test-postgres-login",
     description: "Login for the test application database.",
     placeholder: privatePlaceholder,
-    targets: [{ method: "METHOD_POSTGRES_PASSWORD" }],
+    targets: [{ method: Target_Method.POSTGRES_PASSWORD }],
   });
   const { container, root } = await mountRules(
     [
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "postgres",
         credentialRef: { name: "test-postgres-login" },
         postgres: {
@@ -369,7 +381,7 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
           clusterInternal: true,
         },
       }),
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "postgres",
         credentialRef: { name: "test-postgres-login" },
         postgres: {
@@ -383,12 +395,12 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
         type: "postgres",
         credentialRef: { name: "test-postgres-login" },
       }),
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "postgres",
         credentialRef: { name: "test-postgres-login" },
         postgres: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
       }),
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "postgres",
         postgres: {
           host: "db.internal.test.example",
@@ -397,7 +409,7 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
           databases: ["app"],
         },
       }),
-      fromJson(RuleSchema, {
+      create(RuleSchema, {
         type: "postgres",
         credentialRef: { name: "test-postgres-login" },
         postgres: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },

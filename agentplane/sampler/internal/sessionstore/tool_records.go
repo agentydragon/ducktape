@@ -7,8 +7,8 @@ import (
 	"iter"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/lib/pq"
 )
 
 const (
@@ -43,9 +43,9 @@ func archiveCalls(ctx context.Context, tx *sql.Tx, conversationID string, native
 
 func persistToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, calls iter.Seq[protocol.ToolInvocation]) error {
 	unique := make(map[string]protocol.ToolInvocation)
-	var ids pq.ByteaArray
-	var encodings pq.StringArray
-	var sourceRecords pq.Int64Array
+	var ids [][]byte
+	var encodings []string
+	var sourceRecords []int64
 	for call := range calls {
 		if !call.HasValidArchivedReference() {
 			return protocol.ErrInvalid
@@ -64,15 +64,9 @@ func persistToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ca
 	if len(ids) == 0 {
 		return nil
 	}
-	// The old archive view also writes this key during the roll.
-	result, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_call(conversation_id,call_id,encoding,source_record)
-		SELECT $1,call_id,encoding,source_record
-		FROM unnest($2::bytea[],$3::text[],$4::bigint[]) AS calls(call_id,encoding,source_record)
-		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords)
-	if err != nil {
-		return err
-	}
-	inserted, err := result.RowsAffected()
+	inserted, err := sqlcdb.New(tx).InsertToolCalls(ctx, sqlcdb.InsertToolCallsParams{
+		ConversationID: conversationID, CallIds: ids, Encodings: encodings, SourceRecords: sourceRecords,
+	})
 	if err != nil || inserted == int64(len(unique)) {
 		return err
 	}
@@ -92,9 +86,9 @@ func persistToolOutputs(ctx context.Context, tx *sql.Tx, conversationID string, 
 	if len(outputs) == 0 {
 		return nil
 	}
-	ids := make(pq.ByteaArray, 0, len(outputs))
-	sequences := make(pq.Int64Array, 0, len(outputs))
-	kinds := make(pq.StringArray, 0, len(outputs))
+	ids := make([][]byte, 0, len(outputs))
+	sequences := make([]int64, 0, len(outputs))
+	kinds := make([]string, 0, len(outputs))
 	for _, output := range outputs {
 		if !protocol.ValidCallID(output.CallID) || output.SourceRecord <= 0 ||
 			(output.Kind != toolOutputResult && output.Kind != toolOutputNotification) {
@@ -104,14 +98,13 @@ func persistToolOutputs(ctx context.Context, tx *sql.Tx, conversationID string, 
 		sequences = append(sequences, int64(output.SourceRecord))
 		kinds = append(kinds, output.Kind)
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_output(conversation_id,call_id,source_record,output_kind)
-		SELECT $1,call_id,source_record,output_kind
-		FROM unnest($2::bytea[],$3::bigint[],$4::text[]) AS outputs(call_id,source_record,output_kind)`, conversationID, ids, sequences, kinds)
-	return err
+	return sqlcdb.New(tx).InsertToolOutputs(ctx, sqlcdb.InsertToolOutputsParams{
+		ConversationID: conversationID, CallIds: ids, SourceRecords: sequences, OutputKinds: kinds,
+	})
 }
 
 func archivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, callIDs []string) (map[string]protocol.ToolInvocation, error) {
-	ids := make(pq.ByteaArray, len(callIDs))
+	ids := make([][]byte, len(callIDs))
 	for i, id := range callIDs {
 		if !protocol.ValidCallID(id) {
 			return nil, protocol.ErrInvalid
@@ -124,25 +117,18 @@ func archivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, callI
 	return readToolCalls(ctx, tx, conversationID, ids)
 }
 
-func readToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ids pq.ByteaArray) (map[string]protocol.ToolInvocation, error) {
-	const query = `SELECT call_id,encoding,source_record FROM sampler_tool_call
-		WHERE conversation_id=$1 AND call_id=ANY($2::bytea[])`
-	rows, err := tx.QueryContext(ctx, query, conversationID, ids)
+func readToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ids [][]byte) (map[string]protocol.ToolInvocation, error) {
+	rows, err := sqlcdb.New(tx).ToolCalls(ctx, conversationID, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	calls := make(map[string]protocol.ToolInvocation)
-	for rows.Next() {
-		var id []byte
-		var call protocol.ToolInvocation
-		if err := rows.Scan(&id, &call.Encoding, &call.SourceRecord); err != nil {
-			return nil, err
+	calls := make(map[string]protocol.ToolInvocation, len(rows))
+	for _, row := range rows {
+		calls[string(row.CallID)] = protocol.ToolInvocation{
+			CallID: string(row.CallID), Encoding: protocol.ExecEncoding(row.Encoding), SourceRecord: int(row.SourceRecord),
 		}
-		call.CallID = string(id)
-		calls[call.CallID] = call
 	}
-	return calls, rows.Err()
+	return calls, nil
 }
 
 func checkArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, calls iter.Seq[protocol.ToolInvocation]) error {
@@ -215,13 +201,10 @@ func linkCellToToolCall(ctx context.Context, tx *sql.Tx, owner Owner, cellID str
 	if !ok {
 		return nil
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE sampler_tool_dispatch SET cell_id=$3,starts_cell=$5
-		WHERE conversation_id=$1 AND call_id=$2 AND generation=$4
-			AND (cell_id IS NULL OR (cell_id=$3 AND starts_cell=$5))`, owner.ConversationID, []byte(call.callID), cellID, owner.Generation, call.startsCell)
-	if err != nil {
-		return err
-	}
-	updated, err := result.RowsAffected()
+	updated, err := sqlcdb.New(tx).LinkCellToToolCall(ctx, sqlcdb.LinkCellToToolCallParams{
+		CellID: cellID, StartsCell: call.startsCell, ConversationID: owner.ConversationID, CallID: []byte(call.callID),
+		Generation: int32(owner.Generation),
+	})
 	if err != nil {
 		return err
 	}

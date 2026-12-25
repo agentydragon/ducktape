@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var daErrorMap = AST_CONTAINS_STRING("kreditkortnummer");
-      function localeDa() { return { localeError: daErrorMap() }; }
-    bindings: [daErrorMap, localeDa]

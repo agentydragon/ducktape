@@ -9,6 +9,10 @@ from typing import Literal, NotRequired, TypedDict
 
 from playwright.async_api import Page, expect
 
+from agentplane.proto import event_pb2
+
+# gazelle:include_dep @pypi//protobuf
+
 IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000001"
 RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
@@ -22,17 +26,19 @@ BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
 
 class Flag(StrEnum):
-    """A switch on the harness's mock services; the value is its name in harness.tsx's `Flag`."""
+    """A switch on the harness's mock services; the value is its name in visual_entry.tsx's `Flag`."""
 
+    ROUTE_GROUPS = "routeGroups"
+    AUTHORED_THREADS = "authoredThreads"
     CENTRAL_SAMPLER_ENABLED = "centralSamplerEnabled"
     CLAUDE_PAUSED = "claudePaused"
     WATCH_STALE = "watchStale"
     THREAD_DATABASE_DISCONNECTED = "threadDatabaseDisconnected"
     THREAD_STREAM_DROPPED = "threadStreamDropped"
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
-    ENTITY_STREAM_DISCONNECTED = "entityStreamDisconnected"
-    ENTITY_SEGMENTS_WITHHELD = "entitySegmentsWithheld"
-    THREAD_SCOPE_UNAVAILABLE = "threadScopeUnavailable"
+    THREAD_SYNC_RECONNECTING = "threadSyncReconnecting"
+    THREAD_CATCHING_UP = "threadCatchingUp"
+    THREAD_SYNC_UNAVAILABLE = "threadSyncUnavailable"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
     DISPATCH_WATCH_UNAVAILABLE = "dispatchWatchUnavailable"
@@ -102,9 +108,55 @@ class ToolCall(TypedDict):
     output: NotRequired[str]
 
 
+class LiveThread:
+    """`RUNNING_THREAD`, mid-turn, extended one protocol event per call as History folds it.
+
+    Each call returns the event's cursor; the history's projection cursor reaches it once the app
+    has applied the event.
+    """
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+
+    async def _append(self, method: str, *arguments: object) -> int:
+        return int(
+            await self.page.evaluate(
+                "([method, args]) => window.agentplaneVisual.live()[method](...args)", [method, list(arguments)]
+            )
+        )
+
+    async def item_started(self, item_id: str, kind: event_pb2.ItemKind, tool_name: str = "") -> int:
+        return await self._append("itemStarted", item_id, kind, tool_name)
+
+    async def text_delta(self, item_id: str, text: str) -> int:
+        return await self._append("textDelta", item_id, text)
+
+    async def text_completed(self, item_id: str, text: str) -> int:
+        return await self._append("textCompleted", item_id, text)
+
+    async def tool_arguments(self, item_id: str, arguments_json: str) -> int:
+        return await self._append("toolArguments", item_id, arguments_json)
+
+    async def tool_output_delta(self, item_id: str, text: str) -> int:
+        return await self._append("toolOutputDelta", item_id, text)
+
+    async def tool_completed(self, item_id: str, output: str, *, succeeded: bool) -> int:
+        return await self._append("toolCompleted", item_id, output, succeeded)
+
+    async def message(self, item_id: str, text: str) -> int:
+        """A finished assistant message: started, then completed with `text`."""
+        await self.item_started(item_id, event_pb2.ITEM_KIND_ASSISTANT_TEXT)
+        return await self.text_completed(item_id, text)
+
+
 class AgentplaneFixture:
     def __init__(self, page: Page) -> None:
         self.page = page
+
+    async def live_thread(self) -> LiveThread:
+        """Serve `RUNNING_THREAD` as an empty running turn that the returned handle extends."""
+        await self.page.evaluate("() => window.agentplaneVisual.liveThread()")
+        return LiveThread(self.page)
 
     async def add_session(self, session: dict[str, object]) -> None:
         await self.page.evaluate("session => window.agentplaneVisual.addSession(session)", session)
@@ -115,9 +167,21 @@ class AgentplaneFixture:
             [session_id, activity],
         )
 
+    async def hold_posts(self, hold: bool) -> None:
+        await self.page.evaluate("hold => window.agentplaneVisual.holdPosts(hold)", hold)
+
+    async def post_keys(self) -> list[str]:
+        keys: object = await self.page.evaluate("window.agentplaneVisual.postKeys")
+        assert isinstance(keys, list)
+        assert all(isinstance(key, str) for key in keys)
+        return keys
+
     async def mount_app(self, route: str) -> None:
         await self.page.evaluate("route => window.agentplaneVisual.mountApp(route)", route)
         await expect(self.page.locator("#app > *").first).to_be_attached()
+
+    async def serve_new_build(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.serveNewBuild()")
 
     async def as_vm_sandbox(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.asVmSandbox(name)", name)
@@ -295,11 +359,9 @@ class AgentplaneFixture:
     async def set_flag(self, flag: Flag, on: bool = True) -> None:
         await self.page.evaluate("([flag, on]) => window.agentplaneVisual.set(flag, on)", [flag, on])
 
-    async def publish(self, flag: Flag, path_suffix: str) -> None:
-        """Sets `flag` and serves the open streams whose path ends in `path_suffix` again."""
-        await self.page.evaluate(
-            "([flag, suffix]) => window.agentplaneVisual.publish(flag, suffix)", [flag, path_suffix]
-        )
+    async def publish(self, flag: Flag) -> None:
+        """Enable a fixture change and notify the watches that expose it."""
+        await self.page.evaluate("flag => window.agentplaneVisual.publish(flag)", flag)
 
     async def queue_create_response(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.queueCreateResponse()")
@@ -318,6 +380,9 @@ class AgentplaneFixture:
 
     async def enable_suspended_sandbox_wake_on_message(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedSandboxWakeOnMessage()")
+
+    async def record_dispatch_coverage_loss(self, thread_id: str) -> None:
+        await self.page.evaluate("threadId => window.agentplaneVisual.recordDispatchCoverageLoss(threadId)", thread_id)
 
     async def remember_dispatch(self, thread_id: str = RUNNING_THREAD) -> None:
         await self.page.evaluate("threadId => window.agentplaneVisual.rememberDispatch(threadId)", thread_id)

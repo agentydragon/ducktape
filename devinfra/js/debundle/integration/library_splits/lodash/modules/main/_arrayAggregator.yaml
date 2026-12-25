@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function arrayAggregator(array, setter, iteratee, accumulator) {
+        for (var index = EXPR, length = EXPR; ANYTHING;) {
+          STMT_LIST;
+          setter(accumulator, value, iteratee(value), array);
+        }
+        return accumulator;
+      }
+    bindings: [arrayAggregator]

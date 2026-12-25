@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionresult"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/google/uuid"
@@ -389,6 +391,8 @@ type ExecutionRequest struct {
 
 // ExecutionOutcome is the terminal outcome an executor delivers.
 type ExecutionOutcome struct {
+	// RPCResult, when set, is the typed source of Result and the only copy persisted.
+	RPCResult *actionresult.RPCResult
 	// State is succeeded, failed, cancelled or execution_unknown.
 	State ExecutionState
 	// Result is any JSON value; nil or JSON null for none.
@@ -406,12 +410,12 @@ var terminalActionStates = map[ExecutionState]action_servicepb.ActionState{
 }
 
 // unknownOutcomeError is the `action_execution.error` of an Execution whose outcome could not be observed.
-func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) string {
+func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) []byte {
 	document, err := encodeExecutionError(&action_servicepb.ExecutionError{Kind: reason, Message: "dispatch outcome unknown; not replayed"})
 	if err != nil {
 		panic(err)
 	}
-	return string(document)
+	return document
 }
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)

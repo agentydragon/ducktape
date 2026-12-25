@@ -3,20 +3,18 @@ package sessiondispatcher
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/dispatchstate"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -123,11 +121,11 @@ The command prints the Session resource and materialization status reported by D
 				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
-				contents, err := a.readSessionValue("--setup-script", setupScript)
+				contents, err := a.ReadValue("--setup-script", setupScript)
 				if err != nil {
 					return err
 				}
-				request.SetupScript = &contents
+				request.SetupScript = new(string(contents))
 			}
 			discovered := target.GetUid() == "" || request.GetIdentity().GetUid() == ""
 			if discovered {
@@ -224,7 +222,10 @@ func (a *commands) submitInputCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "submit-input SESSION_ID --command-id ID --text TEXT",
 		Short: "Queue input for a Session",
-		Long: `Calls SessionDispatcher.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
+		Long: `For follow-ups with an existing worker, prefer agentplane notifications send when authorized.
+It uses inbox access without Action approval. See agentplane guide /notifications/messages.md.
+
+Calls SessionDispatcher.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
 never generated or replaced by this CLI. The response is the Dispatcher record, not proof that the
 runner received the input. After an unknown outcome, use get-dispatch with the same command ID.`,
 		Args: cobra.ExactArgs(1),
@@ -367,12 +368,12 @@ the idempotency key; it is not generated or replaced by this CLI.`,
 }
 
 func (a *commands) readSessionSpec(source, additionalInstructions string) (*sessionpb.SessionSpec, error) {
-	data, err := a.readSessionValue("--spec", source)
+	data, err := a.ReadValue("--spec", source)
 	if err != nil {
 		return nil, err
 	}
 	spec := &sessionpb.SessionSpec{}
-	if err := protojson.Unmarshal([]byte(data), spec); err != nil {
+	if err := protojson.Unmarshal(data, spec); err != nil {
 		return nil, invocation.UsageFailure("--spec: %v", err)
 	}
 	if additionalInstructions != "" {
@@ -383,23 +384,6 @@ func (a *commands) readSessionSpec(source, additionalInstructions string) (*sess
 		spec.Instructions = instructions + additionalInstructions
 	}
 	return spec, nil
-}
-
-func (a *commands) readSessionValue(flag, source string) (string, error) {
-	var data []byte
-	var err error
-	switch {
-	case source == "-":
-		data, err = io.ReadAll(a.Stdin())
-	case strings.HasPrefix(source, "@"):
-		data, err = os.ReadFile(source[1:])
-	default:
-		data = []byte(source)
-	}
-	if err != nil {
-		return "", invocation.UsageFailure("%s: %v", flag, err)
-	}
-	return string(data), nil
 }
 
 func sessionLine(session *dispatcherpb.Session) (string, error) {

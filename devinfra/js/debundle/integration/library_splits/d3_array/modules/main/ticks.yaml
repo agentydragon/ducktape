@@ -1,0 +1,14 @@
+imports: []
+members:
+  - selector: { export: ticks }
+  - selector: { export: tickIncrement }
+  - selector: { export: tickStep }
+source_matches:
+  - match: "const sqrt50 = Math.sqrt(50), sqrt10 = Math.sqrt(10), sqrt2 = Math.sqrt(2);"
+    bindings: [sqrt50, sqrt10, sqrt2]
+  - match: |
+      function tickSpec(start, stop, steps) {
+        AST_CONTAINS_BINDING(sqrt50);
+        STMT_LIST;
+      }
+    bindings: [tickSpec]

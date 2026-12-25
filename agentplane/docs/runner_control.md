@@ -17,12 +17,12 @@ The service definitions are `env/runtime/control/environment_runtime.proto`, `ha
 
 ## State observation and fencing
 
-The Controller serves EnvironmentService on every replica at `environments:8082`, using its
-existing service SVID. This inventory/desired-state listener has no Runtime command client and does
+The Controller serves EnvironmentService on every replica at `sessions:8080`, using the
+Session Dispatcher server SVID. This inventory/desired-state listener has no Runtime command client and does
 not change the leader-only observation below. The optional Runtime proxy on the same listener
 separately owns callable Runtime connections on every replica. Its readiness depends on
 local serving and policy watches, independently of leadership. App, Actions and Sandbox CLIs call this receiver with their service or workload SVIDs. The Sessions binary
-does not register EnvironmentService; automatic wake grants remain with the Dispatcher. See [the Controller contract](../environments/SPEC.md#environmentservice-listener).
+does not register EnvironmentService; automatic wake grants remain with the Dispatcher. See [the Controller contract](../controlplane/environments/SPEC.md#environmentservice-listener).
 
 The leader-elected Sandbox Controller independently opens `WatchState(observe_only=true)` directly
 to each accepted incarnation, authenticating with its dedicated client SVID. This stream grants no
@@ -44,9 +44,9 @@ stop or deletion. Bootstrap failure remains terminal for its incarnation.
 ## Runner proxy
 
 Each Environments replica maintains its own callable Runtime connection. See the
-[proxy contract](../environments/runtimeproxy/SPEC.md) for observation, routing metadata and
+[proxy contract](../controlplane/environments/runtimeproxy/SPEC.md) for observation, routing metadata and
 service grants. Session clients use Dispatcher. The App uses
-[EnvironmentService diagnostics](../environments/SPEC.md#live-runtime-diagnostics).
+[EnvironmentService diagnostics](../controlplane/environments/SPEC.md#live-runtime-diagnostics).
 
 ## Event ingress
 
@@ -71,10 +71,12 @@ the local tail as `FAILED_PRECONDITION`. Remote failures retry per Session throu
 and keeps the journal entries on its state volume. Unacknowledged lag is bounded by that volume.
 
 `Quiesce` closes admission and starts draining and sealing the journals. `WatchState` reports
-`quiesced` after ingress acknowledges every seal. Repeated `Quiesce` requests continue the same
+`quiesced` once all Sessions have closed locally and any Sessions without a movable journal
+have received their seal acknowledgement. New native Sessions on scoped HarnessStores with a
+continuation can leave export to the successor. Repeated `Quiesce` requests continue the same
 operation. The Sandbox Controller retries an unfinished request at its one-minute deadline
 and reconciles sooner on an observed stage change. The persisted request time survives a
-Controller restart. Volume deletion waits for acknowledged seals. A Runtime that cannot report
+Controller restart. A retained Session blocks deletion of its HarnessStore. A Runtime that cannot report
 leaves the Sandbox sealing for the operator.
 
 ## Lifecycle operations
@@ -202,7 +204,7 @@ certificate. Callers without Sandbox certificates require a separate authenticat
 ## Environments receiver
 
 The `environment_service.runtime_proxy` setting enables the Runtime proxy and Executor services on
-`environments:8082`. Every replica owns its routing cache and
+`sessions:8080`. Every replica owns its routing cache and
 callable Runtime watches independently of leadership, while the Controller's incarnation-binding
 facts watch stays leader-only. This receiver presents the dedicated `runtime-proxy` SVID to Runtime;
 callers verify the existing Sandbox Controller server SVID and receive only their exact per-method
@@ -210,13 +212,13 @@ service grants. It admits no bearer, workload Identity or delegated proxy calls,
 proxy audience. Environments handles diagnostics, inventory, native delivery, lifecycle and Executor.
 Dispatcher calls go to `sessions:8080`.
 Enable receiver configuration only after its accepting image is pinned and running. See the
-[receiver contract](../environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
+[receiver contract](../controlplane/environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
 
 ## EnvironmentService diagnostics
 
 `GetRuntimeDiagnostics` gives the App service peer a live snapshot with Environment UID,
 workload incarnation, boot ID and observation time. Environments uses its private fenced Runtime
 transport and checks the live Sandbox incarnation before and after reading. Offline state returns
-an unavailable error and never triggers wake. The [Environments contract](../environments/SPEC.md#live-runtime-diagnostics)
+an unavailable error and never triggers wake. The [Environments contract](../controlplane/environments/SPEC.md#live-runtime-diagnostics)
 defines its authorization and freshness. The App uses this RPC for on-demand Runtime diagnostics.
 Session running marks and the archive guard read Dispatcher activity.

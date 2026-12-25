@@ -3,7 +3,7 @@
 Acting in a workload is implied for its bound Identity, and so are same-Identity messaging and the
 wake it causes; direct lifecycle control over an environment needs an explicit grant (operator,
 2026-11-10). That grant is the `environment` rule type of a `PolicySet`
-(`policy/api/v1alpha1/types.go`), bound to an Identity by an ordinary `PolicyBinding` and evaluated
+(`Rule.environments` in [`policy_types.proto`](../policy/api/resourcev1/policy_types.proto)), bound to an Identity by an ordinary `PolicyBinding` and evaluated
 by `environments/access`. It accepts two operations: `resume`, an explicit `ResumeEnvironment`, and
 `bind_session`, creating a Session–environment binding (today a native `CreateSession`). The [original rollout record](environment_policy_rollout.md) describes the Gateway-era deployment.
 

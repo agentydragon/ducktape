@@ -7,28 +7,29 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	appb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig/catalogconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.T) {
+func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T) {
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 
-	// Nil slices (HARNESS_CLAUDE models, the preset's PolicySets) must reach the browser as [], not null.
 	config := settings.Config{
 		Models: runtimeconfig.ModelCatalog{
 			Harnesses: map[string][]string{
@@ -37,11 +38,14 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 			},
 		},
 		Settings: &appconfig.Settings{
-			Models: &catalogconfig.ModelCatalog{Models: []*catalogconfig.ModelOption{{
+			Models: &catalogconfig.ModelCatalog{RouteGroups: []*catalogconfig.RouteGroup{{
+				Id: proto.String("local"), DisplayName: proto.String("Local"), Models: []string{"model-a"},
+			}}, Models: []*catalogconfig.ModelOption{{
 				Model: proto.String("model-a"), DisplayName: proto.String("Model A"), ReasoningEfforts: []string{"low", "high"},
 				DefaultReasoningEffort: proto.String("high"),
 			}}},
 			FrontendConfig: &publicconfig.FrontendConfig{
+				AuthoredThreads: proto.Bool(true),
 				TraceSearch: &publicconfig.TraceSearch{
 					GrafanaBaseUrl: proto.String("https://grafana.example.test/"), TempoDatasourceUid: proto.String("fixture-tempo"),
 					DeploymentEnvironment: proto.String("fixture"),
@@ -70,51 +74,49 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{names: []string{"alpha", "zeta"}}
-	if err := apphttp.NewAppConfigHandler(config, policySets).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	apphttp.NewAppConfigHandler(config, policySets).RegisterRoutes(server)
 	handler := server.Handler(authentication)
 
-	for _, path := range []string{
-		"/upstream/app-config/v1/models",
-		"/upstream/app-config/v1/presets",
-		"/upstream/app-config/v1/frontend-config",
-		"/upstream/app-config/v1/sandbox-form",
+	for _, procedure := range []string{
+		appb.AppService_ListModels_FullMethodName,
+		appb.AppService_ListSandboxPresets_FullMethodName,
+		appb.AppService_GetFrontendConfig_FullMethodName,
+		appb.AppService_GetSandboxForm_FullMethodName,
 	} {
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		handler.ServeHTTP(response, appConnectRequest("/upstream/app"+procedure))
 		if response.Code != http.StatusUnauthorized {
-			t.Errorf("unauthenticated GET %s status = %d, want 401; body: %s", path, response.Code, response.Body.String())
+			t.Errorf("unauthenticated POST %s status = %d, want 401; body: %s", procedure, response.Code, response.Body.String())
 		}
 	}
 
 	for _, test := range []struct {
-		path string
-		want string
+		procedure string
+		want      string
 	}{
 		{
-			path: "/upstream/app-config/v1/models",
-			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
+			procedure: appb.AppService_ListModels_FullMethodName,
+			want:      `{"grouping":{"groups":[{"id":"local","displayName":"Local","models":["model-a"]}]},"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE"},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{
-			path: "/upstream/app-config/v1/presets",
-			want: `{"presets":[{"name":"work","title":"Work","template":"linux","policySets":[],"inboxTags":["team"],"threadPreset":"default","bootstrap":null}],"threadPresets":{"default":{"title":null,"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","reasoningEffort":null,"instructions":"","setupScript":""}}}`,
+			procedure: appb.AppService_ListSandboxPresets_FullMethodName,
+			want:      `{"presets":[{"name":"work","title":"Work","template":"linux","inboxTags":["team"],"threadPreset":"default"}],"threadPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
 		},
 		{
-			path: "/upstream/app-config/v1/frontend-config",
-			want: `{"frontendConfig":{"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"},"headlamp":{"baseUrl":"https://headlamp.example.test/","clusterName":"fixture"}}}`,
+			procedure: appb.AppService_GetFrontendConfig_FullMethodName,
+			want:      `{"frontendConfig":{"authoredThreads":true,"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"},"headlamp":{"baseUrl":"https://headlamp.example.test/","clusterName":"fixture"}}}`,
 		},
 		{
-			path: "/upstream/app-config/v1/sandbox-form",
-			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfter":"900s"}}`,
+			procedure: appb.AppService_GetSandboxForm_FullMethodName,
+			want:      `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfter":"900s"}}`,
 		},
 	} {
-		request := httptest.NewRequest(http.MethodGet, test.path, nil)
+		request := appConnectRequest("/upstream/app" + test.procedure)
 		fixture.Authorize(request)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusOK {
-			t.Fatalf("GET %s status = %d, want 200; body: %s", test.path, response.Code, response.Body.String())
+			t.Fatalf("POST %s status = %d, want 200; body: %s", test.procedure, response.Code, response.Body.String())
 		}
 		var got, want any
 		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
@@ -124,12 +126,20 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("GET %s body = %v, want %v", test.path, got, want)
+			t.Errorf("POST %s body = %v, want %v", test.procedure, got, want)
 		}
 	}
 	if policySets.calls != 1 {
 		t.Fatalf("PolicyService name-list calls = %d, want one per form request", policySets.calls)
 	}
+}
+
+func appConnectRequest(path string) *http.Request {
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	return request
 }
 
 type appConfigPolicySetNames struct {
@@ -151,14 +161,12 @@ func TestSandboxFormReturnsUnavailableWhenPolicyServiceFails(t *testing.T) {
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{err: errors.New("policy backend unavailable")}
-	if err := apphttp.NewAppConfigHandler(settings.Config{}, policySets).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodGet, "/upstream/app-config/v1/sandbox-form", nil)
+	apphttp.NewAppConfigHandler(settings.Config{}, policySets).RegisterRoutes(server)
+	request := appConnectRequest("/upstream/app" + appb.AppService_GetSandboxForm_FullMethodName)
 	fixture.Authorize(request)
 	response := httptest.NewRecorder()
 	server.Handler(authentication).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("GET sandbox form status = %d, want 503; body: %s", response.Code, response.Body.String())
+		t.Fatalf("GetSandboxForm status = %d, want 503; body: %s", response.Code, response.Body.String())
 	}
 }

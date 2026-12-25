@@ -107,6 +107,12 @@ One library per job. An unlisted job reuses what other Go services import before
 
 ## Build System (Bazel)
 
+### Patches to dependencies
+
+Put a Bazel-applied patch at `third_party/<module or crate>/<change>.patch`, grouped by what it patches. A nested Bazel
+module keeps its patches inside its own directory. Exception: <devinfra/skills/reverse_engineer/examples/garble_hash_fix.patch> stays beside the skill
+it illustrates.
+
 ### Gazelle
 
 Gazelle owns Python `py_library`/`py_test` rules (<devinfra/docs/gazelle.md>).
@@ -194,6 +200,7 @@ Name each rendered entity after the state it shows (`Suspended thread`; `unnamed
 
 If deleting it loses no information, delete it. Judge the whole file too: if prose dominates, keep cutting. Then tighten what's left without dropping caveats.
 
+- **Current design and reference docs:** rewrite in place as one coherent statement of current truth; no dated "update", "superseded" or "we used to think" layers. Chronology lives in Git, PRs and issues. Keep a historical fact only as rationale or evidence that constrains future code or operations. Changelogs, ADR logs, incident reports and experiment logs are exempt.
 - **Decision records:** a genuinely litigated rejection (looks right, was tried or costed, lost for a non-obvious reason) goes in `<dir>/docs/design.md` as the constraint that killed it. "X rather than Y" earns its clause only if a competent author would actually try Y.
 - **Deviations:** when using a standard mechanism with a repo-specific twist, document only the difference, labelled **Deviation:**, with a pointer to the standard. **Gotcha** = surprising behavior that bites.
 - Backtick every code-like token in prose.

@@ -1,0 +1,117 @@
+imports:
+  - module: v4/core/to-json-schema
+  - module: v4/core/util
+  - module: v4/core/regexes
+  - module: v4/core/schemas
+private_helpers: true
+members:
+  - selector: { export: toJSONSchema }
+source_matches:
+  - match: |
+      function aggregateChecks(schema) {
+        let result = {}, def = schema._zod.def, DECLARATORS;
+        for (let checkDef of EXPR) contributors[checkDef._zod.def.check]?.(result, checkDef._zod.def);
+        STMT_LIST;
+      }
+    bindings: [aggregateChecks]
+  - match: |
+      var contributors = {
+        greater_than: (def, checkDef) => narrowMin(def, EXPR, checkDef.value),
+        less_than: (def, checkDef) => narrowMax(def, EXPR, checkDef.value),
+        multiple_of: (def, checkDef) => addDivisor(def, checkDef.value),
+        number_format: formatContributor(EXPR), ANYTHING,
+        min_length: minContributor, max_length: maxContributor,
+        length_equals: (def, checkDef) => narrowBoth(def, checkDef.length),
+        ANYTHING,
+        string_format: (def, checkDef) => {
+          setFormat(def, checkDef.format), checkDef.pattern && addPattern(def, checkDef.pattern), SEQ_EXPRS;
+        },
+        mime_type: (def, checkDef) => intersectMime(def, checkDef.mime)
+      };
+    bindings:
+      [
+        contributors,
+        narrowMin,
+        narrowMax,
+        narrowBoth,
+        addDivisor,
+        formatContributor,
+        minContributor,
+        maxContributor,
+        setFormat,
+        addPattern,
+        intersectMime,
+      ]
+  - match: |
+      var formatMap = {guid: "uuid", url: "uri", ANYTHING}, exactPatterns = new Map(EXPR),
+          exactPattern = pattern => exactPatterns.get(pattern) ?? pattern, DECLARATORS;
+    bindings: [formatMap, exactPatterns, exactPattern]
+  - match: |
+      function rewriteKeyNames(ctx) {
+        STMT_LIST;
+        for (let schema of pendingRecords.get(ctx) ?? []) { STMT_LIST; }
+        STMT_LIST;
+      }
+    bindings: [pendingRecords, rewriteKeyNames]
+  - match: |
+      function serializeDefaultValue(value, ctx, schema, path, target) {
+        STMT_LIST;
+        return EXPR ? (EXPR, UNREPRESENTABLE_DEFAULT) : JSON.parse(EXPR);
+      }
+    bindings: [UNREPRESENTABLE_DEFAULT, serializeDefaultValue]
+  - match: |
+      var allProcessors = {
+        string: stringProcessor, number: numberProcessor, boolean: booleanProcessor, bigint: bigintProcessor,
+        symbol: symbolProcessor, null: nullProcessor, undefined: undefinedProcessor, void: voidProcessor,
+        never: neverProcessor, any: anyProcessor, unknown: unknownProcessor, date: dateProcessor,
+        enum: enumProcessor, literal: literalProcessor, nan: nanProcessor, template_literal: templateLiteralProcessor,
+        file: fileProcessor, success: successProcessor, custom: customProcessor, function: functionProcessor,
+        transform: transformProcessor, map: mapProcessor, set: setProcessor, array: arrayProcessor,
+        object: objectProcessor, union: unionProcessor, intersection: intersectionProcessor, tuple: tupleProcessor,
+        record: recordProcessor, nullable: nullableProcessor, nonoptional: nonoptionalProcessor,
+        default: defaultProcessor, prefault: prefaultProcessor, catch: catchProcessor, pipe: pipeProcessor,
+        readonly: readonlyProcessor, promise: promiseProcessor, optional: optionalProcessor, lazy: lazyProcessor
+      };
+    bindings:
+      [
+        allProcessors,
+        stringProcessor,
+        numberProcessor,
+        booleanProcessor,
+        bigintProcessor,
+        symbolProcessor,
+        nullProcessor,
+        undefinedProcessor,
+        voidProcessor,
+        neverProcessor,
+        anyProcessor,
+        unknownProcessor,
+        dateProcessor,
+        enumProcessor,
+        literalProcessor,
+        nanProcessor,
+        templateLiteralProcessor,
+        fileProcessor,
+        successProcessor,
+        customProcessor,
+        functionProcessor,
+        transformProcessor,
+        mapProcessor,
+        setProcessor,
+        arrayProcessor,
+        objectProcessor,
+        unionProcessor,
+        intersectionProcessor,
+        tupleProcessor,
+        recordProcessor,
+        nullableProcessor,
+        nonoptionalProcessor,
+        defaultProcessor,
+        prefaultProcessor,
+        catchProcessor,
+        pipeProcessor,
+        readonlyProcessor,
+        promiseProcessor,
+        optionalProcessor,
+        lazyProcessor,
+      ]

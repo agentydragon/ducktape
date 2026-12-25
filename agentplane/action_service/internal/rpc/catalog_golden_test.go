@@ -22,6 +22,7 @@ var executorKindNames = map[action_servicepb.ExecutorKind]string{
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:            "threads",
 }
 
 // The explicit view expectations cover settings accepted by both catalog construction and the API projection.

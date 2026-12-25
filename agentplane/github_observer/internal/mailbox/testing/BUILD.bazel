@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane/github_observer:__subpackages__"],
+)
+
+go_library(
+    name = "testing",
+    srcs = ["fake.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/mailbox/testing",
+    deps = [
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

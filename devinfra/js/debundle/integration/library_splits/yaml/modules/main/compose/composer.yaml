@@ -1,0 +1,27 @@
+imports:
+  - module: compose/compose_doc
+  - module: nodes/identity
+  - module: doc/directives
+  - module: doc/Document
+  - module: errors
+  - module: compose/resolve_end
+source_matches:
+  - match: |
+      function getErrorPos(src) {
+        if (typeof src == "number") return [src, src + 1];
+        STMT_LIST;
+      }
+    bindings: [getErrorPos]
+  - match: |
+      function parsePrelude(prelude) {
+        STMT_LIST;
+        return { comment: comment, afterEmptyLine: afterEmptyLine };
+      }
+    bindings: [parsePrelude]
+  - match: |
+      var Composer = class {
+        ANYTHING;
+        streamInfo() { STMT_LIST; }
+        ANYTHING;
+      };
+    bindings: [Composer]

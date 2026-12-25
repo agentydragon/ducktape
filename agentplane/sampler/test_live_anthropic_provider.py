@@ -63,6 +63,7 @@ def anthropic_settings(
     prompt_cache: bool = False,
     per_message_effort: bool = False,
     cache_diagnostics: bool = False,
+    message_threads: bool = False,
 ) -> config_pb2.Settings:
     provider_config = config_pb2.AnthropicMessages(
         max_tokens=max_tokens,
@@ -77,6 +78,7 @@ def anthropic_settings(
         strict_tool_input=True,
         eager_input_streaming=True,
         compaction=compaction,
+        message_threads=message_threads,
     )
     return with_fields(
         base,
@@ -547,6 +549,71 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
         "automatic compaction did not shrink the serialized active model context"
     )
     assert any(fact.rsplit(maxsplit=1)[-1] in text for text in second.assistant_text), second.assistant_text
+
+
+@pytest.mark.live_openai_api(credential_env="ANTHROPIC_API_KEY")
+async def test_live_anthropic_thread_sends_only_new_messages(
+    database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
+) -> None:
+    model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
+    base = settings("https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
+    config = anthropic_settings(
+        base, model, max_tokens=2048, prompt_cache=True, per_message_effort=True, message_threads=True
+    )
+    request = create_request(tmp_path)
+    request.spec.model = ROUTE
+    request.spec.reasoning_effort = "low"
+    token = f"sampler-thread-{uuid4().hex}"
+    recall_marker = f"ANTHROPIC_THREAD_RECALL_{uuid4().hex}"
+
+    async with service(config, database_url) as stub:
+        await stub.harness_host.CreateSession(request, timeout=10)
+        first = await submit(
+            stub,
+            request.session_id,
+            "thread-first",
+            f"Use the exec tool exactly once to call exec_command with a shell command that prints {token}; then "
+            "report the exact printed token.",
+            timeout_s=FOLLOW_SECONDS,
+        )
+        assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
+        await change_reasoning_effort(
+            stub, session_id=request.session_id, command_id="thread-effort-change", effort="high"
+        )
+        await wait_applied(store, request.session_id, "thread-effort-change")
+        second = await submit(
+            stub,
+            request.session_id,
+            "thread-recall",
+            f"{recall_marker}: what exact token did the command print? Answer with only the token.",
+            timeout_s=FOLLOW_SECONDS,
+        )
+        assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
+        intents = await store.unblocked_intents(request.session_id)
+
+    assert any(token in text for text in first.assistant_text), first.assistant_text
+    assert any(token in text for text in second.assistant_text), second.assistant_text
+    # One provider call per sampling request: a refused continuation resends the request in full.
+    sampling = {intent.id: intent for intent in sampling_intents(intents)}
+    calls = [call for call in await store.provider_calls(request.session_id) if call.intent_id in sampling]
+    assert {call.intent_id for call in calls} == sampling.keys()
+    assert [[head["http_status"] for head in call.heads] for call in calls] == [[200]] * len(calls)
+    # Every request after the first continues the response before it.
+    response_ids = [response_of(sampling[call.intent_id]).get("id") for call in calls]
+    assert [[record["previous_response_id"] for record in call.continuations] for call in calls] == [
+        [],
+        *([previous] for previous in response_ids[:-1]),
+    ]
+    # The effort change reached the provider among the new messages of a continued request.
+    recall = request_for_user_marker(intents, recall_marker)
+    (continuation,) = next(call.continuations for call in calls if call.intent_id == recall.id)
+    sent = body_of(recall)["messages"][continuation["omitted_input_items"] :]
+    assert any(
+        isinstance(message, dict)
+        and message.get("role") == "system"
+        and message.get("output_config", {}).get("effort") == "high"
+        for message in sent
+    ), sent
 
 
 def context_size(value: Any) -> int:

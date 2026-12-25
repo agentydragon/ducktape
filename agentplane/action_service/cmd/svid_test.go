@@ -18,7 +18,9 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -29,7 +31,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -38,17 +39,17 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	owner := workloadauthtesting.NewWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString())
 	other := workloadauthtesting.NewWorkload(t, kube, policy, policyNamespace, "svid-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
-	policy.SeedPolicies(t, &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-			Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
+	policy.SeedPolicies(t, &policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set},
+		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+			Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
 		}}}},
 	})
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
-		binding := &policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set}),
+		binding := &policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set),
 			},
 		}
 		policy.SeedPolicies(t, binding)
@@ -106,7 +107,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			grpcstream.Snapshot(t, watch)
+			grpcstream.Opening(t, watch)
 			workload.Revoke(t)
 			_, err = action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 			if status.Code(err) != codes.Unauthenticated {
@@ -157,16 +158,16 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	set := "test-identity-set-" + uuid.NewString()
 	policyFixture.SeedPolicies(
 		t,
-		&policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-				Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-mcp": {"test_echo"}},
+		&policypb.PolicySet{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set},
+			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("test_echo")},
 			}}}},
 		},
-		&policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set}),
+		&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set),
 			},
 		},
 	)
@@ -276,9 +277,9 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := watch.Recv()
-	if err != nil || len(snapshot.GetSnapshot().GetActionGroups()) == 0 {
-		t.Fatalf("sampler groups = %v, %v", snapshot, err)
+	first, err := watch.Recv()
+	if err != nil || first.GetUpsert() == nil {
+		t.Fatalf("sampler groups = %v, %v; want an opening upsert", first, err)
 	}
 	profiles, err := sampler.WatchExecutionProfiles(ctx, &action_servicepb.WatchExecutionProfilesRequest{})
 	if err != nil {
@@ -425,18 +426,18 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
-		c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+		c.settings.ServiceReaders = []string{peertls.GitHubObserverURI}
 		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
-	for _, actor := range []string{peertls.NotificationsURI, peertls.MCPEdgeURI} {
+	for _, actor := range []string{peertls.GitHubObserverURI, peertls.MCPEdgeURI} {
 		t.Run(actor, func(t *testing.T) {
 			conn := dialServiceAs(t, service.address, ca, actor)
 			client := action_servicepb.NewActionServiceClient(conn)
 			ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 			defer cancel()
 			_, err := client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
-			if actor == peertls.NotificationsURI {
+			if actor == peertls.GitHubObserverURI {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -469,8 +470,8 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 	set := "caller-set-" + uuid.NewString()
 	actionsPolicyForTest(t).SeedPolicies(
 		t,
-		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},
-		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{set})}},
+		&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"fixture-unused": policyspec.ActionNames("none")}}}}}},
+		&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set)}},
 	)
 	return workload
 }

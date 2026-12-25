@@ -1,0 +1,9 @@
+imports: [{ module: compose/util_flow_indent_check }, { module: nodes/identity }]
+source_matches:
+  - match: |
+      function mapIncludes(ctx, items, search) {
+        let { uniqueKeys: uniqueKeys } = ctx.options;
+        STMT_LIST;
+        return items.some(pair => equals(pair.key, search));
+      }
+    bindings: [mapIncludes]

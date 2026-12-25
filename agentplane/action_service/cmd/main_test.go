@@ -25,8 +25,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -123,7 +125,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
 	c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, ca.RootFile)
-	c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+	c.settings.ServiceReaders = []string{peertls.GitHubObserverURI}
 	c.settings.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.settings.PolicyNamespace = new(policyNamespace)
 	c.settings.PolicyService = policyServiceSettings(actionsPolicyForTest(t).Peer())
@@ -155,7 +157,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	connection := dialService(t, rpcListener.Addr().String(), clientCredentials)
 	var reader action_servicepb.ActionServiceClient
 	if rpc.GetTls().GetCertFile() == serving.CertFile {
-		reader = action_servicepb.NewActionServiceClient(dialServiceAs(t, rpcListener.Addr().String(), ca, peertls.NotificationsURI))
+		reader = action_servicepb.NewActionServiceClient(dialServiceAs(t, rpcListener.Addr().String(), ca, peertls.GitHubObserverURI))
 	}
 	return running{
 		ca: ca, reader: reader, health: healthpb.NewHealthClient(connection), actions: action_servicepb.NewActionServiceClient(connection),
@@ -323,8 +325,7 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	if err != nil || len(pods.Items) != 1 || pods.Items[0].Spec.ServiceAccountName != "default" {
 		t.Fatalf("the namespace holds %v, %v; want one box using the tokenless default account", pods, err)
 	}
-	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Spec.Subject.Identity; subject == nil ||
-		subject.Name != live.Name || subject.UID != types.UID(live.UID) {
+	if subject := policy.Workload(t, namespace, pods.Items[0].Name).Subject; subject.Name != live.Name || subject.UID != types.UID(live.UID) {
 		t.Fatalf("the box's registration names %+v; want the caller's exact Identity incarnation", subject)
 	}
 }
@@ -622,17 +623,17 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	policy := actionsPolicyForTest(t)
 	policy.SeedPolicies(
 		t,
-		&policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-set"},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-				Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
+		&policypb.PolicySet{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-set"},
+			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
 			}}}},
 		},
-		&policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-binding"},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}},
-				PolicySetRefs: policyapi.RequestedSets([]string{"test-policy-set"}),
+		&policypb.PolicyBinding{
+			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Name}},
+				PolicySetRefs: policyspec.RequestedSets("test-policy-set"),
 			},
 		},
 	)

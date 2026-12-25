@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var tgErrorMap = AST_CONTAINS_STRING("рақами корти кредитӣ");
-      function localeTg() { return { localeError: tgErrorMap() }; }
-    bindings: [tgErrorMap, localeTg]

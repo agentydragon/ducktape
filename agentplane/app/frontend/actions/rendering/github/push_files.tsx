@@ -11,7 +11,8 @@ import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../../../
 import { Disclosure } from "../../../../../../util/frontend/disclosure";
 import { OperationSection } from "../../../ui/operation_section";
 import { TextBlock } from "../../../ui/text_block";
-import { CodeBlock, type Language } from "../../../../../../util/frontend/code_block";
+import { CodeBlock } from "../../../../../../util/frontend/code_block";
+import type { Language } from "../../../../../../util/frontend/code_block_languages";
 import {
   fileCount,
   type PushedFile,

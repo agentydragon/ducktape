@@ -1,9 +1,10 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 
 go_library(
     name = "migrations",
     srcs = ["migrations.go"],
-    embedsrcs = glob(["mcp_edge/*.sql"]),
+    embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations",
     visibility = ["//agentplane/mcp_edge:__subpackages__"],
     deps = ["//agentplane/postgres/migrate"],
@@ -15,9 +16,13 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
-        "//agentplane/mcp_edge/internal/connections",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
     ],
+)
+
+sqlc_migrations(
+    name = "sql",
+    srcs = glob(["mcp_edge/*.sql"]),
+    probe_table = "external_connection",
+    visibility = ["//agentplane/mcp_edge:__subpackages__"],
 )

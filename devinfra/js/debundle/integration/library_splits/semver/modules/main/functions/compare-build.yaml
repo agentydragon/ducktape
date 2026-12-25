@@ -1,0 +1,14 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+source_matches:
+  - match: |
+      var requireCompareBuild = __commonJS((exports, module) => {
+        STMT_LIST;
+        var ANYTHING = (left, right, options) => {
+          STMT_LIST;
+          return EXPR || EXPR.compareBuild(ARGS);
+        };
+        STMT_LIST;
+      });
+    bindings: [requireCompareBuild]

@@ -57,3 +57,17 @@ func joinEvent(kind int64, metadata, details []byte) (*eventlogpb.EventEntry, er
 	message.Set(field, protoreflect.ValueOfMessage(value))
 	return entry, nil
 }
+
+func decodeStoredEvent(kind, seconds, nanos int64, metadata, details []byte, sourceID string, cursor uint64) (*eventlogpb.EventEntry, error) {
+	entry, err := joinEvent(kind, metadata, details)
+	if err != nil {
+		return nil, err
+	}
+	if entry.GetCursor() != cursor || entry.GetOrigin().GetSourceId() != sourceID || entry.GetOrigin().GetSequence() != cursor {
+		return nil, errors.New("invalid stored Environment Runtime EventEntry origin or cursor")
+	}
+	if entry.GetEvent().GetAt() == nil || seconds != entry.GetEvent().GetAt().GetSeconds() || nanos != int64(entry.GetEvent().GetAt().GetNanos()) {
+		return nil, errors.New("stored Environment Runtime EventEntry timestamp does not match metadata")
+	}
+	return entry, nil
+}

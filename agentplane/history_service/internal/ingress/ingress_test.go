@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -97,7 +97,7 @@ func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.
 type call struct {
 	t      *testing.T
-	stream grpc.BidiStreamingClient[session_ingresspb.PushFrame, session_ingresspb.Acknowledgement]
+	stream grpc.BidiStreamingClient[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
 	cancel context.CancelFunc
 }
 
@@ -116,14 +116,14 @@ func (i testIngress) open(t *testing.T, token string) *call {
 	return &call{t: t, stream: stream, cancel: cancel}
 }
 
-func (i testIngress) push(t *testing.T, frames ...*session_ingresspb.PushFrame) *call {
+func (i testIngress) push(t *testing.T, frames ...*session_ingresspb.PushRequest) *call {
 	t.Helper()
 	c := i.open(t, "")
 	c.send(frames...)
 	return c
 }
 
-func (c *call) send(frames ...*session_ingresspb.PushFrame) {
+func (c *call) send(frames ...*session_ingresspb.PushRequest) {
 	c.t.Helper()
 	for _, frame := range frames {
 		if err := c.stream.Send(frame); err == io.EOF {
@@ -211,40 +211,40 @@ func testEntry(cursor uint64, text string) *eventlogpb.EventEntry {
 	}
 }
 
-func announce(sessionID uuid.UUID, lastCursor uint64, incarnationUID string) *session_ingresspb.PushFrame {
+func announce(sessionID uuid.UUID, lastCursor uint64, incarnationUID string) *session_ingresspb.PushRequest {
 	attached := &sessionpb.Attached{SessionId: sessionID.String(), LastCursor: lastCursor}
 	if incarnationUID != "" {
 		attached.IncarnationUid = &incarnationUID
 	}
-	return &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Announce{Announce: attached}}
+	return &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Announce{Announce: attached}}
 }
 
-func entries(cursors ...uint64) []*session_ingresspb.PushFrame {
-	frames := make([]*session_ingresspb.PushFrame, len(cursors))
+func entries(cursors ...uint64) []*session_ingresspb.PushRequest {
+	frames := make([]*session_ingresspb.PushRequest, len(cursors))
 	for index, cursor := range cursors {
 		frames[index] = entryFrame(testEntry(cursor, "journal"))
 	}
 	return frames
 }
 
-func entryFrame(entry *eventlogpb.EventEntry) *session_ingresspb.PushFrame {
-	return &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Entry{Entry: entry}}
+func entryFrame(entry *eventlogpb.EventEntry) *session_ingresspb.PushRequest {
+	return &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Entry{Entry: entry}}
 }
 
-func sealed(cursor uint64, incarnationUID string) *session_ingresspb.PushFrame {
+func sealed(cursor uint64, incarnationUID string) *session_ingresspb.PushRequest {
 	seal := &sessionpb.Sealed{Cursor: cursor}
 	if incarnationUID != "" {
 		seal.IncarnationUid = &incarnationUID
 	}
-	return &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Sealed{Sealed: seal}}
+	return &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Sealed{Sealed: seal}}
 }
 
-func heartbeat() *session_ingresspb.PushFrame {
-	return &session_ingresspb.PushFrame{Frame: &session_ingresspb.PushFrame_Heartbeat{Heartbeat: &session_ingresspb.Heartbeat{}}}
+func heartbeat() *session_ingresspb.PushRequest {
+	return &session_ingresspb.PushRequest{Frame: &session_ingresspb.PushRequest_Heartbeat{Heartbeat: &session_ingresspb.Heartbeat{}}}
 }
 
-func concat(groups ...[]*session_ingresspb.PushFrame) []*session_ingresspb.PushFrame {
-	var frames []*session_ingresspb.PushFrame
+func concat(groups ...[]*session_ingresspb.PushRequest) []*session_ingresspb.PushRequest {
+	var frames []*session_ingresspb.PushRequest
 	for _, group := range groups {
 		frames = append(frames, group...)
 	}
@@ -297,7 +297,7 @@ func TestEntriesAreAcknowledgedAfterCommitAndTheSealEndsTheJournal(t *testing.T)
 func TestResumeReplaysExactDuplicatesAndContinuesAfterARestart(t *testing.T) {
 	sessionID := uuid.New()
 	first := newIngress(t)
-	c := first.push(t, concat([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1, 2))...)
+	c := first.push(t, concat([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1, 2))...)
 	c.acknowledged(2, false)
 	c.cancel()
 	// A new ingress process, and a journal writer that recorded only the first acknowledgement.
@@ -319,7 +319,7 @@ func TestALaterIncarnationContinuesASealedJournal(t *testing.T) {
 	for name, sealingIncarnation := range map[string]string{"sealed-without-incarnation": "", "sealed-by-another-incarnation": "test-incarnation-1"} {
 		t.Run(name, func(t *testing.T) {
 			ingress, sessionID := newIngress(t), uuid.New()
-			c := ingress.push(t, concat([]*session_ingresspb.PushFrame{announce(sessionID, 2, "")}, entries(1, 2), []*session_ingresspb.PushFrame{sealed(2, sealingIncarnation)})...)
+			c := ingress.push(t, concat([]*session_ingresspb.PushRequest{announce(sessionID, 2, "")}, entries(1, 2), []*session_ingresspb.PushRequest{sealed(2, sealingIncarnation)})...)
 			c.acknowledged(2, true)
 			c = ingress.push(t, announce(sessionID, 3, "test-incarnation-2"))
 			c.acknowledged(2, false)
@@ -343,7 +343,7 @@ func TestALaterIncarnationContinuesASealedJournal(t *testing.T) {
 
 func TestALaterIncarnationAnnouncingAtTheSealCursorReplacesTheSnapshot(t *testing.T) {
 	ingress, sessionID := newIngress(t), uuid.New()
-	c := ingress.push(t, concat([]*session_ingresspb.PushFrame{announce(sessionID, 2, "")}, entries(1, 2), []*session_ingresspb.PushFrame{sealed(2, "test-incarnation-1")})...)
+	c := ingress.push(t, concat([]*session_ingresspb.PushRequest{announce(sessionID, 2, "")}, entries(1, 2), []*session_ingresspb.PushRequest{sealed(2, "test-incarnation-1")})...)
 	c.acknowledged(2, true)
 	// A resumed writer has appended nothing yet, so it announces the cursor the seal ended at.
 	c = ingress.push(t, announce(sessionID, 2, "test-incarnation-2"))
@@ -364,7 +364,7 @@ func TestALaterIncarnationAnnouncingAtTheSealCursorReplacesTheSnapshot(t *testin
 
 func TestTheIncarnationThatSealedAJournalGetsTheSealBack(t *testing.T) {
 	ingress, sessionID := newIngress(t), uuid.New()
-	c := ingress.push(t, concat([]*session_ingresspb.PushFrame{announce(sessionID, 1, "")}, entries(1), []*session_ingresspb.PushFrame{sealed(1, "test-incarnation-1")})...)
+	c := ingress.push(t, concat([]*session_ingresspb.PushRequest{announce(sessionID, 1, "")}, entries(1), []*session_ingresspb.PushRequest{sealed(1, "test-incarnation-1")})...)
 	c.acknowledged(1, true)
 	c = ingress.push(t, announce(sessionID, 1, "test-incarnation-1"))
 	c.acknowledged(1, true)
@@ -376,7 +376,7 @@ func TestResumeAnnounceAtStoppedCursorAcceptsTheNextJournalEntry(t *testing.T) {
 	stopped, resumed := announce(sessionID, 1, ""), announce(sessionID, 1, "")
 	stopped.GetAnnounce().HarnessState = sessionpb.HarnessState_HARNESS_STATE_STOPPED
 	resumed.GetAnnounce().HarnessState = sessionpb.HarnessState_HARNESS_STATE_RUNNING
-	c := ingress.push(t, append([]*session_ingresspb.PushFrame{stopped}, entries(1)...)...)
+	c := ingress.push(t, append([]*session_ingresspb.PushRequest{stopped}, entries(1)...)...)
 	c.acknowledged(1, false)
 	c.cancel()
 	c = ingress.push(t, resumed)
@@ -403,20 +403,20 @@ func TestResumeAnnounceAtStoppedCursorAcceptsTheNextJournalEntry(t *testing.T) {
 
 func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 	for name, refusal := range map[string]struct {
-		frames []*session_ingresspb.PushFrame
+		frames []*session_ingresspb.PushRequest
 		code   codes.Code
 	}{
 		"first-entry-leaves-a-gap": {entries(3), codes.InvalidArgument},
 		"first-entry-is-cursor-0":  {entries(0), codes.InvalidArgument},
 		"entries-skip-a-cursor":    {entries(1, 3), codes.InvalidArgument},
 		"seal-past-the-last-entry": {append(entries(1), sealed(2, "")), codes.InvalidArgument},
-		"replay-differs":           {[]*session_ingresspb.PushFrame{entryFrame(testEntry(1, "rewritten"))}, codes.FailedPrecondition},
-		"second-announcement":      {[]*session_ingresspb.PushFrame{announce(uuid.New(), 0, "")}, codes.InvalidArgument},
-		"empty-frame":              {[]*session_ingresspb.PushFrame{{}}, codes.InvalidArgument},
+		"replay-differs":           {[]*session_ingresspb.PushRequest{entryFrame(testEntry(1, "rewritten"))}, codes.FailedPrecondition},
+		"second-announcement":      {[]*session_ingresspb.PushRequest{announce(uuid.New(), 0, "")}, codes.InvalidArgument},
+		"empty-frame":              {[]*session_ingresspb.PushRequest{{}}, codes.InvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ingress, sessionID := newIngress(t), uuid.New()
-			first := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
+			first := ingress.push(t, append([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1)...)...)
 			first.acknowledged(1, false)
 			first.cancel()
 			c := ingress.push(t, announce(sessionID, 0, ""))
@@ -440,10 +440,10 @@ func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	connect := serveSVIDIngress(t, service, testNamespace, policy)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()
 	first := ingress.open(t, "")
-	first.send(append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
+	first.send(append([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1)...)...)
 	first.acknowledged(1, false)
 	other := connect(otherWorkload.URI).open(t, "")
-	other.send(append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1, 2)...)...)
+	other.send(append([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1, 2)...)...)
 	if got := other.refused(); got != codes.PermissionDenied {
 		t.Fatalf("refused with %v, want PermissionDenied", got)
 	}
@@ -465,7 +465,7 @@ func TestACallThatDoesNotOpenWithAnAnnouncementIsRefused(t *testing.T) {
 	upperCase.GetAnnounce().SessionId = "0A1B2C3D-4E5F-4A1B-8C2D-3E4F5A6B7C8D"
 	notAUUID := announce(uuid.New(), 0, "")
 	notAUUID.GetAnnounce().SessionId = "test-not-a-uuid"
-	for name, frame := range map[string]*session_ingresspb.PushFrame{
+	for name, frame := range map[string]*session_ingresspb.PushRequest{
 		"entry-first":          entries(1)[0],
 		"heartbeat-first":      heartbeat(),
 		"not-a-uuid":           notAUUID,
@@ -498,7 +498,7 @@ func TestACallThatDoesNotOpenWithAnAnnouncementIsRefused(t *testing.T) {
 // acknowledgement, so each heartbeat needs its own answer however soon it follows the last frame.
 func TestEveryHeartbeatIsAcknowledged(t *testing.T) {
 	ingress, sessionID := newIngressSilencedAfter(t, time.Hour), uuid.New()
-	c := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
+	c := ingress.push(t, append([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1)...)...)
 	c.acknowledged(1, false)
 	for range 3 {
 		c.send(heartbeat())
@@ -508,7 +508,7 @@ func TestEveryHeartbeatIsAcknowledged(t *testing.T) {
 
 func TestACallSilentForTheLimitEndsWithoutAcknowledging(t *testing.T) {
 	ingress, sessionID := newIngress(t), uuid.New()
-	c := ingress.push(t, append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
+	c := ingress.push(t, append([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1)...)...)
 	c.acknowledged(1, false)
 	if repeats, code := c.acknowledgementsUntilRefused(); code != codes.Unavailable || repeats != 0 {
 		t.Fatalf("%d more acknowledgements and then %v, want none and Unavailable", repeats, code)
@@ -517,7 +517,7 @@ func TestACallSilentForTheLimitEndsWithoutAcknowledging(t *testing.T) {
 
 func TestTheJournalWriterClosingItsSideKeepsWhatArrived(t *testing.T) {
 	ingress, sessionID := newIngress(t), uuid.New()
-	c := ingress.push(t, concat([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1, 2))...)
+	c := ingress.push(t, concat([]*session_ingresspb.PushRequest{announce(sessionID, 0, "")}, entries(1, 2))...)
 	if err := c.stream.CloseSend(); err != nil {
 		t.Fatal(err)
 	}

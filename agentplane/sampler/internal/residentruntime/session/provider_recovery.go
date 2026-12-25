@@ -25,13 +25,6 @@ var (
 	errProviderCommandFailed = errors.New("provider command failed")
 )
 
-// A deferred provider step retains its durable state for a successor. It must not pass through
-// generic effect-failure settlement, which would block the Session or forgive unrelated work.
-type deferredProviderError struct{ cause error }
-
-func (e *deferredProviderError) Error() string { return e.cause.Error() }
-func (e *deferredProviderError) Unwrap() error { return e.cause }
-
 func runtimeProviderAttemptPolicy(settings samplersettings.Settings, model *samplerconfig.Model, frontier *sessionstore.ProviderAttempt) sessionstore.ProviderAttemptPolicy {
 	budget := settings.ProviderAttemptLimit()
 	if frontier != nil {
@@ -64,24 +57,24 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	var lost *sessionstore.LostOwnershipError
 	if ctx.Err() != nil && r.isDraining() {
 		r.abandonDrainedProviderAttempt(owner, session, intentID)
-		return &deferredProviderError{cause: cause}
+		return &deferredError{cause: cause}
 	}
 	if ctx.Err() != nil || errors.As(cause, &persistence) || errors.As(cause, &lost) || r.isDraining() {
-		return &deferredProviderError{cause: cause}
+		return &deferredError{cause: cause}
 	}
 	attempt, err := r.store.CurrentProviderAttempt(ctx, owner, session.ID)
 	if err != nil {
-		return &deferredProviderError{cause: err}
+		return &deferredError{cause: err}
 	}
 	if attempt == nil || attempt.IntentID != intentID {
-		return &deferredProviderError{cause: cause}
+		return &deferredError{cause: cause}
 	}
 	failure := sessionstore.ProviderAttemptFailure{Class: sessionstore.ProviderAttemptPermanent, Reason: providerFailureReason(cause.Error())}
 	if retry, hint := providerFailureRetry(cause); retry {
 		failure.Class, failure.RetryHint = sessionstore.ProviderAttemptTransient, hint
 	}
 	if err := r.store.AbandonProviderAttempt(ctx, owner, intentID, failure); err != nil {
-		return &deferredProviderError{cause: err}
+		return &deferredError{cause: err}
 	}
 	return errProviderRecovery
 }
@@ -139,7 +132,7 @@ func (r *Driver) abandonDrainedProviderAttempt(owner sessionstore.Owner, session
 func (r *Driver) failProviderFrontier(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, frontier *sessionstore.ProviderAttempt, reason string) error {
 	reason = providerFailureReason(reason)
 	if err := r.store.FailProviderCommand(ctx, owner, session.ID, frontier.CommandID, frontier.IntentID, reason); err != nil {
-		return &deferredProviderError{cause: err}
+		return &deferredError{cause: err}
 	}
 	return errProviderCommandFailed
 }
@@ -152,11 +145,11 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 		if err := r.store.AbandonProviderAttempt(ctx, owner, state.Current.IntentID, sessionstore.ProviderAttemptFailure{
 			Class: sessionstore.ProviderAttemptTransient, Reason: "provider attempt ended without a committed result",
 		}); err != nil {
-			return nil, &deferredProviderError{cause: err}
+			return nil, &deferredError{cause: err}
 		}
 		refreshed, err := r.store.ProviderAdvanceState(ctx, owner, session.ID)
 		if err != nil {
-			return nil, &deferredProviderError{cause: err}
+			return nil, &deferredError{cause: err}
 		}
 		state.Current = refreshed.Current
 		state.Frontier = refreshed.Frontier
@@ -168,10 +161,10 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 		return nil, nil
 	}
 	if frontier.FailureClass == sessionstore.ProviderAttemptInterrupted || frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionInterrupted {
-		return nil, &deferredProviderError{cause: errors.New("interrupted provider command awaits interrupt settlement")}
+		return nil, &deferredError{cause: errors.New("interrupted provider command awaits interrupt settlement")}
 	}
 	if frontier.FailureClass == sessionstore.ProviderAttemptDraining && frontier.RetrySuppressed != sessionstore.ProviderRetrySuppressionHostLoss {
-		return nil, &deferredProviderError{cause: errors.New("draining provider command awaits a successor")}
+		return nil, &deferredError{cause: errors.New("draining provider command awaits a successor")}
 	}
 	if frontier.FailureClass == sessionstore.ProviderAttemptPermanent {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, frontier.FailureReason)
@@ -217,13 +210,13 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 	defer cancel()
 	state, readErr := r.store.ReadProviderFinish(readCtx, owner, intentID)
 	if readErr != nil {
-		return &deferredProviderError{cause: errors.Join(err, readErr)}
+		return &deferredError{cause: errors.Join(err, readErr)}
 	}
 	if state.Completed {
 		return nil
 	}
 	if !state.Open {
-		return &deferredProviderError{cause: err}
+		return &deferredError{cause: err}
 	}
 	// The complete response is still in memory. Retry persistence, never the provider request.
 	if retryErr := persist(readCtx); retryErr == nil || errors.As(retryErr, new(*sessionstore.InvalidSamplingContinuationError)) || errors.As(retryErr, new(*protocol.KnownFailureError)) {
@@ -235,25 +228,25 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 	if readErr == nil && state.Completed {
 		return nil
 	}
-	return &deferredProviderError{cause: errors.Join(err, readErr)}
+	return &deferredError{cause: errors.Join(err, readErr)}
 }
 
 // The execution permit is released by the caller; ownership and the live host remain resident.
 func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Owner, sessionID string, live *liveHost) error {
 	for {
 		if r.isDraining() {
-			return &deferredProviderError{cause: errors.New("provider recovery paused for drain")}
+			return &deferredError{cause: errors.New("provider recovery paused for drain")}
 		}
 		interrupts, err := r.store.PendingInterrupts(ctx, owner)
 		if err != nil {
-			return &deferredProviderError{cause: err}
+			return &deferredError{cause: err}
 		}
 		if len(interrupts) > 0 {
 			return nil
 		}
 		frontier, err := r.store.ProviderRecoveryFrontier(ctx, owner, sessionID)
 		if err != nil {
-			return &deferredProviderError{cause: err}
+			return &deferredError{cause: err}
 		}
 		if frontier == nil || !frontier.Retryable || frontier.Ready {
 			return nil
@@ -262,10 +255,10 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return &deferredProviderError{cause: ctx.Err()}
+			return &deferredError{cause: ctx.Err()}
 		case <-r.slot.Drain():
 			timer.Stop()
-			return &deferredProviderError{cause: errors.New("provider recovery paused for drain")}
+			return &deferredError{cause: errors.New("provider recovery paused for drain")}
 		case <-liveDone(live):
 			timer.Stop()
 			return nil
@@ -299,23 +292,54 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	}
 	evidence := &sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}
 	attribution := providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}
-	sample := func(body []byte) (*sampleResult, error) {
-		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
-		defer stop()
-		hooks.ExtraHeaders = extraHeaders
-		if n := r.settings.ProviderBatchEvents; n != nil {
-			hooks.BatchEvents = int(*n)
-		}
-		if n := r.settings.ProviderReadBufferBytes; n != nil {
-			hooks.ReadBufferBytes = int(*n)
-		}
-		return sampler.Sample(providerCtx, client, connection, body, providerio.IdleClockPausedSink(evidence, hooks), attribution, compact, hooks)
-	}
 
 	shape := continuationShape(model)
 	if compact {
 		shape = nil
 	}
+	batchEvents := int(r.settings.GetProviderBatchEvents())
+	// On a WebSocket route the call goes on the Session's socket, which holds the continuation.
+	var openSocket func() (*responses.Socket, bool)
+	if !compact && model.GetResponses().GetTransport() == samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET {
+		handshake, err := newSocketHandshake(model, connection, attribution, extraHeaders)
+		if err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		socketClient, err := r.providerClients.SocketClient(model.GetConnection())
+		if err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		// A socket buffers what one evidence batch takes.
+		messageBuffer, _ := protocol.ProviderHooks{BatchEvents: batchEvents}.BatchLimits()
+		openSocket = func() (*responses.Socket, bool) {
+			dialCtx, cancel := context.WithTimeout(ctx, r.settings.ProviderResponseHeaderTimeout(model))
+			defer cancel()
+			return r.providerSocket(dialCtx, session.ID, socketClient, handshake, messageBuffer)
+		}
+	}
+	var socket *responses.Socket
+	socketOpened := false
+	if openSocket != nil {
+		if socket, socketOpened = openSocket(); socket == nil && shape != nil {
+			samplermetrics.ProviderContinuation(ctx, session.Model, samplermetrics.ContinuationNoSocket)
+			shape = nil
+		}
+	}
+	sample := func(body []byte) (*sampleResult, error) {
+		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
+		defer stop()
+		hooks.ExtraHeaders = extraHeaders
+		hooks.BatchEvents = batchEvents
+		if n := r.settings.ProviderReadBufferBytes; n != nil {
+			hooks.ReadBufferBytes = int(*n)
+		}
+		sink := providerio.IdleClockPausedSink(evidence, hooks)
+		if socket != nil {
+			return responsesAdapter{model}.sampleSocket(providerCtx, socket, body, sink, hooks)
+		}
+		return sampler.Sample(providerCtx, client, connection, body, sink, attribution, compact, hooks)
+	}
+
 	full, stored := wire, false
 	var continued *continuation.Request
 	if shape != nil {
@@ -349,13 +373,25 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 			result, err = sample(full)
 		}
 	}
+	if socket != nil && !socketOpened && errors.Is(err, responses.ErrSocketLost) {
+		// The provider closed the socket while it sat idle between calls. A new socket holds no response, so the
+		// request goes in full, over HTTP when the new handshake fails.
+		outcome = samplermetrics.ContinuationLost
+		socket, _ = openSocket()
+		result, err = sample(full)
+	}
 	if shape != nil {
 		samplermetrics.ProviderContinuation(ctx, session.Model, outcome)
 	}
 	if err != nil {
+		if socket != nil {
+			// The socket's latest response may be one this call interrupted.
+			r.continuation = nil
+		}
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	if shape != nil {
+	// A response over HTTP on a WebSocket route cannot be continued.
+	if shape != nil && (openSocket == nil || socket != nil) {
 		r.continuation = nil
 		if stored {
 			if r.continuation, err = continuation.New(shape, session.Model, wire, result.Records, result.ResponseID); err != nil {

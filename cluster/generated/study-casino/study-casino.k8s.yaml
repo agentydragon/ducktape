@@ -420,25 +420,6 @@ spec:
     - backendRefs:
         - name: study-casino
           port: 8080
-      filters:
-        - responseHeaderModifier:
-            set:
-              - name: Cache-Control
-                value: public, max-age=31536000, immutable
-          type: ResponseHeaderModifier
-      matches:
-        - path:
-            type: PathPrefix
-            value: /assets/
-    - backendRefs:
-        - name: study-casino
-          port: 8080
-      filters:
-        - responseHeaderModifier:
-            set:
-              - name: Cache-Control
-                value: no-store
-          type: ResponseHeaderModifier
       matches:
         - path:
             type: PathPrefix

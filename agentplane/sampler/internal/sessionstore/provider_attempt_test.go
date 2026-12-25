@@ -12,14 +12,17 @@ import (
 	"testing"
 	"time"
 
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -43,10 +46,11 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
+	intent, err := sqlcdb.New(store.DB()).GetIntent(t.Context(), id)
+	if err != nil {
 		t.Fatal(err)
 	}
+	raw := intent.Request
 	var recipe ProviderRequest
 	if err := json.Unmarshal(raw, &recipe); err != nil {
 		t.Fatal(err)
@@ -502,7 +506,9 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	const coalescingSeconds, retrySeconds = 61, 45
 	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
 		ProviderProgressLeaseCoalescing: durationpb.New(time.Duration(coalescingSeconds) * time.Second),
-		ProviderRetryMaxBackoff:         durationpb.New(time.Duration(retrySeconds) * time.Second),
+		ProviderRetry: &backoffpb.ExponentialBackoff{
+			Initial: durationpb.New(time.Second), Max: durationpb.New(time.Duration(retrySeconds) * time.Second),
+		},
 	}})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
@@ -1543,7 +1549,7 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 	check("turn", false, false)
 	admitInput(t, store, session.ID, "steer", "next")
 	check("turn", false, true)
-	if drained, err := store.DrainSteeringInput(ctx, owner, session.ID); err != nil || !drained {
+	if drained, err := store.DrainSteeringCommands(ctx, owner, session.ID); err != nil || !drained {
 		t.Fatalf("drained=%t err=%v", drained, err)
 	}
 	check("turn", false, false)
@@ -1556,7 +1562,8 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 }
 
 func TestProviderRetryDelayDoublesUpToTheCap(t *testing.T) {
-	policy := providerRetryPolicy{initialBackoff: 2 * time.Second, maxBackoff: 7 * time.Second}
+	backoff := protosettings.Backoff{Initial: 2 * time.Second, Max: 7 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt}
+	policy := providerRetryPolicy{backoff: backoff}
 	for _, tc := range []struct {
 		attempt int
 		hint    time.Duration
@@ -1572,8 +1579,13 @@ func TestProviderRetryDelayDoublesUpToTheCap(t *testing.T) {
 			t.Errorf("attempt %d hint %s: delay %s, want %s", tc.attempt, tc.hint, got, tc.want)
 		}
 	}
-	policy = providerRetryPolicy{initialBackoff: (math.MaxInt32/2 + 1) * time.Second, maxBackoff: math.MaxInt32 * time.Second}
-	if got := policy.delay(16, 0); got != policy.maxBackoff {
-		t.Fatalf("large delay %s, want the cap %s", got, policy.maxBackoff)
+	backoff.Initial, backoff.Max = (math.MaxInt32/2+1)*time.Second, math.MaxInt32*time.Second
+	policy = providerRetryPolicy{backoff: backoff}
+	if got := policy.delay(16, 0); got != backoff.Max {
+		t.Fatalf("large delay %s, want the cap %s", got, backoff.Max)
+	}
+	policy = providerRetryPolicy{backoff: protosettings.Backoff{Initial: time.Second, Max: time.Second, Multiplier: 2, MaxAttempts: 2}}
+	if !policy.allows(2) || policy.allows(3) {
+		t.Fatalf("max_attempts 2: allows(2)=%t allows(3)=%t, want true, false", policy.allows(2), policy.allows(3))
 	}
 }

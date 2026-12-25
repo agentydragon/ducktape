@@ -1,0 +1,6 @@
+imports: [{ module: ascending }, { module: descending }]
+members:
+  - selector: { export: bisector }
+source_matches:
+  - match: "function alwaysEqual() { return 0; }"
+    bindings: [alwaysEqual]

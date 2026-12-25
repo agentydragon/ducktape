@@ -1,6 +1,6 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 
 package(
     default_testonly = True,
@@ -67,16 +67,11 @@ ts_library(
     ],
 )
 
-esbuild(
+vite_script(
     name = "visual_bundle",
-    config = {"jsx": "automatic"},
-    entry_point = "visual-entry.tsx",
-    format = "iife",
-    minify = False,
-    output = "dist/visual.js",
-    output_css = "dist/visual.css",
-    platform = "browser",
-    sourcemap = "linked",
-    target = ["es2022"],
-    deps = [":visual_entry"],
+    srcs = [":visual_entry"],
+    out = "dist/visual.js",
+    development = True,
+    entry_point = "visual-entry.js",
+    out_css = "dist/visual.css",
 )

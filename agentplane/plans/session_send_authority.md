@@ -4,11 +4,11 @@ Status: **first native cutover implemented; outcome visibility, service revocati
 post-deletion inbox sends remain open.** Commands address a globally unique Session UUID, and the
 Dispatcher PostgreSQL Session directory is the placement authority. The implemented caller,
 binding, deletion-fence and possible-forwarding rules are the
-[Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md); delegated callers follow the
+[Dispatcher SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md); delegated callers follow the
 [delegated authorization contract](../docs/delegated_authorization.md).
 [`HARNESS_IDENTITY_DESIGN`](task_dag.md#harness_identity_design--decide-private-session-to-store-and-native-mapping)
-tracks the private harness-store and native-ID mapping. Nothing here selects a principal or send
-policy for a central Session without an environment.
+tracks the private harness-store and native-ID mapping. The [recipient rule](#inbox-sends-after-the-required-environment-is-gone)
+also covers unplaced Sessions. Authenticating an environment-free sender remains open.
 
 The native rules describe the first slice, not the final lifetime or authority of an
 Environment-independent Session. Coordinate Environment deletion with
@@ -28,7 +28,7 @@ cached generation without that validation is not a fence; do not assume cross-se
 ## Recovery and decisions for review
 
 1. **Session deletion fence.** Dispatcher retains accepted commands and their delivery outcomes across
-   Environment deletion ([SPEC](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
+   Environment deletion ([SPEC](../controlplane/session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes)).
    Neither notification delivery nor Runtime admission proves that an uncertain effect failed. Explicit Session deletion
    is not implemented; callers must not deliberately reuse its UUID if added later.
    `deletionTimestamp` is not a cross-service linearization point, and manual finalizer removal or
@@ -53,45 +53,61 @@ same-ID and conflict behavior across restarts; denial of commands, including int
 absent Session for privileged and ordinary callers; queue/deletion and same-name replacement races;
 failed directory read before wake; suspended, unavailable and unknown Runtime outcomes; and
 unknown-result reconciliation. Use deterministic integration tests for the transaction and race
-boundary; the deployed [Session deletion suite](../system_tests/suites/test_session_deletion.py)
+boundary; the deployed [Session deletion case](../system_tests/scenarios/session_deletion.py)
 covers the Gateway/Runtime UID fence.
 
 ## Inbox sends after the required Environment is gone
 
-**Decision for review; no permission change is selected here.** The existing
-`session_inbox_access` rules target a live Sandbox by name/UID, inbox tag or all Sandboxes.
-The Dispatcher resolves the target Session's exact placement and reads that Sandbox before applying
-those rules. When it is deleted, there is no Sandbox object or current tag set to evaluate. An
-existing subscription authorizes reading its source, not sending messages. The selected Session and
-inbox lifetime does not itself grant a sender access, and an unknown or unavailable policy view must
-still fail closed.
+**Target selected, 2026-12-19; implementation proposed.** Address a message to one
+Session UUID. The Dispatcher loads that Session's recorded execution Identity and
+authorizes the authenticated sender against its exact UID. A grant covers every current
+and future Session of that Identity. It does not broadcast the message. An Environment
+move, deletion or shared host cannot change which Sessions match.
 
-Compare these choices:
+[Session access](../policy/sessionaccess/README.md) already uses this target for read
+and control. Create checks the proposed execution Identity before a Session exists;
+placement still requires separate authority. Keep the operations independent: control
+includes read, create grants neither, and none implies cross-Identity mailbox delivery.
+An Action approval alone does not give the effective caller backend grants.
 
-1. **Session-scoped grants and grouping (recommended):** define independently managed Session
-   targets or groups, and evaluate current PolicyBindings for each new send against the retained
-   Session and its exact owner. Manage membership independently of any Environment, define its
-   authority and revocation, and retain accepted message attribution and idempotency. A grant to send
-   grants neither inbox read/acknowledgement nor arbitrary Session commands or wake.
-2. **Exact owner only:** allow sends from the Session's exact execution ServiceAccount, and continue
-   refusing cross-account sends until Session-scoped grants are designed. This is a narrower first
-   slice, but same-account membership alone must be an explicitly approved grant, not inferred from
-   knowing the Session ID.
-3. **Retained Sandbox targets/tags:** preserve historical Sandbox membership and apply current sender
-   bindings against it. This needs an owner for edits and revocation after deletion, and its semantics
-   can outlive or broaden the original Sandbox grant; do not adopt a frozen tag snapshot as current
-   authority by default.
+### Proposed inbox rule
 
-For any choice, evaluate authorization at message acceptance, keep the sender's authenticated
-identity, retain the accepted message independently of later revocation, and preserve retries under
-its original idempotency key. Do not create a new inbox for an unproven or ownerless Session, infer
-ownership from a currently existing same-name ServiceAccount, wake a nonexistent Environment,
-retarget accepted notices to a replacement UID, or replay a possibly delivered notice. Decide how
-Session deletion affects future sends and pending notices separately from payload retention.
+Use [`send_message` on `session_access`](permissions.md#session-permissions) with
+only the recipient execution Identity UID. A sender needs no read or control grant
+to send mail. Retain `session_inbox_access` for [legacy selectors](permissions.md#migration-and-review)
+until migration is complete.
 
-Before implementation, review direct and delegated sender identity, same-account and cross-account
-examples, group membership edits and revocation, policy-watch failure, ServiceAccount replacement,
-concurrent deletion and send, accepted retries after revocation, unavailable placement and unknown
-notice outcomes. The operator-facing policy target and authority belong to
-[`SESSION_ACCESS_GROUPING_DESIGN`](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments),
-not to a Notification-only interpretation of the old Sandbox rule.
+Keep the same-Identity send path. For a
+cross-Identity send, evaluate current bindings against the recorded recipient before
+looking up placement. Only legacy rules need a live matching Sandbox and its current
+tags. A stale policy view, missing recipient Identity or same-name replacement cannot
+authorize a new send. Authenticate the effective caller on delegated requests and
+record the actor. Removing the sender workload requirement is a separate change.
+
+For example, a parent granted only send to worker A can message either of A's two
+Sessions, even if one has no Environment and the other shares a host with worker B.
+The parent cannot message B, read A's inbox or History, acknowledge messages, submit
+commands or request wake on the strength of that grant. Delivery still follows inbox
+lifetime and automatic wake policy. A subscription alone grants no send authority.
+
+### Launcher lifetime and migration
+
+1. Deploy schema validation, policy readers and Dispatcher enforcement before writing
+   Identity targets. During a mixed rollout, test both rule forms, rejection of mixed
+   selectors and denial when policy watches are unavailable.
+2. For new launches, propose separate bindings for Identity access and placement.
+   Keep `session_read`, `session_control`, the Identity part of `session_create` and
+   explicitly requested Identity sends until revoked, expired or either Identity is
+   deleted. Keep Environment read and `bind_session` tied to the exact Environment.
+   Make the split idempotent across launch retries and expose the scope in the approval.
+3. Require explicit opt-in to the new lifetime and recipient scope. Preserve existing
+   launch receipts, Sandbox grants and tag rules. Never reinterpret a saved
+   `send_message` approval as access to every Session of the worker. Inventory
+   remaining users before retiring legacy rules. Stop new writers and withdraw or
+   expire new grants before rolling readers back; never substitute a broader rule.
+
+Test concurrent revocation and deletion at admission. A revoked binding cannot authorize
+a new message. Preserve accepted messages, attribution and idempotency across retries;
+never replay a possibly delivered notice or redirect it to a replacement UID. Verify
+that losing an Environment removes its placement grants while access to retained
+Sessions continues, and that recreating either Identity by name restores no grant.

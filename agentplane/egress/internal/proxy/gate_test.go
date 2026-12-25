@@ -28,11 +28,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	"golang.org/x/net/http2"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 var tokenCredential = resources.Credential{
@@ -40,8 +40,8 @@ var tokenCredential = resources.Credential{
 	Targets: []resources.Target{resources.JSONField{Field: "token"}},
 }
 
-func rule(path, credential string) policyapi.Rule {
-	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Paths: []string{path}}
+func rule(path, credential string) *resourcepb.Rule {
+	rule := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Paths: []string{path}}
 	if credential != "" {
 		rule.CredentialRef = policytest.CredentialRef(credential)
 	}
@@ -364,7 +364,7 @@ func TestConnectRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 			"", "",
 			func(l *lab) {
 				privateAddress(l)
-				l.allow(policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}})
+				l.allow(&resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}})
 			},
 			403, decision.AddressForbidden, true,
 		},
@@ -434,7 +434,7 @@ func TestClusterInternalRuleLetsTheGateAdmitAPrivateAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newLab(t)
 			l.lookup = func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("10.0.0.5")} }
-			l.allow(policyapi.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, ClusterInternal: c.clusterInternal})
+			l.allow(&resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, ClusterInternal: c.clusterInternal})
 
 			_, response := l.connect(t, fixtureHost+":443", "")
 
@@ -616,7 +616,7 @@ func TestNoSecretReachesTheLogsOrTheRecordedDecisions(t *testing.T) {
 // not let a CONNECT to it through from inside the tunnel.
 func TestAConnectInsideATunnelIsNotRelayed(t *testing.T) {
 	l := newLab(t)
-	l.allow(policyapi.Rule{
+	l.allow(&resourcepb.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Methods: []string{"GET"}, Paths: []string{"/allowed"},
 	})
 	var connects atomic.Int64
@@ -824,10 +824,10 @@ func (c identityCaller) client(l *lab) *http.Client {
 
 // bind grants the Identity sets by the binding named binding.
 func (c identityCaller) bind(l *lab, binding string, sets ...string) {
-	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: binding, Namespace: policyNamespace},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: c.Identity.Name, UID: string(c.Identity.UID)}},
+	l.index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: binding, Namespace: policyNamespace},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(c.Identity.UID)}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})
@@ -849,10 +849,10 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	presenting := header("x-api-key", "agentplane-credential-key")
 
 	// Its workload's ServiceAccount, of the same name, is not the Identity: nor is the runner's binding.
-	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "namesake", Namespace: policyNamespace},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
+	l.index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "namesake", Namespace: policyNamespace},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
 			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})

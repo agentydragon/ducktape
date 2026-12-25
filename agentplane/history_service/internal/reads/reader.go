@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/google/uuid"
@@ -40,13 +42,6 @@ func (r *Reader) WithReadScope(scope storage.ReadScope) *Reader {
 	return &copy
 }
 
-func (r *Reader) sessionPredicate(alias string, firstArgument int) (string, []any) {
-	if r.scope == nil {
-		return "TRUE", nil
-	}
-	return r.scope.Predicate(alias, firstArgument)
-}
-
 func invalid(detail string) error { return fmt.Errorf("%w: %s", storage.ErrInvalidArgument, detail) }
 
 func parseSessionID(sessionID string) (uuid.UUID, error) {
@@ -58,10 +53,8 @@ func parseSessionID(sessionID string) (uuid.UUID, error) {
 }
 
 func (r *Reader) requireSession(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) error {
-	predicate, scopeArgs := r.sessionPredicate("h", 2)
-	args := append([]any{sessionID}, scopeArgs...)
-	var found bool
-	err := tx.QueryRowContext(ctx, "SELECT true FROM session_history h WHERE h.id = $1 AND "+predicate, args...).Scan(&found)
+	all, names, uids := r.scope.Bind()
+	_, err := sqlcdb.New(tx).VisibleCursor(ctx, sqlcdb.VisibleCursorParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: %s", storage.ErrNotFound, sessionID)
 	}

@@ -39,26 +39,6 @@ py_library(
 )
 
 py_library(
-    name = "kubernetes_role_set",
-    srcs = ["kubernetes_role_set.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = ["//cluster/cdk8s/providers/crossplane:kubernetes_role_set"],
-)
-
-py_library(
-    name = "service_account_grant",
-    srcs = ["service_account_grant.py"],
-    visibility = ["//cluster/cdk8s:__subpackages__"],
-    deps = [
-        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
-        "//cluster/cdk8s/providers/crossplane:service_account_grant",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
     name = "standing_workload_registration",
     srcs = ["standing_workload_registration.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],

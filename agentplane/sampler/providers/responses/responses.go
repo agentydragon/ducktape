@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/journal/responsesummary"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -47,6 +49,10 @@ const (
 	EventFailed                     EventType = "response.failed"
 	EventIncomplete                 EventType = "response.incomplete"
 	EventError                      EventType = "error"
+	EventCreated                    EventType = "response.created"
+	// A WebSocket provider answers `response.interrupt` with one of these (Codex `responses_websocket.rs`).
+	EventInterruptAccepted EventType = "response.interrupt.accepted"
+	EventInterruptFailed   EventType = "response.interrupt.failed"
 )
 
 // Item is a native Responses record. Raw retains provider-owned fields and numeric precision
@@ -302,13 +308,6 @@ func (terminal Terminal) ID() string {
 	return fields.ID
 }
 
-func (terminal Terminal) MarshalJSON() ([]byte, error) {
-	if len(terminal.Raw) != 0 {
-		return slices.Clone(terminal.Raw), nil
-	}
-	return json.Marshal(terminalJSON(terminal))
-}
-
 func (terminal Terminal) TotalTokens() *int {
 	if len(terminal.Usage) == 0 || !bytes.HasPrefix(bytes.TrimSpace(terminal.Usage), []byte("{")) {
 		return nil
@@ -333,13 +332,20 @@ type Response struct {
 	Events   []Event
 }
 
-// Audit is the stored result of a Responses sampling or compaction intent.
+// Audit is the stored result of a Responses sampling or compaction intent: the terminal response's summary.
 type Audit struct {
-	Response *Terminal `json:"response"`
+	Response json.RawMessage `json:"response"`
 }
 
-func (response Response) Audit() *Audit {
-	return &Audit{Response: response.Terminal}
+func (response Response) Audit() (*Audit, error) {
+	if response.Terminal == nil {
+		return &Audit{}, nil
+	}
+	summary, err := responsesummary.JSON(response.Terminal.Raw)
+	if err != nil {
+		return nil, fmt.Errorf("summarize Responses terminal response: %w", err)
+	}
+	return &Audit{Response: summary}, nil
 }
 
 func Message(role Role, text string) (Item, error) {

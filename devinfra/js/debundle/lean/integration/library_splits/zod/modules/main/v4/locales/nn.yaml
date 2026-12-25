@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var nnErrorMap = AST_CONTAINS_STRING("teikn");
-      function localeNn() { return { localeError: nnErrorMap() }; }
-    bindings: [nnErrorMap, localeNn]

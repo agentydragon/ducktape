@@ -1,8 +1,0 @@
-source_matches:
-  - match: |
-      var requireMajor = __commonJS((exports, module) => {
-        STMT_LIST;
-        var SemVer = requireSemVer(), major = (version, options) => new SemVer(version, ARGS).major;
-        STMT_LIST;
-      });
-    bindings: [requireMajor]

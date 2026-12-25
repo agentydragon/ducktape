@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function isElement(value) { return EXPR(value) && value.nodeType === 1 && !EXPR(value); }
-    bindings: [isElement]

@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/sk
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var slErrorMap = AST_CONTAINS_STRING("številka kreditne kartice");
+      function localeSl() { return { localeError: slErrorMap() }; }
+    bindings: [slErrorMap, localeSl]

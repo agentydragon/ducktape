@@ -3,24 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 from datetime import timedelta
 from typing import Any, Self
 
 import grpc
-from google.protobuf.empty_pb2 import Empty
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
-from agentplane.environments.testing.environment_inventory import EnvironmentInventory
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
+from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.grpc.calls import call_unary, dial, raise_status
 from agentplane.proto import identity_pb2
 
-ENVIRONMENT_SERVICE = "environments"
-ENVIRONMENT_PORT = 8082
 RECONNECT_PAUSE_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
 STOPPED_STAGE = "Stopped"
@@ -60,7 +58,12 @@ class EnvironmentServiceClient:
             yield cls(channel)
 
     async def unary[ResponseT: Message](self, call: Callable[..., Awaitable[ResponseT]], request: Message) -> ResponseT:
-        return await call_unary(call, request, timeout_s=REQUEST_TIMEOUT_SECONDS)
+        # The Service IP can route to a replica that stopped listening until kube-proxy applies the
+        # endpoint change (system_tests/deployment/README.md). A refused connection sent no request,
+        # so waiting for a connection is safe for every call here.
+        return await call_unary(
+            functools.partial(call, wait_for_ready=True), request, timeout_s=REQUEST_TIMEOUT_SECONDS
+        )
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest
@@ -69,6 +72,11 @@ class EnvironmentServiceClient:
         target = identity_pb2.EnvironmentTarget(name=created.name, uid=created.uid)
         self._require_target(target)
         return target
+
+    async def find_environment(self, name: str) -> environment_service_pb2.EnvironmentDescriptor | None:
+        """Broad inventory includes deleting Environments that GetEnvironmentByName hides."""
+        async with aclosing(self.environment_snapshots()) as snapshots:
+            return next((item for item in await anext(snapshots) if item.name == name), None)
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         requested = self._copy_target(target)
@@ -80,15 +88,10 @@ class EnvironmentServiceClient:
             raise RuntimeError(f"EnvironmentService returned a different target for {requested}")
         return descriptor
 
-    async def get_environment_identity_record(self, target: EnvironmentRef) -> identity_pb2.Identity | None:
-        request = environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(target))
-        response = await self.unary(self.stub.GetEnvironmentIdentityRecord, request)
-        return response.identity if response.HasField("identity") else None
-
     async def suspend_environment(self, target: EnvironmentRef) -> None:
         await self.unary(
             self.stub.SuspendEnvironment,
-            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+            environment_service_pb2.SuspendEnvironmentRequest(environment_uid=self._uid(target)),
         )
 
     async def resume_environment(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
@@ -107,7 +110,7 @@ class EnvironmentServiceClient:
     async def delete_environment(self, target: EnvironmentRef) -> None:
         await self.unary(
             self.stub.DeleteEnvironment,
-            environment_service_pb2.EnvironmentMutationRequest(environment_uid=self._uid(target)),
+            environment_service_pb2.DeleteEnvironmentRequest(environment_uid=self._uid(target)),
         )
 
     async def set_environment_idle_suspend(self, target: EnvironmentRef, after: timedelta | None) -> None:
@@ -182,7 +185,7 @@ class EnvironmentServiceClient:
         while True:
             inventory = EnvironmentInventory()
             reconnect = False
-            stream = self.stub.WatchEnvironments(Empty(), metadata=())
+            stream = self.stub.WatchEnvironments(environment_service_pb2.WatchEnvironmentsRequest(), metadata=())
             try:
                 async for frame in stream:
                     if (environments := inventory.apply(frame)) is not None:

@@ -1,0 +1,4 @@
+imports: [{ module: defaults }, { module: rules }, { module: helpers }]
+private_helpers: true
+members:
+  - selector: { export: Renderer }

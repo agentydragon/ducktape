@@ -29,7 +29,7 @@ async def test_settings_push_registration_follows_other_browser(view: VisualPage
     await _open_settings(page)
     await page.get_by_role("tab", name="Notifications").click()
     await expect(page.get_by_text("Second browser")).to_have_count(0)
-    await app.publish(Flag.PUSH_BROWSER_ADDED, "/upstream/actions/v1/operator/push/subscriptions:watch")
+    await app.publish(Flag.PUSH_BROWSER_ADDED)
     await expect(page.get_by_text("Second browser")).to_be_visible()
     await expect(
         page.get_by_text("Browser notifications are not configured on this server", exact=False)
@@ -173,7 +173,7 @@ async def test_notification_drawer_updates_without_reopening(view: VisualPage, a
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
-    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY, ":watch")
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY)
     await expect(page.get_by_text("Entries after acknowledgement · 6 not acknowledged")).to_be_visible()
     await expect(page.get_by_text('"event":"workflow_run"', exact=False)).to_be_visible()
 

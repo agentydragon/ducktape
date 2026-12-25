@@ -1,0 +1,10 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function next() {
+        STMT_LIST;
+        var done = this.__index__ >= this.__values__.length, value = EXPR;
+        return { done: done, value: value };
+      }
+    bindings: [next]

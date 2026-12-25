@@ -80,7 +80,7 @@ class Docs(Construct):
         for family, directory in (
             ("actions", "action_service/docs/agents"),
             ("egress", "egress/docs/agents"),
-            ("notifications", "notification_service/docs/agents"),
+            ("notifications", "subscriptions/docs/agents"),
         ):
             for file in (root / directory).glob("*.md"):
                 if file.is_file():

@@ -34,15 +34,23 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GITHUB_OBSERVER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
+    THREADS_URI,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import central_sampler, database, notifications, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import (
+    central_sampler,
+    database,
+    github_observer,
+    policy_controller,
+    threads,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
@@ -66,6 +74,7 @@ ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
 HISTORY_GROUP = "history"
+THREADS_GROUP = "threads"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
@@ -106,6 +115,7 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
             (ENVIRONMENTS_GROUP, env.actions.environments),
             (SESSIONS_GROUP, env.actions.sessions),
             (HISTORY_GROUP, env.actions.history),
+            (THREADS_GROUP, env.actions.threads),
         )
         if group_props is not None
     }
@@ -217,6 +227,7 @@ def _service_action_groups(
             "Sessions",
             "Create and control Sessions using each Action's selected authority. Submit input after creation.",
         ),
+        THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity."),
         HISTORY_GROUP: (
             "History",
             (
@@ -343,13 +354,12 @@ class Actions(Construct):
             else None
         )
         dispatcher_peer = None
-        history_peer = None
         delegated_dispatcher_peer = None
         delegated_history_peer = None
         groups = dict(props.action_groups)
         if props.orchestration_v1 is not None:
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
-            dispatcher_peer, history_peer = self._session_peers(_PEER_TIMEOUT_SECONDS)
+            dispatcher_peer = _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
         if service_groups:
             groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_actions(env))))
         dispatcher_delegation = session_dispatcher_delegation_enabled(env) or (
@@ -387,6 +397,7 @@ class Actions(Construct):
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
                     direct_wait=duration_pb2.Duration(seconds=30),
+                    background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
                     operator_oidc=props.operator_oidc,
                     action_groups=groups,
@@ -394,8 +405,15 @@ class Actions(Construct):
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
                     web_push=web_push,
+                    github_observer=_peer(
+                        github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS
+                    ),
                     session_dispatcher=dispatcher_peer,
-                    history_service=history_peer,
+                    thread_service=(
+                        _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
+                        if props.threads is not None
+                        else None
+                    ),
                     session_delegation_dispatcher=delegated_dispatcher_peer,
                     session_service_dispatcher=(
                         _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
@@ -410,7 +428,7 @@ class Actions(Construct):
                     environment_service=(
                         _peer(
                             environment_service_endpoint,
-                            SANDBOX_CONTROLLER_URI,
+                            SESSION_DISPATCHER_URI,
                             _DELEGATED_PEER_TIMEOUT_SECONDS
                             if environment_service_delegation_enabled(env)
                             else _PEER_TIMEOUT_SECONDS,
@@ -622,7 +640,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.service.pods.selector,
             ingress=[
-                notifications.service(namespace).pods.admit(self.service.pod_port),
+                github_observer.service(namespace).pods.admit(self.service.pod_port),
                 # egress.py and app.py import this module, so their Pods are named here.
                 Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
                 Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),
@@ -637,6 +655,7 @@ class Actions(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
+                github_observer.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 *([self.dispatcher.egress()] if dispatcher_egress else []),
                 *([self.history.egress()] if history_egress else []),

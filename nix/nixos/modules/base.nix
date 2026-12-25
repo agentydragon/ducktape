@@ -7,6 +7,9 @@
   hostname,
   ...
 }:
+let
+  nixSettings = import ../../lib/nix-settings.nix;
+in
 {
   imports = [ inputs.sops-nix.nixosModules.sops ];
   # Boot (UEFI with systemd-boot)
@@ -19,28 +22,11 @@
   # Timezone
   time.timeZone = "America/Los_Angeles";
 
-  # Nix settings - enable flakes
   nix = {
-    # Nix >= 2.35 hashes local flake sources in place instead of copying the whole
-    # checkout to the store on every devshell reload (NixOS/nix#15711).
-    # CLEANUP(added 2026-11-26): drop once the pinned channel's `pkgs.nix` is >= 2.35
-    #   (nixos-26.05 ships 2.34).
-    package = pkgs.nixVersions.latest;
+    inherit (nixSettings) gc;
     settings = {
-      experimental-features = [
-        "nix-command"
-        "flakes"
-        # fetch-closure: needed by nix/packages/gaffer.nix to substitute
-        # private drivefs/drivectl closures from cache.allegedly.works/gaffer
-        # without resorting to `builtins.storePath` (which requires --impure).
-        "fetch-closure"
-      ];
+      inherit (nixSettings) experimental-features;
       auto-optimise-store = true;
-    };
-    gc = {
-      automatic = true;
-      dates = "weekly";
-      options = "--delete-older-than 14d";
     };
   };
 

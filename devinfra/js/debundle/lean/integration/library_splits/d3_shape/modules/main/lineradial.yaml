@@ -1,5 +1,0 @@
-source_matches:
-  - match: "function makeLineRadial(draw) { STMT_LIST; return draw.angle = draw.x, delete draw.x, draw.radius = draw.y, SEQ_EXPRS; }"
-    bindings: [makeLineRadial]
-  - match: "function lineRadial() { return makeLineRadial(line().curve(curveRadialLinear)); }"
-    bindings: [lineRadial]

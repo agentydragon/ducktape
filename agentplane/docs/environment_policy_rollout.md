@@ -1,8 +1,8 @@
 # Original environment policy rollout
 
 This records the rollout that introduced the `environment` rule when the Runner Gateway still
-served both operations. For current deployments, [Environments](../environments/README.md)
-serves explicit resume, [Dispatcher](../session_dispatcher/README.md) admits native Session
+served both operations. For current deployments, [Environments](../controlplane/environments/README.md)
+serves explicit resume, [Dispatcher](../controlplane/session_dispatcher/README.md) admits native Session
 placement, and their policy readers follow [PolicyService streams](../policy/reader/policy_feed.go).
 The Gateway image and Kubernetes grants below refer to that earlier deployment.
 

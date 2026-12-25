@@ -6,8 +6,13 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
@@ -17,12 +22,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -71,6 +76,31 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	}
 	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "MATERIALIZATION_WAITING" {
 		t.Fatalf("opening result = %+v", result.Session)
+	}
+}
+
+func TestAttachResolvesOnlyMissingNamesAndPreservesGeneration(t *testing.T) {
+	const uid = "33333333-3333-4333-8333-333333333333"
+	for _, named := range []bool{false, true} {
+		backend := &serviceexectest.RecordingBackend{T: t}
+		executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
+		args := map[string]any{"session_id": serviceexectest.SessionID, "expected_generation": 7, "environment_uid": uid}
+		wantName := serviceexectest.CallerName
+		if named {
+			wantName = "original-destination"
+			args["environment_name"] = wantName
+		}
+		outcome, err := executor.Attempt(t.Context(), requestFor("attach", args))
+		if err != nil || outcome.State != store.ExecutionSucceeded {
+			t.Fatalf("attach: outcome=%+v err=%v", outcome, err)
+		}
+		if named && backend.GotGet != nil || !named && backend.GotGet.GetEnvironmentUid() != uid {
+			t.Fatalf("named=%v: lookup=%v", named, backend.GotGet)
+		}
+		got := backend.GotAttach
+		if got.GetSessionId() != serviceexectest.SessionID || got.GetExpectedGeneration() != 7 || got.GetDestination().GetUid() != uid || got.GetDestination().GetName() != wantName {
+			t.Fatalf("named=%v: attach request=%v", named, got)
+		}
 	}
 }
 
@@ -339,14 +369,74 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := slices.Sorted(maps.Keys(executor.Actions()))
-	if want := []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
+	if want := []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_github_watch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
-			if !executor.SupportsExecutionProfile(action, mode) {
-				t.Errorf("action %s does not support %s", action, mode)
+			want := action != contract.ActionGitHubWatch || mode == executionprofile.CallerIdentity
+			if executor.SupportsExecutionProfile(action, mode) != want {
+				t.Errorf("action %s support for %s: want %t", action, mode, want)
 			}
 		}
+	}
+}
+
+type observationClient struct {
+	readspb.GitHubObservationsClient
+	calls int
+}
+
+func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.Watch, _ ...grpc.CallOption) (*readspb.PullRequestSnapshot, error) {
+	c.calls++
+	if w.SubscriptionId != serviceexectest.CommandID {
+		return nil, status.Error(codes.NotFound, "unknown watch")
+	}
+	return &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}, nil
+}
+
+func (c *observationClient) GetBranch(_ context.Context, _ *readspb.Watch, _ ...grpc.CallOption) (*readspb.BranchSnapshot, error) {
+	c.calls++
+	return &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}, nil
+}
+
+func TestGitHubWatchUsesDelegatedSubscription(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		branch    string
+		wantCalls int
+		want      string
+	}{
+		{"pull request", "", 1, "APPROVED"}, {"branch", "main", 1, "def"}, {"branch mismatch", "Main", 1, ""}, {"not owned", "", 0, ""}, {"cancelled", "", 0, ""}, {"expired", "", 0, ""}, {"pending", "", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			subject := &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{PullRequest: &notificationspb.PullRequestSubject{Number: 7}}}
+			if tc.branch != "" {
+				subject.Subject = &notificationspb.GitHubSubject_Branch{Branch: &notificationspb.BranchSubject{Name: tc.branch}}
+			}
+			sub := &dispatcherpb.MailboxSubscription{SessionId: serviceexectest.SessionID, SubscriptionId: serviceexectest.CommandID, Accepted: new(true), ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)), Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{Repository: "Org/Repo", Subject: subject}}}}
+			switch tc.name {
+			case "not owned":
+				sub = nil
+			case "cancelled":
+				sub.Cancelled = true
+			case "expired":
+				sub.ExpiresAt = timestamppb.New(time.Now().Add(-time.Hour))
+			case "pending":
+				sub.Accepted = nil
+			}
+			observer := new(observationClient)
+			executor := serviceexectest.NewDelegatedExecutor(t, &serviceexectest.RecordingBackend{Subscription: sub}, func(caller, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
+				caller.Observations = observer
+				return sessiondispatcher.NewExecutor(caller, service, budget)
+			}, false)
+			outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGitHubWatch, map[string]string{"session_id": serviceexectest.SessionID, "subscription_id": serviceexectest.CommandID}))
+			if err != nil || observer.calls != tc.wantCalls || (outcome.State == store.ExecutionSucceeded) != (tc.want != "") || !strings.Contains(string(outcome.Result), tc.want) {
+				t.Fatalf("calls=%d outcome=%+v err=%v", observer.calls, outcome, err)
+			}
+			if tc.name == "pull request" && (!strings.Contains(string(outcome.Result), "failure") || !strings.Contains(string(outcome.Result), "checked_at_unix_millis")) {
+				t.Fatalf("missing checks or freshness: %s", outcome.Result)
+			}
+		})
 	}
 }

@@ -1,0 +1,23 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "one.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["one.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "rest.mjs",
+    "units": [2, 3],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["one.mjs", "rest.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "bar.mjs",
+    "units": [4],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["one.mjs", "rest.mjs", "bar.mjs"] }
+  }
+]

@@ -1,0 +1,9 @@
+# gazelle:ignore
+load("//devinfra/go:sqlc.bzl", "sqlc_go_library")
+
+sqlc_go_library(
+    name = "sqlcdb",
+    # The RPC boundary validates UUIDs and exposes their canonical strings.
+    db_types = {"uuid": "string"},
+    schema = "//agentplane/thread_service/migrations:sql",
+)

@@ -16,35 +16,34 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap
 from constructs import Construct
 
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import crossplane_provider_agentplane, namespaces, node_scheduling
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     central_sampler_workload,
+    control_plane_workload,
     database,
     docs,
     egress,
-    electric,
     environment_firecracker,
     environment_guest,
     environment_sandbox,
     environment_service,
     environment_vm,
     frontend,
+    github_observer,
     guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
     mcp_edge,
-    notifications,
     runner_gateway,
-    runner_gateway_workload,
     runtime_gateway,
     sandbox_controller,
     sandbox_pod,
     telemetry,
+    threads,
 )
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
@@ -102,7 +101,6 @@ def environment_chart(
     app_credentials = database.postgres(env).app_secret
     app_database_url = app_credentials.key("uri").env_value(chart, "postgres-app-database-url")
     app_account = ServiceAccountRef(namespace=env.namespace, name=app_component.NAME)
-    electric.Electric(chart, "electric", env, placement=node_scheduling.HIL_OVH).add_platform_resources()
     llm_ingress.LlmIngress(
         chart,
         "llm-ingress",
@@ -123,21 +121,26 @@ def environment_chart(
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
             runner_gateway.sessions_service(env.namespace),
-            environment_service.environments_service(env.namespace),
             actions.service(env.namespace),
             docs.tls_service(env.namespace),
         ],
     ).add_platform_resources()
     sandbox_pod.add_tool_config(chart, env)
+    if env.threads:
+        threads.Threads(
+            chart,
+            "threads",
+            env,
+            callers=[app_component.service(env.namespace).pods, actions.service(env.namespace).pods],
+        )
     app_caller = {app_account: app_component.service(env.namespace).pods}
     orchestration_callers = actions.orchestration_callers(env)
-    environment_delegation_actor = sandbox_controller.environment_service_delegation_actor(env)
     history_delegation_actor = (
         ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
         if actions.history_service_delegation_enabled(env)
         else None
     )
-    runner_gateway_workload.add_service(chart, env)
+    control_plane_workload.add_service(chart, env)
     history_service.HistoryService(
         chart,
         "history-service",
@@ -163,7 +166,6 @@ def environment_chart(
         chart,
         "app",
         env,
-        electric=electric.service(env.namespace),
         database_url=app_database_url,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
@@ -225,24 +227,8 @@ def environment_chart(
             codex_config_values=PRODUCTION_CONFIG,
         )
     runner_template.add_platform_resources(runner_scope)
-    sandbox_controller.SandboxController(
-        chart,
-        "sandbox-controller",
-        env,
-        environments_image=f"{image_automation.GITLAB_REGISTRY}/agentplane-environments:unset",
-        authority=sandbox_controller.environment_service_authority(
-            env,
-            launchers=orchestration_callers,
-            operator_service_callers=sandbox_controller.OPERATOR_SERVICE_CALLERS,
-            wake_service_callers=sandbox_controller.WAKE_SERVICE_CALLERS,
-            delegate_to_actions=environment_delegation_actor is not None,
-        ),
-        runtime_proxy_readers=(),
-        database_url=Database.ENVIRONMENTS.url(chart, namespace=env.namespace),
-        template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
-        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
-        placement=node_scheduling.HIL_OVH,
-        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
+    sandbox_controller.ControllerResources(
+        chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
     ).add_platform_resources()
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env)
     actions.Actions(
@@ -253,9 +239,7 @@ def environment_chart(
         history=history_service.service(env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
         environment_service_endpoint=(
-            environment_service.environments_service(env.namespace)
-            if actions.environment_service_required(env)
-            else None
+            environment_service.peer(env.namespace) if actions.environment_service_required(env) else None
         ),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
@@ -263,9 +247,9 @@ def environment_chart(
     mcp_edge.McpEdge(
         chart, "mcp-edge", env, database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace)
     ).add_platform_resources()
-    notifications.Notifications(
+    github_observer.GitHubObserver(
         chart,
-        "notifications",
+        "github-observer",
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),

@@ -26,6 +26,8 @@ from cluster.rotators.attic_jwt_rotation.rotate import (
     rotate_one,
 )
 
+UPSTREAM = ["cache.nixos.org-1"]
+
 
 def _make_jwt(claims: dict) -> str:
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
@@ -413,7 +415,7 @@ def test_configure_ca_trust_loads_a_real_bundle():
     _configure_ca_trust(Path(certifi.where()))  # must not raise
 
 
-def test_bootstrap_admin_has_short_lived_cache_creation_access(monkeypatch):
+def test_bootstrap_admin_has_short_lived_cache_creation_and_configuration_access(monkeypatch):
     fake = _FakeRun(jwt="admin.jwt")
     monkeypatch.setattr(rotate.subprocess, "run", fake)
     assert mint_admin_jwt("bootstrap-ns", "deploy/bootstrap", "/config/bootstrap.toml") == "admin.jwt"
@@ -438,6 +440,8 @@ def test_bootstrap_admin_has_short_lived_cache_creation_access(monkeypatch):
         "--push",
         "*",
         "--create-cache",
+        "*",
+        "--configure-cache",
         "*",
     ]
 
@@ -469,7 +473,9 @@ def test_ensure_cache_creates_once_and_returns_the_public_key(kwargs: dict[str, 
         nonlocal created
         assert request.url.path == "/_api/v1/cache-config/main"
         if request.method == "GET":
-            return httpx.Response(200, json={"public_key": "main:xyz="}) if created else httpx.Response(404)
+            if not created:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"public_key": "main:xyz=", "upstream_cache_key_names": UPSTREAM})
         assert request.method == "POST"
         assert not created
         assert json.loads(request.content) == {
@@ -477,15 +483,62 @@ def test_ensure_cache_creates_once_and_returns_the_public_key(kwargs: dict[str, 
             "is_public": False,
             "store_dir": "/nix/store",
             "priority": 41,
-            "upstream_cache_key_names": [],
+            "upstream_cache_key_names": UPSTREAM,
             **body_overrides,
         }
         created = True
         return httpx.Response(201)
 
     with httpx.Client(base_url="http://attic:8080", transport=httpx.MockTransport(cache_api)) as client:
-        assert ensure_cache(client, "main", **kwargs) == "main:xyz="
-        assert ensure_cache(client, "main", **kwargs) == "main:xyz="
+        assert ensure_cache(client, "main", upstream_cache_key_names=UPSTREAM, **kwargs) == "main:xyz="
+        assert ensure_cache(client, "main", upstream_cache_key_names=UPSTREAM, **kwargs) == "main:xyz="
+
+
+@pytest.mark.parametrize(
+    ("existing", "patches"),
+    [
+        (["other-key-1"], [{"upstream_cache_key_names": UPSTREAM}]),
+        ([], [{"upstream_cache_key_names": UPSTREAM}]),
+        (["cache.nixos.org-1", "other-key-1"], [{"upstream_cache_key_names": UPSTREAM}]),
+        (list(UPSTREAM), []),
+        (list(reversed(UPSTREAM)), []),
+    ],
+    ids=["replaced", "added", "extra-key-removed", "already-matching", "same-keys-other-order"],
+)
+def test_ensure_cache_changes_only_the_upstream_keys_of_an_existing_cache(
+    existing: list[str], patches: list[dict[str, Any]]
+):
+    upstream = list(existing)
+    sent: list[dict[str, Any]] = []
+
+    def cache_api(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/_api/v1/cache-config/main"
+        if request.method == "GET":
+            return httpx.Response(
+                200, json={"public_key": "main:xyz=", "is_public": True, "upstream_cache_key_names": upstream}
+            )
+        assert request.method == "PATCH"
+        sent.append(json.loads(request.content))
+        upstream[:] = sent[-1]["upstream_cache_key_names"]
+        return httpx.Response(200)
+
+    with httpx.Client(base_url="http://attic:8080", transport=httpx.MockTransport(cache_api)) as client:
+        for _ in range(2):
+            assert ensure_cache(client, "main", upstream_cache_key_names=UPSTREAM) == "main:xyz="
+    assert sent == patches
+
+
+def test_ensure_cache_reports_a_denied_upstream_key_update():
+    def cache_api(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"public_key": "main:xyz=", "upstream_cache_key_names": []})
+        return httpx.Response(403)
+
+    with (
+        httpx.Client(base_url="http://attic:8080", transport=httpx.MockTransport(cache_api)) as client,
+        pytest.raises(RuntimeError, match="HTTP 403"),
+    ):
+        ensure_cache(client, "main", upstream_cache_key_names=UPSTREAM)
 
 
 def test_load_keypair_returns_none_when_dir_is_none():
@@ -509,7 +562,7 @@ def test_ensure_cache_reports_http_failure(statuses: tuple[int, ...]):
         httpx.Client(base_url="http://attic:8080", transport=transport) as client,
         pytest.raises(RuntimeError, match=f"HTTP {statuses[-1]}"),
     ):
-        ensure_cache(client, "main")
+        ensure_cache(client, "main", upstream_cache_key_names=UPSTREAM)
 
 
 if __name__ == "__main__":

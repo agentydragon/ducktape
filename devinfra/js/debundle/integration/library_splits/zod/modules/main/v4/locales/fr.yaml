@@ -1,0 +1,8 @@
+imports:
+  - module: v4/locales/fi
+  - module: v4/core/util
+source_matches:
+  - match: |
+      var frErrorMap = AST_CONTAINS_STRING("adresse e-mail");
+      function localeFr() { return { localeError: frErrorMap() }; }
+    bindings: [frErrorMap, localeFr]

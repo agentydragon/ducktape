@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
@@ -98,7 +97,7 @@ func (f bindingService) DeletePolicyBinding(_ context.Context, in *policypb.Dele
 func TestPolicySetLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicySet {
 		return &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
-			ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: "egress", Hosts: []string{"one.test"}}}},
+			ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{Type: "egress", Hosts: []string{"one.test"}}}},
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicySetSpec]) records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
 		return sets(setService{Store: store})
@@ -109,10 +108,10 @@ func TestPolicySetLifecycle(t *testing.T) {
 
 func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
-		ForProvider: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: policyapi.ActionAutoApproveRuleType,
-			Policy: &policyapi.ActionPolicy{
-				Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"sessions": {"change_model"}},
+		ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{
+			Type: "action_auto_approve",
+			Policy: &v1alpha1.ActionPolicy{
+				Type: "exact_actions", Actions: map[string]v1alpha1.ActionNames{"sessions": {"change_model"}},
 				ExecutionProfileID: new("caller"),
 			},
 		}}},
@@ -130,17 +129,17 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
 			ForProvider: v1alpha1.PolicyBindingParameters{
-				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-one"},
+				Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-one"},
 			},
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
 		return bindings(bindingService{Store: store})
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "test-set-one", Uid: "policy-set-test-set-one"}},
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-one"}},
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "test-identity", Uid: "identity-uid"}},
-		PolicySetRefs: []*resourcepb.SetReference{{Name: "test-set-two", Uid: "policy-set-test-set-two"}},
+		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-two"}},
 	},
 		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })
 }

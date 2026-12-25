@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -23,11 +24,12 @@ type decisionRecord struct {
 // dispatch: an allow adds the one Execution and wakes the dispatchers.
 func recordDecision(ctx context.Context, tx *sql.Tx, row *requestRow, at time.Time, decision decisionRecord) (bool, error) {
 	var provider string
-	var issuer, subject, decisionNote, reasonCode, reasonDescription, evidenceProto any
+	var issuer, subject, decisionNote, reasonCode, reasonDescription *string
+	var evidenceProto []byte
 	switch decider := decision.Decider.(type) {
 	case OperatorDecision:
 		provider = operatorProvider
-		issuer, subject = decider.Operator.Issuer, decider.Operator.Subject
+		issuer, subject = &decider.Operator.Issuer, &decider.Operator.Subject
 		decisionNote = decider.DecisionNote
 	case PolicyDecision:
 		provider = policyProvider
@@ -35,7 +37,7 @@ func recordDecision(ctx context.Context, tx *sql.Tx, row *requestRow, at time.Ti
 		if !known {
 			return false, fmt.Errorf("policy Decision has no stored form for reason code %s", decider.ReasonCode)
 		}
-		reasonCode, reasonDescription = code, decider.ReasonDescription
+		reasonCode, reasonDescription = &code, decider.ReasonDescription
 		if decider.Evidence != nil {
 			encoded, err := encodePolicyEvidence(decider.Evidence)
 			if err != nil {
@@ -48,12 +50,20 @@ func recordDecision(ctx context.Context, tx *sql.Tx, row *requestRow, at time.Ti
 	default:
 		return false, fmt.Errorf("decision has unknown decider %T", decider)
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO action_decision (id, request_id, verdict, provider, operator_issuer, operator_subject,
-			decision_note, reason_code, reason_description, policy_evidence_proto, idempotency_key, decided_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		uuid.New(), row.ID, decision.Verdict, provider, issuer, subject, decisionNote,
-		reasonCode, reasonDescription, evidenceProto, decision.IdempotencyKey, at); err != nil {
+	if err := sqlcdb.New(tx).InsertDecision(ctx, sqlcdb.InsertDecisionParams{
+		ID:                  uuid.New(),
+		RequestID:           row.ID,
+		Verdict:             string(decision.Verdict),
+		Provider:            provider,
+		OperatorIssuer:      issuer,
+		OperatorSubject:     subject,
+		DecisionNote:        decisionNote,
+		ReasonCode:          reasonCode,
+		ReasonDescription:   reasonDescription,
+		PolicyEvidenceProto: evidenceProto,
+		IdempotencyKey:      decision.IdempotencyKey,
+		DecidedAt:           at,
+	}); err != nil {
 		return false, err
 	}
 	state := action_servicepb.ActionState_ACTION_STATE_DENIED
@@ -66,9 +76,12 @@ func recordDecision(ctx context.Context, tx *sql.Tx, row *requestRow, at time.Ti
 	if decision.Verdict != VerdictAllow {
 		return false, nil
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO action_execution (id, request_id, state, created_at) VALUES ($1, $2, $3, $4)`,
-		uuid.New(), row.ID, ExecutionPendingDispatch, at); err != nil {
+	if err := sqlcdb.New(tx).CreateExecution(ctx, sqlcdb.CreateExecutionParams{
+		ID:        uuid.New(),
+		RequestID: row.ID,
+		State:     string(ExecutionPendingDispatch),
+		CreatedAt: at,
+	}); err != nil {
 		return false, err
 	}
 	return true, postgres.Notify(ctx, tx, DispatchChannel, "")
@@ -93,15 +106,15 @@ func (s *Store) Decide(ctx context.Context, id uuid.UUID, input DecisionInput, o
 		if err != nil {
 			return err
 		}
-		var priorRequest uuid.UUID
-		var priorVerdict string
-		err = tx.QueryRowContext(ctx, `
-			SELECT request_id, verdict FROM action_decision
-			WHERE provider = $1 AND operator_issuer = $2 AND operator_subject = $3 AND idempotency_key = $4`,
-			operatorProvider, operator.Issuer, operator.Subject, input.IdempotencyKey).Scan(&priorRequest, &priorVerdict)
+		prior, err := sqlcdb.New(tx).DecisionByKey(ctx, sqlcdb.DecisionByKeyParams{
+			Provider:        operatorProvider,
+			OperatorIssuer:  &operator.Issuer,
+			OperatorSubject: &operator.Subject,
+			IdempotencyKey:  input.IdempotencyKey,
+		})
 		switch {
 		case err == nil:
-			if priorRequest != id || Verdict(priorVerdict) != input.Verdict {
+			if prior.RequestID != id || Verdict(prior.Verdict) != input.Verdict {
 				return &ConflictError{
 					Reason:  ConflictDecisionKeyReused,
 					Message: "decision idempotency key was already used for another decision",

@@ -1,9 +1,0 @@
-members:
-  - selector: { export: ZodIssueCode }
-  - selector: { export: setErrorMap }
-  - selector: { export: getErrorMap }
-  - selector: { export: ZodFirstPartyTypeKind }
-source_matches:
-  - match: |
-      ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {});
-    claim_statement: true

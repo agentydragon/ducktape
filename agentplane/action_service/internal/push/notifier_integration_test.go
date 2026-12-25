@@ -11,8 +11,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+
 	"github.com/google/uuid"
 )
 
@@ -40,7 +43,7 @@ func newDelivery(t *testing.T) *delivery {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
-	settings, key, applicationServerKey := testSettings(t)
+	settings, key, applicationServerKey := settingstest.WebPush(t)
 	identity, err := NewIdentity(settings, key)
 	if err != nil {
 		t.Fatal(err)
@@ -221,11 +224,7 @@ func TestASubscriptionThePushServiceNoLongerKnowsIsDeletedAndAnnounced(t *testin
 			reconcile(t, notifier)
 			d.one(t, gone)
 			d.one(t, kept)
-			select {
-			case <-removed:
-			case <-time.After(awaitBound):
-				t.Fatal("the removal was not announced")
-			}
+			channeltest.ReceiveWithin(t, awaitBound, removed, "subscription removal notification")
 			subscriptions, err := d.subscriptions.List(t.Context(), testOperator)
 			if err != nil {
 				t.Fatal(err)
@@ -265,11 +264,7 @@ func TestReplicasSendEachBrowserItsPushOnce(t *testing.T) {
 	for _, replica := range replicas {
 		go func() { passes <- replica.reconcile(t.Context()) }()
 	}
-	select {
-	case <-both:
-	case <-time.After(awaitBound):
-		t.Fatal("the replicas did not each take a browser")
-	}
+	channeltest.ClosedWithin(t, awaitBound, both, "both replicas taking a browser")
 	for range replicas {
 		if err := <-passes; err != nil {
 			t.Fatal(err)

@@ -1,0 +1,14 @@
+imports:
+  - module: compose/composer
+  - module: namespace
+  - module: parse/cst_scalar
+  - module: parse/cst_stringify
+  - module: parse/cst_visit
+  - module: parse/cst
+source_matches:
+  - match: |
+      var CST = {};
+      defineExports(CST, { BOM: EXPR, ANYTHING });
+    bindings: [CST]
+  - match: "defineExports(CST, EXPR);"
+    claim_statement: true

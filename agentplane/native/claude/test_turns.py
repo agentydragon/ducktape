@@ -12,7 +12,6 @@ from collections.abc import Callable
 
 import pytest
 import pytest_bazel
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.native.claude import wire
 from agentplane.native.claude.blocks import TextBlock, ThinkingBlock, blocks_of
@@ -23,6 +22,7 @@ from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.claude.testing.model import MODEL
 from agentplane.native.claude.testing.requests import MessagesRequest
 from agentplane.native.testing.async_process import NativeProcessEofError
+from agentplane.testing.retry import assertion_attempts
 
 CRASHED_SESSION = "00000000-0000-4000-8000-000000000001"
 SEED_INPUT = "Reply with exactly: CRASH_RESUME_SEED_OK"
@@ -45,9 +45,7 @@ RESUMED_AFTER_INTERRUPT_INPUT = "Reply with exactly: RESUMED_OK"
 
 
 async def _until(condition: Callable[[], bool]) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=10, interval=0.05, reraise=True):
         with attempt:
             assert condition()
 

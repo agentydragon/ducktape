@@ -1,0 +1,150 @@
+package migrations
+
+import (
+	"database/sql"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
+)
+
+const gooseTable = "runner_gateway_dispatcher_goose_version"
+
+func TestBaselineRejectsUnknownObjectsInFreshDatabase(t *testing.T) {
+	db := openMigrationDatabase(t)
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE unrecognized_data (value text); INSERT INTO unrecognized_data VALUES ('keep')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("baseline accepted an unrecognized database")
+	}
+	var value string
+	if err := db.QueryRowContext(t.Context(), `SELECT value FROM unrecognized_data`).Scan(&value); err != nil || value != "keep" {
+		t.Fatalf("unrecognized data changed: %q, %v", value, err)
+	}
+}
+
+func TestBaselineRejectsSchemaWithoutHistory(t *testing.T) {
+	db := openMigrationDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM "+gooseTable+" WHERE version_id>=14"); err != nil {
+		t.Fatal(err)
+	}
+	err := Up(t.Context(), db)
+	if err == nil || !strings.Contains(err.Error(), "unrecognized objects") {
+		t.Fatalf("history-less schema error = %v", err)
+	}
+}
+
+func openMigrationDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	return postgres.Open(t, integrationDatabase.Clone(t))
+}
+
+func TestIndexRetainedContinuations(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE public.session(session_id text PRIMARY KEY,native_continuation bytea)`); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000123"
+	raw, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: id, NativeSessionId: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session SELECT n::text,$1 FROM generate_series(1,257) n`, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO public.session VALUES ('central',NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := indexHarnessStores(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM public.session WHERE (harness_store_uid=$1 AND native_continuation=$2) OR (session_id='central' AND harness_store_uid IS NULL)`, id, raw).Scan(&n); err != nil || n != 258 {
+		t.Fatalf("rows=%d: %v", n, err)
+	}
+}
+
+func TestRequireIndexedContinuations(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	previous := schema
+	previous.GoMigrations = previous.GoMigrations[:1] // Dispatcher migrations through 57.
+	// Limit the SQL migrations too: later files would skip the Go migration
+	// under test and make the synthetic previous version newer than 58.
+	const baseline = "dispatcher/00056_baseline.sql"
+	data, err := scripts.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous.Files = fstest.MapFS{baseline: &fstest.MapFile{Data: data}}
+	if err := previous.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO public.session
+ (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+ SELECT id, 'sandbox', gen_random_uuid(), '', now(), now(), 1
+ FROM unnest(ARRAY['legacy', 'candidate', 'unpinned']) id`); err != nil {
+		t.Fatal(err)
+	}
+	const uid = "00000000-0000-4000-8000-000000000123"
+	raw, err := proto.Marshal(&harnesshostpb.NativeContinuation{HarnessStoreUid: uid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyWrite := `UPDATE public.session SET native_continuation=$1 WHERE session_id='legacy'`
+	if _, err := db.ExecContext(ctx, legacyWrite, raw); err != nil {
+		t.Fatal(err)
+	}
+	write := `UPDATE public.session SET native_continuation=$1, harness_store_uid=$2 WHERE session_id='candidate'`
+	for _, candidate := range []struct {
+		raw  any
+		uid  any
+		want string
+	}{
+		{[]byte{0xff}, nil, "decode continuation for Session candidate"},
+		{nil, uid, "session_continuation_is_indexed"},
+		{raw, "00000000-0000-0000-0000-000000000000", "session_continuation_is_indexed"},
+	} {
+		if _, err := db.ExecContext(ctx, write, candidate.raw, candidate.uid); err != nil {
+			t.Fatal(err)
+		}
+		if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), candidate.want) {
+			t.Fatalf("invalid pin migration error = %v, want %q", err, candidate.want)
+		}
+		if n := postgres.Count(t, db, `SELECT count(*) FROM public.session WHERE session_id='legacy' AND harness_store_uid IS NULL`); n != 1 {
+			t.Fatal("failed migration committed a repair")
+		}
+	}
+	if _, err := db.ExecContext(ctx, write, raw, uid); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session WHERE (session_id='legacy' AND native_continuation=$1 AND harness_store_uid=$2)
+ OR (session_id='unpinned' AND native_continuation IS NULL AND harness_store_uid IS NULL)`, raw, uid); n != 2 {
+		t.Fatal("migration failed to index the legacy pin or changed the unpinned Session")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE public.session SET native_continuation=$1 WHERE session_id='unpinned'`, raw); err == nil || !strings.Contains(err.Error(), "session_continuation_is_indexed") {
+		t.Fatalf("legacy write error = %v", err)
+	}
+	if err := previous.Up(ctx, db); err != nil {
+		t.Fatalf("Dispatcher 57 Goose startup after applying 58: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE public.session SET native_continuation=$1, harness_store_uid=$2 WHERE session_id='unpinned'`, raw, uid); err != nil {
+		t.Fatalf("indexed write with the previous writer shape: %v", err)
+	}
+}

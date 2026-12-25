@@ -14,9 +14,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -39,8 +41,8 @@ func secretCredential(name, key string, targets ...resources.Target) resources.C
 	return resources.Credential{UID: policytest.CredentialUID(name), Name: name, Source: resources.SecretKey{Name: "pat", Key: key}, Targets: targets}
 }
 
-func egress(hosts []string, methods []string, paths []string, credential string) policyapi.Rule {
-	rule := policyapi.Rule{Type: resources.EgressRuleType, Hosts: hosts, Methods: methods, Paths: paths}
+func egress(hosts []string, methods []string, paths []string, credential string) *resourcepb.Rule {
+	rule := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: hosts, Methods: methods, Paths: paths}
 	if credential != "" {
 		rule.CredentialRef = policytest.CredentialRef(credential)
 	}
@@ -54,27 +56,28 @@ var (
 	openRule   = egress([]string{"*"}, nil, nil, "")
 )
 
-func policySet(name string, rules ...policyapi.Rule) *policyapi.PolicySet {
+func policySet(name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
 	set := policytest.Set(namespace, name, rules...)
 	set.Generation = 1
 	return set
 }
 
-func binding(name string, sets ...string) *policyapi.PolicyBinding {
+func binding(name string, sets ...string) *policypb.PolicyBinding {
 	return bindingFor(caller, name, sets...)
 }
 
-func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *policyapi.PolicyBinding {
-	return &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Generation: 3},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policytest.SetRefs(sets...),
+func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *policypb.PolicyBinding {
+	return &policypb.PolicyBinding{
+		Identity:   &policypb.PolicyResourceIdentity{Name: name, Namespace: namespace},
+		Generation: 3,
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}
 }
 
 func newIndex(
-	sets []*policyapi.PolicySet, bindings []*policyapi.PolicyBinding, credentials []resources.Credential,
+	sets []*policypb.PolicySet, bindings []*policypb.PolicyBinding, credentials []resources.Credential,
 	secrets ...resources.Secret,
 ) *Index {
 	index := NewIndex()
@@ -94,7 +97,7 @@ func newIndex(
 }
 
 // standardIndex holds the GitHub and app credentials and the Secret behind both.
-func standardIndex(sets []*policyapi.PolicySet, bindings ...*policyapi.PolicyBinding) *Index {
+func standardIndex(sets []*policypb.PolicySet, bindings ...*policypb.PolicyBinding) *Index {
 	return newIndex(sets, bindings, []resources.Credential{githubCredential, appCredential}, patSecret)
 }
 
@@ -133,10 +136,10 @@ func assertDecision(t *testing.T, got, want Decision) {
 }
 
 func TestEvaluate(t *testing.T) {
-	base := standardIndex([]*policyapi.PolicySet{policySet("github", githubRule, publicRule)}, binding("b", "github"))
-	twoCredentials := standardIndex([]*policyapi.PolicySet{policySet("tokens", githubRule, appRule)}, binding("b", "tokens"))
-	broadAndCredentialed := func(bindings ...*policyapi.PolicyBinding) *Index {
-		return standardIndex([]*policyapi.PolicySet{policySet("open", openRule), policySet("github", githubRule)}, bindings...)
+	base := standardIndex([]*policypb.PolicySet{policySet("github", githubRule, publicRule)}, binding("b", "github"))
+	twoCredentials := standardIndex([]*policypb.PolicySet{policySet("tokens", githubRule, appRule)}, binding("b", "tokens"))
+	broadAndCredentialed := func(bindings ...*policypb.PolicyBinding) *Index {
+		return standardIndex([]*policypb.PolicySet{policySet("open", openRule), policySet("github", githubRule)}, bindings...)
 	}
 	placeholder := githubCredential.Placeholder()
 	appPlaceholder := appCredential.Placeholder()
@@ -184,11 +187,11 @@ func TestEvaluate(t *testing.T) {
 			base, outbound(header(authorization, basic(placeholder))), Allowed{Binding: "b", Policy: "github"},
 		},
 		"no binding": {
-			standardIndex([]*policyapi.PolicySet{policySet("github", githubRule)}), outbound(), Denied{decision.NoBinding},
+			standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}), outbound(), Denied{decision.NoBinding},
 		},
 		"binding for another sandbox": {
 			standardIndex(
-				[]*policyapi.PolicySet{policySet("github", githubRule)},
+				[]*policypb.PolicySet{policySet("github", githubRule)},
 				bindingFor(reader.ServiceAccount{Namespace: namespace, Name: "other"}, "b", "github"),
 			),
 			outbound(),
@@ -196,13 +199,13 @@ func TestEvaluate(t *testing.T) {
 		},
 		"missing policy": {standardIndex(nil, binding("b", "github")), outbound(), Denied{decision.NoBinding}},
 		"missing policy beside a resolved one still grants the resolved": {
-			standardIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, binding("b", "absent", "github")),
+			standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}, binding("b", "absent", "github")),
 			outbound(),
 			Allowed{Binding: "b", Policy: "github"},
 		},
 		"credential secret missing denies rather than forwarding": {
 			newIndex(
-				[]*policyapi.PolicySet{policySet("github", githubRule)}, []*policyapi.PolicyBinding{binding("b", "github")},
+				[]*policypb.PolicySet{policySet("github", githubRule)}, []*policypb.PolicyBinding{binding("b", "github")},
 				[]resources.Credential{githubCredential, appCredential},
 			),
 			outbound(withPlaceholder),
@@ -234,7 +237,7 @@ func TestEvaluate(t *testing.T) {
 			Allowed{Binding: "a-open", Policy: "open"},
 		},
 		"a placeholder the subject is not bound to is denied": {
-			standardIndex([]*policyapi.PolicySet{policySet("github", githubRule), policySet("app", appRule)}, binding("b", "github")),
+			standardIndex([]*policypb.PolicySet{policySet("github", githubRule), policySet("app", appRule)}, binding("b", "github")),
 			outbound(header(authorization, "Bearer "+appPlaceholder)),
 			Denied{decision.PlaceholderUnresolved},
 		},
@@ -247,7 +250,7 @@ func TestEvaluate(t *testing.T) {
 			Allowed{Binding: "b", Policy: "tokens", Rule: 1, Credential: appCredential.Name, CredentialUID: appCredential.UID, Rewrites: swapped(appSecretValue)},
 		},
 		"a rule naming a missing credential refuses": {
-			newIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, []*policyapi.PolicyBinding{binding("b", "github")}, nil),
+			newIndex([]*policypb.PolicySet{policySet("github", githubRule)}, []*policypb.PolicyBinding{binding("b", "github")}, nil),
 			outbound(withPlaceholder),
 			Denied{decision.CredentialUnavailable},
 		},
@@ -261,7 +264,7 @@ func TestEvaluate(t *testing.T) {
 // A subject is a namespace and a name together: the proxy serves workloads from more than one
 // namespace, so a binding that matched on the name alone would reach across them.
 func TestTheSameNameInAnotherNamespaceIsADifferentSubject(t *testing.T) {
-	bound := standardIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
+	bound := standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
 	elsewhere := reader.ServiceAccount{Namespace: "somewhere-else", Name: caller.Name}
 
 	assertDecision(t, bound.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "github"})
@@ -271,7 +274,7 @@ func TestTheSameNameInAnotherNamespaceIsADifferentSubject(t *testing.T) {
 func scopedIndex(credential resources.Credential) *Index {
 	rule := egress([]string{"api.github.com"}, []string{"GET", "POST"}, []string{"/repos/**"}, credential.Name)
 	return newIndex(
-		[]*policyapi.PolicySet{policySet("scoped", rule)}, []*policyapi.PolicyBinding{binding("b", "scoped")},
+		[]*policypb.PolicySet{policySet("scoped", rule)}, []*policypb.PolicyBinding{binding("b", "scoped")},
 		[]resources.Credential{credential},
 	)
 }
@@ -307,7 +310,7 @@ func scopedIndexWithSecret(credential resources.Credential) *Index {
 }
 
 func TestSubstitutionCoversEveryValueOfTheHeader(t *testing.T) {
-	base := standardIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
+	base := standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
 	request := outbound(header(authorization, "Bearer "+githubCredential.Placeholder(), "Bearer other"))
 
 	assertDecision(t, base.Evaluate(caller, request), Allowed{
@@ -341,7 +344,7 @@ func TestHostMatches(t *testing.T) {
 
 func TestABlanketRequiresABindingAndRespectsMethodAndPath(t *testing.T) {
 	limited := policySet("public", egress([]string{"*"}, []string{"GET"}, []string{"/public/*"}, ""))
-	index := standardIndex([]*policyapi.PolicySet{limited})
+	index := standardIndex([]*policypb.PolicySet{limited})
 	onRoute := outbound(host("arbitrary.example.org"), path("/public/file"))
 
 	assertDecision(t, index.Evaluate(caller, onRoute), Denied{decision.NoBinding})
@@ -355,7 +358,7 @@ func TestABlanketRequiresABindingAndRespectsMethodAndPath(t *testing.T) {
 
 func TestABlanketDoesNotSendAKnownCredentialToAnotherHostOrPath(t *testing.T) {
 	index := standardIndex(
-		[]*policyapi.PolicySet{policySet("open", openRule), policySet("github", githubRule)}, binding("b", "open", "github"),
+		[]*policypb.PolicySet{policySet("open", openRule), policySet("github", githubRule)}, binding("b", "open", "github"),
 	)
 	withPlaceholder := header(authorization, "Bearer "+githubCredential.Placeholder())
 	for _, request := range []Request{
@@ -372,12 +375,14 @@ const matrixPath = "/_matrix/client/v3/login"
 
 func matrixIndex() *Index {
 	return newIndex(
-		[]*policyapi.PolicySet{policySet(
-			"matrix",
-			egress([]string{"matrix.test"}, []string{"POST"}, []string{matrixPath}, "matrix-login"),
-			egress([]string{"matrix.test", "other.test"}, nil, nil, ""),
-		)},
-		[]*policyapi.PolicyBinding{binding("b", "matrix")},
+		[]*policypb.PolicySet{
+			policySet(
+				"matrix",
+				egress([]string{"matrix.test"}, []string{"POST"}, []string{matrixPath}, "matrix-login"),
+				egress([]string{"matrix.test", "other.test"}, nil, nil, ""),
+			),
+		},
+		[]*policypb.PolicyBinding{binding("b", "matrix")},
 		[]resources.Credential{matrixCredential}, patSecret,
 	)
 }
@@ -442,9 +447,9 @@ func TestABodyCredentialIsKnownEvenWithoutABindingNamingIt(t *testing.T) {
 }
 
 func TestAPolicyBindingGrantsItsExistingSetsRulesBySetPosition(t *testing.T) {
-	kubernetesRule := policyapi.Rule{Type: "kubernetes"}
+	kubernetesRule := &resourcepb.Rule{Type: "kubernetes"}
 	index := standardIndex(
-		[]*policyapi.PolicySet{policySet("github", kubernetesRule, kubernetesRule, githubRule)}, binding("pb", "absent", "github"),
+		[]*policypb.PolicySet{policySet("github", kubernetesRule, kubernetesRule, githubRule)}, binding("pb", "absent", "github"),
 	)
 
 	assertDecision(t, index.Evaluate(caller, outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))),
@@ -454,10 +459,10 @@ func TestAPolicyBindingGrantsItsExistingSetsRulesBySetPosition(t *testing.T) {
 func TestAPolicyBindingWithoutEgressRulesForTheCallerIsNoBinding(t *testing.T) {
 	for name, index := range map[string]*Index{
 		"no egress rules": standardIndex(
-			[]*policyapi.PolicySet{policySet("kubernetes-only", policyapi.Rule{Type: "kubernetes"})}, binding("pb", "kubernetes-only"),
+			[]*policypb.PolicySet{policySet("kubernetes-only", &resourcepb.Rule{Type: "kubernetes"})}, binding("pb", "kubernetes-only"),
 		),
 		"another subject": standardIndex(
-			[]*policyapi.PolicySet{policySet("github", githubRule)},
+			[]*policypb.PolicySet{policySet("github", githubRule)},
 			bindingFor(reader.ServiceAccount{Namespace: namespace, Name: "another"}, "pb", "github"),
 		),
 	} {
@@ -471,60 +476,61 @@ func TestAPolicyBindingWithoutEgressRulesForTheCallerIsNoBinding(t *testing.T) {
 // author meant.
 func TestARefusedPolicySetGrantsNothing(t *testing.T) {
 	broken := policySet("github", githubRule, egress([]string{"*"}, nil, nil, "github-pat"))
-	index := standardIndex([]*policyapi.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
+	index := standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
 	assertDecision(t, index.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "github"})
 
 	index.Rules.PutPolicySet(broken)
 
 	assertDecision(t, index.Evaluate(caller, outbound()), Denied{decision.NoBinding})
 
-	partial := standardIndex([]*policyapi.PolicySet{broken, policySet("valid", githubRule)}, binding("b", "github", "missing", "valid"))
+	partial := standardIndex([]*policypb.PolicySet{broken, policySet("valid", githubRule)}, binding("b", "github", "missing", "valid"))
 	assertDecision(t, partial.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "valid"})
 }
 
 // The dial needs to know whether the rule that decided declared its hosts cluster-internal, so the
 // flag comes from the deciding rule alone, whichever path decided.
 func TestAllowedCarriesTheDecidingRulesClusterInternal(t *testing.T) {
-	internal := func(rule policyapi.Rule) policyapi.Rule {
-		rule.ClusterInternal = true
-		return rule
+	internal := func(rule *resourcepb.Rule) *resourcepb.Rule {
+		declared := proto.CloneOf(rule)
+		declared.ClusterInternal = true
+		return declared
 	}
 	anyGitHub := egress([]string{"api.github.com"}, nil, nil, "")
 	withPlaceholder := outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))
 
 	for name, c := range map[string]struct {
-		rules   []policyapi.Rule
+		rules   []*resourcepb.Rule
 		request Request
 		want    Allowed
 	}{
 		"first match, rule declares it": {
-			[]policyapi.Rule{internal(anyGitHub)}, outbound(), Allowed{Binding: "b", Policy: "p", ClusterInternal: true},
+			[]*resourcepb.Rule{internal(anyGitHub)}, outbound(), Allowed{Binding: "b", Policy: "p", ClusterInternal: true},
 		},
-		"first match, rule does not": {[]policyapi.Rule{anyGitHub}, outbound(), Allowed{Binding: "b", Policy: "p"}},
+		"first match, rule does not": {[]*resourcepb.Rule{anyGitHub}, outbound(), Allowed{Binding: "b", Policy: "p"}},
 		"first match, a later matching rule declares it": {
-			[]policyapi.Rule{anyGitHub, internal(anyGitHub)}, outbound(), Allowed{Binding: "b", Policy: "p"},
+			[]*resourcepb.Rule{anyGitHub, internal(anyGitHub)}, outbound(), Allowed{Binding: "b", Policy: "p"},
 		},
 		"credential, rule declares it": {
-			[]policyapi.Rule{internal(githubRule)},
+			[]*resourcepb.Rule{internal(githubRule)},
 			withPlaceholder,
 			Allowed{Binding: "b", Policy: "p", Credential: githubCredential.Name, CredentialUID: githubCredential.UID, Rewrites: swapped(secretValue), ClusterInternal: true},
 		},
 		"credential, rule does not": {
-			[]policyapi.Rule{githubRule}, withPlaceholder, Allowed{Binding: "b", Policy: "p", Credential: githubCredential.Name, CredentialUID: githubCredential.UID, Rewrites: swapped(secretValue)},
+			[]*resourcepb.Rule{githubRule}, withPlaceholder, Allowed{Binding: "b", Policy: "p", Credential: githubCredential.Name, CredentialUID: githubCredential.UID, Rewrites: swapped(secretValue)},
 		},
 		"credential, an earlier matching rule declares it": {
-			[]policyapi.Rule{internal(anyGitHub), githubRule},
+			[]*resourcepb.Rule{internal(anyGitHub), githubRule},
 			withPlaceholder,
 			Allowed{Binding: "b", Policy: "p", Rule: 1, Credential: githubCredential.Name, CredentialUID: githubCredential.UID, Rewrites: swapped(secretValue)},
 		},
 		"credential, the resolving rule declares it beside an earlier one that does not": {
-			[]policyapi.Rule{anyGitHub, internal(githubRule)},
+			[]*resourcepb.Rule{anyGitHub, internal(githubRule)},
 			withPlaceholder,
 			Allowed{Binding: "b", Policy: "p", Rule: 1, Credential: githubCredential.Name, CredentialUID: githubCredential.UID, Rewrites: swapped(secretValue), ClusterInternal: true},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			index := standardIndex([]*policyapi.PolicySet{policySet("p", c.rules...)}, binding("b", "p"))
+			index := standardIndex([]*policypb.PolicySet{policySet("p", c.rules...)}, binding("b", "p"))
 			assertDecision(t, index.Evaluate(caller, c.request), c.want)
 		})
 	}
@@ -544,7 +550,7 @@ var accountCredential = resources.Credential{
 func accountIndex(token func() (string, error)) *Index {
 	rule := egress([]string{apiServerHost, "elsewhere.test.invalid"}, nil, nil, accountCredential.Name)
 	index := newIndex(
-		[]*policyapi.PolicySet{policySet("account", rule)}, []*policyapi.PolicyBinding{binding("b", "account")},
+		[]*policypb.PolicySet{policySet("account", rule)}, []*policypb.PolicyBinding{binding("b", "account")},
 		[]resources.Credential{accountCredential},
 	)
 	index.LocalAPIServer = &APIServer{Host: apiServerHost, Port: 443, Token: token}
@@ -579,7 +585,7 @@ func TestAKubernetesServiceAccountCredentialSendsTheProxysBearerAndNamesTheAccou
 			{Header: authorization, Values: []string{"Bearer proxy-own-token"}},
 			{Header: ImpersonateUserHeader, Values: []string{"system:serviceaccount:accounts:diagnostics"}},
 		},
-		Impersonated: &policyapi.ServiceAccountRef{Namespace: "accounts", Name: "diagnostics"},
+		Impersonated: &resources.KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
 	})
 }
 
@@ -647,26 +653,26 @@ func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
 	credential.UID = "00000000-0000-4000-8000-000000000001"
 	for _, test := range []struct {
 		name string
-		rule policyapi.Rule
+		rule *resourcepb.Rule
 		path string
 	}{
 		{"http", egress([]string{"api.github.com"}, nil, nil, credential.Name), "/test"},
-		{"git", policyapi.Rule{Type: resources.GitSmartHTTPRuleType, GitSmartHTTP: &policyapi.GitSmartHTTPRule{
-			RepositoryURL: "https://api.github.com/test/repo.git", Fetch: true,
+		{"git", &resourcepb.Rule{Type: resources.GitSmartHTTPRuleType, GitSmartHttp: &resourcepb.GitSmartHTTPRule{
+			RepositoryUrl: "https://api.github.com/test/repo.git", Fetch: true,
 		}}, "/test/repo.git/info/refs"},
-		{"github-rest", policyapi.Rule{Type: resources.GitHubAPIRuleType, GitHubAPI: &policyapi.GitHubAPIRule{
-			APIBaseURL: "https://api.github.com", Repository: "test/repo",
-			PullRequests: &policyapi.GitHubPullRequestRule{Read: true},
+		{"github-rest", &resourcepb.Rule{Type: resources.GitHubAPIRuleType, GithubApi: &resourcepb.GitHubAPIRule{
+			ApiBaseUrl: "https://api.github.com", Repository: "test/repo",
+			PullRequests: &resourcepb.GitHubPullRequestRule{Read: true},
 		}}, "/repos/test/repo/pulls"},
-		{"github-graphql", policyapi.Rule{Type: resources.GitHubAPIRuleType, GitHubAPI: &policyapi.GitHubAPIRule{
-			APIBaseURL: "https://api.github.com", Repository: "test/repo", CredentialPrincipalID: "42",
-			PullRequests: &policyapi.GitHubPullRequestRule{Read: true, Edit: &policyapi.GitHubPRAuthor{Author: "credentialPrincipal"}},
+		{"github-graphql", &resourcepb.Rule{Type: resources.GitHubAPIRuleType, GithubApi: &resourcepb.GitHubAPIRule{
+			ApiBaseUrl: "https://api.github.com", Repository: "test/repo", CredentialPrincipalId: "42",
+			PullRequests: &resourcepb.GitHubPullRequestRule{Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
 		}}, "/graphql"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			test.rule.CredentialRef = &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID}
-			index := newIndex([]*policyapi.PolicySet{policySet("test-policy", test.rule)},
-				[]*policyapi.PolicyBinding{binding("grant", "test-policy")}, []resources.Credential{credential}, patSecret)
+			test.rule.CredentialRef = &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}
+			index := newIndex([]*policypb.PolicySet{policySet("test-policy", test.rule)},
+				[]*policypb.PolicyBinding{binding("grant", "test-policy")}, []resources.Credential{credential}, patSecret)
 			request := Request{
 				Method: http.MethodGet, Host: "api.github.com", Port: 443, TLS: true, Path: test.path,
 				Headers: http.Header{"Authorization": {"Bearer " + credential.Placeholder()}},
@@ -696,12 +702,12 @@ func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
 func TestCredentialReferenceNeedsResolvedUIDForEnforcementAndDiagnostics(t *testing.T) {
 	for name, uid := range map[string]string{
 		"empty UID":      "",
-		"unresolved UID": policyapi.UnresolvedCredentialUID,
+		"unresolved UID": resolution.UnresolvedCredentialUID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rule := githubRule
-			rule.CredentialRef = &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid}
-			index := standardIndex([]*policyapi.PolicySet{policySet("github", rule)}, binding("grant", "github"))
+			rule.CredentialRef = &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid}
+			index := standardIndex([]*policypb.PolicySet{policySet("github", rule)}, binding("grant", "github"))
 			assertDecision(t, index.Evaluate(caller, outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))), Denied{decision.CredentialUnavailable})
 
 			if got := index.ListEffectivePolicies(caller)[0].Rules[0].Credential; got != nil {

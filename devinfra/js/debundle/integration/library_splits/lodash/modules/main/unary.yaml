@@ -1,0 +1,6 @@
+imports:
+  - chunk: main
+source_matches:
+  - match: |
+      function unary(func) { return EXPR(func, 1); }
+    bindings: [unary]

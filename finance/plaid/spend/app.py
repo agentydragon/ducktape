@@ -15,7 +15,6 @@ from typing import Annotated, cast
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.types import Lifespan
 
 from finance.plaid.spend.allowance import EstimatePeriodId, PeriodId, TransactionPeriodId
@@ -34,6 +33,7 @@ from finance.plaid.spend.service import SpendService
 from finance.plaid.spend.settings import SpendSettings
 from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView
 from util.oidc_login import LoginConfig, current_session, install_login
+from util.vite_bundle_files import ViteBundleFiles
 
 _UI_DIR = Path(__file__).resolve().parent / "ui" / "dist"
 
@@ -126,9 +126,9 @@ def create_app(settings: SpendSettings, *, service: SpendService) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def root() -> FileResponse:
-        return FileResponse(_UI_DIR / "index.html")
+        return FileResponse(_UI_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
-    app.mount("/static", StaticFiles(directory=_UI_DIR), name="spend-ui")
+    app.mount("/static", ViteBundleFiles(directory=_UI_DIR), name="spend-ui")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:

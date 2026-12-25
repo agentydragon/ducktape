@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+
 	"github.com/lib/pq"
 )
 
@@ -56,11 +58,7 @@ func notify(t *testing.T, db *sql.DB, channel string) {
 
 func awaitWakeup(t *testing.T, signal <-chan struct{}) {
 	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(awaitBound):
-		t.Fatal("no wakeup")
-	}
+	channeltest.ReceiveWithin(t, awaitBound, signal, "PostgreSQL notification wakeup")
 }
 
 func assertQuiet(t *testing.T, signal <-chan struct{}) {

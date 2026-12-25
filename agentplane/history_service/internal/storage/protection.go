@@ -8,8 +8,10 @@ import (
 	"errors"
 	"math"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -47,19 +49,18 @@ func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal
 	if j.SessionID == uuid.Nil || j.Source == "" || !j.Identity.valid() || j.Executor.Name == "" || j.Executor.UID == "" {
 		return Protection{}, ErrInvalidArgument
 	}
-	query := `SELECT last_cursor, feed_state, protected_through, (SELECT store_id FROM history_store)
-		FROM session_history WHERE id=$1 AND writer_service_uri=$2 AND source_id=$3
-		AND execution_identity_name=$4 AND execution_identity_uid=$5
-		AND environment_name=$6 AND environment_uid=$7`
-	read := s.db.QueryRowContext
-	if tx != nil {
-		read = tx.QueryRowContext
-		query += " FOR UPDATE"
+	args := sqlcdb.JournalParams{ID: j.SessionID, WriterServiceURI: &j.Writer.SPIFFEID, SourceID: &j.Source, ExecutionIdentityName: &j.Identity.Name, ExecutionIdentityUID: &j.Identity.UID, EnvironmentName: &j.Executor.Name, EnvironmentUID: &j.Executor.UID}
+	var data sqlcdb.JournalRow
+	var err error
+	if tx == nil {
+		data, err = sqlcdb.New(s.db).Journal(ctx, args)
+	} else {
+		var locked sqlcdb.LockJournalRow
+		locked, err = sqlcdb.New(tx).LockJournal(ctx, sqlcdb.LockJournalParams(args))
+		data = sqlcdb.JournalRow(locked)
 	}
-	var row historyRow
-	var p Protection
-	err := read(ctx, query, j.SessionID, j.Writer.SPIFFEID, j.Source, j.Identity.Name, j.Identity.UID,
-		j.Executor.Name, j.Executor.UID).Scan(&row.lastCursor, &row.feedState, &p.ProtectedThrough, &p.StoreID)
+	row := historyRow{lastCursor: uint64(data.LastCursor), feedState: data.FeedState}
+	p := Protection{ProtectedThrough: uint64(data.ProtectedThrough), StoreID: data.StoreID}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Protection{}, ErrNotFound
 	}
@@ -97,8 +98,7 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 			return err
 		}
 		p.ProtectedThrough = verified
-		_, err = tx.ExecContext(ctx, "UPDATE session_history SET protected_through=$2 WHERE id=$1", j.SessionID, verified)
-		return err
+		return sqlcdb.New(tx).ProtectPrefix(ctx, j.SessionID, int64(verified))
 	})
 	if err != nil {
 		return Protection{}, 0, err
@@ -108,11 +108,8 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 
 func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, through uint64, digests [][]byte) (uint64, error) {
 	// A tombstone is disqualifying even if a faulty repair left a payload too.
-	err := tx.QueryRowContext(ctx, `SELECT LEAST($3::bigint, min(first_cursor)-1) FROM (
-		SELECT first_cursor FROM session_event_settled_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
-		UNION ALL
-		SELECT first_cursor FROM session_event_removed_range WHERE session_id=$1 AND last_cursor>$2 AND first_cursor<=$3
-	) gaps`, j.SessionID, after, through).Scan(&through)
+	verifyPrefixRow, err := sqlcdb.New(tx).VerifyPrefix(ctx, j.SessionID, int64(after), int64(through))
+	through = uint64(verifyPrefixRow)
 	if err != nil {
 		return 0, err
 	}

@@ -1,5 +1,0 @@
-source_matches:
-  - match: "function stackValue(row, key) { return row[key]; }"
-    bindings: [stackValue]
-  - match: "function stack() { STMT_LIST; return SEQ_EXPRS, layout.offset = EXPR, SEQ_EXPRS; }"
-    bindings: [stack]

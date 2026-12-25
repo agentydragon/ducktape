@@ -22,8 +22,8 @@ smallest known input shape, and any exact diagnostic needed to pick up the bug.
 Keep private source out of public reports. Resume the original task after the
 tooling issue is handled.
 
-For Operations, save the reduced input and replay command in the
-[known cases](../lean/operations/debug/KNOWN_CASES.md) while a fix is pending.
+For Debundle, save the reduced input and replay command in the
+[known cases](../cli/debug/KNOWN_CASES.md) while a fix is pending.
 Record the affected revision and what a passing regression should observe.
 
 ## When fixing a Debundle bug
@@ -47,7 +47,7 @@ strings, or other source-specific material from a private debundling target to
 Ducktape. Keep each fixture focused on one bug class and assert the external
 contract: emitted exports, source shape, file layout, or runtime behavior.
 
-Use the public Excalidraw corpus (`excalidraw/README.md`) when it can reproduce
+Use the public [Kanban client](../integration/kanban/README.md) when it can reproduce
 the private failure through the pipeline or browser.
 
 If the private failure cannot genuinely be reproduced with a synthetic

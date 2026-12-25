@@ -1,0 +1,30 @@
+[
+  {
+    "source": "entry.mjs",
+    "target": "log.mjs",
+    "units": [0],
+    "importOrder": [],
+    "imports": { "entry.mjs": ["log.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "first.mjs",
+    "units": [1],
+    "importOrder": ["log.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "first.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "second.mjs",
+    "units": [2],
+    "importOrder": ["log.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "first.mjs", "second.mjs"] }
+  },
+  {
+    "source": "entry.mjs",
+    "target": "use-first.mjs",
+    "units": [3],
+    "importOrder": ["first.mjs"],
+    "imports": { "entry.mjs": ["log.mjs", "first.mjs", "second.mjs", "use-first.mjs"] }
+  }
+]

@@ -1,49 +1,52 @@
 import { create } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { ErrorInfoSchema, PreconditionFailureSchema } from "../../../../google/rpc/error_details_pb";
+import { PolicyService, IdentitySchema } from "../../../policy/v1/policy_service_pb";
+import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { checkIdentityDelete, deleteIdentity } from "./client";
 
 const identity = create(IdentitySchema, { identity: { namespace: "fake-policies", name: "fake agent", uid: "uid-1" } });
 afterEach(() => vi.unstubAllGlobals());
 
-function answer(response: Response): ReturnType<typeof vi.fn> {
-  const fetch = vi.fn().mockResolvedValue(response);
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
+function answer(error?: ConnectError) {
+  const method = PolicyService.method.deleteIdentity;
+  const handler = vi.fn(() => {
+    if (error) throw error;
+    return create(method.output);
+  });
+  vi.stubGlobal("fetch", rpcFetch([rpcRoute(method, handler)]));
+  return handler;
 }
 
 it.each([
-  ["deletes", deleteIdentity, { case: "deleted" }, ""],
-  ["dry-runs", checkIdentityDelete, { case: "allowed" }, "?validateOnly=true"],
-] as const)("%s the exact incarnation through the generated facade route", async (_, call, outcome, query) => {
-  const fetch = answer(Response.json({}));
+  ["deletes", deleteIdentity, { case: "deleted" }, false],
+  ["dry-runs", checkIdentityDelete, { case: "allowed" }, true],
+] as const)("%s the exact incarnation through Connect", async (_, call, outcome, validateOnly) => {
+  const handler = answer();
   expect(await call(identity)).toEqual(outcome);
-  expect(fetch).toHaveBeenCalledWith(`/upstream/policy/v1/identity-uids/uid-1${query}`, {
-    method: "DELETE",
-  });
+  expect(handler).toHaveBeenCalledWith(
+    create(PolicyService.method.deleteIdentity.input, { uid: "uid-1", validateOnly }),
+    expect.any(AbortSignal)
+  );
 });
 
 it("names the bindings and credentials a refusal's PreconditionFailure lists", async () => {
   answer(
-    Response.json(
+    new ConnectError("refused", Code.FailedPrecondition, undefined, [
+      { desc: ErrorInfoSchema, value: { reason: "other" } },
       {
-        code: 9,
-        message: "refused",
-        details: [
-          { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "other" },
-          {
-            "@type": "type.googleapis.com/google.rpc.PreconditionFailure",
-            violations: [
-              { type: "PolicyBinding", subject: "standing-grant", description: "names it" },
-              { type: "WorkloadCredential", subject: "fake-workloads/standing-agent", description: "acts as it" },
-              { type: "Sandbox", subject: "not-a-reference" },
-            ],
-          },
-        ],
+        desc: PreconditionFailureSchema,
+        value: {
+          violations: [
+            { type: "PolicyBinding", subject: "standing-grant", description: "names it" },
+            { type: "WorkloadCredential", subject: "fake-workloads/standing-agent", description: "acts as it" },
+            { type: "Sandbox", subject: "not-a-reference" },
+          ],
+        },
       },
-      { status: 400 }
-    )
+    ])
   );
   expect(await deleteIdentity(identity)).toEqual({
     case: "referenced",
@@ -55,9 +58,9 @@ it("names the bindings and credentials a refusal's PreconditionFailure lists", a
 });
 
 it.each([
-  [Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 }), "Identity is managed by Flux"],
-  [new Response("not json", { status: 502 }), "HTTP 502: not json"],
-])("reports any other failure", async (response, error) => {
-  answer(response);
+  [Code.FailedPrecondition, "Identity is managed by Flux"],
+  [Code.Unavailable, "service unavailable"],
+] as const)("reports any other failure", async (code, error) => {
+  answer(new ConnectError(error, code));
   expect(await deleteIdentity(identity)).toEqual({ case: "failed", error });
 });

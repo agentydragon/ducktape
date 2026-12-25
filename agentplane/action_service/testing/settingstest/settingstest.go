@@ -3,15 +3,22 @@
 package settingstest
 
 import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
@@ -40,6 +47,7 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 		return nil, err
 	}
 	settings.ExecutionProfiles = profiles
+	settings.BackgroundMigrations = BackgroundMigrations()
 	settings.Rpc = &listenerconfig.Listener{
 		ListenAddress: new("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key")},
@@ -51,7 +59,6 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 		if executor := group.GetExecutor(); executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
 			settings.PolicyNamespace = new(executor.GetNamespace())
 			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
-			settings.HistoryService = peer("test-history:8080", "history-ingress")
 		}
 	}
 	return settings, protosettings.Validate(settings)
@@ -66,4 +73,31 @@ func svid(server string) *peertlsconfig.ClientTLS {
 
 func peer(target, server string) *actionconfig.ServicePeer {
 	return &actionconfig.ServicePeer{Target: new(target), RequestTimeout: durationpb.New(5 * time.Second), Tls: svid(server)}
+}
+
+// WebPush returns fresh settings, the configured PKCS #8 PEM, and the public key a browser subscribes with.
+func WebPush(t testing.TB) (*actionconfig.WebPush, string, string) {
+	t.Helper()
+	private, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := &actionconfig.WebPush{
+		Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"), AllowedPushHosts: []string{"push.test"},
+	}
+	return settings, string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
+}
+
+// BackgroundMigrations configures the runner on a test database.
+func BackgroundMigrations() *backgroundconfig.Runner {
+	return &backgroundconfig.Runner{
+		Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
+		BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
+		MaxRetainedWalBytes: new(int64(1 << 30)), StatusInterval: durationpb.New(time.Second),
+	}
 }

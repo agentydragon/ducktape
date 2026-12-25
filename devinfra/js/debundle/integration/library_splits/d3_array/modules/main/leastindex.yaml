@@ -1,0 +1,3 @@
+imports: [{ module: ascending }, { module: minindex }]
+members:
+  - selector: { export: leastIndex }

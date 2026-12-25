@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import argumentsSchema from "../../../../../../ssh_mcp_server/exec.arguments.schema.json";
 import resultSchema from "../../../../../../ssh_mcp_server/exec.result.schema.json";
 import type { SshExecArguments } from "../../../../../../ssh_mcp_server/exec_arguments";

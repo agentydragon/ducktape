@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var slErrorMap = AST_CONTAINS_STRING("številka kreditne kartice");
-      function localeSl() { return { localeError: slErrorMap() }; }
-    bindings: [slErrorMap, localeSl]

@@ -1,18 +1,22 @@
-import { Box, Button, Select, Group, Stack, Text } from "@mantine/core";
+import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
-import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
+import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
-import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionStatus_Materialization } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
-import { resumeSandbox } from "../sandboxes/client";
+import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredThreadsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
-import { ThreadTitle } from "./thread_title";
+import { BackToThread, useThreadAttachment } from "./authored";
+import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
 import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./thread_status";
@@ -29,6 +33,7 @@ import { finishSessionCreate, withinSessionCreate } from "../observability/traci
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { appDocumentTitle, threadDocumentTitle } from "../shell/tab_metadata";
 import { useThreadSync } from "./thread_sync";
+import { ProjectionEpochContext } from "./thread_evidence";
 import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./command_delivery_history";
 import { ThreadConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./thread_commands";
@@ -78,6 +83,9 @@ export function ThreadPage(props: ThreadPageProps): JSX.Element {
 function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
   const sync = useThreadSync();
   const [historySession, setHistorySession] = useState<string | null>(null);
+  const attachment = useThreadAttachment(threadId);
+  const [direct, setDirect] = useState(false);
+  const showInput = attachment?.guarded === false || direct;
   const openDeliveryHistory = () => setHistorySession(threadId);
   const threadsLive = useRequiredThreadsLive();
   const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
@@ -98,6 +106,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       thread !== null && Boolean(target?.uid) && candidate.name === target?.name && candidate.uid === target?.uid
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
+  // A failed read of the Thread; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
@@ -121,14 +130,22 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     !thread.historical &&
     thread.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const [attaching, setAttaching] = useState(false);
+  const attachChange = itemMutation("thread", threadId, "attach");
+  const attach = useMutation({
+    ...attachChange,
+    mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
+      attachSession(threadId, generation, environment.name, environment.uid),
+  });
+  const attaching = useMutationProgress(attachChange.mutationKey);
   const session = thread?.session;
+  const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
       ? (environment.snapshot?.filter(
           (candidate) =>
             sandboxReady(candidate) &&
             candidate.uid !== target?.uid &&
+            (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
             candidate.identityUid === session.identity?.uid &&
             candidate.identityName === session.identity?.name
         ) ?? [])
@@ -220,6 +237,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               live={notices.live.has(thread.metadata.threadId)}
             />
           )}
+          {attachment?.id && <BackToThread session={threadId} id={attachment.id} />}
           <Box className="agentplane-thread-heading">
             <ThreadTitle
               className="agentplane-thread-heading-name"
@@ -232,7 +250,6 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
                     : current
                 )
               }
-              onError={setError}
             />
             {thread && (
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
@@ -256,6 +273,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {error}
           </Text>
         )}
+        {/* The rename in the header and the composer's Resume Sandbox report here. */}
+        <ThreadRenameFailure threadId={threadId} />
+        {sandbox && <LifecycleFailure sandbox={sandbox} />}
         {thread && materializationUnconfirmed && (
           <Text role="alert" c="red">
             {sessionMaterializationLabel(thread)}
@@ -273,6 +293,12 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             </Text>
           )
         )}
+        {detached && storeUid && inventoryFresh && candidates.length === 0 && (
+          <Text size="sm" role="status" style={{ overflowWrap: "anywhere" }}>
+            No ready Environment with this Identity has harness store {storeUid}. Mount it on a compatible Environment
+            before attaching.
+          </Text>
+        )}
         {detached && session && candidates.length > 0 && (
           <Group gap="xs">
             <Select
@@ -280,23 +306,19 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               placeholder="Choose Environment"
               value={selected?.uid ?? null}
               onChange={setDestination}
-              disabled={attaching}
+              disabled={attaching.pending}
               data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
             />
             <Button
-              loading={attaching}
-              disabled={!selected}
+              loading={attaching.pending}
+              disabled={!attaching.pending && !selected}
               onClick={() => {
-                if (!selected) return;
-                setAttaching(true);
-                setError(null);
-                void attachSession(threadId, session.placementGeneration, selected.name, selected.uid)
-                  .catch((reason: unknown) => setError(displayableError(reason)))
-                  .finally(() => setAttaching(false));
+                if (selected) attach.mutate({ generation: session.placementGeneration, environment: selected });
               }}
             >
               Attach and resume
             </Button>
+            <ChangeFailure error={attaching.error} />
           </Group>
         )}
         {notice && (
@@ -304,34 +326,45 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {notice}
           </Text>
         )}
-        {(!thread || !showConversation) && <DraftOnlyComposer drafts={drafts} />}
+        {(!thread || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
         {thread && showConversation && (
           <sync.Thread key={threadId} threadId={threadId}>
-            <ThreadConversation
-              threadId={threadId}
-              drafts={drafts}
-              thread={thread}
-              available={
-                !thread.historical &&
-                !materializationUnconfirmed &&
-                inventoryFresh &&
-                (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
-              }
-              canQueueCommands={canQueueCommands}
-              canResumeSandbox={canResumeSandbox}
-              composerPlaceholder={composerPlaceholder}
-              onOpenDeliveryHistory={openDeliveryHistory}
-              onResumeSandbox={() => {
-                if (canResumeSandbox && thread && sandbox) {
-                  void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
+            <ProjectionEpochContext.Provider value={thread.summary.projectionEpoch ?? ""}>
+              <ThreadConversation
+                showInput={showInput}
+                threadId={threadId}
+                drafts={drafts}
+                thread={thread}
+                available={
+                  !thread.historical &&
+                  !materializationUnconfirmed &&
+                  inventoryFresh &&
+                  (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
                 }
-              }}
-              traceSearch={traceSearch}
-              langfuseSearch={langfuseSearch}
-              sandbox={sandbox}
-              delivery={delivery}
-            />
+                canQueueCommands={canQueueCommands}
+                resumeControl={canResumeSandbox && sandbox ? <ResumeSandboxButton sandbox={sandbox} /> : null}
+                composerPlaceholder={composerPlaceholder}
+                onOpenDeliveryHistory={openDeliveryHistory}
+                traceSearch={traceSearch}
+                langfuseSearch={langfuseSearch}
+                sandbox={sandbox}
+                delivery={delivery}
+              />
+            </ProjectionEpochContext.Provider>
           </sync.Thread>
+        )}
+        {attachment?.guarded && !thread?.historical && (
+          <Checkbox
+            mb="sm"
+            label="Send directly to Session"
+            description={
+              attachment.failed
+                ? "Could not check for an attached Thread."
+                : "Direct messages bypass the attached Thread."
+            }
+            checked={direct}
+            onChange={(event) => setDirect(event.currentTarget.checked)}
+          />
         )}
         {thread && materializationUnconfirmed && !thread.summary.projectionEpoch && (
           <OutstandingDispatchCommands

@@ -12,12 +12,19 @@ from uuid import uuid4
 import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
+    SessionDispatcherClient,
+    admitted,
+    create_and_wait,
+)
+from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
-from agentplane.env.e2e.testing.gateway import bind_incarnation
+from agentplane.env.e2e.testing.gateway import bind_incarnation, observe_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process import history_snapshot
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
@@ -25,11 +32,8 @@ from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.native_gateway_fixtures import runtime_control
+from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, Text
 from agentplane.x.native_contracts.history import recorded
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -54,6 +58,9 @@ def runtime_binary() -> Path:
     return Runfiles.CreateOrRaise().root() / _TEST_RUNTIME_BINARY
 
 
+type StartedRuntime = tuple[RunnerProcess, str, Callable[[], Awaitable[None]]]
+
+
 @pytest.fixture
 async def start_runtime(
     config: RunnerTestConfig,
@@ -61,7 +68,7 @@ async def start_runtime(
     gateway_service: DispatcherProcess,
     runtime_binary: Path,
     tmp_path: Path,
-) -> AsyncIterator[Callable[[SandboxCluster], Awaitable[tuple[RunnerProcess, str]]]]:
+) -> AsyncIterator[Callable[[SandboxCluster], Awaitable[StartedRuntime]]]:
     """Start the real Runtime binary with the supplied Pod incarnation's credential."""
     environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
@@ -76,7 +83,7 @@ async def start_runtime(
             finally:
                 await process.close()
 
-        async def start(sandbox: SandboxCluster) -> tuple[RunnerProcess, str]:
+        async def start(sandbox: SandboxCluster) -> StartedRuntime:
             incarnation_uid = sandbox.pod_uid
             control = runtime_control(gateway_service, sandbox, tmp_path)
             command = launches.command(
@@ -92,12 +99,7 @@ async def start_runtime(
             processes.push_async_callback(stop, process)
             await bind_incarnation(control, sandbox.uid, incarnation_uid, controller_credentials)
             boot_id: str | None = None
-            async for attempt in AsyncRetrying(
-                stop=stop_after_delay(15),
-                wait=wait_fixed(0.05),
-                retry=retry_if_exception_type(AssertionError),
-                reraise=True,
-            ):
+            async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
                 with attempt:
                     try:
                         status = await remote.runner_unary(
@@ -116,7 +118,21 @@ async def start_runtime(
                     boot_id = status.environment_runtime_boot_id
             assert boot_id is not None
             await gateway_service.environment_service.wait_for_runner(remote, sandbox)
-            return process, boot_id
+
+            async def wait_for_quiesced() -> None:
+                # The controller can withdraw the Gateway route as soon as Runtime
+                # quiesces. Observe the same boot over its controller connection.
+                async with (
+                    asyncio.timeout(30),
+                    observe_incarnation(control, sandbox.uid, incarnation_uid, controller_credentials) as watch,
+                ):
+                    async for state in watch:
+                        assert state.environment_runtime_boot_id == boot_id
+                        if state.facts.quiesce_stage == session_pb2.QUIESCE_STAGE_QUIESCED:
+                            return
+                raise AssertionError("Runtime observation ended before quiesce")
+
+            return process, boot_id, wait_for_quiesced
 
         yield start
 
@@ -148,23 +164,6 @@ async def _history_page(history: GoHistoryService, session_id: str):
     return await history.reader.read_session_events(session_id, after_cursor=0, limit=1000)
 
 
-async def _wait_for_quiesced(
-    runtime_client: SandboxControlClient, sandbox: SandboxCluster, incarnation_uid: str, boot_id: str
-) -> None:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
-        with attempt:
-            status = await runtime_client.runner_unary(
-                sandbox.destination,
-                lambda stub: stub.GetStatus,
-                session_pb2.GetStatusRequest(),
-                expected_incarnation_uid=incarnation_uid,
-            )
-            assert status.environment_runtime_boot_id == boot_id, status
-            assert status.lifecycle.stage == session_pb2.ENVIRONMENT_RUNTIME_LIFECYCLE_STAGE_QUIESCED, status.lifecycle
-
-
 async def _wait_for_session_status(
     runtime_client: SandboxControlClient,
     sandbox: SandboxCluster,
@@ -174,9 +173,7 @@ async def _wait_for_session_status(
     *,
     expected_harness_state: int | None = None,
 ) -> harness_host_pb2.Session:
-    async for attempt in AsyncRetrying(
-        stop=stop_after_delay(30), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError), reraise=True
-    ):
+    async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             status = await runtime_client.runner_unary(
                 sandbox.destination,
@@ -204,11 +201,11 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
     config: RunnerTestConfig,
-    start_runtime: Callable[[SandboxCluster], Awaitable[tuple[RunnerProcess, str]]],
+    start_runtime: Callable[[SandboxCluster], Awaitable[StartedRuntime]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    process, original_boot_id = await start_runtime(sandbox)
+    process, original_boot_id, wait_for_quiesced = await start_runtime(sandbox)
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
 
     seed_id = str(uuid4())
@@ -274,7 +271,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         await _wait_for_file(gate / "entered", delayed_id, task=delayed_call)
 
         await controller.runner_unary(sandbox.destination, lambda stub: stub.Quiesce, session_pb2.QuiesceRequest())
-        await _wait_for_quiesced(runtime_client, sandbox, sandbox.pod_uid, original_boot_id)
+        await wait_for_quiesced()
 
         sealed = await _history_page(history_service, session_id)
         assert sealed.HasField("feed_state")
@@ -302,8 +299,12 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         # The held call already passed Environments routing and the Session service-SVID check. Only
         # now does it enter the production HarnessHost handler; the interceptor records its status.
         await asyncio.to_thread((gate / "release").write_text, "release")
-        with pytest.raises(RefusedError):
+        # The controller may withdraw the assignment before the refusal reaches the caller.
+        # In either case the Runtime itself must report the admission fence below.
+        with pytest.raises((RefusedError, ServiceError)) as rejected:
             await asyncio.wait_for(delayed_call, timeout=10)
+        if isinstance(rejected.value, ServiceError):
+            assert rejected.value.code.name == "UNAVAILABLE"
         await _wait_for_file(gate / "result", "FailedPrecondition")
 
         after = await _history_page(history_service, session_id)
@@ -326,13 +327,15 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         assert model.request_count == 2
 
         # The old process is durably sealed. Only a real, new Pod UID and Controller binding may
-        # adopt that seal; the same Session journal then accepts fresh Dispatcher input.
+        # adopt that seal; the same Session journal then accepts fresh Dispatcher input. The
+        # controller replaces the Pod of a Runtime it sees quiesced; as a kubelet would, stop the
+        # old process only after that.
+        successor_sandbox = await sandbox.replace_runner_pod()
         await process.stop()
         await process.close()
-        successor_sandbox = await sandbox.replace_runner_pod()
         successor_uid = successor_sandbox.pod_uid
         assert successor_uid != sandbox.pod_uid
-        _, successor_boot_id = await start_runtime(successor_sandbox)
+        _, successor_boot_id, _ = await start_runtime(successor_sandbox)
         assert successor_boot_id != original_boot_id
         await _wait_for_session_status(
             runtime_client,

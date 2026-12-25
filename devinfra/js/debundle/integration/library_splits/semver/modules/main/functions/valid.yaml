@@ -1,0 +1,16 @@
+imports:
+  - module: commonjs
+  - module: functions/parse
+source_matches:
+  - match: |
+      var requireValid = __commonJS((exports, module) => {
+        STMT_LIST;
+        var parse = requireParse(), valid = (value, options) => {
+          STMT_LIST;
+          let parsed = parse(value, ARGS);
+          STMT_LIST;
+          return EXPR ? parsed.version : null;
+        };
+        STMT_LIST;
+      });
+    bindings: [requireValid]

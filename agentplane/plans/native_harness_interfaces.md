@@ -30,8 +30,8 @@ central sampler.
 ### Commands
 
 [`Command`](../proto/command.proto) has five operations. Dispatcher exposes four as RPCs and
-delivers each as a typed Runtime RPC ([`HarnessHostClient.Deliver`](../session_dispatcher/dispatcher/runtime_client.go))
-or sampler RPC ([`SessionDeliveryRouter.Deliver`](../session_dispatcher/dispatcher/central_delivery.go)). The
+delivers each as a typed Runtime RPC ([`HarnessHostClient.Deliver`](../controlplane/session_dispatcher/dispatcher/runtime_client.go))
+or sampler RPC ([`SessionDeliveryRouter.Deliver`](../controlplane/session_dispatcher/dispatcher/central_delivery.go)). The
 Runtime's [adapters](../env/runtime/harness/adapter.go) translate them:
 
 | Operation               | Claude (stream-json)                                                                             | Codex (app-server JSON-RPC)                                                              |
@@ -90,16 +90,16 @@ order with the Runtime's own writes. The per-kind packages are about 2,800 lines
 
 ### Who reads the neutral forms
 
-| Consumer                                                                                                                       | Reads                                                                                            | Needs content?         |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------- |
-| Runtime itself ([journal](../env/runtime/journal/journal.go), [status](../env/runtime/session/status.go))                      | active turn, model and effort in the checkpoint; `idle_since` for autosuspend; interrupt fencing | no                     |
-| Dispatcher                                                                                                                     | only the admission receipt a delivery RPC returns                                                | no                     |
-| Wake and suspend                                                                                                               | Dispatcher wakes on queued work; the Sandbox Controller suspends on the Runtime's `idle_since`   | no                     |
-| [Notification mailbox](../session_dispatcher/dispatcher/SPEC.md) (was the Notification inbox)                                  | admitted, confirmed, failed or no-op per notice                                                  | no                     |
-| [`WaitForTurn`](../action_service/internal/sessionclient/wait_for_turn.go) (`history/wait_for_turn`)                           | completion, failure, turn status                                                                 | no                     |
-| [`TurnProjection`](../action_service/internal/sessionclient/turns.go) (`history/read_turns` and `orchestration_v1/read_turns`) | turns and their inputs                                                                           | tool names, final text |
-| History [fold](../history_service/internal/threadfold/fold.go), synced to the app's conversation view                          | everything                                                                                       | yes                    |
-| History [summaries](../history_service/internal/projection/summary.go) (sidebar)                                               | last turn status, `idle_since`; "model activity" recency from content Events                     | yes                    |
+| Consumer                                                                                                               | Reads                                                                                            | Needs content?      |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------- |
+| Runtime itself ([journal](../env/runtime/journal/journal.go), [status](../env/runtime/session/status.go))              | active turn, model and effort in the checkpoint; `idle_since` for autosuspend; interrupt fencing | no                  |
+| Dispatcher                                                                                                             | only the admission receipt a delivery RPC returns                                                | no                  |
+| Wake and suspend                                                                                                       | Dispatcher wakes on queued work; the Sandbox Controller suspends on the Runtime's `idle_since`   | no                  |
+| [Notification mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md) (was the Notification inbox)             | admitted, confirmed, failed or no-op per notice                                                  | no                  |
+| [`WaitForTurn`](../action_service/history/wait_for_turn.go) (`history/wait_for_turn`)                                  | completion, failure, turn status                                                                 | no                  |
+| [History Actions](../action_service/history/executor.go) (`history/list_session_turns`, `history/read_session_events`) | History's turn listing and events, passed through                                                | yes, within budgets |
+| History [fold](../history_service/internal/threadfold/fold.go), synced to the app's conversation view                  | everything                                                                                       | yes                 |
+| History [summaries](../history_service/internal/projection/summary.go) (sidebar)                                       | last turn status, `idle_since`; "model activity" recency from content Events                     | yes                 |
 
 The Dispatcher reads no Events and records nothing past `RUNNER_ADMITTED`; its unused confirmation
 states were deleted rather than given a writer.
@@ -160,11 +160,11 @@ Event derivation and everything under
 
 ### Where the shared commands layer would sit
 
-| Home                                                    | Under (a)                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_dispatcher`                                    | Fits. It owns the Session record, which names the harness, the queue, and the per-Session delivery lease, so it is already the one writer per Session. It also routes central Sessions to the sampler ([`SessionDeliveryRouter`](../session_dispatcher/dispatcher/central_delivery.go)). |
-| `environments`                                          | Does not fit. Any replica forwards any Runtime call and keeps no per-Session state ([Runtime proxy contract](../environments/runtimeproxy/SPEC.md)), and central Sessions never pass through it.                                                                                         |
-| Each caller (app, notifications, delegation tools, CLI) | Every caller would reimplement each kind's driver, and none is the single writer that fencing and settlement need.                                                                                                                                                                       |
+| Home                                                    | Under (a)                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_dispatcher`                                    | Fits. It owns the Session record, which names the harness, the queue, and the per-Session delivery lease, so it is already the one writer per Session. It also routes central Sessions to the sampler ([`SessionDeliveryRouter`](../controlplane/session_dispatcher/dispatcher/central_delivery.go)). |
+| `environments`                                          | Does not fit. Any replica forwards any Runtime call and keeps no per-Session state ([Runtime proxy contract](../controlplane/environments/runtimeproxy/SPEC.md)), and central Sessions never pass through it.                                                                                         |
+| Each caller (app, notifications, delegation tools, CLI) | Every caller would reimplement each kind's driver, and none is the single writer that fencing and settlement need.                                                                                                                                                                                    |
 
 So the input half lands in `session_dispatcher`, and rendering content lands in readers (History's
 journal view, `session_client`).

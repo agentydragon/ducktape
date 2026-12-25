@@ -36,9 +36,9 @@ dimensions); the query instruction matches Qwen's query/document asymmetry. Work
 PostgreSQL run in OVH and Ollama on the GPU node, so embedding and search depend on that
 node.
 
-ESO generates the read token and distributes the image-pull credential. When revived, both
-workers need an explicit published image tag or a restored Flux image pin. They need no
-Kubernetes API access and mount no ServiceAccount token.
+ESO generates the read token. Reflector distributes the
+[GitLab pull Secret](../../docs/container-images.md#gitlab-hosted-images).
+The workers need no Kubernetes API access and mount no ServiceAccount token.
 
 ## Access
 

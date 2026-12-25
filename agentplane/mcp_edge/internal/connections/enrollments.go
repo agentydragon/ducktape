@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -93,8 +95,8 @@ func digest(value string) string {
 }
 
 // lockEnrollment reads the live enrollment the handle names and locks it.
-func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment, error) {
-	e, err := lockEnrollmentWhere(ctx, tx, "handle_hash", digest(handle))
+func lockEnrollment(ctx context.Context, tx sqlcdb.Tx, handle string) (enrollment, error) {
+	e, err := enrollmentFromRow(tx.LockEnrollmentByHandle(ctx, digest(handle)))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return e, errEnrollmentNotFound
@@ -106,32 +108,21 @@ func lockEnrollment(ctx context.Context, tx *sql.Tx, handle string) (enrollment,
 	return e, nil
 }
 
-// lockEnrollmentWhere reads the enrollment whose column holds the value, live or not, and locks it.
-func lockEnrollmentWhere(ctx context.Context, tx *sql.Tx, column string, value any) (enrollment, error) {
-	var e enrollment
-	var issuer, subject, displayName *string
-	var identityName *string
-	var identityUID *uuid.UUID
-	var connectionID *uuid.UUID
-	var connectionVersion *int64
-	err := tx.QueryRowContext(
-		ctx, `
-		SELECT id, issuer, client_id, client_name, redirect_uri, upstream_url, expires_at, version, operator_issuer,
-			operator_subject, verdict, caller_identity_name, caller_identity_uid, display_name, connection_id, connection_version,
-			exchange_claimed_at
-		FROM connection_enrollment WHERE `+column+` = $1 FOR UPDATE`, value,
-	).Scan(
-		&e.id, &e.issuer, &e.clientID, &e.clientName, &e.redirectURI, &e.upstreamURL, &e.expiresAt, &e.version,
-		&issuer, &subject, &e.verdict, &identityName, &identityUID, &displayName, &connectionID, &connectionVersion,
-		&e.claimedAt,
-	)
+func enrollmentFromRow(r sqlcdb.ConnectionEnrollment, err error) (enrollment, error) {
 	if err != nil {
-		return e, err
+		return enrollment{}, err
 	}
+	e := enrollment{
+		id: r.ID, issuer: r.Issuer, clientID: r.ClientID, clientName: r.ClientName,
+		redirectURI: r.RedirectURI, upstreamURL: r.UpstreamURL, expiresAt: r.ExpiresAt, version: r.Version,
+		verdict: (*verdict)(r.Verdict), claimedAt: r.ExchangeClaimedAt,
+	}
+	issuer, subject := r.OperatorIssuer, r.OperatorSubject
+	connectionID, connectionVersion, displayName := r.ConnectionID, r.ConnectionVersion, r.DisplayName
 	if issuer != nil && subject != nil {
 		e.operator = &Operator{Issuer: *issuer, Subject: *subject}
 	}
-	allowedIdentity, err := identityFromColumns(identityName, identityUID)
+	allowedIdentity, err := identityFromColumns(r.CallerIdentityName, r.CallerIdentityUID)
 	if err != nil {
 		return e, err
 	}
@@ -160,15 +151,13 @@ func (e enrollment) requireOperator(by Operator) error {
 // previewEnrollment shows the operator the enrollment, which the first preview pins to its operator.
 func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operator) (enrollment, error) {
 	var previewed enrollment
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		e, err := lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
 		if e.operator == nil {
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE connection_enrollment SET operator_issuer = $2, operator_subject = $3 WHERE id = $1`,
-				e.id, by.Issuer, by.Subject); err != nil {
+			if err := tx.SetOperator(ctx, e.id, &by.Issuer, &by.Subject); err != nil {
 				return err
 			}
 			e.operator = &by
@@ -184,7 +173,7 @@ func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operato
 // Connection: it grants nothing until the authorization server turns it into a grant.
 func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision, by Operator) (decisionResult, error) {
 	var result decisionResult
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
+	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
 		e, err := lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -199,7 +188,8 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			return status.Error(codes.Aborted, "enrollment version changed")
 		}
 		decided := verdictDeny
-		var identityName, identityUID any
+		var identityName *string
+		var identityUID *uuid.UUID
 		var displayName *string
 		var connectionID *uuid.UUID
 		var connectionVersion *int64
@@ -219,13 +209,12 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 			if err != nil {
 				return err
 			}
-			identityName, identityUID = selected.Name, uid
+			identityName, identityUID = &selected.Name, &uid
 			switch choice := d.allow.connection.(type) {
 			case newConnection:
 				displayName = &choice.displayName
 			case reconnection:
-				var current int64
-				err := tx.QueryRowContext(ctx, `SELECT version FROM external_connection WHERE id = $1`, choice.id).Scan(&current)
+				current, err := tx.ConnectionVersion(ctx, choice.id)
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
 					return errConnectionNotFound
@@ -237,10 +226,10 @@ func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision,
 				connectionID, connectionVersion = &choice.id, &choice.expectedVersion
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE connection_enrollment SET verdict = $2, version = version + 1, caller_identity_name = $3,
-				caller_identity_uid = $4, display_name = $5, connection_id = $6, connection_version = $7
-			WHERE id = $1`, e.id, decided, identityName, identityUID, displayName, connectionID, connectionVersion); err != nil {
+		if err := tx.DecideEnrollment(ctx, sqlcdb.DecideEnrollmentParams{
+			ID: e.id, Verdict: (*string)(&decided), CallerIdentityName: identityName, CallerIdentityUID: identityUID,
+			DisplayName: displayName, ConnectionID: connectionID, ConnectionVersion: connectionVersion,
+		}); err != nil {
 			return err
 		}
 		result = decisionResult{verdict: decided}

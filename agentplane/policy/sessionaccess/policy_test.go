@@ -3,13 +3,13 @@ package sessionaccess
 import (
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityGrants(t *testing.T) {
@@ -25,36 +25,49 @@ func TestIdentityGrants(t *testing.T) {
 			t.Fatalf("scope = %v, want worker permissions %d and only implicit self access", scope, want)
 		}
 	}
-	bind := func(op string) {
-		meta := metav1.ObjectMeta{Name: op, Namespace: "test", UID: types.UID("uid-" + op)}
-		index.PutPolicySet(&policyapi.PolicySet{ObjectMeta: meta, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: RuleType, Operations: []string{op}, TargetIdentity: &policyapi.SessionIdentity{Name: worker.Name, UID: types.UID(worker.UID)}},
-		}}})
-		index.PutBinding(&policyapi.PolicyBinding{ObjectMeta: meta, Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name, UID: caller.UID}}, PolicySetRefs: []policyapi.SetReference{{Name: op, UID: string(meta.UID)}},
-		}})
+	bind := func(op, name string) {
+		identity := &policypb.PolicyResourceIdentity{Name: op, Namespace: "test", Uid: "uid-" + op}
+		index.PutPolicySet(&policypb.PolicySet{
+			Identity: identity,
+			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
+				{Type: RuleType, Operations: []string{op}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}},
+			}},
+		})
+		index.PutBinding(&policypb.PolicyBinding{
+			Identity: identity,
+			Spec: &resourcepb.PolicyBindingSpec{
+				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: identity.Uid}},
+			},
+		})
 	}
 	check(0)
-	bind("create")
-	check(Create)
-	bind("control")
+	bind("create", worker.Name)
+	check(0)
+	bind("control", "")
+	check(0)
+	index.PutIdentity(auth.Identity(worker))
+	check(Control | Read)
+	bind("create", "")
 	check(Create | Control | Read)
-	bind("read")
+	bind("read", "")
 	index.DeleteBinding("control")
 	check(Create | Read)
+	index.DeleteIdentity(worker.Name)
+	index.PutIdentity(auth.Identity{Name: worker.Name, UID: "replacement"})
+	check(0)
 	index.DeleteBinding("read")
-	check(Create)
+	check(0)
 	index.DeleteIdentity(caller.Name)
 	check(0)
 }
 
 func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 	for _, ops := range [][]string{nil, {"read", "other"}, {"create", "create"}} {
-		if _, err := sessionrule.ParseRule(policyapi.Rule{Type: RuleType, Operations: ops, TargetIdentity: &policyapi.SessionIdentity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}}); err == nil {
+		if _, err := sessionrule.ParseRule(&resourcepb.Rule{Type: RuleType, Operations: ops, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker", Uid: "00000000-0000-4000-8000-000000000001"}}); err == nil {
 			t.Errorf("accepted %v", ops)
 		}
 	}
-	if _, err := sessionrule.ParseRule(policyapi.Rule{Type: RuleType, Operations: []string{"control"}, TargetIdentity: &policyapi.SessionIdentity{Name: "worker"}}); err == nil {
+	if _, err := sessionrule.ParseRule(&resourcepb.Rule{Type: RuleType, Operations: []string{"control"}, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker"}}); err == nil {
 		t.Error("accepted a name-only target")
 	}
 }

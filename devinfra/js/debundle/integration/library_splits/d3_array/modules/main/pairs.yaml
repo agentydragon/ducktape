@@ -1,0 +1,6 @@
+imports: []
+members:
+  - selector: { export: pairs }
+source_matches:
+  - match: "function pair(first, second) { return [first, second]; }"
+    bindings: [pair]

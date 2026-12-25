@@ -1,0 +1,15 @@
+imports:
+  - module: schema/core/schema
+  - module: nodes/Scalar
+  - module: schema/common/map
+  - module: schema/common/seq
+source_matches:
+  - match: |
+      function jsonIntIdentify(value) { return typeof value == "bigint" || Number.isInteger(value); }
+    bindings: [jsonIntIdentify]
+  - match: |
+      var stringifyJSON = ({ value: value }) => JSON.stringify(value),
+          jsonScalars = EXPR,
+          jsonError = { default: !0, tag: "", ANYTHING },
+          jsonSchema = [map, seq].concat(jsonScalars, jsonError);
+    bindings: [stringifyJSON, jsonScalars, jsonError, jsonSchema]

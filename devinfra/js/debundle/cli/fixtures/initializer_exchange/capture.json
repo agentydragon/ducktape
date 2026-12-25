@@ -1,0 +1,9 @@
+[
+  {
+    "source": "capture.mjs",
+    "target": "reader.mjs",
+    "units": [1],
+    "importOrder": ["capture.mjs"],
+    "imports": { "capture.mjs": ["reader.mjs"] }
+  }
+]

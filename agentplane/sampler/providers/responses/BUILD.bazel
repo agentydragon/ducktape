@@ -15,6 +15,7 @@ go_library(
         "observations.go",
         "provider.go",
         "responses.go",
+        "socket.go",
         "stored.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/providers/responses",
@@ -25,12 +26,15 @@ go_library(
         "//agentplane/sampler/internal/settings:__pkg__",
     ],
     deps = [
+        "//agentplane/journal/responsesummary",
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/continuation",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/providerio",
+        "//agentplane/sampler/internal/samplermetrics",
         "//agentplane/sampler/protocol",
+        "@com_github_coder_websocket//:websocket",
     ],
 )
 
@@ -40,6 +44,7 @@ go_test(
     srcs = [
         "continuation_test.go",
         "responses_test.go",
+        "socket_test.go",
         "stored_test.go",
     ],
     embed = [":responses"],
@@ -55,6 +60,7 @@ go_test(
         "//agentplane/testing/httptransport",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/metrics",
+        "@com_github_coder_websocket//:websocket",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",

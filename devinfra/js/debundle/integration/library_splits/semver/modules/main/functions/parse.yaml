@@ -1,0 +1,15 @@
+imports:
+  - module: commonjs
+  - module: classes/semver
+source_matches:
+  - match: |
+      var requireParse = __commonJS((exports, module) => {
+        STMT_LIST;
+        var SemVer = requireSemVer(), parse = (value, options, throwErrors = EXPR) => {
+          STMT_LIST;
+          if (value instanceof SemVer) return value;
+          STMT_LIST;
+        };
+        STMT_LIST;
+      });
+    bindings: [requireParse]

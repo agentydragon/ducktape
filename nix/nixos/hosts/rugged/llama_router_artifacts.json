@@ -50,6 +50,16 @@
       "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
       "size_bytes": 5680522464
+    },
+    "minicpm5-15b-model": {
+      "url": "https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF/resolve/b88a7997e986940c7c55bb6f584ff73d2322ae66/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+      "sha256": "658e7b698a9ad0a7bd061b9a676a48c5c6acc0cf8bb98e327d6b3c8b306cf523",
+      "size_bytes": 9115883936
+    },
+    "flint11-40b-model": {
+      "url": "https://huggingface.co/unsloth/flint-v1.1-GGUF/resolve/3a53d35c54c9cc25c24d535df4d262e10ab04b33/flint-v1.1-UD-IQ3_XXS.gguf",
+      "sha256": "ed3bd0d02b69dcb4a9bef0b5dc523ce29287c3ecf3797b2186761e576c34915d",
+      "size_bytes": 14584710912
     }
   },
   "profiles": {
@@ -88,6 +98,14 @@
     "rugged-qwen35-9b-128k": {
       "alias": "qwen3.5:9b-q4_K_M-128k",
       "model_artifact": "qwen35-9b-model"
+    },
+    "rugged-minicpm5-15b-160k": {
+      "alias": "minicpm5:15b-a2.5b-q4_K_M-160k",
+      "model_artifact": "minicpm5-15b-model"
+    },
+    "rugged-flint11-40b-160k": {
+      "alias": "flint:1.1-40b-a2.5b-ud-iq3_xxs-160k",
+      "model_artifact": "flint11-40b-model"
     }
   }
 }

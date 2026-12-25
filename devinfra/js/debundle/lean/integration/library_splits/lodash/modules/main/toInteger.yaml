@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function toInteger(value) {
-        var finite = EXPR, fraction = finite % 1;
-        return finite === finite ? fraction ? finite - fraction : finite : 0;
-      }
-    bindings: [toInteger]

@@ -49,18 +49,6 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
         state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
-            (
-                "KubernetesRoleSet",
-                "kubernetesrolesets",
-                {"rules": [{"type": "cluster_role_binding", "clusterRole": "read"}]},
-                {"rules": [{"type": "role_binding", "clusterRole": "read"}]},
-            ),
-            (
-                "ServiceAccountGrant",
-                "serviceaccountgrants",
-                {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
-                {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
-            ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             (
                 "StandingWorkloadRegistration",
@@ -217,10 +205,9 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         action("github_repository", owner="owner", repository="repo"),
         action("github_public_repository"),
         action("home_assistant_entity_control", entities={"light.office": ["turn_on"]}),
-        inbox({"sandboxes": [{"name": "coordinator"}, pinned]}),
+        inbox({"sandboxes": [pinned]}),
         inbox({"allSandboxes": True}),
-        inbox({"inboxTags": ["test-group"], "sandboxes": [{"name": "coordinator"}]}),
-        environment([{"sandbox": {"name": "worker"}}]),
+        inbox({"inboxTags": ["test-group"], "sandboxes": [pinned]}),
         environment(
             [
                 {
@@ -237,7 +224,7 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         environment(
             [{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["read", "resume", "bind_session"]
         ),
-        environment([{"sandbox": {"name": "worker"}}, {"boundIdentity": {"self": True}}]),
+        environment([{"sandbox": pinned}, {"boundIdentity": {"self": True}}]),
     )
     for index, rule in enumerate(rules):
         created = await create(f"policy-{index}", rule)
@@ -269,6 +256,8 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         inbox({"allSandboxes": False}),
         inbox({"inboxTags": []}),
         inbox({"inboxTags": [""]}),
+        inbox({"sandboxes": [{"name": "coordinator"}]}),
+        environment([{"sandbox": {"name": "worker"}}]),
         inbox({"sandboxes": [{"name": "dev-1", "uid": "dev-1"}]}),
         inbox({"allSandboxes": True}, hosts=["api.example.com"]),
         {"type": "session_inbox_access", "operations": ["read_transcript"], "targets": {"allSandboxes": True}},
@@ -327,6 +316,12 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
         created = await create(name, {"subject": subject, "policySets": ["basic"]})
         assert created["spec"]["forProvider"]["subject"] == subject
 
+    pin = {"uid": "11111111-1111-4111-8111-111111111111"}
+    direct = {"subject": {"identity": pin}, "policySetRefs": [pin]}
+    created = await create("direct-pins", direct)
+    assert created["spec"]["forProvider"] == direct
+    await rejects_create({"subject": identity, "policySetRefs": []})
+
     for subject in (
         {**service_account, **identity},
         {"namespace": "test", **identity},
@@ -346,17 +341,6 @@ async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
 
 
 async def _check_reference_policies(api: k8s.CustomObjectsApi) -> None:
-    service_account_grant = _resource(
-        "ServiceAccountGrant",
-        "role-set-resolution",
-        {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
-        {"roleSets": {"read": {"resolve": "Always"}}},
-    )
-    created = await api.create_namespaced_custom_object(
-        GROUP, "v1alpha1", "test", "serviceaccountgrants", service_account_grant
-    )
-    assert created["spec"]["referencePolicies"] == {"roleSets": {"read": {"resolve": "Always"}}}
-
     binding = _resource(
         "PolicyBinding",
         "identity-resolution",

@@ -1,0 +1,4 @@
+imports: [{ module: schema/json/schema }, { module: nodes/Scalar }, { module: stringify/stringifyString }]
+source_matches:
+  - match: 'var binary = { identify: value => value instanceof Uint8Array, ANYTHING, tag: "tag:yaml.org,2002:binary", ANYTHING };'
+    bindings: [binary]

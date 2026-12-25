@@ -2,15 +2,15 @@
 
 The standalone `mcp-edge` binary is the external MCP endpoint and Connection/OAuth authority. It
 owns its PostgreSQL schema, serves the operator [`ConnectionService`](api/connection/connection_service.proto)
-over gRPC and HTTP/JSON, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
+over gRPC, and, when OAuth is configured, serves `/mcp` and the OAuth protocol routes.
 It calls the Action Service over gRPC with its own service SVID and a method-scoped, Connection-backed
 Identity delegation.
 The Action Service keeps upstream MCP linkage and CIMD, but does not serve external `/mcp`, OAuth,
 or ConnectionService endpoints.
 
-The HTTP listener serves the `/v1/` ConnectionService facade, `/mcp` and OAuth routes, plus
-`GET /healthz` and `GET /readyz`. The generated facade registers against the in-process
-ConnectionService; its wrapper runs the same admission interceptors without a loopback RPC call.
+The HTTP listener serves `/mcp` and OAuth routes, plus `GET /healthz` and `GET /readyz`.
+ConnectionService has no HTTP/JSON routes: the browser reaches it through the App's Connect facade,
+which calls the TLS gRPC listener.
 
 For a failed Action or an unknown execution outcome, `get_action_result` and direct Action tools
 return `isError: true` and structured content containing `request_id`, `state`, and the retained
@@ -42,27 +42,11 @@ Identity records pending consent, which `Activate` rechecks at exchange. Neither
 
 ## Identity storage rollout
 
-[Migration 7](migrations/mcp_edge/00007_typed_identity_references.sql) copies each stored name and UID
-into a nullable text and UUID pair. A check requires both fields together. The migration fails if a
-document cannot round-trip exactly or if any legacy ServiceAccount consent remains. Preserve that
-history before retrying. Never resolve a historical account or Identity name to its current occupant.
-
-During a rolling upgrade, the previous binary can still write JSONB. Triggers synchronize the old
-and new fields in either direction, and constraints reject disagreement. Roll back by restoring the
-previous binary with the upgraded database.
-
-Migration 8 (`migrations/mcp_edge/00008_retire_identity_jsonb.sql`) is gated on the rollback window:
-before applying it, every supported rollback binary must use the typed name and UID pairs. The v7
-binary does so; integration coverage starts its migration set and exercises Connection reads and
-updates on the v8 schema. Do not roll back below v7 after migration 8 applies.
-
-Migration 8 locks the three tables and refuses to proceed if any of the four retired caller columns
-contains consent, if any of the three JSONB Identity documents differs from its typed pair, or if a
-document equality constraint or typed pair completeness constraint is absent or unvalidated. It then
-drops all seven JSONB columns, the three document equality checks, the legacy caller checks,
-synchronization triggers and functions, and `mcp_identity_document`. It retains
-`bound_identity_complete`, `original_identity_complete` and `caller_identity_complete`, which keep
-each typed name and UID present or absent together.
+[Baseline 8](migrations/mcp_edge/00008_baseline.sql) creates the schema on an empty database.
+Goose skips it on databases already at v8. For older installations, first finish the identity
+migration with the [pre-squash chain](https://github.com/agentydragon/ducktape/tree/c687ba7c/agentplane/mcp_edge/migrations/mcp_edge).
+Before retiring JSONB, every supported rollback binary must use typed name and UID pairs.
+Never infer an identity UID from the current occupant of a historical name.
 
 ## Agent guides
 
@@ -79,7 +63,7 @@ instructions point to the guide reader, while detailed workflows stay out of sta
 ## Authority
 
 The MCP edge's admission gate protects the nine `ConnectionService` methods with the configured
-operator OIDC issuer. Native gRPC and the HTTP facade both require one valid operator bearer.
+operator OIDC issuer. Every call requires one valid operator bearer.
 When `operator_services` is configured, the listener admits only those
 service SVIDs, verified against `rpc.spiffe.ca_file`, as an additional peer check. Calls still require a valid operator bearer, which supplies
 the operator authority. Certificate-only calls, other service SVIDs and all delegation metadata are
@@ -123,8 +107,8 @@ provider bindings in Terraform. Inline and file-based OAuth settings cannot be c
 are absent, the Connection API remains available and external protocol routes are absent. The
 provider settings' `upstream_client_secret_file` names the separately mounted OAuth client Secret
 file. `rpc` (a shared `listener.Listener`: `listen_address`, `tls`, `spiffe`) configures the gRPC
-listener; the deprecated `rpc_tls` is still read in its place. Staging serves it on `0.0.0.0:8443`. The HTTP listener
-(`http_port`: the facade, `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
+listener. Staging serves it on `0.0.0.0:8443`. The HTTP listener
+(`http_port`: `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
 are checked in addition to the operator OIDC bearer; callers without a certificate still reach the bearer check. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
 `GET /healthz` to `livez`; gRPC health is also available on the TLS listener. Readiness requires PostgreSQL,
 its notification listener and a synchronized live Identity view.

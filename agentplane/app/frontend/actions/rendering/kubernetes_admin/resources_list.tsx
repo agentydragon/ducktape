@@ -1,7 +1,7 @@
 import { resourceListResult } from "./list_result";
 import type { JSX } from "react";
 import { Text } from "@mantine/core";
-import type { z } from "zod";
+import type * as z from "zod";
 import { resourcesListArguments } from "../../schemas/kubernetes_admin/arguments";
 
 import { resourceListTitle, resourceListOptions } from "../../schemas/kubernetes_admin/resource_list";

@@ -1,0 +1,12 @@
+imports:
+  - module: commonjs
+  - module: functions/compare-build
+source_matches:
+  - match: |
+      var requireSort = __commonJS((exports, module) => {
+        STMT_LIST;
+        var compareBuild = requireCompareBuild(), sort = (versions, options) =>
+          versions.sort((left, right) => compareBuild(left, right, ARGS));
+        STMT_LIST;
+      });
+    bindings: [requireSort]

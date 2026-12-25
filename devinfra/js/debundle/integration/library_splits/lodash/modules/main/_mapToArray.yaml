@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function mapToArray(map) {
+        STMT_LIST;
+        return map.forEach(function(value, key) { pairs[++index] = [key, value]; }), pairs;
+      }
+    bindings: [mapToArray]

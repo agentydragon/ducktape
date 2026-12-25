@@ -1,0 +1,6 @@
+imports:
+  - module: v4/core/doc
+source_matches:
+  - match: |
+      register(core, {ANYTHING, version: () => version, ANYTHING});
+    bindings: [version]

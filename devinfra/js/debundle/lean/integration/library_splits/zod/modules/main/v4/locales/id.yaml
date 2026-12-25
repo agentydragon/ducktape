@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var idErrorMap = AST_CONTAINS_STRING("nomor kartu kredit");
-      function localeId() { return { localeError: idErrorMap() }; }
-    bindings: [idErrorMap, localeId]

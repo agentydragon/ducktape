@@ -6,6 +6,7 @@ import DOMPurify from "dompurify";
 import { type CSSProperties, type JSX, useEffect, useId, useRef, useState } from "react";
 import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 
+import { importChunk } from "./chunk_load";
 import { CodeBlock } from "./code_block";
 
 type Image = { url: string; width: number; height: number };
@@ -30,7 +31,7 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
       try {
         // Agent text cannot change global Mermaid settings or request its interactive features.
         if (/^\s*---\s*$/mu.test(text) || /%%\s*\{/u.test(text)) throw new Error("Diagram configuration is disabled");
-        const { default: mermaid } = await import("mermaid");
+        const { default: mermaid } = await importChunk(() => import("mermaid"));
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",

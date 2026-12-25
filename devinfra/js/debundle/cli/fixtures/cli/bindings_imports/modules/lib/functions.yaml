@@ -1,0 +1,4 @@
+source_matches:
+  - match: "function readable() { return 7; }"
+    bindings: [readable]
+imports: []

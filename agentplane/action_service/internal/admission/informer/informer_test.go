@@ -8,38 +8,37 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var testAction = store.ActionIdentity{Group: "test-group", Name: "test-action"}
 
-func exactActions() policyapi.Rule {
-	return policyapi.Rule{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
-		Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
+func exactActions() *resourcepb.Rule {
+	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+		Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
 	}}
 }
 
 // otherReaders is a rule another reader enforces, which this one skips but numbers its own rules around.
-func otherReaders() policyapi.Rule {
-	return policyapi.Rule{Type: "egress", Hosts: []string{"informer-test.invalid"}}
+func otherReaders() *resourcepb.Rule {
+	return &resourcepb.Rule{Type: "egress", Hosts: []string{"informer-test.invalid"}}
 }
 
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
-func refusedSchema() policyapi.Rule {
-	return policyapi.Rule{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
+func refusedSchema() *resourcepb.Rule {
+	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
 		Type:    string(store.PolicyArgumentSchema),
-		Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
-		Schema:  &runtime.RawExtension{Raw: []byte(`{"type": 5}`)},
+		Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		Schema:  policyspec.Object(`{"type": 5}`),
 	}}
 }
 
@@ -48,10 +47,10 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f := newFixture(t)
 	bound := f.identity("test-bound-agent")
 	f.seed(f.policySet("test-set", exactActions()))
-	f.seed(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
+	f.seed(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 		},
 	})
 	f.start()
@@ -80,10 +79,10 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	unbound := f.identity("test-unbound-agent")
 	// A binding grants the Identity no Action rule, yet names it: it may call, and every request waits for an operator.
 	f.seed(f.policySet("test-other-readers", otherReaders()))
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-other-readers"}),
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyspec.RequestedSets("test-other-readers"),
 		},
 	}
 	f.seed(binding)
@@ -102,7 +101,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 		}
 	}
 
-	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
+	f.identities.DeleteDatabasePolicyBinding(t, binding.GetIdentity().GetName())
 	f.eventually("the unbound Identity to be refused", func() bool {
 		ok, _ := f.index.AdmitsIdentity(bound)
 		return !ok
@@ -122,7 +121,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	f.start()
 
 	auto, other := f.set("test-auto"), f.set("test-other-reader")
-	var a, b *policyapi.PolicyBinding
+	var a, b *policypb.PolicyBinding
 	var got, want []string
 	f.eventually("the bindings to resolve as the API server holds them", func() bool {
 		a, b = f.binding(f.policy, "test-a"), f.binding(f.policy, "test-b")
@@ -136,11 +135,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 		return slices.Equal(got, want)
 	}, func() string { return fmt.Sprintf("ResolveBindings = %q, want %q", got, want) })
 
-	visibility, err := policies.NewVisibility("http://github.informer-test.invalid", time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	allowed, ok := policies.NewProvider(visibility).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
+	allowed, ok := policies.NewProvider(policies.ObserverVisibility{}).Decide(context.Background(), f.index.ResolveBindings(subject), testAction, nil, map[string]any{}).(policies.Allow)
 	if !ok {
 		t.Fatal("the provider does not allow the Action a resolved binding auto-approves")
 	}
@@ -160,11 +155,11 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
-	f.seed(f.policySet("profiled-rule", policyapi.Rule{
-		Type: policyapi.ActionAutoApproveRuleType,
-		Policy: &policyapi.ActionPolicy{
-			Type: string(store.PolicyArgumentSchema), Actions: map[string]policyapi.ActionNames{testAction.Group: {testAction.Name}},
-			ExecutionProfileID: new("caller"), Schema: &runtime.RawExtension{Raw: []byte(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
+	f.seed(f.policySet("profiled-rule", &resourcepb.Rule{
+		Type: resolution.ActionAutoApproveRuleType,
+		Policy: &resourcepb.ActionPolicy{
+			Type: string(store.PolicyArgumentSchema), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+			ExecutionProfileId: new("caller"), Schema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`),
 		},
 	}))
 	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))
@@ -200,14 +195,14 @@ func TestInformerDoesNotWriteBindingConditions(t *testing.T) {
 	f.seed(f.policySet("test-auto", exactActions()))
 	grant := f.policyBinding(f.policy, "test-grant", subject, "test-auto")
 	f.seed(grant)
-	f.identities.ReportBindingCondition(t, grant.Name, &resourcepb.Condition{
+	f.identities.ReportBindingCondition(t, grant.GetIdentity().GetName(), &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service's report",
 	})
-	before := f.binding(f.policy, grant.Name)
+	before := f.binding(f.policy, grant.GetIdentity().GetName())
 	f.start()
 
 	f.eventually("the effective policy index to sync", f.index.Health.Available)
-	after := f.binding(f.policy, grant.Name)
+	after := f.binding(f.policy, grant.GetIdentity().GetName())
 	if !reflect.DeepEqual(after.Status, before.Status) {
 		t.Errorf("the Action Service changed PolicyBinding status from %+v to %+v", before.Status, after.Status)
 	}

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
@@ -28,20 +30,20 @@ func TestSystemStatusUsesGeneratedProtoJSONAndCallerAuthentication(t *testing.T)
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
-	if err := apphttp.NewSystemStatusHandler(checker, new(journalcache.Cache)).RegisterRoutes(server); err != nil {
-		t.Fatal(err)
-	}
+	apphttp.NewSystemStatusHandler(checker, new(journalcache.Cache), server.DrainDone()).RegisterRoutes(server)
 	handler := server.Handler(authentication)
 
-	request := httptest.NewRequest(http.MethodGet, "/upstream/app/v1/system/status", nil)
+	request := httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_GetSystemStatus_FullMethodName, strings.NewReader(`{}`))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated system status = %d: %s", response.Code, response.Body.String())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/upstream/app/v1/system/status", nil)
+	request = httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_GetSystemStatus_FullMethodName, strings.NewReader(`{}`))
 	fixture.Authorize(request)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Connect-Protocol-Version", "1")
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {

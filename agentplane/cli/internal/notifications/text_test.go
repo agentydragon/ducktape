@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

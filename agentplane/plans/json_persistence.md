@@ -2,7 +2,7 @@
 
 Source migrations declare **10 persisted JSONB columns across two stores**: nine in Notifications
 and one in App. Dispatcher (migration 45) and MCP Edge (migration 8) retired theirs; their
-rollback floors are in the [Dispatcher](../session_dispatcher/README.md#service-attribution-rollout)
+rollback floors are in the [Dispatcher](../controlplane/session_dispatcher/README.md#service-attribution-rollout)
 and [MCP Edge](../mcp_edge/README.md#identity-storage-rollout) READMEs. This count covers persisted
 columns, not temporary JSONB expressions. Status is tracked in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
@@ -33,8 +33,8 @@ typed recipe route adds four text columns.
 
 ## GitHub notifications — remaining payload work
 
-Typed commit and PR observations ([migration 41](../notification_service/migrations/notifications/00041_github_commit_observations.sql),
-[migration 42](../notification_service/migrations/notifications/00042_github_pr_observations.sql))
+Typed commit and PR observations ([migration 41](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00041_github_commit_observations.sql),
+[migration 42](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00042_github_pr_observations.sql))
 now carry comparisons and filters; staging has both.
 
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
@@ -48,14 +48,14 @@ now carry comparisons and filters; staging has both.
   Preserve immutable event and subscription-time values. Once predicates use typed columns,
   test plain JSON for externally authored content through every copy.
 
-[Schema](../notification_service/migrations/notifications/00036_baseline.sql) ·
-[Commit comparison](../notification_service/internal/sources/github/state/commit.go) ·
-[PR comparison](../notification_service/internal/sources/github/state/pr.go) ·
-[Lifecycle reads](../notification_service/internal/sources/github/state/mergeability.go) ·
-[Filters](../notification_service/internal/sources/github/filters/filters.go) ·
-[Snapshots](../notification_service/internal/sources/github/publication/subscription.go) ·
-[Retention](../notification_service/internal/sources/github/publication/fanout/retention.go) ·
-[Delivery fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
+[Schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql) ·
+[Commit comparison](../github_observer/internal/sources/github/state/commit.go) ·
+[PR comparison](../github_observer/internal/sources/github/state/pr.go) ·
+[Lifecycle reads](../github_observer/internal/sources/github/state/mergeability.go) ·
+[Filters](../github_observer/internal/sources/github/filters/filters.go) ·
+[Snapshots](../github_observer/internal/sources/github/publication/subscription.go) ·
+[Retention](../github_observer/internal/sources/github/publication/fanout/retention.go) ·
+[Delivery fanout](../github_observer/internal/sources/github/publication/fanout/deliveries.go)
 
 ## App — keep pending logins together
 
@@ -69,15 +69,11 @@ necessary. Preserve concurrent login attempts and one-time completion.
 
 For each change, add a new migration, support overlapping writers, backfill in bounded
 batches and compare old and new reads before switching. Count missing and divergent values
-without logging credentials or payloads. Retire old columns only after rollback readers
-are gone. Add indexes for demonstrated query patterns.
+without logging credentials or payloads. Retire old columns once no staging row or live reader
+needs them. Add indexes for demonstrated query patterns.
 
 The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. The task DAG records the
-staging inventory for Policy references and Environment references; those checks do not establish
-that all clients and supported rollback images are direct-only. The
-[Policy trigger](../policy_controller/internal/identitystore/migrations/00019_baseline.sql) still
-casts a binding to JSONB when an old writer omits `binding_projection_supplied`. Keep that fallback
-until the older writers and rollback images drain; then retire the fallback and verify opaque status
-strings survive expiry updates. Notification publication uses
-`jsonb_to_recordset` on a query argument. Neither declares a persisted JSONB column.
+tracks plain JSON, bytes and remaining text input risks separately. Policy Controller derives
+binding expiry in Go. Goose 32 removed the JSONB fallback trigger and Goose 33 removes
+its flag column. Notification publication uses `jsonb_to_recordset` on a query argument,
+not a stored column.

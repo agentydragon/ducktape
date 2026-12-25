@@ -1,0 +1,314 @@
+module
+
+public import EsmSplit.ESTree.Decode
+import EsmSplit.ESTree.Map
+public import EsmSplit.ESTree.OutputCheck
+public import EsmSplit.ESTree.Print
+public import EsmSplit.ESTree.StandInSummary
+public import EsmSplit.ESTreeUnits
+public import EsmSplit.ModulePath
+public import NativeJs.Input
+
+public section
+
+namespace EsmSplit.ModuleFiles
+
+open Lean
+
+def readJson (path : System.FilePath) : IO Json := do
+  IO.ofExcept (Json.parse (← IO.FS.readFile path))
+
+def readProgram (path : System.FilePath) : IO ESTree.Program := do
+  IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
+
+/-- A parsed module and, when available, the import writes resolved from the same source. -/
+structure ParsedModule where
+  program : ESTree.Program
+  writtenImports : Option (List String) := none
+  constructorOffsets : Option (Array Nat) := none
+  /-- Native resolution with identifier spans, suitable for deriving rename edits. -/
+  resolvedWithSpans : Option NativeJs.ResolvedProgram := none
+
+/-- The graph uses the span-free identifier representation also produced by
+output readback. Retain the original identifiers separately for rename edits. -/
+private def withoutIdentifierSpans (program : ESTree.Program) (staticResolve : Bool) : ESTree.Program := Id.run do
+  let hooks : ESTree.Map.Hooks Id := {
+    identifier := fun id => if staticResolve && id.name == "url" then id else { id with span := none }
+    function := pure
+    taggedQuasi := pure
+  }
+  let body ← program.body.mapM fun top => do
+    let item ← ESTree.Map.moduleItem hooks top.item
+    return { top with item }
+  return { program with body }
+
+private def readNative (path : System.FilePath) (collectConstructorOffsets : Bool)
+    (identifierSpans := false) : IO (NativeJs.ResolvedProgram × Option (Array Nat)) := do
+  if collectConstructorOffsets then
+    let parsed ← NativeJs.readModuleWithConstructorOffsets path identifierSpans
+    return (parsed.resolved, some parsed.constructorOffsets)
+  return (← NativeJs.readModule path identifierSpans, none)
+
+/-- Read each static request below `baseUrl` in module `name` as the relative request for the same file. The source
+text keeps its spelling, so an untouched module is still published byte for byte. -/
+private def relativeRequests (baseUrl : Option String) (name : String) (program : ESTree.Program) : ESTree.Program :=
+  let relative (source : ESTree.Literal) : ESTree.Literal :=
+    match source.string?.bind (underBaseUrl? baseUrl) with
+    | some target => { value := some (.string (relativeUrlSpecifier name target)) }
+    | none => source
+  { program with body := program.body.map fun top => { top with item := match top.item with
+    | .import_ d => .import_ { d with source := relative d.source }
+    | .exportNamed d => .exportNamed { d with source := d.source.map relative }
+    | .exportAll d => .exportAll { d with source := relative d.source }
+    | item => item } }
+
+/-- Parse the file at `path`, which is module `name` of a graph served at `baseUrl` (`relativeRequests`). -/
+def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
+    (identifierSpans := false) (staticResolve := false) (baseUrl : Option String := none)
+    (name := path.fileName.getD "") : IO ParsedModule := do
+  let (resolved, constructorOffsets) ← readNative path collectConstructorOffsets identifierSpans
+  let resolved := { resolved with program := relativeRequests baseUrl name resolved.program }
+  return {
+    program := if identifierSpans then withoutIdentifierSpans resolved.program staticResolve else resolved.program
+    writtenImports := some resolved.writtenImports.toList
+    constructorOffsets
+    resolvedWithSpans := if identifierSpans then some resolved else none }
+
+private def readProviders (root : System.FilePath) (requests : Array String)
+    (read : String → System.FilePath → IO α) : IO (Std.TreeMap String α) := do
+  IO.ofExcept (EsmSplit.validateModulePaths requests.toList)
+  let root ← IO.FS.realPath root
+  let mut files : Std.TreeMap String α := {}
+  for name in requests do
+    if ← IO.checkCanceled then throw (IO.userError "module read canceled")
+    let path := root / name
+    unless (← IO.FS.realPath path) == path do
+      throw (IO.userError s!"unsupported module alias: {name}")
+    unless (← path.metadata).type == .file do
+      throw (IO.userError s!"expected a regular module file: {name}")
+    files := files.insert name (← read name path)
+  return files
+
+/-- The entry file of a graph: its path, its module name and the directory that module names are relative to. -/
+structure EntryFile where
+  path : System.FilePath
+  name : String
+  root : System.FilePath
+
+/-- `root` is the entry's directory unless the caller names one above it. -/
+def EntryFile.locate (path : System.FilePath) (root : Option System.FilePath) : IO EntryFile := do
+  let some file := path.fileName | throw (IO.userError "expected an input filename")
+  let dir := path.parent.getD "."
+  let some root := root | return { path, name := file, root := dir }
+  -- Real directories, as for dependencies (`readProviders`), so that `name` has no `..` or link.
+  let above := (← IO.FS.realPath root).components
+  let within := (← IO.FS.realPath dir).components
+  unless above.isPrefixOf within do
+    throw (IO.userError s!"the graph root {root} does not contain the entry {path}")
+  return { path, name := "/".intercalate (within.drop above.length ++ [file]), root }
+
+/-- Parse a dependency layer while the caller checks the preceding one. -/
+def startReadModules (root : System.FilePath) (requests : Array String)
+    (collectConstructorOffsets := false) (identifierSpans := false) (baseUrl : Option String := none) :
+    IO (Task (Except IO.Error (Std.TreeMap String ParsedModule))) :=
+  let read name path := loadModule path collectConstructorOffsets (identifierSpans := identifierSpans)
+    (staticResolve := identifierSpans) (baseUrl := baseUrl) (name := name)
+  IO.asTask (readProviders root requests read) Task.Priority.dedicated
+
+/-- Summarize requests for opaque stand-ins alongside any full module reads. -/
+def startSummarizeModules (root : System.FilePath) (requests : Array String) (baseUrl : Option String := none) :
+    IO (Task (Except IO.Error (Std.TreeMap String ESTree.StandInSummary.Summary))) := do
+  let read name path := do
+    let parsed ← NativeJs.readModule path
+    let program := relativeRequests baseUrl name parsed.program
+    IO.ofExcept ((ESTree.StandInSummary.summarize program parsed.writtenImports.toList).mapError
+      fun why => s!"{path}: {why}")
+  let summarize := do
+    try
+      readProviders root requests read
+    catch
+      | .noFileOrDirectory path _ _ =>
+        throw (IO.userError s!"JavaScript frontend failed: ENOENT: no such file or directory, lstat '{path}'")
+      | error => throw (IO.userError s!"JavaScript frontend failed: {error}")
+  IO.asTask summarize Task.Priority.dedicated
+
+/-- Preserve module headers and use the same ordered declaration units as the linker. -/
+private def unitProgram (program : ESTree.Program) : Except String ESTree.Program := do
+  return { program with body := ← ESTreeUnits.nodes program }
+
+/-- Publication renames a sibling staging directory onto this path. Trailing separators and `.`
+segments name the same directory. A path without a final directory name has no parent to stage in. -/
+def outputDirectory (out : System.FilePath) : Except String System.FilePath := do
+  let parts := ((out.toString.splitOn "/").reverse.dropWhile fun p => p.isEmpty || p == ".").reverse
+  let dir : System.FilePath := ⟨"/".intercalate parts⟩
+  unless dir.fileName.isSome do
+    throw s!"output path {out} must end in a directory name"
+  return dir
+
+structure OutputPart where
+  programs : ESTree.Files
+  source : String
+  sourceNodes : Array ESTree.TopLevel := #[]
+  constructorOffsets : Option (Array Nat) := none
+  /-- An unchanged input module is staged and compared byte for byte. Its
+`programs` entry is the annotated ESTree parsed from `source`, which stands for
+the reread file: the frontend parses equal bytes to equal trees. -/
+  verbatim : Bool := false
+  /-- `source` stands for a module the host supplies: it is reread like a verbatim module, but no file is written. -/
+  host : Bool := false
+  /-- Import writes from native resolution, reusable after verifying the verbatim bytes. -/
+  writtenImports : Option (List String) := none
+  /-- A verbatim module the checker modeled as an opaque stand-in from a
+  summary of the same bytes; the frontend only compares its bytes. -/
+  standIn : Bool := false
+  /-- Printed names of renamed module-scope bindings, `(identity, display)`.
+  `programs` already spells them; the printer also rewrites them in the
+  source text it copies for callables. -/
+  renames : List (String × String) := []
+  /-- Native resolution with identifier spans, used for rename checking when its text
+  matches this part's source. -/
+  parsed : Option NativeJs.ResolvedProgram := none
+  /-- Text printed before body items, by module and item index: the authored spec
+  comments. Rereading checks each gap holds exactly this text. -/
+  leading : Std.TreeMap String (Array (Nat × String)) := {}
+
+/-- The reread output modules, by path, with their declaration units as the body. -/
+structure Readback where
+  directory : System.FilePath
+  files : ESTree.Files
+  /-- Imported bindings each module assigns, from the same parse as its ESTree. -/
+  writtenImports : Std.TreeMap String (List String)
+  constructorOffsets : Std.TreeMap String (Array Nat) := {}
+
+private partial def modulePaths (dir : System.FilePath) (parentPath : String) : IO (List String) := do
+  let mut names := []
+  for entry in ← dir.readDir do
+    let name := parentPath ++ entry.fileName
+    match (← entry.path.symlinkMetadata).type with
+    | .dir => names := (← modulePaths entry.path (name ++ "/")) ++ names
+    | .file => names := name :: names
+    | _ => throw (IO.userError s!"expected a regular module file at {entry.path}")
+  return names
+
+def compareDirectory
+    (parts : List (OutputPart × Thunk (Except String ESTree.OutputCheck.Original)))
+    (dir : System.FilePath) (collectConstructorOffsets : Bool := false) : IO Readback := do
+  unless (← dir.symlinkMetadata).type == .dir do
+    throw (IO.userError s!"expected a module directory at {dir}")
+  let wanted := ((parts.filter (!·.1.host)).flatMap (·.1.programs.keys)).mergeSort (· ≤ ·)
+  let actual := (← modulePaths dir "").mergeSort (· ≤ ·)
+  unless wanted == actual do
+    let missing := wanted.filter fun name => !actual.contains name
+    let unexpected := actual.filter fun name => !wanted.contains name
+    let details := (if missing.isEmpty then [] else ["missing: " ++ ", ".intercalate missing]) ++
+      (if unexpected.isEmpty then [] else ["unexpected: " ++ ", ".intercalate unexpected])
+    throw (IO.userError ("output module set differs; " ++ "; ".intercalate details))
+  let mut readback : Readback := { directory := dir, files := {}, writtenImports := {} }
+  for (part, original) in parts do
+    let original ← if part.verbatim then pure none else some <$> IO.ofExcept original.get
+    for (name, planned) in part.programs.toList do
+      let path := dir / name
+      if part.verbatim && !part.host then
+        unless (← IO.FS.readBinFile path) == part.source.toUTF8 do
+          throw (IO.userError s!"unchanged module {name} differs from its input")
+      let (parsed, siteOffsets) : NativeJs.ResolvedProgram × Option (Array Nat) ←
+        match part.verbatim, part.standIn, part.writtenImports with
+        | true, true, _ => pure ({ program := planned, writtenImports := #[] }, none)
+        | true, false, some written => pure ({ program := planned, writtenImports := written.toArray }, none)
+        | true, false, none => pure (← IO.ofExcept (NativeJs.resolveSource part.source), none)
+        | false, _, _ => readNative path collectConstructorOffsets
+      let program ← match original with
+        | some original =>
+          IO.ofExcept <| (ESTree.OutputCheck.checkLeading planned parsed.program (part.leading.getD name #[])).mapError
+            fun why => s!"output module {name}: {why}"
+          IO.ofExcept <| (ESTree.OutputCheck.compare original planned parsed.program).mapError fun why =>
+            s!"output module {name} differs from its generated ESTree: {why}"
+        | none => IO.ofExcept (unitProgram parsed.program)
+      let constructorOffsets := match siteOffsets with
+        | some offsets => readback.constructorOffsets.insert name offsets
+        | none => readback.constructorOffsets
+      readback := { readback with
+                    files := readback.files.insert name program
+                    constructorOffsets
+                    writtenImports := readback.writtenImports.insert name parsed.writtenImports.toList }
+  return readback
+
+private def stageModule (stage : System.FilePath) (name text : String) : IO Unit := do
+  let file := stage / name
+  IO.FS.createDirAll (file.parent.getD stage)
+  IO.FS.writeFile file text
+
+/-- Emit opt-in publication substage timings on stderr without changing the
+normal CLI output. The caller's total `publish` timer remains the envelope. -/
+private def profilePublicationStage {α : Type} (name : String) (action : IO α) : IO α := do
+  unless (← IO.getEnv "DEBUNDLE_PROFILE") == some "1" do return ← action
+  let start ← IO.monoNanosNow
+  try
+    action
+  finally
+    let elapsed := (← IO.monoNanosNow) - start
+    IO.eprintln s!"debundle-profile publish-{name} {elapsed} ns"
+
+/-- Verify every staged module before publishing the directory by rename. -/
+def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
+    (check : Readback → IO (Except String α))
+    (collectConstructorOffsets := false) :
+    IO (Except String α) := do
+  let names := (parts.filter (!·.host)).flatMap (·.programs.keys)
+  IO.ofExcept (EsmSplit.validateModulePaths names)
+  unless names.Nodup do
+    throw (IO.userError "output module path collision")
+  -- The printer and the output comparison share each part's parsed source.
+  let originals := parts.map fun part => (part, Thunk.mk fun _ =>
+    ESTree.OutputCheck.originalOf part.source part.renames fun _ =>
+      match part.parsed with
+      | some resolved =>
+        if resolved.program.sourceText == some part.source then .ok resolved
+        else ESTree.OutputCheck.parseOriginal part.source
+      | none => ESTree.OutputCheck.parseOriginal part.source)
+  let routes := Std.HashSet.ofList names
+  for name in names do
+    let mut ancestor := ""
+    for segment in (name.splitOn "/").dropLast do
+      ancestor := if ancestor.isEmpty then segment else ancestor ++ "/" ++ segment
+      if routes.contains ancestor then
+        throw (IO.userError s!"output module {name} crosses output file {ancestor}")
+  let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
+  let parent := out.parent.getD "."
+  IO.FS.createDirAll parent
+  let parent ← IO.FS.realPath parent
+  let out := parent / outputName
+  let stage := parent / (".split-proof-" ++ work.fileName.get!)
+  IO.FS.createDir stage
+  let promoted ← IO.mkRef false
+  try
+    profilePublicationStage "write" do
+      for (part, original) in originals do
+        if part.host then continue
+        if part.verbatim then
+          let [name] := part.programs.keys |
+            throw (IO.userError "expected one module for a verbatim source")
+          stageModule stage name part.source
+        else
+          let original ← IO.ofExcept original.get
+          for (name, program) in part.programs.toList do
+            let text ← IO.ofExcept ((ESTree.Print.program original program (part.leading.getD name #[])).mapError fun why =>
+              s!"printing {name}: {why}")
+            stageModule stage name text
+    let readback ← profilePublicationStage "readback" <| compareDirectory originals stage collectConstructorOffsets
+    let result ← profilePublicationStage "verify" <| check readback
+    if result.isOk then
+      IO.FS.rename stage out
+      promoted.set true
+    return result
+  finally
+    unless ← promoted.get do
+      match ← stage.symlinkMetadata.toBaseIO with
+      | .ok metadata =>
+        if metadata.type == .dir then IO.FS.removeDirAll stage
+      | .error (.noFileOrDirectory ..) => pure ()
+      | .error error => throw error
+
+end EsmSplit.ModuleFiles
+
+end

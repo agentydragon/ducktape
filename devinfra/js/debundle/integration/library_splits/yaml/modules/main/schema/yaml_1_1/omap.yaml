@@ -1,0 +1,15 @@
+imports:
+  - module: schema/yaml_1_1/pairs
+  - module: nodes/identity
+  - module: nodes/toJS
+  - module: nodes/YAMLMap
+  - module: nodes/YAMLSeq
+source_matches:
+  - match: |
+      var YAMLOMap = class Self extends YAMLSeq { ANYTHING; };
+      YAMLOMap.tag = "tag:yaml.org,2002:omap";
+    bindings: [YAMLOMap]
+  - match: 'YAMLOMap.tag = "tag:yaml.org,2002:omap";'
+    claim_statement: true
+  - match: 'var omap = { collection: "seq", ANYTHING, nodeClass: YAMLOMap, ANYTHING };'
+    bindings: [omap]

@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      function stackDelete(key) {
-        var data = this.__data__, deleted = data.delete(key);
-        return this.size = data.size, deleted;
-      }
-    bindings: [stackDelete]

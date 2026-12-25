@@ -10,16 +10,18 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
 
 - **Bazel.** Declare the `oci_image` and `oci_load`, set the `org.opencontainers.image.source` label, and add
   the published name to the image roster. Set `target` to the OCI image label, `test` to the applicable test
-  gate, and `registries` to `["gitlab"]`. Omitting `registries` selects GHCR. Each listed registry is
-  planned and pushed separately, so adding one publishes the current build there. On devel the planner and push job
+  gate, and `registries` to a nonempty list such as `["gitlab"]`. Every roster entry must choose its registry;
+  an omitted or invalid list fails planning. Each listed registry is planned and pushed separately, so adding one
+  publishes the current build there. On devel the planner and push job
   compare the image digest with the registry's `latest` tag. A changed digest gets a pinned
   `devel-<timestamp>-<sha7>` tag. [Build example](../../third_party/activitywatch/BUILD.bazel) ·
   [Python images](../../devinfra/oci/docs/adr_python_oci_images.md) ·
   [Image roster](../../devinfra/ci/image_targets.json) ·
   [Publication decisions](../../devinfra/ci/docs/publish_planning.md)
-- **Nix.** For a flake image or KubeVirt containerDisk, add the flake attribute, repository, input paths, and
-  optional smoke script to the Nix roster. Include new input paths in the workflow triggers so a change starts
-  CI. PRs build selected images and run their verification gates. Devel publishes verified images.
+- **Nix.** Key the roster entry by flake attribute. Set `name` to the published image name, such as
+  `cpap-gateway`. The [registry helper](../../devinfra/ci/image_registry.py) supplies the GitLab prefix.
+  List the input paths and set `smoke` to a script or `null`. Include new paths in the workflow triggers.
+  PRs build selected images and run their verification gates. Devel publishes verified images.
   [Nix image roster](../../devinfra/ci/nix_images.json) ·
   [Nix image workflow](../../.github/workflows/nix-images.yml)
 - **Bespoke workflows.** Use a dedicated GitHub Actions workflow when neither build path fits. Authenticate to

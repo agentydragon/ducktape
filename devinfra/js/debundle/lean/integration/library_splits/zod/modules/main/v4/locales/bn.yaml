@@ -1,5 +1,0 @@
-source_matches:
-  - match: |
-      var bnErrorMap = AST_CONTAINS_STRING("ক্রেডিট কার্ড নম্বর");
-      function localeBn() { return { localeError: bnErrorMap() }; }
-    bindings: [bnErrorMap, localeBn]

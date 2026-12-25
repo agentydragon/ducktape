@@ -1,0 +1,28 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//devinfra/js/debundle/translation:__pkg__"],
+)
+
+js_library(
+    name = "ast_assertions",
+    srcs = ["ast_assertions.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/translation:__pkg__",
+    ],
+)
+
+js_library(
+    name = "ast_generator",
+    srcs = ["ast_generator.mjs"],
+    deps = [
+        "//devinfra/js/debundle:seeded_random",
+        "//devinfra/js/debundle/translation:node_modules/astring",
+    ],
+)
+
+js_library(
+    name = "lint_sources",
+    srcs = glob(["**/*.mjs"]),
+)

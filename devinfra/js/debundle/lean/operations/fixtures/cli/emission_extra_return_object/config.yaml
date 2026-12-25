@@ -1,9 +1,0 @@
-inputs: { root: ., js_list_path: js-files.txt }
-main_chunk_id: main
-module_roots: { main: main, provider: provider }
-unassigned_mode:
-  main: { kind: catchall_file, target: residual }
-  provider: { kind: inline_in_entry }
-import_order:
-  main: [result, residual]
-  provider: [values]

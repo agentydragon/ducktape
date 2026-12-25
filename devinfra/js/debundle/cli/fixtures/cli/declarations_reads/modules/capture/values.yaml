@@ -1,0 +1,3 @@
+members:
+  - selector: { export: snapshot }
+imports: [{ chunk: main }]

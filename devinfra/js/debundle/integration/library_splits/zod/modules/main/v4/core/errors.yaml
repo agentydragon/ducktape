@@ -1,0 +1,66 @@
+imports:
+  - module: v4/core/core
+  - module: v4/core/util
+source_matches:
+  - match: |
+      function _getMessage() {
+        let internals = this._zod;
+        return internals.message ?? (internals.message = JSON.stringify(internals.def, EXPR, 2)), internals.message;
+      }
+    bindings: [_getMessage]
+  - match: |
+      function _setMessage(value) {
+        this._zod.message = value;
+      }
+    bindings: [_setMessage]
+  - match: |
+      function node(obj, key, make) {
+        return Object.prototype.hasOwnProperty.call(obj, key) || EXPR, obj[key];
+      }
+    bindings: [node]
+  - match: |
+      function toDotPath(_path) {
+        let segments = [], DECLARATORS;
+        STMT_LIST;
+        return segments.join("");
+      }
+    bindings: [toDotPath]
+  - match: |
+      function flattenError(error, mapper = (issue) => issue.message) {
+        STMT_LIST;
+        return { formErrors, fieldErrors };
+      }
+    bindings: [flattenError]
+  - match: |
+      function formatError(error, mapper = (issue) => issue.message) {
+        let fieldErrors = { _errors: [] }, DECLARATORS;
+        STMT_LIST;
+      }
+    bindings: [formatError]
+  - match: |
+      function treeifyError(error, mapper = (issue) => issue.message) {
+        let result = { errors: [] }, DECLARATORS;
+        STMT_LIST;
+      }
+    bindings: [treeifyError]
+  - match: |
+      function prettifyError(error) {
+        STMT_LIST;
+        for (let issue of EXPR) (SEQ_EXPRS, issue.path?.length && EXPR);
+        STMT_LIST;
+      }
+    bindings: [prettifyError]
+  - match: |
+      var initializer = (inst, def) => {
+        inst.name = "$ZodError", _issuesDesc.value = def, Object.defineProperty(inst, "issues", _issuesDesc), _issuesDesc.value = void 0, Object.defineProperty(inst, "message", _messageDesc);
+        let proto = Object.getPrototypeOf(inst);
+        _installedToString.has(proto) || (_installedToString.add(proto), EXPR);
+        STMT_LIST;
+      };
+    bindings: [initializer, _issuesDesc, _messageDesc, _installedToString]
+  - match: |
+      var $ZodError = EXPR("$ZodError", initializer);
+    bindings: [$ZodError]
+  - match: |
+      var $ZodRealError = EXPR("$ZodError", initializer, void 0, { Parent: Error });
+    bindings: [$ZodRealError]

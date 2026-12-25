@@ -7,7 +7,7 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 )
 
 // HostSessions reads the caller's current Session status from one database snapshot.
@@ -22,10 +22,7 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT s.id,s.conversation_id,s.active_turn,s.setup_state,s.blocked,s.blocked_reason,c.pending_intent_id::text,c.pending_intent_kind,
-  (SELECT count(*) FROM sampler_command q WHERE q.session_id=s.id AND q.outcome=$2 AND q.id IS DISTINCT FROM s.active_command)
-  FROM sampler_session s JOIN sampler_conversation c ON c.id=s.conversation_id
-  WHERE COALESCE(s.service_spiffe_id,s.account_uid)=$1 ORDER BY s.id`, ownerKey, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	rows, err := sqlcdb.New(tx).HostSessions(ctx, acceptedOutcome, ownerKey)
 	if err != nil {
 		return nil, err
 	}
@@ -36,25 +33,20 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		detail       sql.NullString
 		pending      pendingIntentColumns
 	}
-	var records []record
-	for rows.Next() {
-		host := &harnesshostpb.CentralSamplerSession{}
-		r := record{session: &harnesshostpb.Session{Host: &harnesshostpb.Session_CentralSamplerV1{CentralSamplerV1: host}}}
-		var active sql.NullString
-		var setup int32
-		if err := rows.Scan(&r.session.SessionId, &r.conversation.ID, &active, &setup, &r.blocked, &r.detail, &r.pending.id, &r.pending.kind, &r.session.PendingCommands); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		r.session.ActiveTurnId = active.String
-		host.Setup = sessionpb.SetupState(setup)
-		records = append(records, r)
+	records := make([]record, 0, len(rows))
+	for _, row := range rows {
+		host := &harnesshostpb.CentralSamplerSession{Setup: sessionpb.SetupState(row.SetupState)}
+		records = append(records, record{
+			session: &harnesshostpb.Session{
+				SessionId: row.ID, ActiveTurnId: row.ActiveTurn.String, PendingCommands: uint32(row.PendingCommands),
+				Host: &harnesshostpb.Session_CentralSamplerV1{CentralSamplerV1: host},
+			},
+			conversation: Conversation{ID: row.ConversationID},
+			blocked:      row.Blocked,
+			detail:       row.BlockedReason,
+			pending:      pendingIntentColumns{id: nullString(row.PendingIntentID), kind: nullString(row.PendingIntentKind)},
+		})
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
 	result := make([]*harnesshostpb.Session, 0, len(records))
 	for _, r := range records {
 		host := r.session.GetCentralSamplerV1()

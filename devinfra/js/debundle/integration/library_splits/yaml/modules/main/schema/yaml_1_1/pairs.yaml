@@ -1,0 +1,23 @@
+imports:
+  - module: schema/yaml_1_1/binary
+  - module: nodes/identity
+  - module: nodes/Scalar
+  - module: nodes/Pair
+  - module: nodes/YAMLSeq
+source_matches:
+  - match: |
+      function resolvePairs(items, onError) {
+        if (isSeq(items)) STMT;
+        else onError("Expected a sequence for this tag");
+        return items;
+      }
+    bindings: [resolvePairs]
+  - match: |
+      function createPairs(schema, iterable, ctx) {
+        STMT_LIST;
+        result.tag = "tag:yaml.org,2002:pairs";
+        STMT_LIST;
+      }
+    bindings: [createPairs]
+  - match: 'var pairs = { ANYTHING, tag: "tag:yaml.org,2002:pairs", resolve: resolvePairs, createNode: createPairs };'
+    bindings: [pairs]

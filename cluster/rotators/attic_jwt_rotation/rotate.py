@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -405,21 +406,24 @@ def rotate_cmd(
     commit_and_push(repo, config, rotated, token)
 
 
-def _create_body(is_public: bool, keypair: str | None = None) -> dict[str, Any]:
+def _create_body(is_public: bool, keypair: str | None, *, upstream_cache_key_names: Sequence[str]) -> dict[str, Any]:
     """Body for `POST /_api/v1/cache-config/<name>` — matches `attic cache create <name>`
     with no flags (cf. attic upstream client/src/command/cache.rs::create_cache) except
-    `is_public`, which callers set explicitly.
+    `is_public` and `upstream_cache_key_names`, which callers set explicitly.
 
     `keypair`, when given, is a `nix key generate-secret` string (`<name>:<base64>`)
     supplied verbatim to attic's `KeypairConfig::Keypair` variant instead of
     `Generate` — see cluster/docs/nix_cache.md § Bootstrap for why.
+
+    `upstream_cache_key_names` are signing-key names of caches that already serve a path, such as
+    `cache.nixos.org-1`. Attic's client skips pushing any path signed by one of them.
     """
     return {
         "keypair": {"Keypair": keypair} if keypair is not None else "Generate",
         "is_public": is_public,
         "store_dir": "/nix/store",
         "priority": 41,
-        "upstream_cache_key_names": [],
+        "upstream_cache_key_names": list(upstream_cache_key_names),
     }
 
 
@@ -430,17 +434,26 @@ def mint_admin_jwt(namespace: str, deployment: str, server_config: str) -> str:
         server_config,
         subject="bootstrap-admin",
         validity="5 minutes",
-        grants=["--pull", "*", "--push", "*", "--create-cache", "*"],
+        grants=["--pull", "*", "--push", "*", "--create-cache", "*", "--configure-cache", "*"],
     )
 
 
-def ensure_cache(client: httpx.Client, cache: str, is_public: bool = False, keypair: str | None = None) -> str:
+def ensure_cache(
+    client: httpx.Client,
+    cache: str,
+    is_public: bool = False,
+    keypair: str | None = None,
+    *,
+    upstream_cache_key_names: Sequence[str],
+) -> str:
     """Idempotently ensure `cache` exists on the attic server behind `client`; return its public_key.
 
     `client` must already carry the admin Bearer token and a base URL pointing
     at the attic server. Non-2xx from the initial GET is only tolerated on 404
     (cache absent → create), everything else raises. `is_public` and `keypair`
-    only affect creation — an already-existing cache's config is left as-is.
+    only affect creation — an already-existing cache's config is left as-is,
+    except `upstream_cache_key_names`: an existing cache is changed to list exactly
+    these keys (order ignored), with a `PATCH` that carries only that field.
     """
     config_path = f"/_api/v1/cache-config/{cache}"
     response = client.get(config_path)
@@ -448,13 +461,26 @@ def ensure_cache(client: httpx.Client, cache: str, is_public: bool = False, keyp
         logger.info(
             "cache %s: missing — creating (is_public=%s, supplied_key=%s)", cache, is_public, keypair is not None
         )
-        create = client.post(config_path, json=_create_body(is_public, keypair))
+        create = client.post(
+            config_path, json=_create_body(is_public, keypair, upstream_cache_key_names=upstream_cache_key_names)
+        )
         if not create.is_success:
             raise RuntimeError(f"cache {cache}: create failed (HTTP {create.status_code}): {create.text}")
         response = client.get(config_path)
     if not response.is_success:
         raise RuntimeError(f"cache {cache}: cache-config GET failed (HTTP {response.status_code}): {response.text}")
-    public_key: str = response.json()["public_key"]
+    config = response.json()
+    if set(config["upstream_cache_key_names"]) != set(upstream_cache_key_names):
+        logger.info(
+            "cache %s: upstream cache keys %s -> %s",
+            cache,
+            config["upstream_cache_key_names"],
+            upstream_cache_key_names,
+        )
+        patch = client.patch(config_path, json={"upstream_cache_key_names": list(upstream_cache_key_names)})
+        if not patch.is_success:
+            raise RuntimeError(f"cache {cache}: configure failed (HTTP {patch.status_code}): {patch.text}")
+    public_key: str = config["public_key"]
     logger.info("cache %s: %s", cache, public_key)
     return public_key
 
@@ -476,6 +502,15 @@ def _load_keypair(keypair_dir: Path | None, cache: str) -> str | None:
 
 @app.command("bootstrap-caches")
 def bootstrap_caches_cmd(
+    upstream_cache_key_names: Annotated[
+        list[str],
+        typer.Option(
+            "--upstream-cache-key-name",
+            help="Signing-key name of an upstream cache (e.g. cache.nixos.org-1) whose paths clients should "
+            "not push; repeatable, at least one. Every ensured cache, new or existing, is changed to list "
+            "exactly these.",
+        ),
+    ],
     caches: Annotated[
         list[str] | None, typer.Option("--cache", help="Private cache name(s) to ensure; repeatable")
     ] = None,
@@ -506,7 +541,8 @@ def bootstrap_caches_cmd(
 
     Idempotent: existing caches are left alone (including their visibility and signing
     key — flipping is_public, or swapping in a supplied key, on an existing cache needs a
-    direct API call, not this command). Public keys are printed for
+    direct API call, not this command), except that their upstream cache keys are changed
+    to match --upstream-cache-key-name. Public keys are printed for
     nix/attic-pubkeys.json — regenerate that file with
     cluster/rotators/attic_jwt_rotation/sync_pubkeys.py rather than pasting these by hand.
     """
@@ -514,9 +550,20 @@ def bootstrap_caches_cmd(
     jwt = mint_admin_jwt(attic_namespace, attic_deployment, server_config)
     with httpx.Client(base_url=server, headers={"Authorization": f"Bearer {jwt}"}, timeout=30.0) as client:
         for cache in caches or []:
-            ensure_cache(client, cache, keypair=_load_keypair(keypair_dir, cache))
+            ensure_cache(
+                client,
+                cache,
+                keypair=_load_keypair(keypair_dir, cache),
+                upstream_cache_key_names=upstream_cache_key_names,
+            )
         for cache in public_caches or []:
-            ensure_cache(client, cache, is_public=True, keypair=_load_keypair(keypair_dir, cache))
+            ensure_cache(
+                client,
+                cache,
+                is_public=True,
+                keypair=_load_keypair(keypair_dir, cache),
+                upstream_cache_key_names=upstream_cache_key_names,
+            )
 
 
 if __name__ == "__main__":

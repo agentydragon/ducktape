@@ -1,0 +1,251 @@
+// Package rpc serves authored Threads to operators and agent Identities.
+package rpc
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threads/threadspb"
+	"github.com/agentydragon/ducktape/agentplane/thread_service/internal/store"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type Service struct {
+	pb.UnimplementedThreadServiceServer
+	Store store.Store
+	// Changes wakes WatchThread when a commit names its Thread, and on LISTEN reconnects.
+	Changes        *wakeups.Hub
+	Timeout, Lease time.Duration
+}
+
+func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (auth.Methods, error) {
+	operator, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return nil, err
+	}
+	member, err := auth.AnySubject(subjects).AllowServiceCallers([]string{peertls.AppURI})
+	if err != nil {
+		return nil, err
+	}
+	participant, err := member.AllowServiceDelegationFrom([]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities)
+	if err != nil {
+		return nil, err
+	}
+	m := auth.HealthMethods()
+	m[pb.ThreadService_CreateThread_FullMethodName] = operator
+	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
+	m[pb.ThreadService_ListThreads_FullMethodName] = member
+	m[pb.ThreadService_WatchThread_FullMethodName] = member
+	m[pb.ThreadService_ReadThread_FullMethodName] = participant
+	m[pb.ThreadService_ReadThreadMessage_FullMethodName] = participant
+	m[pb.ThreadService_PostThreadMessage_FullMethodName] = participant
+	m[pb.ThreadService_EditThreadMessage_FullMethodName] = participant
+	return m, nil
+}
+
+func caller(ctx context.Context) (store.Participant, error) {
+	a, err := auth.Admitted(ctx)
+	if err != nil {
+		return store.Participant{}, err
+	}
+	var id auth.Identity
+	switch c := a.(type) {
+	case auth.ServiceAdmission:
+		if c.Caller.SPIFFEID != peertls.AppURI {
+			return store.Participant{}, status.Error(codes.PermissionDenied, "operator required")
+		}
+		return store.Participant{Operator: true}, nil
+	case auth.IdentityAdmission:
+		id = c.Caller.Identity
+	case auth.DelegatedServiceIdentityAdmission:
+		if c.Provenance.GetAction() == nil {
+			return store.Participant{}, status.Error(codes.PermissionDenied, "action provenance required")
+		}
+		id = c.EffectiveCaller
+	default:
+		return store.Participant{}, status.Error(codes.PermissionDenied, "participant required")
+	}
+	return store.Participant{Agent: &identitypb.Identity{Name: id.Name, Uid: id.UID}}, nil
+}
+
+func failure(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return status.Error(codes.NotFound, "thread or message unavailable")
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return status.FromContextError(err).Err()
+	}
+	if _, ok := status.FromError(err); ok {
+		return err
+	}
+	slog.Error("Thread operation failed", "error", err)
+	return status.Error(codes.Internal, "Thread database operation failed")
+}
+
+func valid(s string) bool {
+	id, err := uuid.Parse(s)
+	return err == nil && id != uuid.Nil && id.String() == s
+}
+
+func present(s string) bool                  { return strings.TrimSpace(s) != "" && !strings.ContainsRune(s, 0) }
+func validAgent(a *identitypb.Identity) bool { return present(a.GetName()) && present(a.GetUid()) }
+func page(n int32) int32 {
+	if n == 0 {
+		return 20
+	}
+	return n
+}
+func validLimit(n int32) bool { return n >= 0 && n <= 100 }
+
+func (s *Service) CreateThread(ctx context.Context, r *pb.CreateThreadRequest) (*pb.CreateThreadResponse, error) {
+	if !valid(r.ThreadId) || (r.Agent != nil && !validAgent(r.Agent)) {
+		return nil, status.Error(codes.InvalidArgument, "expected thread UUID and optional exact Identity")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	t, err := s.Store.Create(ctx, r)
+	return &pb.CreateThreadResponse{Thread: t}, failure(err)
+}
+
+func (s *Service) RevokeParticipant(ctx context.Context, r *pb.RevokeParticipantRequest) (*pb.RevokeParticipantResponse, error) {
+	if !valid(r.ThreadId) || !validAgent(r.Agent) {
+		return nil, status.Error(codes.InvalidArgument, "thread UUID and exact Identity required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	return &pb.RevokeParticipantResponse{}, failure(s.Store.Revoke(ctx, r))
+}
+
+func (s *Service) ListThreads(ctx context.Context, r *pb.ListThreadsRequest) (*pb.ListThreadsResponse, error) {
+	if (r.AfterThreadId != "" && !valid(r.AfterThreadId)) || !validLimit(r.Limit) {
+		return nil, status.Error(codes.InvalidArgument, "invalid cursor or limit")
+	}
+	p, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	out, err := s.Store.List(ctx, p, r.AfterThreadId, page(r.Limit))
+	return out, failure(err)
+}
+
+func (s *Service) ReadThread(ctx context.Context, r *pb.ReadThreadRequest) (*pb.ReadThreadResponse, error) {
+	if !valid(r.ThreadId) || r.GetBeforePosition() < 0 || r.GetAfterChange() < 0 || !validLimit(r.Limit) {
+		return nil, status.Error(codes.InvalidArgument, "invalid thread, cursor or limit")
+	}
+	p, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	out, err := s.Store.Read(ctx, p, &pb.ReadThreadRequest{ThreadId: r.ThreadId, Cursor: r.Cursor, Limit: page(r.Limit)})
+	return out, failure(err)
+}
+
+func (s *Service) ReadThreadMessage(ctx context.Context, r *pb.ReadThreadMessageRequest) (*pb.ReadThreadMessageResponse, error) {
+	if !valid(r.ThreadId) || !valid(r.MessageId) || r.Revision < 0 {
+		return nil, status.Error(codes.InvalidArgument, "invalid thread, message or revision")
+	}
+	p, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	m, err := s.Store.Get(ctx, p, r)
+	return &pb.ReadThreadMessageResponse{Message: m}, failure(err)
+}
+
+func (s *Service) write(ctx context.Context, w store.Mutation) (*pb.Message, error) {
+	if !valid(w.ThreadID) || !present(w.Key) || len(w.Key) > 200 || !present(w.Body) || len(w.Body) > 32768 {
+		return nil, status.Error(codes.InvalidArgument, "thread UUID, key (1–200 bytes) and body (1–32768 bytes) required")
+	}
+	p, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	m, err := s.Store.Write(ctx, p, w)
+	return m, failure(err)
+}
+
+func (s *Service) PostThreadMessage(ctx context.Context, r *pb.PostThreadMessageRequest) (*pb.PostThreadMessageResponse, error) {
+	m, err := s.write(ctx, store.Mutation{ThreadID: r.ThreadId, Key: r.IdempotencyKey, Body: r.Body})
+	return &pb.PostThreadMessageResponse{Message: m}, err
+}
+
+func (s *Service) EditThreadMessage(ctx context.Context, r *pb.EditThreadMessageRequest) (*pb.EditThreadMessageResponse, error) {
+	if !valid(r.MessageId) || r.ExpectedRevision < 1 {
+		return nil, status.Error(codes.InvalidArgument, "message UUID and positive revision required")
+	}
+	m, err := s.write(ctx, store.Mutation{ThreadID: r.ThreadId, Key: r.IdempotencyKey, Body: r.Body, MessageID: r.MessageId, Expected: r.ExpectedRevision})
+	return &pb.EditThreadMessageResponse{Message: m}, err
+}
+
+func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStreamingServer[pb.WatchThreadResponse]) error {
+	ctx := stream.Context()
+	// Subscribe before the first read so a commit during it wakes the next one.
+	changed, unsubscribe, err := s.Changes.SubscribeKey(store.ChangesChannel, r.ThreadId)
+	if err != nil {
+		return status.Errorf(codes.Internal, "subscribe to Thread changes: %v", err)
+	}
+	defer unsubscribe()
+	lease := time.NewTimer(s.Lease)
+	defer lease.Stop()
+	var checkpoint *pb.Thread
+	cursor := r.AfterChange
+	for {
+		if err := auth.RevalidateStream(ctx); err != nil {
+			return err
+		}
+		page, err := s.ReadThread(ctx, &pb.ReadThreadRequest{ThreadId: r.ThreadId, Cursor: &pb.ReadThreadRequest_AfterChange{AfterChange: cursor}})
+		if err != nil {
+			return err
+		}
+		for _, m := range page.Messages {
+			if err := streaming.SendWithin(ctx, s.Timeout, stream.Send, &pb.WatchThreadResponse{Message: m}); err != nil {
+				return err
+			}
+			cursor = m.Change
+		}
+		if cursor < page.Thread.LastChange {
+			select {
+			case <-lease.C:
+				return nil
+			default:
+				continue
+			}
+		}
+		if r.IncludeThread && (checkpoint == nil || checkpoint.LastChange != page.Thread.LastChange || checkpoint.Revoked != page.Thread.Revoked) {
+			if err := streaming.SendWithin(ctx, s.Timeout, stream.Send, &pb.WatchThreadResponse{Thread: page.Thread}); err != nil {
+				return err
+			}
+			checkpoint = page.Thread
+		}
+		select {
+		case <-lease.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}

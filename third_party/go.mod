@@ -41,17 +41,17 @@ require (
 	k8s.io/apiserver v0.37.3
 )
 
-// Direct dependencies for agentplane/policy_controller
+// Direct dependencies for agentplane/policy
 require (
 	k8s.io/api v0.37.3
 	k8s.io/client-go v0.37.3
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 
-// Direct dependencies for agentplane/environments
+// Direct dependencies for agentplane/controlplane/environments
 require kubevirt.io/api v1.10.0
 
-// Direct dependencies for agentplane/session_dispatcher
+// Direct dependencies for agentplane/controlplane/session_dispatcher
 require github.com/go-logr/logr v1.4.4
 
 // Direct dependencies for agentplane/env runtime lifecycle orchestration
@@ -83,8 +83,11 @@ require (
 	github.com/xdg-go/stringprep v1.0.4 // indirect
 )
 
-// Direct dependencies for the generated HTTP facades of agentplane services
+// Direct dependency for platform_sessions' generated HTTP API
 require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
+
+// Direct dependency for Connect RPC handlers.
+require connectrpc.com/connect v1.21.1
 
 // Direct dependency for agentplane/history_service field sets over SessionSummary
 require github.com/mennanov/fmutils v0.4.1
@@ -105,7 +108,7 @@ require github.com/dlclark/regexp2/v2 v2.14.0
 // Direct dependencies for agentplane/action_service/internal/admission/policies
 require github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 
-// Direct dependencies for agentplane/notification_service/internal/sources/github
+// Direct dependencies for agentplane/github_observer/internal/sources/github
 require (
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/google/go-github/v88 v88.0.0

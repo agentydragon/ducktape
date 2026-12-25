@@ -4,18 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
 
@@ -179,11 +180,7 @@ func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
 		t.Fatalf("response-header error=%v, want typed response-header timeout", err)
 	}
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("transport did not start the request")
-	}
+	channeltest.ClosedWithin(t, time.Second, started, "transport request start")
 }
 
 func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
@@ -216,16 +213,8 @@ func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutResponseHeader {
 		t.Fatalf("blocked request-body error=%v, want typed response-header timeout", err)
 	}
-	select {
-	case <-body.started:
-	case <-time.After(time.Second):
-		t.Fatal("transport never began reading the request body")
-	}
-	select {
-	case <-body.closed:
-	case <-time.After(time.Second):
-		t.Fatal("timeout did not close the blocked request body")
-	}
+	channeltest.ClosedWithin(t, time.Second, body.started, "request body read")
+	channeltest.ClosedWithin(t, time.Second, body.closed, "blocked body closure after timeout")
 }
 
 type blockedBody struct {
@@ -247,54 +236,34 @@ func (body *blockedBody) Close() error {
 }
 
 func TestProviderResponseHeaderTimeoutLeavesStreamingBodyLive(t *testing.T) {
-	const body = "event: response.completed\ndata: {}\n\n"
-	headersFlushed := make(chan struct{})
-	releaseBody := make(chan struct{})
-	requestWasCanceled := make(chan bool, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.(http.Flusher).Flush()
-		close(headersFlushed)
-		<-releaseBody
-		requestWasCanceled <- r.Context().Err() != nil
-		_, _ = fmt.Fprint(w, body)
-	}))
-	defer server.Close()
-
-	client := WithProviderResponseHeaderTimeout(server.Client(), 25*time.Millisecond)
-	response, err := client.Get(server.URL)
-	if err != nil {
-		t.Fatalf("response headers returned an error: %v", err)
-	}
-	defer response.Body.Close()
-	select {
-	case <-headersFlushed:
-	case <-time.After(time.Second):
-		t.Fatal("server did not flush response headers")
-	}
-	// Keep the response body behind a gate longer than the header budget. The server
-	// context must remain live until the caller closes the streaming body.
-	select {
-	case <-time.After(75 * time.Millisecond):
-	case <-requestWasCanceled:
-		t.Fatal("request context was canceled before the body gate opened")
-	}
-	close(releaseBody)
-	select {
-	case canceled := <-requestWasCanceled:
-		if canceled {
-			t.Fatal("request context was canceled when RoundTrip returned response headers")
+	synctest.Test(t, func(t *testing.T) {
+		const body = "event: response.completed\ndata: {}\n\n"
+		const budget = time.Second
+		var stream context.Context
+		client := &http.Client{Transport: httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+			stream = request.Context()
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		response, err := WithProviderResponseHeaderTimeout(client, budget).Get("https://fixture.invalid")
+		if err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("server did not continue response body after headers")
-	}
-	got, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatalf("stream body read after headers: %v", err)
-	}
-	if string(got) != body {
-		t.Fatalf("stream body=%q, want %q", got, body)
-	}
+		time.Sleep(2 * budget)
+		synctest.Wait()
+		if err := stream.Err(); err != nil {
+			t.Fatalf("request canceled before reading the streaming body: %v", err)
+		}
+		got, err := io.ReadAll(response.Body)
+		if err != nil || string(got) != body {
+			t.Fatalf("stream body = %q, %v; want %q", got, err, body)
+		}
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(stream.Err(), context.Canceled) {
+			t.Fatalf("request context after body close = %v, want cancellation", stream.Err())
+		}
+	})
 }
 
 func TestProviderTransportErrorsBeforeRequestWriteAreNotHeaderTimeouts(t *testing.T) {
@@ -325,11 +294,7 @@ func TestProviderResponseHeaderTimeoutPreservesCallerCancellationCause(t *testin
 		_, err := WithProviderResponseHeaderTimeout(client, time.Second).Do(request)
 		responseErr <- err
 	}()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("transport did not start the request")
-	}
+	channeltest.ClosedWithin(t, time.Second, started, "transport request start")
 	cancel(want)
 	select {
 	case err := <-responseErr:
@@ -343,7 +308,10 @@ func TestProviderResponseHeaderTimeoutPreservesCallerCancellationCause(t *testin
 }
 
 func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
-	t.Run("timeout starts when head is recorded", func(t *testing.T) {
+	run := func(name string, test func(*testing.T)) {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
+	run("timeout starts when head is recorded", func(t *testing.T) {
 		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 30*time.Millisecond)
 		defer stop()
 		select {
@@ -363,7 +331,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		}
 	})
 
-	t.Run("durable progress renews the semantic idle budget", func(t *testing.T) {
+	run("durable progress renews the semantic idle budget", func(t *testing.T) {
 		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 300*time.Millisecond)
 		defer stop()
 		hooks.ResponseHeadRecorded()
@@ -382,7 +350,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		}
 	})
 
-	t.Run("a slow evidence write is not provider silence", func(t *testing.T) {
+	run("a slow evidence write is not provider silence", func(t *testing.T) {
 		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 40*time.Millisecond)
 		defer stop()
 		store := &blockingEvidenceSink{entered: make(chan struct{}), release: make(chan struct{})}
@@ -411,7 +379,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		}
 	})
 
-	t.Run("silence after a non-semantic write still expires", func(t *testing.T) {
+	run("silence after a non-semantic write still expires", func(t *testing.T) {
 		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 40*time.Millisecond)
 		defer stop()
 		sink := IdleClockPausedSink(&blockingEvidenceSink{entered: make(chan struct{}, 1), release: closedChannel()}, hooks)
@@ -583,11 +551,7 @@ func TestStopCancelsAndJoinsOverlappingRead(t *testing.T) {
 	reader := &blockedStreamRead{started: make(chan struct{}), release: make(chan struct{}), exited: make(chan struct{})}
 	stream := streamBody{Reader: reader, close: reader.Close}
 	stream.start(32)
-	select {
-	case <-reader.started:
-	case <-time.After(time.Second):
-		t.Fatal("overlapping read did not start")
-	}
+	channeltest.ClosedWithin(t, time.Second, reader.started, "overlapping read")
 	stream.stop()
 	select {
 	case <-reader.exited:

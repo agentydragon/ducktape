@@ -1,0 +1,52 @@
+imports:
+  - module: acorn/src/util
+  - module: acorn/src/generated/scriptValuesAddedInUnicode
+source_matches:
+  - match: |
+      function buildUnicodeData(version) {
+        var data = EXPR[version] = EXPR;
+        data.nonBinary.Script_Extensions = data.nonBinary.Script, SEQ_EXPRS;
+      }
+    bindings: [buildUnicodeData]
+  - match: |
+      var DECLARATORS, ecma9BinaryProperties = EXPR,
+          ecma10BinaryProperties = ecma9BinaryProperties + " Extended_Pictographic",
+          ecma11BinaryProperties = ecma10BinaryProperties, ecma12BinaryProperties = ecma11BinaryProperties + EXPR,
+          ecma13BinaryProperties = ecma12BinaryProperties, ecma14BinaryProperties = ecma13BinaryProperties,
+          unicodeBinaryProperties = {9: ecma9BinaryProperties, 10: ecma10BinaryProperties, ANYTHING},
+          DECLARATORS;
+    bindings:
+      - ecma9BinaryProperties
+      - ecma10BinaryProperties
+      - ecma11BinaryProperties
+      - ecma12BinaryProperties
+      - ecma13BinaryProperties
+      - ecma14BinaryProperties
+      - unicodeBinaryProperties
+  - match: |
+      var DECLARATORS, ecma14BinaryPropertiesOfStrings = EXPR,
+          unicodeBinaryPropertiesOfStrings = {9: "", ANYTHING, 14: ecma14BinaryPropertiesOfStrings},
+          unicodeGeneralCategoryValues = EXPR, DECLARATORS;
+    bindings: [ecma14BinaryPropertiesOfStrings, unicodeBinaryPropertiesOfStrings, unicodeGeneralCategoryValues]
+  - match: |
+      var DECLARATORS, ecma9ScriptValues = EXPR, ecma10ScriptValues = ecma9ScriptValues + EXPR,
+          ecma11ScriptValues = ecma10ScriptValues + EXPR, ecma12ScriptValues = ecma11ScriptValues + EXPR,
+          ecma13ScriptValues = ecma12ScriptValues + EXPR,
+          ecma14ScriptValues = ecma13ScriptValues + " " + scriptValuesAddedInUnicode,
+          unicodeScriptValues = {9: ecma9ScriptValues, ANYTHING, 14: ecma14ScriptValues}, unicodeData = {};
+    bindings:
+      - ecma9ScriptValues
+      - ecma10ScriptValues
+      - ecma11ScriptValues
+      - ecma12ScriptValues
+      - ecma13ScriptValues
+      - ecma14ScriptValues
+      - unicodeScriptValues
+      - unicodeData
+  - match: |
+      for (index = 0, versions = [ARRAY_ELEMENTS]; index < versions.length; index += 1)
+        versionNumber = versions[index], buildUnicodeData(versionNumber);
+    claim_statement: true
+  - match: |
+      var versionNumber, index, versions, proto = Parser.prototype, DECLARATORS;
+    bindings: [versionNumber, index, versions]

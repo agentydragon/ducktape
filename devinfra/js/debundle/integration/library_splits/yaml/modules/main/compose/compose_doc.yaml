@@ -1,0 +1,11 @@
+imports:
+  - module: compose/compose_node
+  - module: doc/Document
+  - module: compose/resolve_props
+  - module: compose/resolve_end
+source_matches:
+  - match: |
+      function composeDoc(options, directives, { offset: offset, start: start, ANYTHING }, onError) {
+        STMT_LIST;
+      }
+    bindings: [composeDoc]

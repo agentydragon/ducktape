@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: list } }
+imports: [{ module: command }]

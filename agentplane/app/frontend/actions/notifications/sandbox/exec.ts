@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { actionArguments } from "../../presentation";
 
 import type { ActionRequest } from "../../../../../action_service/api/contracts/action_service_pb";

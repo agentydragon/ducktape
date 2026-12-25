@@ -1,6 +1,6 @@
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 
@@ -83,17 +83,12 @@ js_library(
     deps = ["//:node_modules/img-comparison-slider"],
 )
 
-esbuild(
+vite_script(
     name = "gallery_slider_bundle",
+    srcs = [":gallery_slider_lib"],
+    out = "gallery_slider.js",
     entry_point = "gallery_slider_entry.js",
-    format = "iife",
-    minify = True,
-    output = "gallery_slider.js",
-    output_css = "gallery_slider.css",
-    platform = "browser",
-    sourcemap = "external",
-    target = ["es2022"],
-    deps = [":gallery_slider_lib"],
+    out_css = "gallery_slider.css",
 )
 
 filegroup(

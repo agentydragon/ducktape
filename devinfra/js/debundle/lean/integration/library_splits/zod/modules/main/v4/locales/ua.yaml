@@ -1,6 +1,0 @@
-source_matches:
-  - match: |
-      var ukErrorMap = AST_CONTAINS_STRING("номер кредитної картки");
-      function localeUk() { return { localeError: ukErrorMap() }; }
-      function localeUa() { return localeUk(); }
-    bindings: [localeUa]

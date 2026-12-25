@@ -1,7 +1,0 @@
-source_matches:
-  - match: "function score() { AST_CONTAINS_BINDING(firstAlias); }"
-    bindings: [score]
-  - match: "const firstAlias = AST_CONTAINS_BINDING(first);"
-    bindings: [firstAlias]
-  - match: "const secondAlias = AST_CONTAINS_BINDING(second);"
-    bindings: [secondAlias]

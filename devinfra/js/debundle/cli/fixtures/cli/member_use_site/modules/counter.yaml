@@ -1,0 +1,4 @@
+source_matches:
+  - match: "const start = increment(4);"
+    bindings: [start, increment]
+imports: []

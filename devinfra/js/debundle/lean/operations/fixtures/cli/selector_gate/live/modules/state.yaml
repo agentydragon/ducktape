@@ -1,5 +1,0 @@
-members:
-  - selector: { export: total }
-  - selector: { binding: { name: credit, kind: variable_declarator } }
-  - selector: { binding: { name: read, kind: variable_declarator } }
-  - selector: { binding: { name: detach, kind: variable_declarator } }

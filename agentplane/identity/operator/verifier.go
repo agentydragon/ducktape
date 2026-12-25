@@ -53,10 +53,6 @@ func ProfileFromConfig(profile operatorconfig.TokenProfile) TokenProfile {
 	return ProfileAuthentik
 }
 
-func DefaultSettings() Settings {
-	return Settings{TokenProfile: ProfileAuthentik}
-}
-
 // Validate refuses settings that cannot verify a token. Its errors name the key, never the value.
 func (s Settings) Validate() error {
 	if !endpoint(s.Issuer) {

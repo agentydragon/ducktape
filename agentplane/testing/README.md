@@ -16,12 +16,15 @@ here or in the owning service's `testing/`.
 
 ## Python (`agentplane/testing/*.py`)
 
+- [`retry.py`](retry.py) provides fixed-interval polling for failed assertions or any exception. Callers choose the timeout and interval.
 - [`connect_proxy.py`](connect_proxy.py) accepts one exact CONNECT authority and forwards to a fixed loopback port. The proxy listener can require TLS.
 - [`postgres_url.py`](postgres_url.py) renders a SQLAlchemy test database URL for Go clients of the local PostgreSQL container.
 - [`go_process.py`](go_process.py) waits for gRPC `SERVING` or HTTP readiness. Shutdown expects exit 0 after
   `TERM` and dumps goroutines with `SIGQUIT` on overrun. For outages use `paused()` to resume the same process,
   `kill()` for an expected `SIGKILL`, or `restartable_grpc_service` to run a callback between processes
-  on one inherited listener. Each generation gets its own numbered log under the same service and run ID.
+  on one inherited listener. `supervised_go_process` replaces a process whenever it exits, as its Deployment
+  would; the Policy Controller runs this way because a stalled API server costs it its Lease and ends the process.
+  Each generation gets its own numbered log under the same service and run ID.
 - [`kubernetes_apiserver.py`](kubernetes_apiserver.py): real kube-apiserver + etcd (envtest, no scheduler/kubelet).
   `control_plane()` loop-free, session-shareable; `kubernetes_api()` per-loop client;
   `kubernetes_apiserver()` a control plane of one test's own. `KubernetesApiServer.pod_token` mints Pod-bound SA
@@ -29,12 +32,12 @@ here or in the owning service's `testing/`.
 - [`kubernetes_apiserver_fixtures.py`](kubernetes_apiserver_fixtures.py): `kubeconfig` (session) + `api_server`
   (per test) fixtures over the above; import both by name into a conftest only where the tests beneath use them,
   else register per module ([STYLE.md § Testing](../../STYLE.md#testing)).
-- [`crd_admission.py`](crd_admission.py) → `crd_namespace()` → `.kind(...)` for create, spec and status writes.
+- [`crd_admission.py`](crd_admission.py) → `crd_namespace()` → `.kind(...)` for create writes.
   `rejects_*` requires HTTP 422 from schema or CEL admission.
 - [`certificate_crd.py`](certificate_crd.py) installs the cert-manager Certificate CRD for workload credential tests.
 - [`kubernetes.py`](kubernetes.py): `CustomObjectsClient` Protocol, typed cast of the dynamic custom-object API (adds
   `_content_type` for JSON Patch).
-- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../sandboxes/testing/kubernetes.py) as
+- [`sandbox_fixtures.py`](sandbox_fixtures.py) exposes [`sandbox_cluster`](../controlplane/environments/testing/sandboxcluster/kubernetes.py) as
   `sandbox`. The Sandbox lives in PostgreSQL, its execution Identity in PolicyService and its runner Pod on `api_server`.
 - [`native_gateway_fixtures.py`](native_gateway_fixtures.py): real Dispatcher + Environments (`gateway_service`),
   envtest, Sandbox and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
@@ -49,8 +52,8 @@ here or in the owning service's `testing/`.
   `codex exec-server` executor process, temporary-database `database_url`.
 - [`tls.py`](tls.py): throwaway CAs (`make_ca`), server leaves (`issue_leaf`), workload mTLS leaves with URI + DNS SANs
   (`issue_workload_leaf`, `workload_uri`), SSL contexts.
-- [`electric_role.py`](electric_role.py): `ensure_electric_role`, create the cluster-wide Electric login before
-  migrations.
+- [`electric_role.py`](electric_role.py): `ensure_electric_role`, create the cluster-wide role History's baseline
+  migration grants, before migrations.
 
 ## Go (`agentplane/testing/<pkg>`)
 
@@ -64,7 +67,7 @@ here or in the owning service's `testing/`.
   See `Open`, `Exec`, `Count`, `RejectWrite`, `BackendPID`, `WaitForBlocker` and `EnsureElectricRole`.
 - [`migratetest`](../postgres/migrate/migratetest/) prepares a database at a chosen version with `UpTo`.
 - [`kubefault`](kubefault/) intercepts selected Kubernetes `Get`, `List` or `Watch` calls. Writes pass through.
-- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
+- [`policy/testing/policyservice`](../policy/testing/policyservice/): production PolicyService
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
@@ -83,7 +86,7 @@ here or in the owning service's `testing/`.
   component’s own server loop. `WaitServing` probes health over the test client connection.
   `RegisterHealthProbe` and `HealthCalls` exercise unary Check and streaming Watch through real interceptors.
   `Wait` observes an independent exit and `Stop` requests cancellation first.
-- [`grpcstream`](grpcstream/): read a watch snapshot through `snapshot_complete`, check the next
+- [`grpcstream`](grpcstream/): read a watch's opening upserts through `caught_up`, check the next
   upsert or frame, and require a clean end or a specific gRPC status. `Gateway` checks HTTP status and reads
   one protobuf result per line through the HTTP facade.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
@@ -92,6 +95,7 @@ here or in the owning service's `testing/`.
   `WithActionDelegation` adds the delegation envelope.
 - [`executor`](executor/): fake generated `executorpb` client with scripted streams (completed, failed, late, gated).
 - [`eventually`](eventually/): polling assertions `Eventually`, `Within`, `PathExists`.
+- [`channeltest`](channeltest/): channel assertions `Receive`/`Closed`, with context or bounded waits.
 - [`httptransport`](httptransport/): `RoundTripperFunc`; `WatchStreams` to close selected watch response bodies.
 - [`configtest`](configtest/) isolates environment variables by prefix in `Load`. Use `WriteSettings` for a temporary
   settings file, `FileLoader` for per-case overrides and `WithoutKubernetes` to disable cluster discovery.
@@ -109,36 +113,36 @@ here or in the owning service's `testing/`.
     `service_history_db_url`).
   - [`history.py`](../history_service/testing/history.py): `scripted_history`, write a Session's entries as a runner
     would, read back folded rows.
-  - [`electric_service.py`](../history_service/testing/electric_service.py): real Electric over a history database with
-    the deployment's restricted role.
+  - [`browser_postgres.py`](../history_service/testing/browser_postgres.py): a shard-local PostgreSQL server with a
+    migrated History template, for browser tests.
   - [`session_events.py`](../history_service/testing/session_events.py),
     [`unstored_ranges.py`](../history_service/testing/unstored_ranges.py),
     [`protojson.py`](../history_service/testing/protojson.py): correction-aware event paging, unstored ranges,
     ThreadEntity ProtoJSON.
-- `policy_controller/testing/`
-  - [`fixtures.py`](../policy_controller/testing/fixtures.py) shares a
-    [Policy Controller process](../policy_controller/testing/policy_controller_process.py) per policy namespace.
+- `policy/testing/`
+  - [`fixtures.py`](../policy/testing/fixtures.py) shares a
+    [Policy Controller process](../policy/testing/policy_controller_process.py) per policy namespace.
     The process uses PostgreSQL and optionally a Kubernetes API server.
-  - [`PolicyClient`](../policy_controller/testing/policy_client.py) operates over the launcher's PolicyService channel.
-    [Workload registration helpers](../policy_controller/testing/workload_registrations.py) request credentials
+  - [`PolicyClient`](../policy/testing/policy_client.py) operates over the launcher's PolicyService channel.
+    [Workload registration helpers](../policy/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
-- [Environments fixtures](../environments/testing/README.md) cover production Python-launched peers, Runtime proxy
+- [Environments fixtures](../controlplane/environments/testing/README.md) cover production Python-launched peers, Runtime proxy
   readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
-  [`testscheme`](../environments/testing/README.md#go-clients) is private to Environments.
+  [`testscheme`](../controlplane/environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
-  - [`dispatcher_process.py`](../session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
+  - [`dispatcher_process.py`](../controlplane/session_dispatcher/testing/dispatcher_process.py): Sessions + its Environments peer against
     a supplied API server and PostgreSQL (`run_dispatcher_with_environment`).
-  - [`runner_server.py`](../session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
+  - [`runner_server.py`](../controlplane/session_dispatcher/testing/runner_server.py): scripted Runtime served to the Environments
     proxy over mTLS.
-  - [`delegation.Start`](../session_dispatcher/testing/delegation/) serves creation and lookup against the real
+  - [`delegation.Start`](../controlplane/session_dispatcher/testing/delegation/) serves creation and lookup against the real
     Dispatcher store and a supplied inventory, without a delivery worker.
-- `sandboxes/testing/`
-  - [`sandbox_cluster`](../sandboxes/testing/kubernetes.py) creates the records behind the `sandbox` fixture.
+- `environments/testing/sandboxcluster/`
+  - [`sandbox_cluster`](../controlplane/environments/testing/sandboxcluster/kubernetes.py) creates the records behind the `sandbox` fixture.
     Tests supply status and can replace the runner Pod.
-  - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
+  - [`sandbox_namespace.py`](../controlplane/environments/testing/sandboxcluster/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
-  - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).
+  - [`identity.py`](../controlplane/environments/testing/sandboxcluster/identity.py): `SandboxIdentity` (namespace, name, UID).
 - [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
   scripted models, restart and failure evidence. For tests of the Runtime proxy, use the
   [Environments path](../env/e2e/README.md#tests-through-environments).

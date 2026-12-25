@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -28,7 +30,7 @@ import (
 )
 
 func TestBindPlatformRoutesWithoutRoutesDoesNotOpenListener(t *testing.T) {
-	routes, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{}, keepalive.ClientParameters{})
+	routes, err := (&sidecar{routing: &routing{}}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{}, keepalive.ClientParameters{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestBindPlatformRoutesWithoutRoutesDoesNotOpenListener(t *testing.T) {
 
 func startPlatformClient(t *testing.T, routes map[string]*sidecarconfig.PlatformRoute, params keepalive.ClientParameters) *grpc.ClientConn {
 	t.Helper()
-	bound, err := (&sidecar{}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{ListenAddress: proto.String("127.0.0.1:0"), Routes: routes}, params)
+	bound, err := (&sidecar{routing: &routing{}}).bindPlatformRoutesWithKeepalive(&sidecarconfig.PlatformRoutes{ListenAddress: proto.String("127.0.0.1:0"), Routes: routes}, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,9 +269,9 @@ func TestPlatformRoutesDispatchAndIsolateRoutes(t *testing.T) {
 		t.Fatalf("start cancellable call: %v", err)
 	}
 	alpha.checkCall(t, "/route.alpha.Service/Block", "blocking", "Bearer alpha-token")
-	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler did not start")
+	waitRouteSignal(t, alpha.blockStarted, "blocking backend handler start")
 	cancelBlock()
-	waitRouteSignal(t, alpha.cancelObserved, "backend did not observe frontend cancellation")
+	waitRouteSignal(t, alpha.cancelObserved, "frontend cancellation observation")
 
 	if _, err := invokeRouteUnary(t, client, "unknown", "ignored"); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("unknown service status = %v, want Unimplemented", err)
@@ -424,13 +426,9 @@ func (backend *routeBackend) checkCall(t *testing.T, method, marker string, auth
 	}
 }
 
-func waitRouteSignal(t *testing.T, signal <-chan struct{}, failure string) {
+func waitRouteSignal(t *testing.T, signal <-chan struct{}, what string) {
 	t.Helper()
-	select {
-	case <-signal:
-	case <-time.After(3 * time.Second):
-		t.Fatal(failure)
-	}
+	channeltest.ClosedWithin(t, 3*time.Second, signal, what)
 }
 
 func plaintextRoute(prefix, upstream, tokenFile string) *sidecarconfig.PlatformRoute {
@@ -440,4 +438,99 @@ func plaintextRoute(prefix, upstream, tokenFile string) *sidecarconfig.PlatformR
 	}
 	transport := &sidecarconfig.RouteTransport{Kind: &sidecarconfig.RouteTransport_Plaintext_{Plaintext: plaintext}}
 	return &sidecarconfig.PlatformRoute{ServicePrefixes: []string{prefix}, Upstream: proto.String(upstream), Transport: transport}
+}
+
+func TestReloadProjectedRoutesKeepsActiveStream(t *testing.T) {
+	original := startRouteBackend(t, "old")
+	replacement := startRouteBackend(t, "new")
+	central := startTestCentralProxy(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.yaml")
+	project := func(data string) {
+		t.Helper()
+		next := path + ".next"
+		if err := os.Symlink(writeRouteToken(t, data), next); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(next, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := func(address string) string {
+		return fmt.Sprintf(`
+proxy:
+  address: %s
+  connect_handshake_timeout: 10s
+  max_connect_refusal_body_bytes: 4096
+  transport: {ca_file: %s, auth: {cert_file: %s, key_file: %s}}
+read_header_timeout: 7s
+idle_timeout: 42s
+platform_routes:
+  listen_address: 127.0.0.1:0
+  routes:
+    control:
+      service_prefixes: [/route.test.Service/]
+      upstream: %s
+      transport: {plaintext: {}}
+`, central.listener.Addr(), central.client.CAFile, central.client.CertFile, central.client.KeyFile, address)
+	}
+	project(settings(original.address))
+	c, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newSidecar(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.settingsPath = path
+	s.handler = s.proxyHandler()
+	bound, err := s.bindPlatformRoutes(c.GetPlatformRoutes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- bound.server.Serve(bound.listen) }()
+	t.Cleanup(func() {
+		closePlatformRoutes(bound)
+		s.stopProxy()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	client := grpcserver.NewClient(t, bound.listen.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	check := func(want string) grpc.ClientStream {
+		t.Helper()
+		stream, got, err := exchange(ctx, client, "call")
+		if err != nil || got != want+":call" {
+			t.Fatalf("response = %q, %v; want %s", got, err, want)
+		}
+		return stream
+	}
+	active := check("old")
+	applied := s.pollConfig(nil)
+	project(settings("invalid"))
+	if s.pollConfig(applied) != nil {
+		t.Fatal("accepted invalid route")
+	}
+	check("old")
+	project(settings(replacement.address) + "listen_address: 127.0.0.1:9999\n")
+	if s.pollConfig(applied) != nil {
+		t.Fatal("partially applied a listener change")
+	}
+	check("old")
+	project(settings(replacement.address))
+	if s.pollConfig(applied) == nil {
+		t.Fatal("failed to apply new projection")
+	}
+	check("new")
+	if err := active.SendMsg([]byte("again")); err != nil {
+		t.Fatal(err)
+	}
+	var response []byte
+	if err := active.RecvMsg(&response); err != nil || string(response) != "old:again" {
+		t.Fatalf("active stream = %q, %v", response, err)
+	}
 }

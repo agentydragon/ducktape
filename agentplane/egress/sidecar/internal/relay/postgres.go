@@ -18,7 +18,7 @@ const postgresAuthority = "postgres.agentplane.invalid:5432"
 func (s *sidecar) servePostgres(ctx context.Context, listener net.Listener) error {
 	var connections sync.WaitGroup
 	defer connections.Wait()
-	tracked := &trackingListener{Listener: listener, sidecar: s}
+	tracked := &trackingListener{Listener: listener, sidecar: s.current().connections}
 	for {
 		client, err := tracked.Accept()
 		if err != nil {
@@ -30,12 +30,12 @@ func (s *sidecar) servePostgres(ctx context.Context, listener net.Listener) erro
 		connections.Add(1)
 		go func() {
 			defer connections.Done()
-			s.handlePostgres(ctx, client)
+			s.current().handlePostgres(ctx, client)
 		}()
 	}
 }
 
-func (s *sidecar) handlePostgres(ctx context.Context, client net.Conn) {
+func (s *routing) handlePostgres(ctx context.Context, client net.Conn) {
 	defer func() {
 		s.track(client, false)
 		_ = client.Close()

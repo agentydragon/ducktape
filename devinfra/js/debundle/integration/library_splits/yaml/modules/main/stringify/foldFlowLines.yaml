@@ -1,0 +1,16 @@
+imports: [{ module: stringify/stringifyComment }]
+source_matches:
+  - match: 'var FOLD_FLOW = "flow", FOLD_BLOCK = "block", FOLD_QUOTED = "quoted";'
+    bindings: [FOLD_FLOW, FOLD_BLOCK, FOLD_QUOTED]
+  - match: |
+      function foldFlowLines(text, indent, mode = "flow", { indentAtStart: start, ANYTHING } = {}) {
+        STMT_LIST;
+      }
+    bindings: [foldFlowLines]
+  - match: |
+      function consumeMoreIndentedLines(text, i, indent) {
+        let end = i, start = i + 1, ch = text[start];
+        STMT_LIST;
+        return end;
+      }
+    bindings: [consumeMoreIndentedLines]

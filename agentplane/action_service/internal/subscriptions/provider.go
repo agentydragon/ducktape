@@ -8,14 +8,15 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionevent"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	npb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
-	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	npb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/notificationprovider"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -61,8 +62,11 @@ func (p provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 	}
 	owner := store.IdentityPrincipal{Identity: store.Identity{Name: w.Identity.Name, UID: w.Identity.Uid}}
 	after := a.AfterSequence
-	var saved int64
-	err = p.db.QueryRowContext(ctx, "SELECT through_sequence FROM action_provider_progress WHERE subscription_id=$1 AND request_id=$2", w.SubscriptionId, id).Scan(&saved)
+	subscriptionID, err := uuid.Parse(w.SubscriptionId)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := sqlcdb.New(p.db).LoadProgress(ctx, subscriptionID, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -76,13 +80,13 @@ func (p provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		return p.publish(ctx, w, id, after, events, &source)
+		return p.publish(ctx, w, subscriptionID, id, after, events, &source)
 	}, nil
 }
 
 // A lost response replays the same bytes and key. Advance only past confirmed
 // receipts, and never regress the checkpoint when two replicas race.
-func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, id uuid.UUID, after int64, events []store.Event, source *npb.Source) error {
+func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, subscriptionID, id uuid.UUID, after int64, events []store.Event, source *npb.Source) error {
 	for _, event := range events {
 		if event.Sequence != after+1 {
 			return errors.New("non-contiguous Action history")
@@ -101,9 +105,12 @@ func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, id uu
 			return errors.New("Action observation unsettled")
 		}
 		after = event.Sequence
-		_, err = p.db.ExecContext(ctx, `INSERT INTO action_provider_progress AS p(subscription_id,request_id,through_sequence,expires_at)
- VALUES ($1,$2,$3,$4) ON CONFLICT(subscription_id) DO UPDATE
- SET through_sequence=greatest(p.through_sequence,excluded.through_sequence),expires_at=greatest(p.expires_at,excluded.expires_at)`, w.SubscriptionId, id, after, w.ExpiresAt.AsTime())
+		err = sqlcdb.New(p.db).SaveProgress(ctx, sqlcdb.SaveProgressParams{
+			SubscriptionID:  subscriptionID,
+			RequestID:       id,
+			ThroughSequence: after,
+			ExpiresAt:       w.ExpiresAt.AsTime(),
+		})
 		if err != nil {
 			return err
 		}

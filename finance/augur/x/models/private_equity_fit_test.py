@@ -82,68 +82,38 @@ def broad_scale_prior() -> TrainedPrivateEquityScalePrior:
     )
 
 
-def test_primary_valuation_requires_cash_raised(tmp_path: Path) -> None:
-    """`valuation_kind=primary` without `cash_raised_usd` is rejected at parse time."""
-    path = write_jsonl(
-        tmp_path / "observations.jsonl",
-        [
-            {
-                "type": "valuation_observation",
-                "issuer_id": "private_company_a",
-                "observed_at": "2025-03-15",
-                "valuation_usd": 300_000_000_000.0,
-                "uncertainty_log_sigma": 0.05,
-                "valuation_kind": "primary",
-                "source_id": "test",
-            }
-        ],
-    )
+@pytest.fixture
+def primary_round() -> dict[str, object]:
+    return {
+        "type": "valuation_observation",
+        "issuer_id": "private_company_a",
+        "observed_at": "2025-03-15",
+        "valuation_usd": 300_000_000_000.0,
+        "uncertainty_log_sigma": 0.05,
+        "valuation_kind": "primary",
+        "cash_raised_usd": 40_000_000_000.0,
+        "source_id": "test",
+    }
+
+
+def test_primary_valuation_requires_cash_raised(tmp_path: Path, primary_round: dict[str, object]) -> None:
+    del primary_round["cash_raised_usd"]
+    path = write_jsonl(tmp_path / "observations.jsonl", [primary_round])
     with pytest.raises(ValueError, match="primary valuation_observation requires cash_raised_usd"):
         load_price_observations_jsonl(path)
 
 
-def test_non_primary_valuation_rejects_cash_raised(tmp_path: Path) -> None:
-    """`cash_raised_usd` set on a non-primary observation is rejected (catches mis-tags)."""
-    path = write_jsonl(
-        tmp_path / "observations.jsonl",
-        [
-            {
-                "type": "valuation_observation",
-                "issuer_id": "private_company_a",
-                "observed_at": "2025-10-15",
-                "valuation_usd": 500_000_000_000.0,
-                "uncertainty_log_sigma": 0.10,
-                "valuation_kind": "secondary",
-                "cash_raised_usd": 6_600_000_000.0,
-                "source_id": "test",
-            }
-        ],
-    )
+def test_non_primary_valuation_rejects_cash_raised(tmp_path: Path, primary_round: dict[str, object]) -> None:
+    primary_round["valuation_kind"] = "secondary"
+    path = write_jsonl(tmp_path / "observations.jsonl", [primary_round])
     with pytest.raises(ValueError, match="cash_raised_usd is only valid when valuation_kind='primary'"):
         load_price_observations_jsonl(path)
 
 
-def test_primary_valuation_accepts_cash_raised(tmp_path: Path) -> None:
-    """Happy path: primary kind + cash_raised_usd + optional shares_outstanding_post_round."""
-    path = write_jsonl(
-        tmp_path / "observations.jsonl",
-        [
-            {
-                "type": "valuation_observation",
-                "issuer_id": "private_company_a",
-                "observed_at": "2025-03-15",
-                "valuation_usd": 300_000_000_000.0,
-                "uncertainty_log_sigma": 0.05,
-                "valuation_kind": "primary",
-                "cash_raised_usd": 40_000_000_000.0,
-                "shares_outstanding_post_round": 1_000_000_000.0,
-                "source_id": "test",
-            }
-        ],
-    )
-    observations = load_price_observations_jsonl(path)
-    assert len(observations) == 1
-    valuation = observations[0]
+def test_primary_valuation_accepts_cash_raised(tmp_path: Path, primary_round: dict[str, object]) -> None:
+    primary_round["shares_outstanding_post_round"] = 1_000_000_000.0
+    path = write_jsonl(tmp_path / "observations.jsonl", [primary_round])
+    (valuation,) = load_price_observations_jsonl(path)
     assert valuation.type == "valuation_observation"
     assert valuation.valuation_kind == "primary"
     assert valuation.cash_raised_usd == 40_000_000_000.0
@@ -160,32 +130,37 @@ def test_load_jsonl_rejects_unknown_observation_type(tmp_path: Path) -> None:
         load_price_observations_jsonl(path)
 
 
-def test_fit_requires_current_ppu_mark(tmp_path: Path, rows: list[dict[str, object]]) -> None:
-    observations = load_price_observations_jsonl(write_jsonl(tmp_path / "observations.jsonl", rows[:2]))
-    config = PrivateEquityTrainingConfig(
-        issuer_id=PRIVATE_COMPANY_A,
-        observations_path="observations.jsonl",
-        out_model_path="model.json",
-        priors=PrivateEquityTrainingPriors(macro_capacity_reference_usd=100_000_000_000.0),
-    )
-
-    with pytest.raises(ValueError, match="ppu_mark"):
-        fit_private_equity_model(observations, config)
-
-
-def test_train_round_trips_compact_model_and_runtime_samples(tmp_path: Path, rows: list[dict[str, object]]) -> None:
-    write_jsonl(tmp_path / "observations.jsonl", rows)
-    config_path = tmp_path / "train.yaml"
-    config_path.write_bytes(
+@pytest.fixture
+def training_config(tmp_path: Path) -> Path:
+    path = tmp_path / "train.yaml"
+    path.write_bytes(
         (
             Runfiles.CreateOrRaise().root() / "ducktape/finance/augur/x/models/private-equity-training-fixture.yaml"
         ).read_bytes()
     )
+    return path
 
-    artifact = train_from_config(config_path)
+
+def test_fit_requires_current_ppu_mark(training_config: Path, rows: list[dict[str, object]]) -> None:
+    write_jsonl(training_config.parent / "observations.jsonl", [row for row in rows if row.get("kind") != "ppu_mark"])
+    with pytest.raises(ValueError, match="ppu_mark"):
+        train_from_config(training_config)
+
+
+def test_fit_rejects_mixed_issuers(training_config: Path, rows: list[dict[str, object]]) -> None:
+    rows.append({**rows[0], "issuer_id": "private_company_b"})
+    write_jsonl(training_config.parent / "observations.jsonl", rows)
+    with pytest.raises(ValueError, match="private_company_b"):
+        train_from_config(training_config)
+
+
+def test_train_round_trips_compact_model_and_runtime_samples(
+    tmp_path: Path, training_config: Path, rows: list[dict[str, object]]
+) -> None:
+    write_jsonl(tmp_path / "observations.jsonl", rows)
+    artifact = train_from_config(training_config)
     assert artifact.issuer_id == "private_company_a"
     assert artifact.current_mark_usd == 687.69
-    assert (tmp_path / "trained_model.json").exists()
 
     model = TrainedPrivateEquityModel.from_path(tmp_path / "trained_model.json")
     request = ExogenousSamplingRequest(
@@ -206,34 +181,20 @@ def test_train_round_trips_compact_model_and_runtime_samples(tmp_path: Path, row
     assert events.shape == (3, 9)
 
 
-def test_runtime_private_marks_forward_fill_between_tenders(broad_scale_prior: TrainedPrivateEquityScalePrior) -> None:
-    model = TrainedPrivateEquityModel(
-        artifact=TrainedPrivateEquityModelArtifact(
-            issuer_id=PRIVATE_COMPANY_A,
-            as_of_date=date(2026, 5, 27),
-            current_mark_usd=100.0,
-            monthly_log_return_mu=float(np.log(2.0)),
-            monthly_log_return_sigma=1e-9,
-            tender_interval_months_median=120.0,
-            tender_interval_log_sigma=1e-12,
-            tender_price_log_discount_sigma=0.0,
-            scale_prior=broad_scale_prior,
-        )
-    )
-
-    sampled = model.sample(
-        ExogenousSamplingRequest(
-            horizon_months=4, rollout_seeds=(1,), required_private_equity_issuers=frozenset({PRIVATE_COMPANY_A})
-        )
-    )
-    levels = sampled.private_equity.issuer_float_matrix(
-        "private_company_a", "mark_usd_per_unit", rollout_count=1, horizon_months=4
-    )
-
-    np.testing.assert_allclose(levels, np.full((1, 5), 100.0))
-
-
-def test_runtime_tender_updates_observed_private_mark(broad_scale_prior: TrainedPrivateEquityScalePrior) -> None:
+@pytest.mark.parametrize(
+    ("interval", "event_months", "expected_marks"),
+    [
+        pytest.param(120.0, [], [100.0] * 5, id="no-tender"),
+        pytest.param(2.0, [2, 4], [100.0, 100.0, 200.0, 200.0, 400.0], id="two-tenders"),
+    ],
+)
+def test_runtime_marks_update_only_at_tenders(
+    broad_scale_prior: TrainedPrivateEquityScalePrior,
+    interval: float,
+    event_months: list[int],
+    expected_marks: list[float],
+) -> None:
+    # The underlying price doubles every two months, even when there is no tender.
     model = TrainedPrivateEquityModel(
         artifact=TrainedPrivateEquityModelArtifact(
             issuer_id=PRIVATE_COMPANY_A,
@@ -241,7 +202,7 @@ def test_runtime_tender_updates_observed_private_mark(broad_scale_prior: Trained
             current_mark_usd=100.0,
             monthly_log_return_mu=float(np.log(2.0) / 2.0),
             monthly_log_return_sigma=1e-12,
-            tender_interval_months_median=2.0,
+            tender_interval_months_median=interval,
             tender_interval_log_sigma=1e-12,
             tender_price_log_discount_sigma=0.0,
             scale_prior=broad_scale_prior,
@@ -260,13 +221,8 @@ def test_runtime_tender_updates_observed_private_mark(broad_scale_prior: Trained
         "private_company_a", "sale_opportunity_active", rollout_count=1, horizon_months=4
     )
 
-    assert events[0, 2]
-    assert events[0, 4]
-    assert levels[0, 0] == pytest.approx(100.0)
-    assert levels[0, 1] == pytest.approx(100.0)
-    assert levels[0, 2] == pytest.approx(200.0)
-    assert levels[0, 3] == pytest.approx(200.0)
-    assert levels[0, 4] == pytest.approx(400.0)
+    np.testing.assert_array_equal(np.flatnonzero(events[0]), event_months)
+    np.testing.assert_allclose(levels[0], expected_marks)
 
 
 def test_sparse_tender_appreciation_is_shrunk_toward_stock_like_forward_prior(tmp_path: Path) -> None:
@@ -317,13 +273,13 @@ def test_sparse_tender_appreciation_is_shrunk_toward_stock_like_forward_prior(tm
         ),
     )
 
-    artifact = fit_private_equity_model(observations, config)
+    artifact = fit_private_equity_model(observations, config).artifact
     unshrunk_artifact = fit_private_equity_model(
         observations,
         config.model_copy(
             update={"priors": config.priors.model_copy(update={"stock_like_monthly_log_return_mu_weight_months": 0.0})}
         ),
-    )
+    ).artifact
 
     assert unshrunk_artifact.monthly_log_return_mu > 0.35
     assert artifact.monthly_log_return_mu > config.priors.stock_like_monthly_log_return_mu
@@ -377,7 +333,7 @@ def test_valuation_observations_create_soft_macro_scale_prior(tmp_path: Path) ->
         ),
     )
 
-    artifact = fit_private_equity_model(observations, config)
+    artifact = fit_private_equity_model(observations, config).artifact
 
     assert artifact.scale_prior.current_market_cap_usd == pytest.approx(1_500_000_000.0)
     assert artifact.scale_prior.soft_cap_market_cap_usd == pytest.approx(5_000_000_000.0)

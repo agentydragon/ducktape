@@ -1,0 +1,7 @@
+members:
+  - selector: { binding: { name: count } }
+  - selector: { binding: { name: box } }
+  - selector: { binding: { name: next } }
+  - selector: { binding: { name: bump } }
+  - selector: { binding: { name: registered } }
+imports: []

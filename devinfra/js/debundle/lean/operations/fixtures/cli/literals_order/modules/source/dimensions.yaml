@@ -1,3 +1,0 @@
-source_matches:
-  - match: "const size = 4;"
-    bindings: [size]

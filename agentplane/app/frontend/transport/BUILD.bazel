@@ -30,7 +30,7 @@ ts_library(
     deps = [
         ":operator_login",
         ":parsed_json",
-        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
     ],
 )
 
@@ -38,7 +38,11 @@ ts_library(
     name = "app_service_client",
     srcs = ["app_service_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [":client"],
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/app:app_service_pb",
+    ],
 )
 
 agentplane_vitest_test(
@@ -61,7 +65,10 @@ ts_library(
     name = "query",
     srcs = ["query.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = ["//:node_modules/@tanstack/react-query"],
+    deps = [
+        ":client",
+        "//:node_modules/@tanstack/react-query",
+    ],
 )
 
 ts_library(
@@ -77,13 +84,46 @@ ts_library(
     deps = [":client"],
 )
 
+ts_library(
+    name = "http_stream_fixture",
+    testonly = True,
+    srcs = ["http_stream_fixture.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = ["//:node_modules/vitest"],
+)
+
 agentplane_vitest_test(
     name = "stream_reader_test",
     srcs = ["stream_reader.test.ts"],
     deps = [
+        ":http_stream_fixture",
         ":stream_reader",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+    ],
+)
+
+ts_library(
+    name = "connect",
+    srcs = ["connect.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":client",
+        ":stream_reader",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
+    ],
+)
+
+ts_library(
+    name = "thread_metadata",
+    srcs = ["thread_metadata.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":app_service_client",
+        ":connect",
+        ":stream_reader",
+        "//agentplane/app:app_service_pb",
     ],
 )
 
@@ -101,10 +141,10 @@ agentplane_vitest_test(
     name = "live_stream_test",
     srcs = ["live_stream.test.ts"],
     deps = [
+        ":http_stream_fixture",
         ":live_stream",
         ":stream_reader",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
     ],
 )
 
@@ -136,29 +176,6 @@ agentplane_vitest_test(
     deps = [
         ":watch_collection",
         "//:node_modules/vitest",
-    ],
-)
-
-ts_library(
-    name = "watch_stream",
-    srcs = ["watch_stream.ts"],
-    tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = [
-        ":stream_reader",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/zod",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "watch_stream_test",
-    srcs = ["watch_stream.test.ts"],
-    deps = [
-        ":client",
-        ":stream_reader",
-        ":watch_stream",
-        "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
     ],
 )
 
@@ -197,14 +214,39 @@ ts_library(
 )
 
 ts_library(
+    name = "history_service_client",
+    srcs = ["history_service_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/history_service/api/history:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "migrations_client",
+    srcs = ["migrations_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/proto:migrations_pb",
+    ],
+)
+
+ts_library(
     name = "session_dispatcher_client",
     srcs = ["session_dispatcher_client.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
-        ":client",
-        ":watch_stream",
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+        ":connect",
+        ":stream_reader",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -213,9 +255,68 @@ agentplane_vitest_test(
     srcs = ["session_dispatcher_client.test.ts"],
     deps = [
         ":session_dispatcher_client",
+        "//:node_modules/@connectrpc/connect",
         "//:node_modules/vitest",
-        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/app/frontend/testing:rpc_watch",
+        "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
 check_vitest_specs()
+
+ts_library(
+    name = "environments_client",
+    srcs = ["environments_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/environments/v1:environment_service_pb",
+    ],
+)
+
+ts_library(
+    name = "policy_client",
+    srcs = ["policy_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "connections_client",
+    srcs = ["connections_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+    ],
+)
+
+ts_library(
+    name = "egress_client",
+    srcs = ["egress_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/egress/api/admin:egress_admin_pb",
+    ],
+)
+
+ts_library(
+    name = "actions_client",
+    srcs = ["actions_client.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":client",
+        ":connect",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+    ],
+)

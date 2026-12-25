@@ -1,0 +1,17 @@
+imports: []
+source_matches:
+  - match: |
+      function wordsRegexp(words) {
+        return EXPR[words] || (EXPR[words] = new RegExp("^(?:" + words.replace(/ /g, "|") + ")$"));
+      }
+    bindings: [wordsRegexp]
+  - match: "function codePointToString(code) { return code <= 65535 ? String.fromCharCode(code) : EXPR; }"
+    bindings: [codePointToString]
+  - match: |
+      var DECLARATORS, ref = Object.prototype, hasOwnProperty = ref.hasOwnProperty,
+          toString = ref.toString, hasOwn = Object.hasOwn || EXPR, isArray = Array.isArray || EXPR,
+          regexpCache = Object.create(null);
+    bindings: [ref, hasOwnProperty, toString, hasOwn, isArray, regexpCache]
+  - match: |
+      var loneSurrogate = EXPR, pos = function(line, column) { this.line = line, this.column = column; };
+    bindings: [loneSurrogate]

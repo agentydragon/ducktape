@@ -1,0 +1,17 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "watchrow",
+    srcs = ["watchrow.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore/internal/watchrow",
+    visibility = ["//agentplane/github_observer/internal/subscriptionstore:__subpackages__"],
+    deps = [
+        "//agentplane/github_observer/internal/sourceadapter",
+        "//agentplane/github_observer/internal/sqlcdb",
+        "//agentplane/github_observer/internal/transaction",
+        "//agentplane/github_observer/internal/wakeup",
+        "//agentplane/postgres",
+        "//agentplane/subscriptions/model",
+        "@com_github_google_uuid//:uuid",
+    ],
+)

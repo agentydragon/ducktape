@@ -1,7 +1,0 @@
-members:
-  - name: carrier
-    selector: { binding: { name: carrier, kind: variable_declarator } }
-  - name: makeFirst
-    selector: { binding: { name: makeFirst, kind: function_declaration } }
-  - name: makeSecond
-    selector: { binding: { name: makeSecond, kind: function_declaration } }

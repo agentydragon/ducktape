@@ -38,10 +38,10 @@ data:
         client_uri: spiffe://agentplane/crossplane-provider-agentplane
     standing_workload_registrations: true
     environment_service:
-      target: environments.agentplane-staging.svc.cluster.local:8082
+      target: sessions.agentplane-staging.svc.cluster.local:8080
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/sandbox-controller
+        server_uri: spiffe://agentplane/session-dispatcher
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/crossplane-provider-agentplane

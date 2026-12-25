@@ -11,6 +11,7 @@ go_library(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls:config_go_proto",
+        "//agentplane/postgres/background:runner_go_proto",
         "//agentplane/protosettings",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],

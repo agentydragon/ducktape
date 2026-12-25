@@ -32,9 +32,6 @@ The stored `workflow_job` keeps `head_sha`, `run_id`, `run_attempt`, `conclusion
 `created_at`/`started_at`/`completed_at`, `runner_name`, `labels` and `steps`.
 `workflow_run` keeps `event`, `head_sha` and `pull_requests`, which GitHub leaves
 empty for fork heads. Views `cdviz.pipelinerun`/`cdviz.taskrun` normalize runs/jobs.
-**Gotcha:** the lint gate's job name is `Lint and syntax checks` from 2026-12-05
-(#22133); earlier events record it as `Pre-commit checks`. Windows spanning the
-rename need both names.
 The webhook does not subscribe to `check_run`, `check_suite` or `status` events, so
 the live BuildBuddy commit status and its early-red clock are absent.
 
@@ -49,9 +46,9 @@ only up to `p_to`, so a cut at the window end censors late verdicts. Query
 per day with trailing events and keep that day's arrivals:
 
 ```bash
-for d in 20 21 22; do
-  csv "select * from cdviz.ci_feedback('2026-11-${d}T00:00Z', '2026-11-$((d+1))T06:00Z')
-       where arrived_at >= '2026-11-${d}T00:00Z' and arrived_at < '2026-11-$((d+1))T00:00Z'"
+for d in 15 16 17; do
+  csv "select * from cdviz.ci_feedback('2026-12-${d}T00:00Z', '2026-12-$((d+1))T06:00Z')
+       where arrived_at >= '2026-12-${d}T00:00Z' and arrived_at < '2026-12-$((d+1))T00:00Z'"
 done
 ```
 
@@ -61,48 +58,63 @@ The view recomputes from raw events, so older windows are corrected too. To clas
 forks, use `workflow_run.head_repository`: every PR triggers the trusted-fork workflow,
 so its presence does not identify a fork.
 
-### Webhook delivery lag
+### Required gates, webhook delivery and rerun leads
 
-Job completion to receipt in the cluster, per required gate:
-
-```sql
-with j as (
-  select payload #>> '{customData,github,workflow_job,name}' n,
-         (payload #>> '{customData,github,workflow_job,completed_at}')::timestamptz c, imported_at i
-  from cdviz.cdevents_lake
-  where timestamp >= '2026-11-20' and timestamp < '2026-11-27' and predicate = 'finished'
-    and payload #>> '{customData,github,workflow_job,name}'
-        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks', 'Pre-commit checks'))
-select n, count(*), percentile_disc(array[0.5, 0.9, 0.99]) within group (order by extract(epoch from i - c))
-from j group by n;
-```
-
-20–26 Nov 2026: p50/p90/p99 ≈ 2.9/5.7/7.4 s across ~19,700 completions (one 2,178 s
-outlier). This is receipt by our collector, not an agent's inbox or read clock.
-
-### Failed gates that later passed on the same head
-
-A reliability lead, not a flake verdict: confirm the tested inputs and the
-failing target before counting it.
+Verify the observed `devel` policy before reusing a list of check names.
+For example, `Pre-commit checks` became `Lint and syntax checks` on 2026-12-05
+(#22133). Check for a supported poll at or just before the start and regular
+coverage throughout.
+Split on changes or gaps. An absent poll does not establish an empty gate set.
 
 ```sql
-with j as (
-  select payload #>> '{customData,github,workflow_job,head_sha}' sha,
-         payload #>> '{customData,github,workflow_job,name}' job,
-         payload #>> '{customData,github,workflow_job,conclusion}' conclusion,
-         (payload #>> '{customData,github,workflow_job,completed_at}')::timestamptz completed_at
+with polls as (
+  select timestamp as t, payload #> '{customData,ci_policy}' as policy
   from cdviz.cdevents_lake
-  where timestamp >= '2026-11-20' and timestamp < '2026-11-27' and predicate = 'finished'
-    and payload #>> '{customData,github,workflow_job,name}'
-        in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks', 'Pre-commit checks'))
-select f.job, count(distinct f.sha) failed_heads,
-       count(distinct f.sha) filter (where exists (
-         select 1 from j s where s.sha = f.sha and s.job = f.job
-           and s.conclusion = 'success' and s.completed_at > f.completed_at)) later_green_heads
-from j f where f.conclusion = 'failure' group by f.job;
+  where timestamp >= '2026-12-14T23:00Z' and timestamp < '2026-12-22T00:00Z'
+)
+select policy->'supported', policy->'contexts', min(t), max(t), count(*)
+from polls where policy->>'repository' = 'agentydragon/ducktape'
+  and policy->>'branch' = 'devel'
+group by 1, 2 order by min(t);
 ```
 
-Add `run_id`/`run_attempt` to separate whole-job reruns from a new push of the same tree.
+For a stable policy interval, use those contexts to measure job completion
+to collector receipt and identify same-run recoveries. The denominator here
+is distinct heads with a completed job for that gate. The run join excludes
+pushes. It includes other PR bases, so verify the PR and base on each lead.
+Missing run webhooks and completions beyond the cutoff can hide recoveries.
+
+```sql
+with events as materialized (
+  select predicate, imported_at, payload #> '{customData,github}' as g
+  from cdviz.cdevents_lake
+  where timestamp >= '2026-12-15T00:00Z' and timestamp < '2026-12-22T00:00Z'
+    and payload #>> '{customData,github,repository,full_name}' = 'agentydragon/ducktape'
+), pr_runs as (
+  select distinct g #>> '{workflow_run,id}' as run_id from events
+  where g #>> '{workflow_run,event}' in ('pull_request', 'pull_request_target')
+), jobs as (
+  select j->>'head_sha' as sha, j->>'name' as job, j->>'run_id' as run_id,
+         (j->>'run_attempt')::int as attempt, j->>'conclusion' as result,
+         (j->>'completed_at')::timestamptz as done, imported_at
+  from (select g->'workflow_job' as j, imported_at from events where predicate = 'finished') e
+  join pr_runs r on r.run_id = j->>'run_id'
+  where j->>'name' in ('bazel-ci / Test & Build', 'Build artifacts + imports check', 'Lint and syntax checks')
+)
+select f.job, count(distinct f.sha) as heads,
+       percentile_disc(array[0.5, 0.9, 0.99]) within group
+         (order by extract(epoch from f.imported_at - f.done)) as receipt_seconds,
+       count(distinct f.sha) filter (where f.result = 'failure') as failed_heads,
+       count(distinct f.sha) filter (where f.result = 'failure' and exists (
+         select 1 from jobs s where s.sha = f.sha and s.job = f.job
+           and s.run_id = f.run_id and s.attempt > f.attempt
+           and s.result = 'success' and s.done > f.done)) as recovered_heads
+from jobs f group by f.job;
+```
+
+Receipt measures collector delivery. Agent notification and read clocks need
+their own evidence. Before counting a false red, confirm the exact tested
+revision in both attempts and establish a transient cause from the logs.
 
 ## Limits
 

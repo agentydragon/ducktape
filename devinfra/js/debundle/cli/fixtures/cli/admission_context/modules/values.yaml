@@ -1,0 +1,4 @@
+members:
+  - name: renamed
+    selector: { binding: { name: value, kind: variable_declarator } }
+imports: []

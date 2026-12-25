@@ -1,0 +1,122 @@
+# Runtime proxy connection and authorization contracts
+
+Environments replicas serve EnvironmentRuntime on `sessions:8080`. Callers pin
+`spiffe://agentplane/session-dispatcher`. The standalone [Runtime Gateway](../../../runtime_gateway/SPEC.md)
+serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
+`spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
+leader's binding observer.
+
+## Runtime observation and independent replica connections
+
+Every Environments replica resolves the current Sandbox and workload independently and opens a direct
+`WatchState` to the Runtime on private port `9090`. It uses the Sandbox UID and current workload Pod
+UID from Kubernetes and requires the response to match both identities and return a nonempty Runtime
+boot ID. A VM's workload Pod is its current virt-launcher Pod. A watch can only observe the
+incarnation already bound by the Sandbox Controller's authenticated direct watch; the proxy
+cannot establish or advance that binding. Each replica can then serve the Runtime connection
+locally.
+
+Each forwarded RPC is fenced by the current Sandbox UID, workload Pod UID and Runtime boot ID.
+Environments resolves the target from its inventory. The gateway uses a bounded assignment
+snapshot from EnvironmentService. Both verify the Runtime observation locally.
+Runtime rejects a stale Sandbox, workload incarnation or
+process boot before admitting work. Loss of one replica's observation closes that replica's local
+connection; it does not revoke another replica's connection or cancel Runtime-owned admitted work.
+An uncertain mutation is never replayed after reconnect or failover.
+
+A replacement observer waits for its predecessor to exit before publishing the new connection.
+Dispatcher delivery Leases coordinate queue delivery independently of proxy connectivity.
+
+## Destination and deadline
+
+EnvironmentRuntime and HarnessHost callers name the environment by sending
+`x-agentplane-environment-uid` exactly once, with a non-empty value.
+
+The proxy returns `INVALID_ARGUMENT` for a missing, repeated or empty value, and `NOT_FOUND` when no
+environment has that UID. It checks the local inventory or assignment snapshot for a
+matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
+
+Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
+value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation
+returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
+[typed request](../../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
+destination's environment UID.
+Forwarded calls retain the caller's deadline.
+
+## Environment Runtime proxy authorization
+
+Admission uses exact service SVIDs with no TokenReview resolver or proxy bearer audience.
+Bearer metadata is refused even alongside an admitted service certificate. Workload Identity
+SVIDs and delegation grant no proxy admission.
+
+- The [gateway method grants](server.go) admit Sessions for HarnessHost (including
+  inspection and restore during handoff) and Central Sampler for Executor.
+- On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
+  `GetStatus`. The `controller_callers` list grants `Quiesce`, `PrepareSuspend` and
+  `ResumeAdmission`. `WatchState` remains private to Runtime observation.
+
+Runtime Session creation and commands, including queued interrupts, are writes: the proxy
+refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics
+remain available while quiescing, and the controller's authorized `Quiesce` can still complete the
+seal. Inventory observation is asynchronous; this routing check does not make Kubernetes
+`deletionTimestamp` atomic with Runtime admission.
+
+### Managed Environment deletion
+
+For ordinary managed deletion, the receiver barrier is the exact incarnation's completed Runtime
+quiescence: every Session has closed final admission, sealed its journal and received History's seal
+acknowledgement before the controller removes the workload. A request already past proxy routing
+must still pass Runtime's admission gate. Runtime's initial lameduck permits exact-turn interrupts;
+its final Session cutoff refuses new command IDs, including interrupts. Existing command IDs retain
+journal reconciliation. Deleting a Sandbox's record or children by hand bypasses this managed
+protocol and supplies no such proof. The
+[deletion system test](../../../system_tests/scenarios/session_deletion.py) holds an interrupt after
+routing, completes the seal, and verifies the receiver rejects it while preserving sealed History
+and fencing a same-name replacement.
+
+### Executor routing
+
+A fresh Executor `OpenSession` may omit `scope.expected_incarnation_uid`. After exact Sandbox
+resolution, the proxy verifies the current Runtime connection against the observed incarnation,
+sets the forwarded scope to that incarnation, and returns it as `incarnation_uid` in the first
+response. This permits initial binding without a caller-supplied incarnation. Resuming an execution
+session and every unary operation still require an explicit incarnation fence. Missing, stale or
+foreign Runtime connections cannot establish the initial binding; Runtime continues to check the
+explicit fence forwarded by the proxy.
+
+## Internal diagnostic reads
+
+EnvironmentService uses `RuntimeStatus` internally with the exact Environment and an incarnation
+from an uncached Sandbox read. This reuses the existing ready-Pod route and authenticated watch,
+replaces outgoing metadata with the transport fence, and rejects a mismatched response boot ID or
+an observation replaced/lost during the read. It grants no extra Runtime method to external callers.
+
+## HarnessHost status version
+
+HarnessHost inventory forwarding requires exactly one initial metadata value
+`x-agentplane-harness-host-session-version: 1`. The proxy reads and validates the upstream watch
+header before receiving any protobuf frame: older Runtimes serve `SessionSummary` fields that
+collide with the new `Session` status. It forwards the verified marker with List and Watch responses;
+missing, duplicate or unsupported versions return `FailedPrecondition`. Downstream status readers
+must likewise validate the initial header before receiving frames, so an older proxy cannot make
+an old Runtime appear compatible. Unavailable status must remain unknown to those readers.
+
+## Contracted Runtime API
+
+EnvironmentRuntime forwards only `GetStatus`, `Quiesce`, `PrepareSuspend` and `ResumeAdmission`;
+`WatchState` remains the private observation transport. Session creation, commands and inventory
+use HarnessHost exclusively. An old Runtime can keep serving until its Sandbox restarts: its
+HarnessHost, lifecycle and diagnostic methods remain compatible. Calls to the removed
+EnvironmentRuntime Session paths stop at Environments with `UNIMPLEMENTED` and never reach that
+Runtime. An old Runtime's `GetStatus` can still contain field 2 (Session rows); Environments selects
+only process, boot and lifecycle diagnostic fields before returning it, including through
+EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not forwarded.
+
+## Standalone forwarding
+
+Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. Central Sampler
+opens Executor sessions there and keeps the same transport for operations on their handles.
+Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
+Both clients dial the configured Runtime gateway address.
+
+Environments owns lifecycle calls and binding observation. The gateway admits calls from its [bounded local assignment snapshot](../../../runtime_gateway/SPEC.md). It never establishes a binding.

@@ -36,18 +36,23 @@ def normal(outputs: list[Output] | None = None) -> Invocation:
     )
 
 
-def own_build(row: Release, identity: str) -> Invocation:
+def own_build(row: Release, identity: str, *, previous_cli: bool = False) -> Invocation:
     args = [
-        "--config=buildbuddy_remote_cache",
-        "--config=buildbuddy_bes_results_url",
-        "--config=buildbuddy_bes_backend",
         "--config=rbe",
         "--config=ci",
         f"--remote_default_exec_properties=container-image=docker://{RBE}",
         f"--invocation_id={identity}",
-        "--remote_header=<REDACTED>",
-        "--remote_upload_local_results",
     ]
+    if previous_cli:
+        args.extend(
+            [
+                "--config=buildbuddy_remote_cache",
+                "--config=buildbuddy_bes_results_url",
+                "--config=buildbuddy_bes_backend",
+                "--remote_header=<REDACTED>",
+                "--remote_upload_local_results",
+            ]
+        )
     return dataclasses.replace(
         normal([output(target, filename) for target, filename in row.assets]),
         requested_patterns=tuple(target for target, _ in row.assets),

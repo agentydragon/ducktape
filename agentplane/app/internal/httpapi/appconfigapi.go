@@ -10,14 +10,13 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // RouteRegistrar mounts routes on the app's authenticated HTTP server.
@@ -32,7 +31,6 @@ type PolicySetNameReader interface {
 
 // AppConfigHandler serves browser-safe configuration through generated AppService routes.
 type AppConfigHandler struct {
-	apppb.UnimplementedAppServiceServer
 	config         settings.Config
 	policySetNames PolicySetNameReader
 }
@@ -43,17 +41,11 @@ func NewAppConfigHandler(config settings.Config, policySetNames PolicySetNameRea
 }
 
 // RegisterRoutes mounts the generated AppService configuration routes.
-func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) error {
-	gateway := runtime.NewServeMux()
-	if err := apppb.RegisterAppServiceHandlerServer(context.Background(), gateway, h); err != nil {
-		return err
-	}
-	const prefix = "/upstream/app-config"
-	server.RegisterRawRoute("GET "+prefix+"/v1/models", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/presets", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/frontend-config", http.StripPrefix(prefix, gateway), false)
-	server.RegisterRawRoute("GET "+prefix+"/v1/sandbox-form", http.StripPrefix(prefix, gateway), false)
-	return nil
+func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) {
+	RegisterUnary(server, apppb.AppService_ListModels_FullMethodName, h.ListModels, false)
+	RegisterUnary(server, apppb.AppService_ListSandboxPresets_FullMethodName, h.ListSandboxPresets, false)
+	RegisterUnary(server, apppb.AppService_GetFrontendConfig_FullMethodName, h.GetFrontendConfig, false)
+	RegisterUnary(server, apppb.AppService_GetSandboxForm_FullMethodName, h.GetSandboxForm, false)
 }
 
 func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandboxFormRequest) (*apppb.GetSandboxFormResponse, error) {
@@ -62,7 +54,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}
 	sets, err := h.policySetNames.ListPolicySetNames(ctx, &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
-		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Policy access is unavailable", err)
 	}
 	configured := h.config.Settings.GetNewSandboxDefaults()
 	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}
@@ -74,8 +66,12 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	}, nil
 }
 
-func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.ListModelsResponse, error) {
-	response := &apppb.ListModelsResponse{Models: h.config.Settings.GetModels().GetModels()}
+func (h *AppConfigHandler) ListModels(context.Context, *apppb.ListModelsRequest) (*apppb.ListModelsResponse, error) {
+	catalog := h.config.Settings.GetModels()
+	response := &apppb.ListModelsResponse{Models: catalog.GetModels()}
+	if groups := catalog.GetRouteGroups(); len(groups) > 0 {
+		response.Grouping = &apppb.RouteGrouping{Groups: groups}
+	}
 
 	harnessNames := make([]string, 0, len(h.config.Models.Harnesses))
 	for name := range h.config.Models.Harnesses {
@@ -95,7 +91,7 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 	return response, nil
 }
 
-func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
+func (h *AppConfigHandler) ListSandboxPresets(context.Context, *apppb.ListSandboxPresetsRequest) (*apppb.ListSandboxPresetsResponse, error) {
 	response := &apppb.ListSandboxPresetsResponse{
 		Presets: h.config.Settings.GetSandboxPresetList(), ThreadPresets: map[string]*publicconfig.ThreadPreset{},
 	}

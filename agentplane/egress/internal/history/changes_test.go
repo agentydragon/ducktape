@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -184,11 +185,7 @@ func TestFailListenerDrainsFullPQNotificationQueue(t *testing.T) {
 	<-blockedSender
 
 	changes.failListener(state, errors.New("test notification overflow"))
-	select {
-	case <-senderDone:
-	case <-time.After(time.Second):
-		t.Fatal("listener shutdown failed to drain and unblock pq's sender")
-	}
+	channeltest.ClosedWithin(t, time.Second, senderDone, "listener shutdown to drain and unblock pq's sender")
 	select {
 	case <-subscription.done:
 		if subscription.err == nil {
@@ -224,19 +221,11 @@ func TestOverflowMarkerEndsTheChangeStream(t *testing.T) {
 	}
 	notifications <- &pq.Notification{Extra: notificationPayloads(tooMany)[0]}
 
-	select {
-	case <-subscription.done:
-		if subscription.err == nil {
-			t.Fatal("overflow marker ended the subscriber without an error")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("overflow marker did not end the change stream")
+	channeltest.ClosedWithin(t, time.Second, subscription.done, "overflow marker to end the change stream")
+	if subscription.err == nil {
+		t.Fatal("overflow marker ended the subscriber without an error")
 	}
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("overflowed listener did not shut down")
-	}
+	channeltest.ClosedWithin(t, time.Second, finished, "overflowed listener shutdown")
 	if changes.listener != nil {
 		t.Fatal("overflowed listener remained installed")
 	}

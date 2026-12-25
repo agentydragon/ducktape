@@ -40,7 +40,7 @@
   "files": {
     "runtime_config": "environment-runtime.json",
     "runtime_environment": "environment-runtime.env",
-    "launch": "launch.json"
+    "launch": "launch.pb"
   },
   "environment_runtime_tls": {
     "volume_name": "agentplane-environment-runtime-tls",

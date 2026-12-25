@@ -604,6 +604,8 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  annotations:
+    ducktape.org/parked: "true"
   name: tetragon
   namespace: ducktape-flux
 spec:
@@ -611,13 +613,14 @@ spec:
     - name: kyverno
       namespace: ducktape-flux
   interval: 10m0s
-  path: ./cluster/generated/tetragon
+  path: ./cluster/parked/tetragon
   prune: true
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
     name: tetragon
     namespace: ducktape-flux
+  suspend: true
   timeout: 5m
   wait: true
 ---
@@ -4127,6 +4130,56 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Install the Attic provider after Crossplane and its registry credentials are ready.
+  name: crossplane-provider-attic
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-litellm
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: pkg.crossplane.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
+      kind: Provider
+  interval: 10m
+  path: ./cluster/generated/crossplane-provider-attic
+  prune: false
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-provider-attic
+    namespace: ducktape-flux
+  timeout: 15m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Configure the Attic Crossplane provider for the Attic server.
+  name: attic-crossplane
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-attic
+      namespace: ducktape-flux
+    - name: nix-cache
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/attic-crossplane
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: attic-crossplane
+    namespace: ducktape-flux
+  wait: false
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Manage the BuildBuddy live-test secret with Crossplane.
   name: litellm-buildbuddy-crossplane
   namespace: ducktape-flux
@@ -4275,6 +4328,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: postgresql.cnpg.io/v1
       kind: Database
+      name: threads
+      namespace: agentplane-staging
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
       name: sandbox-service
       namespace: agentplane-staging
     - apiVersion: postgresql.cnpg.io/v1
@@ -4289,14 +4346,6 @@ spec:
       kind: Database
       name: policy
       namespace: agentplane-staging
-    - apiVersion: postgresql.cnpg.io/v1
-      kind: Database
-      name: environments
-      namespace: agentplane-staging
-    - apiVersion: apps/v1
-      kind: Deployment
-      name: electric
-      namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
       name: llm-ingress
@@ -4304,6 +4353,10 @@ spec:
     - apiVersion: apps/v1
       kind: Deployment
       name: egress
+      namespace: agentplane-staging
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: threads
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
@@ -4327,10 +4380,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: environments
-      namespace: agentplane-staging
-    - apiVersion: apps/v1
-      kind: Deployment
       name: runtime-gateway
       namespace: agentplane-staging
     - apiVersion: apps/v1
@@ -4343,7 +4392,7 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
-      name: notifications
+      name: github-observer
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
@@ -4364,6 +4413,10 @@ spec:
     - apiVersion: cert-manager.io/v1
       kind: Certificate
       name: agentplane-egress-root-ca
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: threads-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
@@ -4403,7 +4456,7 @@ spec:
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
-      name: notifications-workload
+      name: github-observer-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate
@@ -4440,6 +4493,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: batch/v1
       kind: Job
+      name: database-reader-grants-threads
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
       name: database-reader-grants-sandbox-service
       namespace: agentplane-staging
     - apiVersion: batch/v1
@@ -4453,10 +4510,6 @@ spec:
     - apiVersion: batch/v1
       kind: Job
       name: database-reader-grants-policy
-      namespace: agentplane-staging
-    - apiVersion: batch/v1
-      kind: Job
-      name: database-reader-grants-environments
       namespace: agentplane-staging
     - apiVersion: v1
       kind: ConfigMap
@@ -4559,693 +4612,6 @@ spec:
     name: agentplane-staging-delivery
     namespace: ducktape-flux
   timeout: 10m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in activitywatch.
-  name: agentplane-staging-binding-delegation-activitywatch
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: activitywatch
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/activitywatch
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in agent-sandbox-system.
-  name: agentplane-staging-binding-delegation-agent-sandbox-system
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: agent-sandbox-controller
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/agent-sandbox-system
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in airlock.
-  name: agentplane-staging-binding-delegation-airlock
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: airlock
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/airlock
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in authentik.
-  name: agentplane-staging-binding-delegation-authentik
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: authentik
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/authentik
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in cert-manager.
-  name: agentplane-staging-binding-delegation-cert-manager
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: cert-manager
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/cert-manager
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in cli-proxy-api.
-  name: agentplane-staging-binding-delegation-cli-proxy-api
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: cli-proxy-api
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/cli-proxy-api
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in clickhouse.
-  name: agentplane-staging-binding-delegation-clickhouse
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: clickhouse
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/clickhouse
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in cnpg-system.
-  name: agentplane-staging-binding-delegation-cnpg-system
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: cnpg
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/cnpg-system
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in ducktape-flux.
-  name: agentplane-staging-binding-delegation-ducktape-flux
-  namespace: ducktape-flux
-spec:
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/ducktape-flux
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in external-dns.
-  name: agentplane-staging-binding-delegation-external-dns
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: external-dns
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/external-dns
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in flux-system.
-  name: agentplane-staging-binding-delegation-flux-system
-  namespace: ducktape-flux
-spec:
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/flux-system
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in gatus.
-  name: agentplane-staging-binding-delegation-gatus
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: gatus
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/gatus
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in grocy-sf.
-  name: agentplane-staging-binding-delegation-grocy-sf
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: grocy-sf
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/grocy-sf
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in grocy-vallejo.
-  name: agentplane-staging-binding-delegation-grocy-vallejo
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: grocy-vallejo
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/grocy-vallejo
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in ha-mcp.
-  name: agentplane-staging-binding-delegation-ha-mcp
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: ha-mcp
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/ha-mcp
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in haku-console.
-  name: agentplane-staging-binding-delegation-haku-console
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: haku-console
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/haku-console
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in haku-gitlab-ci.
-  name: agentplane-staging-binding-delegation-haku-gitlab-ci
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: haku-gitlab-ci
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/haku-gitlab-ci
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in haku-sandbox.
-  name: agentplane-staging-binding-delegation-haku-sandbox
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: haku-rbac
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/haku-sandbox
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in kyverno.
-  name: agentplane-staging-binding-delegation-kyverno
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: kyverno
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/kyverno
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in litellm.
-  name: agentplane-staging-binding-delegation-litellm
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: litellm
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/litellm
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in loki.
-  name: agentplane-staging-binding-delegation-loki
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: loki
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/loki
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in monitoring.
-  name: agentplane-staging-binding-delegation-monitoring
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: monitoring-namespace
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/monitoring
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in nix-cache.
-  name: agentplane-staging-binding-delegation-nix-cache
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: nix-cache
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/nix-cache
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in node-feature-discovery.
-  name: agentplane-staging-binding-delegation-node-feature-discovery
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: node-feature-discovery
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/node-feature-discovery
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in nvidia-device-plugin.
-  name: agentplane-staging-binding-delegation-nvidia-device-plugin
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: nvidia-device-plugin
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/nvidia-device-plugin
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in oci-cache.
-  name: agentplane-staging-binding-delegation-oci-cache
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: oci-cache
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/oci-cache
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in ollama.
-  name: agentplane-staging-binding-delegation-ollama
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: ollama
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/ollama
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in piraeus-datastore.
-  name: agentplane-staging-binding-delegation-piraeus-datastore
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: piraeus-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/piraeus-datastore
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in plaid-mcp.
-  name: agentplane-staging-binding-delegation-plaid-mcp
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: plaid-mcp
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/plaid-mcp
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in proxmox-proxy.
-  name: agentplane-staging-binding-delegation-proxmox-proxy
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: proxmox-proxy
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/proxmox-proxy
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in seaweedfs.
-  name: agentplane-staging-binding-delegation-seaweedfs
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: seaweedfs-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/seaweedfs
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in study-casino.
-  name: agentplane-staging-binding-delegation-study-casino
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: study-casino
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/study-casino
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in tana-mcp.
-  name: agentplane-staging-binding-delegation-tana-mcp
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: tana-mcp
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/tana-mcp
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1

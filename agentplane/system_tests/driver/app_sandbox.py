@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from datetime import datetime
 from types import TracebackType
@@ -15,22 +15,23 @@ import httpx
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from opentelemetry import trace
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
+from agentplane.controlplane.environments.v1 import environment_service_pb2
 from agentplane.crd_group import GROUP
-from agentplane.environments.testing.environment_ref import EnvironmentRef
-from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     ScenarioIdentity,
     create_scenario_identity,
     delete_scenario_identity,
 )
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
 from agentplane.system_tests.driver.sandbox import (
     ENVIRONMENT_RUNTIME_CONTAINER,
@@ -112,7 +113,6 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
             policies: list[str] | None = None,
             preset: str | None = None,
             bootstrap: str = "",
-            inbox_tags: Sequence[str] = (),
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
             if template is None:
@@ -121,7 +121,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
                 request = environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, inbox_tags=list(inbox_tags), bootstrap=bootstrap
+                    name=name, template=template, bootstrap=bootstrap
                 )
                 if preset is not None:
                     request.preset = preset
@@ -282,7 +282,15 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
         "system_test.sandbox.cleanup", attributes={"sandbox.name": name, "sandbox.uid": uid}
     ) as cleanup:
         target = identity_pb2.EnvironmentTarget(name=name, uid=uid)
-        await client.suspend_sandbox(target)
+        # Suspend sets running=false on the exact UID, even if a prior call lost its reply.
+        async for attempt in AsyncRetrying(
+            retry=retry_if_exception(lambda e: isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 503),
+            stop=stop_after_attempt(3),
+            wait=wait_fixed(1),
+            reraise=True,
+        ):
+            with attempt:
+                await client.suspend_sandbox(target)
         cleanup.add_event("suspend.accepted")
         # Deletion admission reads effective mode, which the controller publishes after the spec write.
         delete_requested = False
@@ -323,14 +331,14 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
 
 
 async def _wait_for_sandbox_deletion(cluster: Cluster, name: str, uid: str) -> None:
-    while True:
-        record = await sandbox_record(cluster, name)
-        if record is None:
-            return
-        observed_uid = record["metadata"]["uid"]
-        if observed_uid != uid:
-            raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {observed_uid}")
-        await asyncio.sleep(0.25)
+    async with native_environment_client(cluster) as environment:
+        while True:
+            view = await environment.find_environment(name)
+            if view is None:
+                return
+            if view.uid != uid:
+                raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
+            await asyncio.sleep(0.25)
 
 
 async def _write_sandbox_diagnostics(
@@ -371,19 +379,21 @@ async def _write_sandbox_diagnostics(
         except Exception as error:
             return {"error": repr(error)}
 
-    async def record() -> dict[str, Any]:
+    async def current_environment() -> dict[str, Any]:
         try:
-            return {"record": await sandbox_record(cluster, name)}
+            async with asyncio.timeout(10), native_environment_client(cluster) as environment:
+                view = await environment.find_environment(name)
+                return {"environment": MessageToDict(view) if view is not None else None}
         except Exception as error:
             return {"error": repr(error)}
 
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
-        record(),
+        current_environment(),
         kubectl("get", "pods", "-l", f"{GROUP}/sandbox={name}", "-o", "json"),
-        kubectl("logs", "deployment/environments", "--all-pods=true", "--tail=100", "--since=10m"),
+        kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
         kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
     )
-    diagnostic["sandbox_record"] = resource
+    diagnostic["environment_service"] = resource
     diagnostic["sandbox_pods"] = pods
     diagnostic["sandbox_controller_logs"] = controller_logs
     diagnostic["runner_gateway_logs"] = gateway_logs

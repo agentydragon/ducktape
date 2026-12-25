@@ -1,10 +1,26 @@
 # Control plane rollout with active Sessions
 
-Execution order for the [deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway).
-**December 18 baseline.** [Three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session)
-now run against two databases. The target is two deployments and one PostgreSQL database
-for this scope. Keep the Sessions database in place so the queue, command receipts,
-mailboxes, leases and handoffs never change databases. Move persistent data last.
+**Staging handoff complete.** [Sessions now serves both APIs](service_and_storage_boundaries.md#which-deployment-routes-a-session)
+and elects the reconciler. Runtime Gateway deploys independently. The record move
+(#26798 through #26803, #26806) preserved existing workload and claim identities
+and resumed an existing Session. The frozen source database and both legacy roles are dropped.
+
+**Wake and admission.** The [control plane](../controlplane/README.md) now
+commits the wake generation and budget debit in one transaction (#27122).
+Admission locks the Environment row to reject teardown even before Dispatcher
+cleanup (#27132). Existing owners can still settle in-flight work.
+
+The [record store test](../controlplane/environments/internal/recordstore/writes_integration_test.go)
+checks that a failed wake cannot spend budget. The
+[Dispatcher scenario](../system_tests/scenarios/dispatcher.py) verifies a single
+debit across both budget tables for generation 1. For a staging spot check,
+queue a send to a dedicated suspended Environment with automatic wake enabled.
+Verify one generation increase, one debit for that generation and one delivered
+command. Stop on a mismatch and inspect the receipt before sending anything else.
+
+The numbered steps below describe the historical transition from three deployments
+and two databases. Use the [published schema notes](environment_database.md) for
+current ownership. The continuity checks still apply to subsequent changes.
 
 ## Continuity gate for every switch
 
@@ -34,41 +50,18 @@ Keep the existing controller as sole writer.
 
 ## 2. Extract the Runtime gateway
 
-HarnessHost and Executor already use the [standalone gateway](../environments/runtimegateway/SPEC.md),
-which watches [Runtime assignments](../environments/internal/service/SPEC.md#runtime-assignments).
+Staging enables `lifecycle_gateway_target` alongside HarnessHost and Executor. The controller
+still binds the workload and owns diagnostics. The [standalone gateway](../runtime_gateway/SPEC.md#controller-lifecycle)
+handles Quiesce, PrepareSuspend, ResumeAdmission and ongoing observations. To roll back,
+remove the target and roll the controller before reverting the gateway.
 
-**Remaining lifecycle handoff.** Environments still serves lifecycle and diagnostics.
-Its elected controller observes the Runtime directly and binds the workload.
-Move `Quiesce` forwarding first. Keep the elected controller's authenticated
-`WatchState(observe_only=true)` stream as the source of binding and completion
-evidence throughout this step.
-
-1. Deploy a controller-only gateway method before switching callers. Publish the
-   drain authorization with the durable attempt, before the first call.
-   Use the controller-verified boot from the
-   [draining assignment](../environments/internal/service/SPEC.md#runtime-assignments).
-   Never infer a missing boot from a gateway connection or grant new execution while draining.
-2. Require the current leader's authorization and match Environment UID, assignment
-   generation, incarnation and boot against a live assignment and authenticated
-   connection. Reject missing or stale evidence. Test withdrawal and replacement
-   while a call is in flight; discard replies for superseded targets.
-3. Select one transport per attempt. On timeout, wait for fresh `Quiesced` evidence
-   for that incarnation or the persisted retry deadline. Even after rollback,
-   never replay immediately through the old path. Exercise the
-   [lost-reply leader change](../environments/internal/controller/controller_test.go)
-   through the gateway before enabling it. Test the idle and generation guards
-   separately before moving `PrepareSuspend` and `ResumeAdmission`.
-
-**Observation handoff.** Before retiring the direct stream, demonstrate how the
-controller authenticates the first Runtime snapshot before an accepted boot exists.
-Keep binding authority in the control plane. Fence the old observer before accepting
-a successor's evidence in either rollout direction. Require a fresh authenticated
-snapshot before enabling idle shutdown. Inventory reports alone cannot authorize
-shutdown. Keep the existing dial direction; reverse connections are separate work.
+Confirm fresh observations and held Executor operations during a drain. Rehearse leader loss, a lost reply, withdrawal, wake during idle
+quiescence and checkpoint restore before retiring the compatibility path. Inventory reports
+are never shutdown receipts.
 
 **Observation reporting (proposal, not deployed).** If observations must cross the boundary,
 reassess which ones before implementing this. The temporary report table was
-[removed](../environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
+[removed](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
 
 Each reporting stream starts with replica identity, version, sync state and a fresh
 snapshot. Send heartbeats, applied assignment generations, application errors and
@@ -100,20 +93,44 @@ handover.
 
 ## 3. Prepare the combined control plane
 
-Embed Environment management and its Kubernetes backend in the Sessions binary. Keep
-both database connections and migration histories independent. Inventory required API
-verbs and scope grants to workload namespaces wherever possible. Before granting writes,
+**Staging, 2026-12-19.** Sessions is configured to serve the Environment API
+([`embed_environment_api_only`](https://github.com/agentydragon/ducktape/pull/26741)).
+The `environments` Service still selects the standalone deployment, which retains the
+reconciliation election. Keep both database connections and migration histories independent.
+
+Inventory required API verbs and scope grants to workload namespaces wherever possible. Before granting writes,
 test admission denials for unauthorized ServiceAccounts, Secret mounts and privileged
 workloads alongside positive tests for approved Pod and virtualization templates.
 
-Run the new reconciler read-only. Compare intended actions against live resources,
-finalizers, UID pins and teardown deadlines. Require zero unintended replacements.
+The isolated `--environment-shadow-only` Deployment runs read-only comparisons with
+its own ServiceAccount and SELECT-only Environments URL. It has no Dispatcher database
+credential or RPC listener. Require zero unintended replacements.
+Inspect the `environment-shadow` logs for complete scans, failed observations,
+incarnation changes, and proposed replacements. Compare revisions with the elected
+writer; reads are not atomic. Investigate teardown finalizers and deadlines separately.
+Roll back by removing the canary Deployment before revoking its access.
+
+The handoff used three mutually exclusive modes. Shadow scans and API-only
+serving have since been retired. The control plane always starts
+both management and reconciliation. The Dispatcher system test replaces an
+elected Sessions replica and checks that the Runtime incarnation survives
+leadership succession and scale-down.
 
 ## 4. Transfer management and reconciliation separately
 
-Roll compatible replicas with surge capacity and preserve Dispatcher leases. Move management
-Service traffic first; drain watches via tested snapshot and reconnect, keeping compatibility
-listeners for pinned clients. Verify wake, lifecycle observations and authorization.
+Before moving the `environments` Service, require readiness on both Sessions TLS
+listeners and check wake, authorization and watch reconnects against the embedded API.
+Preserve Dispatcher leases and surge capacity. Keep the standalone listener available
+for pinned clients and rollback. After switching traffic, verify watch snapshots,
+wake and lifecycle observations. Revert the Service selector to roll back traffic.
+
+Use a dedicated disposable staging Environment. Before enabling the second readiness
+target, verify the Sessions image includes the dual-listener probe. Compare inventory
+through each listener. Check that a reader cannot wake the Environment, an authorized
+wake advances its generation once, and reconnecting to a different replica returns
+the updated snapshot. Verify the standalone controller still holds the Lease and the
+shadow observer proposes no unexpected replacement. After routing, check EndpointSlices
+and repeat the lifecycle checks through the Service.
 
 Transfer reconciliation under a shared election. Drain issued writes and fence the old
 writer before enabling its successor; election alone cannot cancel an issued request.
@@ -145,6 +162,46 @@ Exercise crash recovery on both sides of this boundary before live cutover.
 ## 6. Retire compatibility paths
 
 After a full rollout and rollback rehearsal with active traffic, confirm zero old readers,
-writers and connections. Remove obsolete grants, adapters and replication. Retire the old
-database separately after retention and restore checks. Introduce cross-record transactions
-one invariant at a time, starting with wake versus teardown. Keep the external APIs stable.
+writers and connections. Remove obsolete grants, adapters and replication. Introduce
+cross-record transactions one invariant at a time, starting with wake versus teardown.
+Keep the external APIs stable.
+
+### Controller election handoff
+
+All controllers share one records database and schema. Each Sandbox has its
+own owner and expiry. PostgreSQL transaction locks serialize passes per name.
+Controllers no longer elect a global leader or need Kubernetes Lease access.
+
+Before upgrading from election:
+
+1. Deploy the bridge release (#27079) everywhere with migration 19 and
+   `lifecycle_gateway_target` configured. Confirm the elected controller
+   claims Sandbox rows. Older elected binaries ignore per-Sandbox ownership.
+2. Deploy `environment_service.sandbox_ownership_duration` on every replica
+   (#27081, 120s). Observe independent progress during owner failure, takeover
+   and restoration of serving routes. Verify the old election Lease no longer
+   renews. Keep election permissions until the rollback window closes.
+3. Only then deploy the release requiring the duration and dropping Lease
+   access. Remove the stale `agentplane-sandbox-controller` Lease once no
+   older contender remains. Roll back to step 2 with ownership enabled; to
+   restore election, first roll back all binaries and restore RBAC before
+   removing the setting. Keep migration 19.
+
+A controller renews on reconciliation and requeues within one third of the
+duration. A clean drain expires its own rows and wakes peers. After a crash
+a peer takes over on expiry, advancing the Sandbox version. The lifecycle
+gateway checks the unexpired holder and that version against PostgreSQL.
+Adding a replica does not rebalance live rows. Claim sync still serializes
+by namespace.
+
+For a stuck scoped create, inspect `sandbox_child_create` in the Environments
+schema, including `started_at`, attempt, name and Sandbox UID. The controller
+automatically resolves the receipt when the live object carries the matching
+Sandbox UID and create-attempt annotation. If absent, investigate the API
+server outcome. Only after stopping writers and proving the POST cannot still
+land may an operator remove that exact UID and attempt. Preserve any unknown
+storage and Firecracker checkpoints for manual inspection.
+
+Roll back only to a scoped writer build with migration 18 in place.
+Check the elected holder, a running Sandbox UID and Runtime incarnation,
+new Sandbox creation, suspension and wake after any transfer.

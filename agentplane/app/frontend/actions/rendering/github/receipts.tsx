@@ -1,6 +1,6 @@
 import { Anchor, Group, Stack, Text } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { defineResultPreview, type ResultPreview, type ResultPreviewProps } from "../result_entry";
 import { zCreatePullRequestArguments } from "../../schemas/github/create_pull_request";

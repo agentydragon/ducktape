@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function defaultTo(value, fallback) { return value == null || value !== value ? fallback : value; }
+    bindings: [defaultTo]

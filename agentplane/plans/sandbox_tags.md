@@ -2,7 +2,7 @@
 
 Status: **agreed with the operator, 2026-10-19 to 2026-10-20 UTC; not implemented.** History tags
 and History's per-Sandbox record remain open. The separate inbox tags have shipped; their behavior is
-in the [Sandboxes README](../sandboxes/README.md).
+in the [Sandbox records](../controlplane/environments/README.md#sandbox-records) section.
 **Reconsideration, 2026-11-04:** the Sandbox-scoped History design below records earlier direction,
 not an approved prerequisite for independent Sessions. Inbox tags currently authorize sends to
 Sandbox-hosted Session inboxes; history tags are proposed for retained reads. Revisit the resource,

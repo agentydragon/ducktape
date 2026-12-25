@@ -2,17 +2,19 @@
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
-import { create, toJson, type JsonObject } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
 import {
+  ConnectionService,
   ConnectionSchema,
   GrantSchema,
   GrantStatus,
   type Connection,
 } from "../../../mcp_edge/api/connection/connection_service_pb";
-import { Code } from "../../../proto/google/rpc/code_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { answerConnectionFacade, mountConnectionService, type Sent } from "./testing/test_support";
+import { rpcWatch } from "../testing/network";
+import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { Connections } from "./management";
 import { sampleConnection } from "./testing/fixture";
 
@@ -21,69 +23,43 @@ vi.mock("./caller_grants", () => ({
 }));
 
 const OTHER = create(IdentitySchema, { name: "other", uid: "30000000-0000-4000-8000-000000000002" });
-const ROOT = "/upstream/connections/v1/operator";
-const CONNECTIONS = `${ROOT}/connections`;
-const CALLERS = `${ROOT}/connection-identities`;
-const WATCH = `${ROOT}/connections:watch`;
+const CONNECTION_SERVICE = "/upstream/connections/agentplane.mcp_edge.ConnectionService/";
+const CONNECTIONS = `${CONNECTION_SERVICE}ListConnections`;
+const CALLERS = `${CONNECTION_SERVICE}ListConnectionIdentities`;
+const WATCH = `${CONNECTION_SERVICE}WatchConnections`;
+const REBIND = `${CONNECTION_SERVICE}RebindConnection`;
+const UNBIND = `${CONNECTION_SERVICE}UnbindConnection`;
+const UPDATE = `${CONNECTION_SERVICE}UpdateConnection`;
 
-function connectionJson(row: Connection): JsonObject {
-  return toJson(ConnectionSchema, row) as JsonObject;
-}
-
-function watch(rows: Connection[], signal?: AbortSignal): Response {
-  const encoder = new TextEncoder();
-  const frames = [{ snapshot: { connections: rows.map(connectionJson) } }, { snapshotComplete: {} }];
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const result of frames) controller.enqueue(encoder.encode(`${JSON.stringify({ result })}\n`));
-        signal?.addEventListener(
-          "abort",
-          () => controller.error(new DOMException("The watch request was aborted", "AbortError")),
-          { once: true }
-        );
-      },
-    }),
-    { headers: { "content-type": "application/x-ndjson" } }
-  );
-}
-
-/** Answers the page's reads with `rows` (a function, to change between reads), an unlink with
- * `unbound` and a rename with `renamed`; a `Response` answers as an HTTP failure. */
 function serve(
-  rows: Connection[] | Response | (() => Connection[] | Response) = [sampleConnection()],
-  { unbound, renamed }: { unbound?: () => Connection | Response; renamed?: () => Connection | Response } = {}
+  rows: Connection[] | (() => Connection[]) = [sampleConnection()],
+  { unbound, renamed }: { unbound?: () => Connection | Promise<Connection>; renamed?: () => Connection } = {}
 ): Sent[] {
-  const sent = answerConnectionFacade(({ method, path }, request) => {
-    if (method === "GET" && path === CONNECTIONS) {
-      const current = typeof rows === "function" ? rows() : rows;
-      return current instanceof Response ? current : { connections: current.map(connectionJson) };
-    }
-    if (method === "GET" && path === WATCH) {
-      const current = typeof rows === "function" ? rows() : rows;
-      return current instanceof Response ? current : watch(current, request.signal);
-    }
-    if (method === "GET" && path === CALLERS) {
-      return { identities: [toJson(IdentitySchema, OTHER)] };
-    }
-    if (method === "POST" && path.endsWith("/rebind")) {
-      return { connection: connectionJson(create(ConnectionSchema, { ...sampleConnection(), boundIdentity: OTHER })) };
-    }
-    if (method === "POST" && path.endsWith("/unbind")) {
-      const answer = unbound?.();
-      return answer instanceof Response || answer === undefined ? answer : { connection: connectionJson(answer) };
-    }
-    if (method === "PATCH") {
-      const answer = renamed?.();
-      return answer instanceof Response || answer === undefined ? answer : { connection: connectionJson(answer) };
-    }
-  });
-  return sent;
+  const current = () => (typeof rows === "function" ? rows() : rows);
+  const methods = ConnectionService.method;
+  return answerConnectionRPCs((on) => [
+    on(methods.listConnections, () => ({ connections: current() })),
+    on(methods.watchConnections, (_, signal) =>
+      rpcWatch(
+        [
+          ...current().map((value) => create(methods.watchConnections.output, { frame: { case: "upsert", value } })),
+          create(methods.watchConnections.output, { frame: { case: "caughtUp", value: {} } }),
+        ],
+        signal
+      )
+    ),
+    on(methods.listConnectionIdentities, () => ({ identities: [OTHER] })),
+    on(methods.rebindConnection, () => ({
+      connection: create(ConnectionSchema, { ...sampleConnection(), boundIdentity: OTHER }),
+    })),
+    on(methods.unbindConnection, async () => unbound && { connection: await unbound() }),
+    on(methods.updateConnection, () => renamed && { connection: renamed() }),
+  ]);
 }
 
 const reads = (sent: Sent[]): number => sent.filter(({ path }) => path === CONNECTIONS).length;
-const unbinds = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path.endsWith("/unbind"));
-const renames = (sent: Sent[]): Sent[] => sent.filter(({ method }) => method === "PATCH");
+const unbinds = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path === UNBIND);
+const renames = (sent: Sent[]): Sent[] => sent.filter(({ path }) => path === UPDATE);
 
 async function render(): Promise<HTMLDivElement> {
   const container = await mountConnectionService(
@@ -134,9 +110,9 @@ it("renders the Client/Identity table with the immutable client ID and a missing
   const container = await render();
   expect(sent).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ method: "GET", path: CONNECTIONS }),
-      expect.objectContaining({ method: "GET", path: CALLERS }),
-      expect.objectContaining({ method: "GET", path: WATCH }),
+      expect.objectContaining({ path: CONNECTIONS }),
+      expect.objectContaining({ path: CALLERS }),
+      expect.objectContaining({ path: WATCH }),
     ])
   );
   expect(container.textContent).toContain("Client");
@@ -194,15 +170,44 @@ it("requires confirmation, permits cancelling, and preserves the row after unlin
   await act(async () => button(container, "Confirm unlink").click());
   await vi.waitFor(() => expect(button(container, "Unlink").disabled).toBe(true));
   expect(unbinds(sent)).toMatchObject([
-    { path: `${CONNECTIONS}/${row.id}/unbind`, body: { expectedVersion: row.version.toString() } },
+    { path: UNBIND, body: { connectionId: row.id, expectedVersion: row.version.toString() } },
   ]);
+});
+it("holds and reports only the client being unlinked", async () => {
+  const first = sampleConnection();
+  const second = create(ConnectionSchema, {
+    ...sampleConnection(),
+    id: "10000000-0000-4000-8000-000000000002",
+    displayName: "Test second client",
+  });
+  let refuse!: () => void;
+  const refused = new Promise<never>((_answer, reject) => {
+    refuse = () => reject(new ConnectError("test unlink refused", Code.Unavailable));
+  });
+  serve([first, second], { unbound: () => refused });
+  const container = await render();
+  const row = (connection: Connection): HTMLElement => {
+    const found = container.querySelector<HTMLElement>(`[data-connection-id="${connection.id}"]`);
+    if (!found) throw new Error(`Missing ${connection.displayName}`);
+    return found;
+  };
+
+  await act(async () => button(row(first), "Unlink").click());
+  await act(async () => button(row(first), "Confirm unlink").click());
+  await vi.waitFor(() => expect(button(row(first), "Confirm unlink").dataset.loading).toBe("true"));
+  expect(button(row(second), "Unlink").disabled).toBe(false);
+
+  await act(async () => refuse());
+  await vi.waitFor(() => expect(container.textContent).toContain("test unlink refused"));
+  expect(row(second).nextElementSibling?.textContent ?? "").not.toContain("test unlink refused");
+  expect(row(first).nextElementSibling?.textContent).toContain("test unlink refused");
 });
 it("refreshes stale unlink state without destructive automatic retry", async () => {
   let rows = [sampleConnection()];
   const sent = serve(() => rows, {
     unbound: () => {
       rows = [create(ConnectionSchema, { ...rows[0], displayName: "Changed elsewhere", version: 4n })];
-      return Response.json({ code: Code.ABORTED, message: "Connection version changed", details: [] }, { status: 409 });
+      throw new ConnectError("Connection version changed", Code.Aborted);
     },
   });
   const container = await render();
@@ -228,8 +233,8 @@ it("renames with the version it read and keeps the answered row", async () => {
   await vi.waitFor(() => expect(nameField(container).value).toBe("Test renamed client"));
   expect(renames(sent)).toMatchObject([
     {
-      path: `${CONNECTIONS}/${row.id}`,
-      body: { expectedVersion: row.version.toString(), displayName: "Test renamed client" },
+      path: UPDATE,
+      body: { connectionId: row.id, expectedVersion: row.version.toString(), displayName: "Test renamed client" },
     },
   ]);
   // The next change on the row goes with the version the rename answered, not the one first read.
@@ -254,7 +259,7 @@ it("loads the latest state on a rename conflict without retrying", async () => {
   const sent = serve(() => rows, {
     renamed: () => {
       rows = [create(ConnectionSchema, { ...rows[0], displayName: "Test renamed elsewhere", version: 4n })];
-      return Response.json({ code: Code.ABORTED, message: "Connection version changed", details: [] }, { status: 409 });
+      throw new ConnectError("Connection version changed", Code.Aborted);
     },
   });
   const container = await render();
@@ -270,10 +275,11 @@ it("loads the latest state on a rename conflict without retrying", async () => {
   expect(reads(sent)).toBe(2);
 });
 
-it("shows the server error for a 409 without a stale version", async () => {
+it("shows the server error for a duplicate name without a stale version", async () => {
   const sent = serve(undefined, {
-    renamed: () =>
-      Response.json({ code: Code.ALREADY_EXISTS, message: "Name already exists", details: [] }, { status: 409 }),
+    renamed: () => {
+      throw new ConnectError("Name already exists", Code.AlreadyExists);
+    },
   });
   const container = await render();
   await type(nameField(container), "Another name");
@@ -286,7 +292,9 @@ it("shows the server error for a 409 without a stale version", async () => {
 });
 
 it("distinguishes loading failures from an empty inventory", async () => {
-  serve(() => Response.json({ detail: "Service unavailable" }, { status: 503 }));
+  serve(() => {
+    throw new ConnectError("Service unavailable", Code.Unavailable);
+  });
   const container = await render();
   expect(container.textContent).toContain("Service unavailable");
   expect(container.textContent).not.toContain("No OAuth clients yet");
@@ -313,7 +321,7 @@ it.each([
   const sent = serve([row]);
   const container = await render();
   expect(container.textContent).not.toContain("View grants");
-  const rebinds = (): Sent[] => sent.filter(({ path }) => path.endsWith("/rebind"));
+  const rebinds = (): Sent[] => sent.filter(({ path }) => path === REBIND);
   await chooseIdentity(container);
   expect(rebinds()).toEqual([]);
   await act(async () => button(container, "Apply").click());
@@ -322,8 +330,8 @@ it.each([
   await vi.waitFor(() => expect(rebinds()).toHaveLength(1));
   expect(rebinds()).toMatchObject([
     {
-      path: `${CONNECTIONS}/${row.id}/rebind`,
-      body: { expectedVersion: row.version.toString(), identityUid: OTHER.uid },
+      path: REBIND,
+      body: { connectionId: row.id, expectedVersion: row.version.toString(), identityUid: OTHER.uid },
     },
   ]);
   await vi.waitFor(() => expect(container.textContent).toContain("View grants"));

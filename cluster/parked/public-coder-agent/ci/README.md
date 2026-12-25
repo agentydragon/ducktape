@@ -2,6 +2,7 @@
 
 The OpenClaw image workflow and smoke script are parked with the instance (<../README.md>).
 
-To resume, move `openclaw-image.yml` back to `.github/workflows/` and
-`smoke-openclaw-image.sh` to `.github/scripts/`, then let the workflow publish a fresh image
-before unparking OpenClaw. The KubeVirt devbox and its image workflow were retired.
+Follow the [resumption procedure](../README.md#resuming). The archived
+workflow records how to load the image, mount the deployment config and run
+the in-container checks. Its reusable workflow and registry are gone.
+The KubeVirt devbox and its image workflow were retired.

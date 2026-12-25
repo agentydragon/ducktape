@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      var requireCmp = __commonJS(AST_CONTAINS_STRING("Invalid operator: "));
-    bindings: [requireCmp]

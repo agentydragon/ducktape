@@ -5,10 +5,10 @@ syntax = "proto3";
 package agentplane.mcp_edge;
 
 import "agentplane/action_service/api/contracts/action_service.proto";
-import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/identity.proto";
+import "agentplane/proto/browser_access.proto";
 
 // The caller is the integration app acting for an operator, with the operator's OIDC bearer as for
 // `agentplane.action_service.OperatorActionService`. A Connection's active grant lets its OAuth client call the MCP
@@ -25,59 +25,58 @@ import "agentplane/proto/identity.proto";
 //
 // An `*_UNSPECIFIED` enum value in a request fails `INVALID_ARGUMENT`; a response never carries one.
 //
-// Every `Watch*` stream sends the current set as `snapshot` frames of a bounded number of items each, then
-// `snapshot_complete` (alone, for an empty set), then one `upsert` per item that changes afterwards, carrying the item
-// as it now stands. A client replaces what it holds under the item's identity. A change wakes the server but the item
-// is read from the table, so changes in quick succession may arrive as one `upsert`. Nothing is replayed: a new
-// stream starts from a new snapshot, which is the whole set. The bearer is checked again before every frame: a
-// stream whose bearer expires or stops being accepted ends `UNAUTHENTICATED`, and the client opens another with a
-// fresh token. A stream that ends `UNAUTHENTICATED` before its first frame was refused at the door, and retrying it
-// with the same token cannot succeed.
+// Every `Watch*` stream opens with one `upsert` per item of the current set, then `caught_up` (alone, for an empty
+// set), then one `upsert` per item that changes afterwards, carrying the item as it now stands. A client replaces what
+// it holds under the item's identity. A change wakes the server but the item is read from the table, so changes in
+// quick succession may arrive as one `upsert`. Nothing is replayed: a new stream opens with the whole set again. The
+// bearer is checked again before every frame: a stream whose bearer expires or stops being accepted ends
+// `UNAUTHENTICATED`, and the client opens another with a fresh token. A stream that ends `UNAUTHENTICATED` before its
+// first frame was refused at the door, and retrying it with the same token cannot succeed.
 service ConnectionService {
   // The live Identities in the policy namespace that an operator may choose for a Connection.
   rpc ListConnectionIdentities(ListConnectionIdentitiesRequest) returns (ListConnectionIdentitiesResponse) {
-    option (google.api.http) = {get: "/v1/operator/connection-identities"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Every external Connection, oldest first, with all its grants.
   rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   rpc GetConnection(GetConnectionRequest) returns (GetConnectionResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections/{connection_id}"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Renames a Connection. A name is presentation only: it need not be unique and the Connection's `id` does not
   // change. `expected_version` must be the `version` read, else `ABORTED`.
   rpc UpdateConnection(UpdateConnectionRequest) returns (UpdateConnectionResponse) {
-    option (google.api.http) = {patch: "/v1/operator/connections/{connection_id}" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Retargets future uses of the Connection's issued tokens to another live Identity. Past grants stay as
   // they were, and requests already made keep the caller they were made as. Needs an active grant and a bound
   // caller, else `FAILED_PRECONDITION`, as does an Identity that is missing or has been replaced.
   rpc RebindConnection(RebindConnectionRequest) returns (RebindConnectionResponse) {
-    option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/rebind" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Revokes every grant and clears the bound caller, so the Connection's tokens stop resolving at once. Requests the
   // Connection already made are not withdrawn: they are decided and dispatched as usual. A Connection with every
   // grant already revoked answers unchanged whatever `expected_version` says.
   rpc UnbindConnection(UnbindConnectionRequest) returns (UnbindConnectionResponse) {
-    option (google.api.http) = {post: "/v1/operator/connections/{connection_id}/unbind" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // The Connections, then each one again whenever it changes.
   rpc WatchConnections(WatchConnectionsRequest) returns (stream WatchConnectionsResponse) {
-    option (google.api.http) = {get: "/v1/operator/connections:watch"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Shows an operator the OAuth authorization they are asked to consent to, and pins the enrollment to them: the
   // first preview records the operator, and any other operator then fails `PERMISSION_DENIED`. An enrollment that
   // does not exist fails `NOT_FOUND`, an expired one `FAILED_PRECONDITION`.
   rpc PreviewConnectionEnrollment(PreviewConnectionEnrollmentRequest) returns (PreviewConnectionEnrollmentResponse) {
-    option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/preview" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 
   // Records the operator's consent or refusal, once: any decision after it, even a repeat after a lost answer, fails
@@ -86,7 +85,7 @@ service ConnectionService {
   // allow names a live Identity and either a new Connection or an existing one the operator confirmed. Consent alone
   // grants nothing: the OAuth token exchange that follows does.
   rpc DecideConnectionEnrollment(DecideConnectionEnrollmentRequest) returns (DecideConnectionEnrollmentResponse) {
-    option (google.api.http) = {post: "/v1/operator/connection-enrollments/{handle}/decision" body: "*"};
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
 }
 
@@ -156,19 +155,16 @@ message WatchConnectionsRequest {}
 
 // Exactly one field is set.
 message WatchConnectionsResponse {
+  reserved 1;
+  reserved "snapshot";
   oneof frame {
-    ConnectionChunk snapshot = 1;
-    google.protobuf.Empty snapshot_complete = 2;
+    google.protobuf.Empty caught_up = 2;
     Connection upsert = 3;
     // Planned renewal while the stream is idle: reconnect with fresh authorization. A successful stream ends with it;
     // bare EOF is a failure. If drain ends an outstanding write, the stream ends without this frame.
     // A stream whose bearer expired ends `UNAUTHENTICATED` instead.
     google.protobuf.Empty reconnect_required = 4;
   }
-}
-
-message ConnectionChunk {
-  repeated Connection connections = 1;
 }
 
 // An external client's access to Actions, acting as one Identity. Nothing is deleted: unbinding revokes.
@@ -198,8 +194,8 @@ message Grant {
   string connection_id = 2;
   // From 1; a reconnect revokes the previous grant and adds the next revision.
   int32 revision = 3;
-  // Historical ServiceAccount attribution from grants consented before the Identity cutover. Never an active subject.
-  agentplane.proto.ServiceAccount caller = 4;
+  reserved 4;
+  reserved "caller";
   // The verified downstream OAuth issuer and client of the pair.
   string issuer = 5;
   string client_id = 6;
@@ -207,8 +203,8 @@ message Grant {
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp activated_at = 10;
   google.protobuf.Timestamp revoked_at = 11;
-  // The exact Identity incarnation selected at consent for grants created after the cutover. A later operator rebind
-  // changes Connection.bound_identity; it does not rewrite this audit fact.
+  // The exact Identity incarnation selected at consent. A later operator rebind changes Connection.bound_identity; it
+  // does not rewrite this audit fact.
   agentplane.proto.Identity identity = 12;
 }
 

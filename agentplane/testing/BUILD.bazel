@@ -7,16 +7,17 @@ _TEST_VISIBILITY = [
     "//agentplane/sampler:__pkg__",
     "//agentplane/egress:__pkg__",
     "//agentplane/egress/testing:__pkg__",
-    "//agentplane/environments/testing:__pkg__",
+    "//agentplane/controlplane/environments/testing:__pkg__",
     "//agentplane/env/e2e:__subpackages__",
     "//agentplane/grpc:__pkg__",
     "//agentplane/history_service/testing:__pkg__",
-    "//agentplane/policy_controller/testing:__pkg__",
-    "//agentplane/session_dispatcher:__subpackages__",
-    "//agentplane/sandboxes:__subpackages__",
+    "//agentplane/policy/testing:__pkg__",
+    "//agentplane/controlplane/session_dispatcher:__subpackages__",
+    "//agentplane/controlplane/environments/testing/sandboxcluster:__pkg__",
     "//agentplane/system_tests:__subpackages__",
     "//agentplane/x/runner_layering:__pkg__",
     "//cluster/cdk8s/agentplane:__pkg__",
+    "//cluster/providers/attic/apis/v1alpha1:__pkg__",
     "//cluster/providers/buildbuddy/apis/v1alpha1:__pkg__",
     "//cluster/providers/agentplane/apis/v1alpha1:__pkg__",
 ]
@@ -29,7 +30,7 @@ package(
 py_library(
     name = "postgres_url",
     srcs = ["postgres_url.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/notification_service/testing:__pkg__"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/github_observer/testing:__pkg__"],
     deps = ["//util:db_url"],
 )
 
@@ -51,7 +52,6 @@ py_library(
     deps = [
         "@pypi//psycopg",
         "@pypi//sqlalchemy",
-        "@pypi//tenacity",
     ],
 )
 
@@ -80,11 +80,12 @@ py_library(
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
     visibility = _TEST_VISIBILITY + [
+        "//agentplane/controlplane/environments/testing/sandboxcluster:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
-        "//agentplane/sandboxes/testing:__pkg__",
         "//cluster/cdk8s:__pkg__",
     ],
     deps = [
+        ":retry",
         "//agentplane:subjects",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//kubernetes_asyncio",
@@ -98,6 +99,7 @@ py_library(
     name = "go_process",
     srcs = ["go_process.py"],
     deps = [
+        ":retry",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
         "@pypi//grpcio",
@@ -146,6 +148,7 @@ py_library(
     name = "connect_proxy",
     srcs = ["connect_proxy.py"],
     visibility = [
+        "//agentplane/egress/testing:__pkg__",
         "//agentplane/env/e2e/testing:__pkg__",
         "//agentplane/native/claude/x/remote_io:__pkg__",
     ],
@@ -167,8 +170,8 @@ py_library(
     name = "tls",
     srcs = ["tls.py"],
     visibility = _TEST_VISIBILITY + [
+        "//agentplane/github_observer/testing:__pkg__",
         "//agentplane/native/claude/x/remote_io:__pkg__",
-        "//agentplane/notification_service/testing:__pkg__",
     ],
     deps = ["@pypi//cryptography"],
 )
@@ -178,15 +181,16 @@ py_library(
     srcs = ["sandbox_fixtures.py"],
     visibility = [
         "//agentplane/app/testing:__pkg__",
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
         "//agentplane/env/e2e:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
+        "//agentplane/sampler:__pkg__",
         "//agentplane/x/native_contracts:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
     ],
     deps = [
         ":kubernetes_apiserver",
-        "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/sandboxes/testing:kubernetes",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/policy/testing:policy_controller_process",
         "@pypi//pytest",
     ],
 )
@@ -199,16 +203,16 @@ py_library(
         ":kubernetes_apiserver",
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/env:config_pb2",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
-        "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher/dispatcher:testing_client",
-        "//agentplane/session_dispatcher/testing:dispatcher_process",
-        "//testing:postgres",
+        "//agentplane/policy/testing:policy_controller_process",
         "//testing:postgres_fixtures",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -220,9 +224,12 @@ py_library(
     srcs = ["runtime_fixtures.py"],
     visibility = [
         "//agentplane/app:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
     ],
     deps = [
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher:client",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:failure_journal",
         "//agentplane/env/e2e/testing:fixtures",
@@ -230,9 +237,6 @@ py_library(
         "//agentplane/env/e2e/testing:process",
         "//agentplane/env/e2e/testing:runtime_with_history",
         "//agentplane/history_service/testing:go_service",
-        "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher/testing:dispatcher_process",
         "@pypi//pytest",
     ],
 )
@@ -244,6 +248,8 @@ py_library(
     deps = [
         ":kubernetes_apiserver",
         ":native_gateway_fixtures",
+        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/env:config_pb2",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:fixtures",
@@ -254,9 +260,7 @@ py_library(
         "//agentplane/env/e2e/testing:process_fixtures",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
-        "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/sandboxes/testing:kubernetes",
-        "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/policy/testing:policy_controller_process",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@rules_python//python/runfiles",
@@ -270,11 +274,12 @@ py_library(
         "//agentplane/app:__pkg__",
         "//agentplane/app/browser:__pkg__",
         "//agentplane/app/testing:__pkg__",
+        "//agentplane/controlplane/environments/testing:__pkg__",
+        "//agentplane/controlplane/session_dispatcher:__pkg__",
         "//agentplane/env/e2e:__pkg__",
         "//agentplane/history_service/fold:__pkg__",
         "//agentplane/history_service/testing:__pkg__",
         "//agentplane/sampler:__pkg__",
-        "//agentplane/session_dispatcher:__pkg__",
         "//agentplane/system_tests/vm:__pkg__",
         "//agentplane/x/runner_layering:__pkg__",
     ],
@@ -287,11 +292,21 @@ py_library(
 py_library(
     name = "crd_admission",
     srcs = ["crd_admission.py"],
-    visibility = _TEST_VISIBILITY + ["//agentplane/environments/templatespec:__pkg__"],
+    visibility = _TEST_VISIBILITY + ["//agentplane/controlplane/environments/templatespec:__pkg__"],
     deps = [
         ":kubernetes_apiserver",
         "//agentplane:crd_group",
         "@pypi//kubernetes_asyncio",
         "@pypi//pytest",
     ],
+)
+
+py_library(
+    name = "retry",
+    srcs = ["retry.py"],
+    visibility = _TEST_VISIBILITY + [
+        "//agentplane/native/claude:__pkg__",
+        "//agentplane/x/native_contracts:__pkg__",
+    ],
+    deps = ["@pypi//tenacity"],
 )

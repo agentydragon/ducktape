@@ -1,19 +1,24 @@
 // @vitest-environment happy-dom
 
+import { EmptySchema } from "@bufbuild/protobuf/wkt";
+import { create } from "@bufbuild/protobuf";
+import { AppService, type WriteThreadDraftRequest } from "../../app_service_pb";
+import {
+  SessionDispatcher,
+  DeliveryState,
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { Operation } from "../../../proto/command_pb";
+import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { ComposerDrafts } from "./composer_drafts";
-
-type Write = { baseRevisionId: string; text: string } & (
-  | { revisionId: string; sequence?: never }
-  | { sequence: { firstRevisionId: string; lastRevisionId: string }; revisionId?: never }
-);
 
 const threadId = "test-thread";
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
-let writes: Write[];
-let rejectSequences: number | undefined;
+let writes: WriteThreadDraftRequest[];
+let rejectSequenceCode: Code | undefined;
 let loseResponse: boolean;
 
 beforeEach(() => {
@@ -24,46 +29,51 @@ beforeEach(() => {
   receipts = new Map();
   refuseWrites = false;
   writes = [];
-  rejectSequences = undefined;
+  rejectSequenceCode = undefined;
   loseResponse = false;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), window.location.href);
-    if (url.pathname.endsWith("/dispatches:batchGet")) {
-      const results = url.searchParams.getAll("commandIds").map((commandId) => {
-        const text = receipts.get(commandId);
-        if (text === undefined) return { commandId, notFound: {} };
-        return {
-          commandId,
-          dispatch: {
-            commandId,
-            sessionId: threadId,
-            state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-            operation: "OPERATION_SUBMIT_INPUT",
-            receiptVersion: "1",
-            command: { commandId, submitInput: { text } },
-          },
-        };
-      });
-      return Promise.resolve(Response.json({ results }));
-    }
-    if (!url.pathname.endsWith("/drafts")) throw new Error("Unexpected request");
-    if (init?.method === "POST") {
-      const edit = JSON.parse(String(init.body)) as (typeof writes)[number];
-      writes.push(edit);
-      if (refuseWrites) return Promise.resolve(Response.json({ code: 9 }, { status: 400 }));
-      if (edit.sequence && rejectSequences) return Promise.resolve(Response.json({}, { status: rejectSequences }));
-      drafts.delete(edit.baseRevisionId);
-      if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId!, edit.text);
-      if (loseResponse) return Promise.reject(new TypeError("connection lost after commit"));
-      return Promise.resolve(Response.json({}));
-    }
-    return Promise.resolve(
-      Response.json({
-        accountKey: "test-operator",
-        drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
-      })
-    );
-  });
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      rpcRoute(SessionDispatcher.method.batchGetDispatches, ({ commandIds }) =>
+        create(SessionDispatcher.method.batchGetDispatches.output, {
+          results: commandIds.map((commandId) => {
+            const text = receipts.get(commandId);
+            if (text === undefined)
+              return { commandId, result: { case: "notFound" as const, value: create(EmptySchema) } };
+            return {
+              commandId,
+              result: {
+                case: "dispatch" as const,
+                value: {
+                  commandId,
+                  sessionId: threadId,
+                  state: DeliveryState.QUEUED_IN_DISPATCHER,
+                  operation: Operation.SUBMIT_INPUT,
+                  receiptVersion: 1n,
+                  command: { commandId, operation: { case: "submitInput" as const, value: { text } } },
+                },
+              },
+            };
+          }),
+        })
+      ),
+      rpcRoute(AppService.method.listThreadDrafts, () =>
+        create(AppService.method.listThreadDrafts.output, {
+          accountKey: "test-operator",
+          drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
+        })
+      ),
+      rpcRoute(AppService.method.writeThreadDraft, (edit) => {
+        writes.push(edit);
+        if (refuseWrites) throw new ConnectError("write refused", Code.FailedPrecondition);
+        if (edit.sequence && rejectSequenceCode) throw new ConnectError("sequence refused", rejectSequenceCode);
+        drafts.delete(edit.baseRevisionId);
+        if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId, edit.text);
+        if (loseResponse) throw new TypeError("connection lost after commit");
+        return create(AppService.method.writeThreadDraft.output);
+      }),
+    ])
+  );
 });
 
 afterEach(() => {
@@ -115,7 +125,7 @@ it("replays a refused edit after a reload and starts a fresh writer for new edit
   expect(first.getSnapshot().pendingSync).toBe("local");
   const restored = new ComposerDrafts(threadId);
   refuseWrites = false;
-  rejectSequences = 422;
+  rejectSequenceCode = Code.InvalidArgument;
   restored.refresh();
   await vi.runAllTimersAsync();
   expect(writes).toMatchObject([
@@ -153,7 +163,7 @@ it("persists each keystroke and posts only the final text while a sibling pins t
       text: last.text,
     },
   ]);
-  expect(writes[0]).not.toHaveProperty("revisionId");
+  expect(writes[0]!.revisionId).toBe("");
   expect(store.getSnapshot().pendingSync).toBeNull();
   expect(sibling.getSnapshot().editor).toEqual(middle);
   sibling.change("fork");
@@ -173,7 +183,7 @@ it("retains a lost sequence and replays every original edge on overlap", async (
   expect(store.getSnapshot().pendingSync).toBe("local");
   expect(writes).toHaveLength(1);
   loseResponse = false;
-  rejectSequences = 409;
+  rejectSequenceCode = Code.Aborted;
   store.refresh();
   await vi.runAllTimersAsync();
   expect(writes[1]).toEqual(writes[0]);
@@ -203,4 +213,13 @@ it("never coalesces across roots, discarded drafts or branches", async () => {
     { baseRevisionId: root.revisionId, text: "successor" },
   ]);
   expect([...drafts.values()]).toEqual(["successor"]);
+});
+
+it("keeps a newer edit when an earlier outbox transaction commits", () => {
+  const store = new ComposerDrafts(threadId);
+  store.change("sending");
+  const first = store.getSnapshot().editor!;
+  store.change("new edit");
+  store.sent(first.revisionId);
+  expect(store.getSnapshot().editor?.text).toBe("new edit");
 });

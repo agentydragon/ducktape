@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function store(key, value) {
+        STMT_LIST;
+        return this.size += this.has(key) ? 0 : 1, SEQ_EXPRS, this;
+      }
+      var storeAlias = store;
+      function Hash(entries) {
+        STMT_LIST;
+        for (this.clear(); EXPR;) { STMT_LIST; this.set(pair[0], pair[1]); }
+      }
+    bindings: [Hash]

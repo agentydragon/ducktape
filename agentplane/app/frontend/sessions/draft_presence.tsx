@@ -1,7 +1,6 @@
-import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type ReactNode, type JSX, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import { DraftThreadsSchema } from "../../app_service_pb";
-import { fetchJson } from "../transport/client";
+import { followConnect } from "../transport/connect";
+import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 
 type Observation = { account: string; any: boolean; other: boolean; pending: boolean };
@@ -47,15 +46,18 @@ class DraftPresence extends Listeners {
   follow = (): (() => void) => {
     const controller = new AbortController();
     let busy = false;
+    let again = false;
+    let retry: number | undefined;
     const refresh = async () => {
-      if (busy) return;
+      if (busy) {
+        again = true;
+        return;
+      }
+      window.clearTimeout(retry);
       busy = true;
       const before = new Map(this.observations);
       try {
-        const summary = fromJson(
-          DraftThreadsSchema,
-          await fetchJson("/upstream/app/v1/draft-threads", { signal: controller.signal })
-        );
+        const summary = await appServiceClient.listDraftThreads({}, { signal: controller.signal });
         if (controller.signal.aborted || !summary.accountKey) return;
         this.setAccount(summary.accountKey);
         this.remote = new Set(summary.threadIds);
@@ -69,20 +71,28 @@ class DraftPresence extends Listeners {
         }
         this.notify();
       } catch {
-        /* Keep the last observation while disconnected. */
+        if (!controller.signal.aborted) retry = window.setTimeout(onRefresh, 5000);
       } finally {
         busy = false;
+        if (again && !controller.signal.aborted) {
+          again = false;
+          onRefresh();
+        }
       }
     };
     const onRefresh = (): void => {
       void refresh();
     };
     onRefresh();
-    const timer = window.setInterval(onRefresh, 15000);
+    const stop = followConnect((options) => appServiceClient.watchDraftChanges({}, options), {
+      onFrame: onRefresh,
+      onConnection: () => {},
+    });
     window.addEventListener("focus", onRefresh);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      stop();
+      window.clearTimeout(retry);
       window.removeEventListener("focus", onRefresh);
     };
   };

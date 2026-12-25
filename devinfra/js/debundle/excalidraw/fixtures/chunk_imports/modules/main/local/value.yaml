@@ -1,4 +1,0 @@
-members:
-  - selector:
-      binding: { name: value }
-imports: [{ chunk: editor, module: generated/startup/continuation }]

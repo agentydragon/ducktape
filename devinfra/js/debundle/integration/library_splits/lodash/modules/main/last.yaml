@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function last(array) {
+        var length = EXPR;
+        return length ? array[length - 1] : void 0;
+      }
+    bindings: [last]

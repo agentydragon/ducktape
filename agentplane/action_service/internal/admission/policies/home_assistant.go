@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 // serviceCallAction is the upstream Home Assistant MCP server's one write tool. Listing it under exact_actions would
@@ -48,7 +48,7 @@ func (HomeAssistantEntityControl) Type() store.PolicyKind {
 	return store.PolicyHomeAssistantEntityControl
 }
 
-func parseHomeAssistantEntityControl(spec policyapi.ActionPolicy, actions map[string]sets.Set[string]) (HomeAssistantEntityControl, error) {
+func parseHomeAssistantEntityControl(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string]) (HomeAssistantEntityControl, error) {
 	for group, names := range actions {
 		if unreviewed := names.Difference(sets.New(serviceCallAction)); unreviewed.Len() > 0 {
 			return HomeAssistantEntityControl{}, fmt.Errorf(
@@ -60,9 +60,13 @@ func parseHomeAssistantEntityControl(spec policyapi.ActionPolicy, actions map[st
 		return HomeAssistantEntityControl{}, errors.New("entities lists no entity")
 	}
 	entities := make(map[string]sets.Set[string], len(spec.Entities))
-	for entityID, services := range spec.Entities {
+	for entityID, list := range spec.Entities {
 		if !entityIDPattern.MatchString(entityID) {
 			return HomeAssistantEntityControl{}, fmt.Errorf("entity id %q does not match %s", entityID, entityIDPattern)
+		}
+		services, err := stringsOf(list)
+		if err != nil {
+			return HomeAssistantEntityControl{}, fmt.Errorf("entity %s: %w", entityID, err)
 		}
 		if len(services) == 0 {
 			return HomeAssistantEntityControl{}, fmt.Errorf("entity %s allows no service", entityID)
@@ -77,7 +81,7 @@ func parseHomeAssistantEntityControl(spec policyapi.ActionPolicy, actions map[st
 	return HomeAssistantEntityControl{Entities: entities}, nil
 }
 
-func (k HomeAssistantEntityControl) evaluate(_ context.Context, _ store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+func (k HomeAssistantEntityControl) evaluate(_ context.Context, _ store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	if unreviewed := sets.KeySet(arguments).Difference(reviewedArguments); unreviewed.Len() > 0 {
 		return NotMatched{Reason: "call carries argument(s) this policy has not reviewed: " +
 			strings.Join(sets.List(unreviewed), ", ")}

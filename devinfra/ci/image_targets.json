@@ -20,6 +20,11 @@
       "test": "//aiquota:all",
       "registries": ["gitlab"]
     },
+    "attendant-runtime": {
+      "target": "//attendant:image",
+      "test": "//attendant/...",
+      "registries": ["gitlab"]
+    },
     "aw-server": {
       "target": "@ducktape_activitywatch//:image",
       "test": "@ducktape_activitywatch//:tests",
@@ -48,6 +53,11 @@
     "crossplane-provider-buildbuddy": {
       "target": "//cluster/providers/buildbuddy:image",
       "test": "//cluster/providers/buildbuddy/...",
+      "registries": ["gitlab"]
+    },
+    "crossplane-provider-attic": {
+      "target": "//cluster/providers/attic:image",
+      "test": "//cluster/providers/attic/...",
       "registries": ["gitlab"]
     },
     "crossplane-provider-agentplane": {
@@ -224,6 +234,11 @@
       "test": "//agentplane/egress/...",
       "registries": ["gitlab"]
     },
+    "agentplane-control-plane": {
+      "target": "//agentplane/controlplane/cmd:image",
+      "test": "//agentplane/controlplane/...",
+      "registries": ["gitlab"]
+    },
     "agentplane-llm-ingress": {
       "target": "//agentplane/llm_ingress:image",
       "test": "//agentplane/llm_ingress/...",
@@ -234,24 +249,19 @@
       "test": "//agentplane/history_service/...",
       "registries": ["gitlab"]
     },
-    "agentplane-policy-controller": {
-      "target": "//agentplane/policy_controller:image",
-      "test": "//agentplane/policy_controller/...",
+    "agentplane-thread-service": {
+      "target": "//agentplane/thread_service:service_image",
+      "test": "//agentplane/thread_service/...",
       "registries": ["gitlab"]
     },
-    "agentplane-environments": {
-      "target": "//agentplane/environments:image",
-      "test": "//agentplane/environments/...",
+    "agentplane-policy-controller": {
+      "target": "//agentplane/policy:image",
+      "test": "//agentplane/policy/...",
       "registries": ["gitlab"]
     },
     "agentplane-runtime-gateway": {
-      "target": "//agentplane/environments:runtime_gateway_image",
-      "test": "//agentplane/environments/...",
-      "registries": ["gitlab"]
-    },
-    "agentplane-sessions": {
-      "target": "//agentplane/session_dispatcher:image",
-      "test": "//agentplane/session_dispatcher/...",
+      "target": "//agentplane/runtime_gateway:image",
+      "test": "//agentplane/runtime_gateway/... //agentplane/controlplane/environments/...",
       "registries": ["gitlab"]
     },
     "agentplane-runner-disk": {
@@ -259,14 +269,15 @@
       "test": "//agentplane/env/e2e/... //agentplane/env/images:test_disk",
       "registries": ["gitlab"]
     },
-    "agentplane-notification-service": {
-      "target": "//agentplane/notification_service:service_image",
-      "test": "//agentplane/notification_service/...",
+    "agentplane-github-observer": {
+      "target": "//agentplane/github_observer:service_image",
+      "test": "//agentplane/github_observer/...",
       "registries": ["gitlab"]
     },
     "tf-runner": {
       "target": "//cluster/tf_runner:image",
-      "test": "//cluster/tf_runner/..."
+      "test": "//cluster/tf_runner/...",
+      "registries": ["ghcr"]
     },
     "agentplane-firecracker-launcher": {
       "target": "//agentplane/firecracker:image",
@@ -276,6 +287,11 @@
     "llm-archive": {
       "target": "//llm_archive:image",
       "test": "//llm_archive/...",
+      "registries": ["gitlab"]
+    },
+    "pg-squeeze": {
+      "target": "//third_party/pg_squeeze:image",
+      "test": "//third_party/pg_squeeze:test_image_layout",
       "registries": ["gitlab"]
     }
   }

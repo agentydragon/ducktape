@@ -1,0 +1,12 @@
+imports: [{ module: doc/Document }]
+source_matches:
+  - match: |
+      var YAMLError = class extends Error { ANYTHING; },
+          YAMLParseError = class extends YAMLError {
+            constructor(pos, code, message) { super("YAMLParseError", pos, code, message); }
+          },
+          YAMLWarning = class extends YAMLError {
+            constructor(pos, code, message) { super("YAMLWarning", pos, code, message); }
+          },
+          prettifyError = (src, lineCounter) => error => { STMT_LIST; };
+    bindings: [YAMLError, YAMLParseError, YAMLWarning, prettifyError]

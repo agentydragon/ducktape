@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: outer } }
+imports: [{ module: helpers }, { module: inner }]

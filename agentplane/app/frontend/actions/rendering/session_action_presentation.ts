@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 import { supportsSessionReadProfile } from "../presentation";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";

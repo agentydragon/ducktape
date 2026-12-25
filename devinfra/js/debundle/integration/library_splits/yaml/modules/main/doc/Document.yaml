@@ -1,0 +1,27 @@
+imports:
+  - module: stringify/stringifyDocument
+  - module: nodes/identity
+  - module: doc/directives
+  - module: doc/anchors
+  - module: doc/applyReviver
+  - module: nodes/toJS
+  - module: nodes/Alias
+  - module: doc/createNode
+  - module: nodes/Collection
+  - module: nodes/Pair
+  - module: schema/Schema
+source_matches:
+  - match: |
+      var Document = class Self {
+        ANYTHING;
+        createAlias(node, name) { STMT_LIST; }
+        createNode(value, replacer, options) { STMT_LIST; }
+        ANYTHING;
+      };
+    bindings: [Document]
+  - match: |
+      function assertCollection(contents) {
+        if (isCollection(contents)) return !0;
+        throw new Error(EXPR);
+      }
+    bindings: [assertCollection]

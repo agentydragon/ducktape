@@ -4,20 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -127,15 +124,13 @@ func (c *testIdentities) live(identities ...auth.Identity) {
 	}
 }
 
-// served is the service over a database of its own, on a gRPC server with its HTTP facade.
+// served is the service over a database of its own, on a gRPC server.
 type served struct {
 	db         *sql.DB
 	store      *Store
 	gate       *testGate
 	identities *testIdentities
 	client     pb.ConnectionServiceClient
-	// url is the base URL of the HTTP facade.
-	url string
 }
 
 func serve(t *testing.T) *served { return serveWithClaims(t, ClaimsOff()) }
@@ -161,17 +156,8 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	server := grpc.NewServer()
 	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)
-	httpListener := listenertest.Loopback(t)
-	httpFacade, err := facade.NewHandler(t.Context(), grpcAddr, 0, pb.RegisterConnectionServiceHandlerFromEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpServer := &http.Server{Handler: httpFacade, ReadHeaderTimeout: callDeadline}
-	go func() { _ = httpServer.Serve(httpListener) }()
-	t.Cleanup(func() { httpServer.Close() })
 	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	s.client = pb.NewConnectionServiceClient(connection)
-	s.url = "http://" + httpListener.Addr().String()
 	return s
 }
 
@@ -224,19 +210,15 @@ func (s *served) connect(t *testing.T, name string, createdAt time.Time, bound *
 		case grantRevoked:
 			revokedAt = &later
 		}
-		var identityName, identityUID any
-		if g.identity != nil {
-			uid, err := uuid.Parse(g.identity.UID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			identityName, identityUID = g.identity.Name, uid
+		identityUID, err := uuid.Parse(g.identity.UID)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if _, err := s.db.ExecContext(t.Context(), `
 			INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid, issuer, client_id,
 				status, created_at, activated_at, revoked_at)
 			VALUES ($1, $2, $3, $4, $5, 'https://test-actions.example', $6, $7, $8, $9, $10)`,
-			uuid.New(), id, i+1, identityName, identityUID, fmt.Sprintf("test-client-%d", i+1),
+			uuid.New(), id, i+1, g.identity.Name, identityUID, fmt.Sprintf("test-client-%d", i+1),
 			g.status, createdAt, activatedAt, revokedAt); err != nil {
 			t.Fatal(err)
 		}

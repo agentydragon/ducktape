@@ -1,0 +1,13 @@
+imports: [{ module: math }, { module: curve/cardinal }]
+members:
+  - selector: { export: curveCatmullRom }
+source_matches:
+  - match: "function catmullRomPoint(s,x,y) { STMT_LIST; if (s._l01_a > epsilon) STMT; STMT_LIST; }"
+    bindings: [catmullRomPoint]
+  - match: |
+      CatmullRom.prototype = { ANYTHING, lineEnd: function() {
+        STMT_LIST; (EXPR || (EXPR && this._point === 1)) && EXPR, SEQ_EXPRS;
+      }, point: AST_CONTAINS_BINDING(catmullRomPoint) };
+    bindings: [CatmullRom]
+  - match: "CatmullRom.prototype = EXPR;"
+    claim_statement: true

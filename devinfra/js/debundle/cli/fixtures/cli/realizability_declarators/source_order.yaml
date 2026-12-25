@@ -1,0 +1,6 @@
+main_chunk_id: main
+module_roots: { source_order: main }
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode: { main: { kind: catchall_file, target: values } }
+import_order: { main: [values, record] }
+chunk_imports: { main: [{ module: values }, { module: record }] }

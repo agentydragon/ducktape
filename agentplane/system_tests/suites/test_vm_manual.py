@@ -6,13 +6,13 @@ import pytest
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.native_platform import native_history_client, sandbox_harness_host
+from agentplane.system_tests.driver.native_platform import sandbox_harness_host
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios import storage, suspend_resume, vm_workspace_ownership
+from agentplane.system_tests.scenarios import storage, suspend_resume
 from agentplane.system_tests.vm import guest_logs
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 
@@ -46,16 +46,6 @@ async def test_two_harness_threads_keep_their_context_after_sandbox_suspend_resu
     async with sandbox_harness_host(cluster) as control:
         await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
             cluster, client, dispatcher, control, sandbox, scripted, executor
-        )
-
-
-@pytest.mark.vm_sandboxes
-async def test_fresh_vm_session_workspace_is_created_for_harness_identity(
-    cluster: Cluster, client: Client, dispatcher: SessionDispatcherClient, sandbox: Sandboxes
-) -> None:
-    async with native_history_client(cluster) as history:
-        await vm_workspace_ownership.fresh_vm_session_workspace_is_created_for_harness_identity(
-            cluster, client, dispatcher, history, sandbox
         )
 
 

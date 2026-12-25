@@ -7,9 +7,8 @@ The transcript gives each original record a one-based sequence within its conver
 occurrence. The node points to native content or a wrapper carrying its source. Equal
 content can occur repeatedly. Separate conversations can share an entire prefix.
 
-The [0055 migration](../migrations/schema/0055_transcript.sql) indexes existing heads
-under the conversation table lock. Both binary versions publish new heads with the same
-owner-fenced update. The trigger walks only the appended nodes back to the previous head.
+The [transcript trigger](../migrations/schema/00071_baseline.sql) indexes new heads in the
+owner-fenced update. It walks only the appended nodes back to the previous head.
 An inconsistent parent, count or API aborts the transaction. This also covers recovery
 notices appended directly to settled heads.
 
@@ -36,8 +35,8 @@ WHERE c.id = $1;
 ```
 
 A legacy checkpoint can establish a settled prefix without proving which attempt produced
-the replacement. Its pointer stays null. From [0063](../migrations/schema/0063_canonical_provider_control.sql),
-every supported writer records the producing attempt on success, even for identical replacement
+the replacement. Its pointer stays null. Since version 63, writers record the producing attempt
+on success, even for identical replacement
 bytes. Previous adoptions remain inspectable by conversation and intent. An empty
 transcript has sequence zero and no head. A later settled write can establish its first
 nonempty checkpoint. Retries and rejected attempts create no adoption until a replacement
@@ -45,14 +44,11 @@ commits.
 
 ## Tool provenance across versions
 
-[0058](../migrations/schema/0058_canonical_tool_calls.sql) verifies that every archived call
-has the same encoding and transcript source in `sampler_tool_call`. It replaces the duplicate
-archive table and insert trigger with a writable view for rolling upgrades and rollback.
-[0060](../migrations/schema/0060_provider_request_recipes.sql) removes that view once all
-supported writers insert directly into `sampler_tool_call` when accepting
-the provider result. Multiple calls can share the same source record. An old writer first
-indexes calls at compaction. When a new owner encounters a pending call accepted by an old
-writer, it verifies the call against the locked transcript before recording the dispatch.
+[The store](../internal/sessionstore/tool_records.go) records calls in `sampler_tool_call`
+when accepting the provider result. Multiple calls can share the same source record.
+Older writers first indexed calls at compaction. When a pending call from an older writer
+lacks an index entry, the owner verifies it against the locked transcript before recording
+the dispatch.
 
 Each new result or notification in `sampler_tool_output` points to its own transcript
 sequence. The `sampler_tool_execution` view joins the creating dispatch to nested effects by
@@ -63,7 +59,7 @@ commits. If that acknowledgement is lost, the link remains unresolved.
 
 Older writers leave no separate output or execution links. Inspect the native transcript
 and retained evidence for those intervals. A missing link never grants permission to retry.
-The original notification queue still uses its existing text representation during the roll.
+The notification queue uses its own text representation.
 
 ## Retention design
 

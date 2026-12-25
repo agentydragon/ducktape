@@ -33,13 +33,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+
 	"github.com/google/uuid"
 	"golang.org/x/net/http2"
 	corev1 "k8s.io/api/core/v1"
@@ -236,8 +239,8 @@ func (l *lab) seedEgress() {
 	l.index.Rules.PutIdentity(l.workload.Identity)
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
-	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key", UID: keyCredential.UID},
+	l.allow(&resourcepb.Rule{
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &resourcepb.CredentialRef{Name: "key", Uid: keyCredential.UID},
 		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
 	})
 }
@@ -270,12 +273,12 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 }
 
 // allow grants runner exactly rules, replacing what it was granted.
-func (l *lab) allow(rules ...policyapi.Rule) {
+func (l *lab) allow(rules ...*resourcepb.Rule) {
 	l.index.Rules.PutPolicySet(policytest.Set(policyNamespace, "egress", rules...))
-	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+	l.index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "runner", Namespace: policyNamespace},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}},
 			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
@@ -609,11 +612,7 @@ func TestInteractiveH2AndH2CTrailersCredentialAndCancellation(t *testing.T) {
 			}
 			cancel()
 			cancellation.Body.Close()
-			select {
-			case <-cancelled:
-			case <-time.After(5 * time.Second):
-				t.Fatal("client cancellation never reached upstream")
-			}
+			channeltest.ClosedWithin(t, 5*time.Second, cancelled, "upstream cancellation after client cancellation")
 			// Both requests go to the address the CONNECT pinned, on one pooled connection.
 			if counted.accepts.Load() != 1 || l.resolutions.Load() != 1 {
 				t.Fatalf("TCP=%d DNS=%d", counted.accepts.Load(), l.resolutions.Load())
@@ -652,11 +651,7 @@ func TestUpstreamConnectionIsReusedAcrossTunnelsForOnePinAndClosedOnDrain(t *tes
 			if err := l.proxy.Drain(bounded(t)); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case <-counted.closed:
-			case <-time.After(5 * time.Second):
-				t.Fatal("idle upstream connection stayed open after drain")
-			}
+			channeltest.ReceiveWithin(t, 5*time.Second, counted.closed, "idle upstream connection closure during drain")
 		})
 	}
 }
@@ -826,8 +821,7 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 					// The owner accepted another Pod: the one presenting this certificate is no longer it.
 					record := l.workload.Record
 					replacement := types.UID("00000000-0000-4000-8000-0000000000aa")
-					record.Spec.Binding = &workloadapi.Binding{PodUID: replacement}
-					record.Spec.Pod = &workloadapi.PodRef{Name: "test-replacement-pod", UID: replacement}
+					record.Binding = registration.Pod{Name: "test-replacement-pod", UID: replacement}
 					l.workload.Update(t)
 				}
 			}

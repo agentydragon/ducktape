@@ -14,18 +14,17 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 
-	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/v1"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/electricproxy"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
@@ -37,7 +36,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -70,7 +68,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer db.Close()
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, threads.DraftChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}
@@ -163,7 +161,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err != nil {
 		return fmt.Errorf("configure Sandbox console client: %w", err)
 	}
-	serviceStatus, healthConnections, err := newSystemStatus(config, baseClient, samplerHealth)
+	serviceStatus, healthConnections, err := newSystemStatus(config, samplerHealth)
 	if err != nil {
 		return err
 	}
@@ -184,32 +182,23 @@ func Run(ctx context.Context, config settings.Config) error {
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
-	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))
+	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats), server.DrainDone())
 	streams := streamhttp.Dependencies{
 		Auth: appAuth, SandboxNamespace: s.GetSandboxNamespace(), Sandboxes: environments,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
-	if s.ElectricUrl != nil {
-		electric, electricErr := electricproxy.NewElectricProxy(baseClient, s.GetElectricUrl(), historypb.NewHistoryServiceClient(historyConn))
-		if electricErr != nil {
-			return fmt.Errorf("configure Electric thread sync: %w", electricErr)
-		}
-		streams.Electric = electric.Handler()
-	}
 	if err := configureFacades(facadeContext, config, &streams); err != nil {
 		return err
 	}
-	if err := registerRoutes(server, routeOwners{
+	registerRoutes(server, routeOwners{
 		appConfig: appConfigHandler, sessions: sessionHandlers, threads: threadMetadata,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
 		traceRelay: traceRelayHandler(), streams: streams,
-	}); err != nil {
-		return err
-	}
+	})
 	return serve(ctx, config, server, appAuth)
 }
 
-func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHealth healthpb.HealthClient) (*status.Checker, []*grpc.ClientConn, error) {
+func newSystemStatus(config settings.Config, samplerHealth healthpb.HealthClient) (*status.Checker, []*grpc.ClientConn, error) {
 	s := config.Settings
 	probes := make([]status.Probe, 0, 7)
 	connections := make([]*grpc.ClientConn, 0, 5)
@@ -264,9 +253,6 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 			return nil, nil, err
 		}
 	}
-	if s.ElectricUrl != nil {
-		probes = append(probes, status.HTTPHealthProbe("Electric", httpClient, healthURL(s.GetElectricUrl(), "/v1/health")))
-	}
 	checker, err := status.New(probes, config.SystemStatusTimeout())
 	if err != nil {
 		closeConnections(connections)
@@ -289,15 +275,6 @@ func grpcTargetFromHTTPURL(raw string) (string, error) {
 		}
 	}
 	return net.JoinHostPort(parsed.Hostname(), port), nil
-}
-
-func healthURL(raw, path string) string {
-	parsed, _ := url.Parse(raw)
-	parsed.Path = path
-	parsed.RawPath = ""
-	parsed.RawQuery = ""
-	parsed.Fragment = ""
-	return parsed.String()
 }
 
 func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth *auth.Auth) error {

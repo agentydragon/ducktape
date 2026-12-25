@@ -1,0 +1,245 @@
+package rpc
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/sourcecodec"
+
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common notification model types.
+
+	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// The views below turn what the store reads into the messages the APIs answer with. A row the store holds that no
+// message can show is a fault of the service, not of the caller, so each fails with an error that failure
+// reports as unavailable.
+
+func timestamp(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
+}
+
+func toInt32(field string, value int64) (int32, error) {
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return 0, fmt.Errorf("stored %s %d does not fit the API", field, value)
+	}
+	return int32(value), nil
+}
+
+func failureKind(kind model.SourceFailureKind) (notificationspb.SourceFailureKind, error) {
+	switch kind {
+	case model.FailureRateLimited:
+		return notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_RATE_LIMITED, nil
+	case model.FailureUnavailable:
+		return notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_UNAVAILABLE, nil
+	case model.FailureAccessDenied:
+		return notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_ACCESS_DENIED, nil
+	case model.FailureSourceChanged:
+		return notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_SOURCE_CHANGED, nil
+	case model.FailureProcessingError:
+		return notificationspb.SourceFailureKind_SOURCE_FAILURE_KIND_PROCESSING_ERROR, nil
+	default:
+		return 0, fmt.Errorf("stored source failure kind %q is unknown", kind)
+	}
+}
+
+// observation is a source's last success and current failure, as the messages that carry them hold them.
+type observation struct {
+	lastSuccessAt *timestamppb.Timestamp
+	errorKind     *notificationspb.SourceFailureKind
+	errorMessage  *string
+	errorSince    *timestamppb.Timestamp
+	errorObserved *timestamppb.Timestamp
+}
+
+func observe(lastSuccessAt *time.Time, failure *model.SourceFailure) (observation, error) {
+	view := observation{lastSuccessAt: timestamp(lastSuccessAt)}
+	if failure == nil {
+		return view, nil
+	}
+	kind, err := failureKind(failure.Kind)
+	if err != nil {
+		return observation{}, err
+	}
+	view.errorKind, view.errorMessage = &kind, &failure.Message
+	view.errorSince, view.errorObserved = timestamppb.New(failure.Since), timestamppb.New(failure.ObservedAt)
+	return view, nil
+}
+
+func subjectView(subject githubmodel.Subject) (*notificationspb.GitHubSubject, error) {
+	switch subject := subject.(type) {
+	case githubmodel.PullRequestSubject:
+		number, err := toInt32("pull request number", subject.Number)
+		return &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{
+			PullRequest: &notificationspb.PullRequestSubject{Number: number, PollAfterMerge: subject.PollAfterMerge},
+		}}, err
+	case githubmodel.IssueSubject:
+		number, err := toInt32("issue number", subject.Number)
+		return &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Issue{
+			Issue: &notificationspb.IssueSubject{Number: number},
+		}}, err
+	case githubmodel.BranchSubject:
+		return &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Branch{
+			Branch: &notificationspb.BranchSubject{Name: subject.Name},
+		}}, nil
+	case githubmodel.CommitSubject:
+		return &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_Commit{
+			Commit: &notificationspb.CommitSubject{Sha: subject.SHA},
+		}}, nil
+	default:
+		return nil, fmt.Errorf("stored GitHub subject %T is unknown", subject)
+	}
+}
+
+// subjectKeyView is the subject a shared row is indexed under, which is what subjectKey makes of it.
+func subjectKeyView(key githubstate.SubjectKey) (*notificationspb.GitHubSubject, error) {
+	switch key.Kind {
+	case "pull_request", "issue":
+		number, err := strconv.ParseInt(key.Key, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("stored %s subject key %q is not a number", key.Kind, key.Key)
+		}
+		if key.Kind == "issue" {
+			return subjectView(githubmodel.IssueSubject{Number: number})
+		}
+		return subjectView(githubmodel.PullRequestSubject{Number: number})
+	case "branch":
+		return subjectView(githubmodel.BranchSubject{Name: key.Key})
+	case "commit":
+		return subjectView(githubmodel.CommitSubject{SHA: key.Key})
+	default:
+		return nil, fmt.Errorf("stored GitHub subject kind %q is unknown", key.Kind)
+	}
+}
+
+func sourceView(source sourceadapter.Source) (*notificationspb.Source, error) {
+	switch source := source.(type) {
+	case sourceadapter.ActionsSource:
+		return &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{
+			RequestId: source.RequestID.String(), AfterSequence: source.AfterSequence,
+		}}}, nil
+	case sourceadapter.GitHubSource:
+		subject, err := subjectView(source.Subject)
+		if err != nil {
+			return nil, err
+		}
+		github := &notificationspb.GitHubSource{Repository: source.Repository, Subject: subject}
+		for _, filter := range source.Events {
+			event, err := sourcecodec.EventName(filter.Event)
+			if err != nil {
+				return nil, err
+			}
+			github.Events = append(github.Events, &notificationspb.GitHubEventFilter{Event: event, Actions: filter.Actions})
+		}
+		return &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: github}}, nil
+	default:
+		return nil, fmt.Errorf("stored source %T is unknown", source)
+	}
+}
+
+// refreshStatusView is the message for a shared row's refresh state; nil when the status carries no such row.
+func refreshStatusView(refresh *githubstate.RefreshStatus) (*notificationspb.GitHubRefreshStatus, error) {
+	if refresh == nil {
+		return nil, nil
+	}
+	seen, err := observe(refresh.LastSuccessAt, refresh.Failure)
+	if err != nil {
+		return nil, err
+	}
+	return &notificationspb.GitHubRefreshStatus{
+		LastSuccessAt: seen.lastSuccessAt, ErrorKind: seen.errorKind, Error: seen.errorMessage,
+		ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,
+		RetryAt: timestamp(refresh.RetryAt), RefreshingUntil: timestamp(refresh.RefreshingUntil),
+	}, nil
+}
+
+func githubStatusView(status *githubstate.Status) (*notificationspb.GitHubStatus, error) {
+	if status == nil {
+		return nil, nil
+	}
+	view := &notificationspb.GitHubStatus{}
+	var err error
+	if view.CheckRuns, err = refreshStatusView(status.CheckRuns); err != nil {
+		return nil, err
+	}
+	if view.CommitStatuses, err = refreshStatusView(status.CommitStatuses); err != nil {
+		return nil, err
+	}
+	if view.Reviews, err = refreshStatusView(status.Reviews); err != nil {
+		return nil, err
+	}
+	if view.IssueComments, err = refreshStatusView(status.IssueComments); err != nil {
+		return nil, err
+	}
+	if view.ReviewComments, err = refreshStatusView(status.ReviewComments); err != nil {
+		return nil, err
+	}
+	for _, access := range status.Access {
+		seen, err := observe(access.LastSuccessAt, access.Failure)
+		if err != nil {
+			return nil, err
+		}
+		view.Access = append(view.Access, &notificationspb.GitHubAccessStatus{
+			AppId: access.Key.AppID, InstallationId: access.Key.InstallationID, RepositoryId: access.Key.RepositoryID,
+			CheckedAt: timestamp(access.CheckedAt), ValidUntil: timestamp(access.ValidUntil), CurrentlyValid: access.CurrentlyValid,
+			LastSuccessAt: seen.lastSuccessAt, ErrorKind: seen.errorKind, Error: seen.errorMessage,
+			ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,
+			RetryAt: timestamp(access.RetryAt), RefreshingUntil: timestamp(access.RefreshingUntil),
+		})
+	}
+	seen, err := observe(status.Subject.LastSuccessAt, status.Subject.Failure)
+	if err != nil {
+		return nil, err
+	}
+	subject, err := subjectKeyView(status.Subject.Key)
+	if err != nil {
+		return nil, err
+	}
+	view.Subject = &notificationspb.GitHubSubjectStatus{
+		RepositoryId: status.Subject.Key.RepositoryID, Subject: subject,
+		LastSuccessAt: seen.lastSuccessAt, ErrorKind: seen.errorKind, Error: seen.errorMessage,
+		ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,
+		RetryAt: timestamp(status.Subject.RetryAt), RefreshingUntil: timestamp(status.Subject.RefreshingUntil),
+	}
+	return view, nil
+}
+
+// providerStatusView holds the diagnostics Dispatcher accepts from a provider. Dispatcher owns the Session,
+// lifecycle and expiry fields.
+func providerStatusView(subscription subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
+	source, err := sourceView(subscription.Source)
+	if err != nil {
+		return nil, err
+	}
+	seen, err := observe(subscription.LastSuccessAt, subscription.Failure)
+	if err != nil {
+		return nil, err
+	}
+	var github *notificationspb.GitHubStatus
+	switch status := subscription.SourceStatus.(type) {
+	case sourceadapter.ActionsStatus:
+	case sourceadapter.GitHubStatus:
+		github, err = githubStatusView(&status.Status)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("subscription %s: unknown source status %T", subscription.ID, status)
+	}
+	return &notificationspb.Subscription{
+		Id: subscription.ID.String(), Source: source, LastSuccessAt: seen.lastSuccessAt,
+		ErrorKind: seen.errorKind, Error: seen.errorMessage, ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,
+		RetryAt: timestamp(subscription.RetryAt), Github: github,
+		NextSourceCheckAt: timestamp(subscription.NextSourceCheckAt),
+	}, nil
+}

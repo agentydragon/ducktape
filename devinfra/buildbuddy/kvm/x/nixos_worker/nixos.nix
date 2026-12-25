@@ -115,7 +115,12 @@ in
   fileSystems.${workMount} = {
     device = "/dev/disk/by-id/virtio-work";
     fsType = "ext4";
-    options = [ "noatime" ];
+    # Workers often scale down before weekly fstrim. Pass freed extents through
+    # virtio to the sparse disk image and its discard-enabled Piraeus PVC.
+    options = [
+      "noatime"
+      "discard"
+    ];
   };
   fileSystems.${keyMount} = {
     device = "/dev/disk/by-id/virtio-bbkey";

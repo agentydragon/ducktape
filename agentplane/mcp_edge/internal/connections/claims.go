@@ -2,12 +2,13 @@ package connections
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
@@ -158,28 +159,19 @@ func (s *Store) RunClaimSync(ctx context.Context, period time.Duration) {
 // boundClaims lists the claim every bound Connection holds, read on one snapshot.
 func (s *Store) boundClaims(ctx context.Context) ([]identityclaims.Claim, error) {
 	var claims []identityclaims.Claim
-	err := s.read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT id, bound_identity_name, bound_identity_uid FROM external_connection
-			WHERE bound_identity_uid IS NOT NULL ORDER BY id`)
+	err := s.read(ctx, func(tx *sqlcdb.Queries) error {
+		rows, err := tx.BoundClaims(ctx)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			var name *string
-			var uid *uuid.UUID
-			if err := rows.Scan(&id, &name, &uid); err != nil {
-				return err
-			}
-			identity, err := identityFromColumns(name, uid)
+		for _, row := range rows {
+			identity, err := identityFromColumns(row.BoundIdentityName, row.BoundIdentityUID)
 			if err != nil {
 				return err
 			}
-			claims = append(claims, identityclaims.Claim{Identity: *identity, Key: id.String()})
+			claims = append(claims, identityclaims.Claim{Identity: *identity, Key: row.ID.String()})
 		}
-		return rows.Err()
+		return nil
 	})
 	return claims, err
 }

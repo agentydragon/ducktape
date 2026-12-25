@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      function asciiToArray(string) { return string.split(""); }
-    bindings: [asciiToArray]

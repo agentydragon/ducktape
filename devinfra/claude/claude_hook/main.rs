@@ -223,7 +223,12 @@ fn handle_session_start(
     }
 
     // Write session bazelrc (injected via --bazelrc by the bazel/bazelisk shim).
-    write_session_bazelrc(&session_dir, &bbr_bazelrc, &state.startup.env_overlay);
+    write_session_bazelrc(
+        &session_dir,
+        &bbr_bazelrc,
+        &state.startup.env_overlay,
+        state.profile.isolate_bazel_output_base,
+    );
 
     // Launch background commands. `after_env: false` runs immediately (no
     // env file sourced); `after_env: true` sources the session env file.

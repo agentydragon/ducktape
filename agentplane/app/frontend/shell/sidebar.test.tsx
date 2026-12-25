@@ -1,33 +1,41 @@
+// @vitest-environment happy-dom
 import { appActionRendering } from "../actions/rendering/index";
 import { ActionRenderingContext } from "../actions/rendering/dispatch";
 import type * as ThreadClientModule from "../sessions/client";
-// @vitest-environment happy-dom
-import { create, toJson } from "@bufbuild/protobuf";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   EnvironmentPhase,
-  EnvironmentDescriptorSchema,
+  EnvironmentService,
   OperatingMode,
   type EnvironmentDescriptor,
-} from "../../../environments/v1/environment_service_pb";
+} from "../../../controlplane/environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { createAppQueryClient } from "../transport/query";
 
-import { listThreadMetadata } from "../sessions/client";
-import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
-import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
+import { AppService } from "../../app_service_pb";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
+import {
+  SessionDispatcher,
+  DeliveryState,
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
-import { HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
+import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../../proto/session_pb";
 import { RoutedThreadsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
+import { threadListWatchRoutes } from "../sessions/testing/thread_list_watch_routes";
 import { ConnectionIndicator, DEGRADED_AFTER_MS } from "../transport/stream_status";
-import { latestOn, reconnected, ServedWatch, serveEventStreams } from "../testing/watch";
+import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import {
   environmentDownSession,
   observedHostedSession,
@@ -37,19 +45,19 @@ import {
 
 type ThreadView = ThreadClientModule.ThreadView;
 
-vi.mock("../sessions/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
-  listThreadMetadata: vi.fn(),
+const dispatcher = SessionDispatcher.method;
+type SubscriptionList = MessageInitShape<typeof dispatcher.listSubscriptions.output>;
+const listSubscriptions = vi.fn<() => Promise<SubscriptionList>>(async () => ({ subscriptions: [] }));
+const archiveSession = vi.fn((_request: MessageInitShape<typeof dispatcher.archiveSession.input>) => ({}));
+const acknowledgeMailbox = vi.fn(() => ({}));
+const listModels = vi.fn(() => ({
+  models: [],
+  harnesses: [
+    { harness: Harness.CLAUDE, models: [] },
+    { harness: Harness.CODEX, models: [] },
+  ],
 }));
-
-const fetchMock = vi.hoisted(() => {
-  const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
-});
-
 let container: HTMLDivElement;
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
@@ -103,17 +111,20 @@ function LocationProbe(): JSX.Element {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-/** The server's end of the streams on one path: it writes down the latest connection. */
-interface ThreadWatchEnd {
-  served: ServedWatch[];
-  pathname: string;
+type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchThreadMetadata>[];
+type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
+let listedThreads: ThreadView[] = [];
+let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
+
+/** Send every listed Thread, then caughtUp: a connection's opening, or a batch of changes. */
+function sendListedThreads(watch: ThreadWatchEnd[number], connected: boolean): void {
+  for (const row of listedThreads)
+    watch.send({ frame: { case: "upsert", value: row.metadata }, updatesConnected: connected });
+  watch.send({ frame: { case: "caughtUp", value: {} }, updatesConnected: connected });
 }
 
-let listedThreads: ThreadView[] = [];
-let sessionWatches: ServedWatch[] = [];
-
 async function pushThreadChange(stream: ThreadWatchEnd, connected = true): Promise<void> {
-  await act(async () => latestOn(stream.served, stream.pathname).send({ changed: {}, updatesConnected: connected }));
+  await act(async () => sendListedThreads(stream.at(-1)!, connected));
 }
 
 async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>): Promise<void> {
@@ -125,22 +136,22 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   }).session;
   if (!updated) throw new Error("Expected Dispatcher Session activity");
   await act(async () => {
-    latestOn(sessionWatches, "/upstream/dispatcher/v1/sessions:watch").send({
-      session: toJson(SessionSchema, updated),
+    sessionWatches.at(-1)!.send({
+      frame: { case: "session", value: updated },
       resumeToken: "pushed-session",
     });
   });
 }
 
 async function pushSandboxChanges(
-  stream: { served: ServedWatch[]; pathname: string },
+  stream: InventoryWatches,
   upserts: EnvironmentDescriptor[],
   removed: EnvironmentDescriptor[] = []
 ): Promise<void> {
   await act(async () => {
-    const watch = latestOn(stream.served, stream.pathname);
-    for (const row of upserts) watch.send({ upsert: toJson(EnvironmentDescriptorSchema, row) });
-    for (const row of removed) watch.send({ removed: { uid: row.uid } });
+    const watch = stream.at(-1)!;
+    for (const row of upserts) watch.send({ frame: { case: "upsert", value: row } });
+    for (const row of removed) watch.send({ frame: { case: "removed", value: { uid: row.uid } } });
   });
 }
 
@@ -157,7 +168,7 @@ async function render(
         queued?: number;
         unacknowledged?: number;
         /** The delivery state of the latest notice, as the Dispatcher names it. */
-        noticeState?: string;
+        noticeState?: DeliveryState;
         eligibleAt?: string;
         error?: string;
       }
@@ -167,144 +178,88 @@ async function render(
   onOpenSettings: ReturnType<typeof vi.fn>;
   onClose: ReturnType<typeof vi.fn>;
   stream: ThreadWatchEnd;
-  sandboxStream: { served: ServedWatch[]; pathname: string };
-  noticeUrls: string[];
+  sandboxStream: InventoryWatches;
+  noticeSessionIds: string[];
 }> {
-  const noticeUrls: string[] = [];
-  const threadServed: ServedWatch[] = [];
-  sessionWatches = threadServed;
-  const served = serveEventStreams(
-    (stream) => {
-      const { pathname } = stream.url;
-      const match = pathname.match(/^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/);
-      if (match) {
-        noticeUrls.push(stream.url.href);
-        const session = decodeURIComponent(match[1]);
-        const notice = options.notices?.[session];
-        stream.send({
-          status: notice
-            ? {
-                mailbox: { sessionId: session, mailboxId: session },
-                unannouncedCount: String(notice.queued ?? 0),
-                unacknowledgedCount: String((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
-                noticeDueAt: notice.eligibleAt,
-                latestNotice: notice.noticeState
-                  ? { throughCursor: "1", state: notice.noticeState, reason: notice.error }
-                  : undefined,
-              }
-            : {},
-        });
-        return;
-      }
-      if (reconnected(served, stream)) return;
-      if (pathname === "/upstream/environments/v1/environments:watch") {
-        stream.send({
-          snapshot: {
-            environments: Object.values(sandboxes).map((sandbox) => toJson(EnvironmentDescriptorSchema, sandbox)),
-          },
-        });
-        stream.send({ snapshotComplete: {} });
-        return;
-      }
-      throw new Error(`Unexpected event stream route: ${pathname}`);
-    },
-    undefined,
-    (path) =>
-      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
-      path === "/upstream/environments/v1/environments:watch"
-  );
+  const noticeSessionIds: string[] = [];
   listedThreads = threads;
-  const eventFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), "http://test");
-    if (url.pathname === "/upstream/environments/v1/environments:batchGetResourceSummaries" && init?.method === "POST")
-      return Promise.resolve(Response.json({ items: [] }));
-    if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
-      if (
-        url.pathname === "/upstream/dispatcher/v1/sessions:watch" ||
-        url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch" ||
-        url.pathname === "/upstream/app/v1/threads:watch" ||
-        url.pathname === "/upstream/history/v1/session-summaries:watch"
-      ) {
-        const watch = new ServedWatch(String(input), init?.signal ?? undefined);
-        threadServed.push(watch);
-        if (!reconnected(threadServed, watch)) {
-          if (url.pathname === "/upstream/dispatcher/v1/sessions:watch") {
-            for (const [index, candidate] of listedThreads.entries()) {
-              if (candidate.session)
-                watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: `test-session-${index}` });
+  const mailboxes = rpcWatchRoute(dispatcher.watchMailboxStatus, (watch) => {
+    const session = watch.request.sessionId;
+    noticeSessionIds.push(session);
+    const notice = options.notices?.[session];
+    watch.send({
+      frame: {
+        case: "status",
+        value: notice
+          ? {
+              mailbox: { sessionId: session, mailboxId: session },
+              unannouncedCount: BigInt(notice.queued ?? 0),
+              unacknowledgedCount: BigInt((notice.queued ?? 0) + (notice.unacknowledged ?? 0)),
+              noticeDueAt: notice.eligibleAt ? timestampFromDate(new Date(notice.eligibleAt)) : undefined,
+              latestNotice: notice.noticeState
+                ? { throughCursor: 1n, state: notice.noticeState, reason: notice.error ?? "" }
+                : undefined,
             }
-            watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
-          } else if (url.pathname === "/upstream/dispatcher/v1/historicalThreads:watch") {
-            watch.send({ caughtUp: {}, resumeToken: "test-historical-token" });
-          } else if (url.pathname === "/upstream/app/v1/threads:watch") {
-            watch.send({ changed: {}, updatesConnected: true });
-          } else {
-            const ids = url.searchParams.getAll("selected.session_ids");
-            watch.send({
-              snapshot: {
-                summaries: listedThreads
-                  .filter((row) => ids.includes(row.metadata.threadId))
-                  .map((row) => toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))),
-              },
-            });
-          }
-        }
-        return Promise.resolve(watch.response);
-      }
-    }
-    return eventFetch(input, init);
+          : {},
+      },
+    });
   });
-  vi.mocked(listThreadMetadata).mockImplementation(
-    async () => new Map(listedThreads.map((row) => [row.metadata.threadId, row.metadata]))
+  const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
+    if (inventory.served.some((previous) => previous.dropped)) return;
+    for (const value of Object.values(sandboxes)) watch.send({ frame: { case: "upsert", value } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+    if (!metadata.served.some((previous) => previous.dropped)) sendListedThreads(watch, true);
+  });
+  const threadWatches = threadListWatchRoutes(() => listedThreads);
+  sessionWatches = threadWatches.sessions;
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([
+      mailboxes.route,
+      inventory.route,
+      metadata.route,
+      ...threadWatches.routes,
+      rpcWatchRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (watch) => watch.send({ items: [] }))
+        .route,
+      rpcRoute(AppService.method.listModels, listModels),
+      rpcRoute(dispatcher.archiveSession, archiveSession),
+      rpcRoute(dispatcher.unarchiveSession, () => ({})),
+      rpcRoute(dispatcher.listSubscriptions, listSubscriptions),
+      rpcRoute(dispatcher.acknowledgeMailbox, acknowledgeMailbox),
+    ])
   );
-  fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
-    const url = new URL(request.url);
-    if (url.pathname === "/upstream/app-config/v1/models") {
-      return Promise.resolve(
-        Response.json({
-          models: [],
-          harnesses: [
-            { harness: "HARNESS_CLAUDE", models: [] },
-            { harness: "HARNESS_CODEX", models: [] },
-          ],
-        })
-      );
-    }
-    if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+:(un)?archive$/.test(url.pathname)) {
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
-    throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
-  });
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
   container = await renderWithMantine(
-    <ActionRenderingContext.Provider value={appActionRendering}>
-      <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-        <RoutedThreadsLiveProvider>
-          <SandboxesLiveProvider>
-            <ConnectionIndicator />
-            <Sidebar
-              settingsOpen={options.settingsOpen ?? false}
-              onOpenSettings={onOpenSettings}
-              open={options.open ?? false}
-              onClose={onClose}
-            />
-            <Routes>
-              <Route path="*" element={<LocationProbe />} />
-            </Routes>
-          </SandboxesLiveProvider>
-        </RoutedThreadsLiveProvider>
-      </MemoryRouter>
-    </ActionRenderingContext.Provider>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <ActionRenderingContext.Provider value={appActionRendering}>
+        <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+          <RoutedThreadsLiveProvider>
+            <SandboxesLiveProvider>
+              <ConnectionIndicator />
+              <Sidebar
+                settingsOpen={options.settingsOpen ?? false}
+                onOpenSettings={onOpenSettings}
+                open={options.open ?? false}
+                onClose={onClose}
+              />
+              <Routes>
+                <Route path="*" element={<LocationProbe />} />
+              </Routes>
+            </SandboxesLiveProvider>
+          </RoutedThreadsLiveProvider>
+        </MemoryRouter>
+      </ActionRenderingContext.Provider>
+    </QueryClientProvider>
   );
   return {
     onOpenSettings,
     onClose,
-    stream: { served: threadServed, pathname: "/upstream/app/v1/threads:watch" },
-    sandboxStream: { served, pathname: "/upstream/environments/v1/environments:watch" },
-    noticeUrls,
+    stream: metadata.served,
+    sandboxStream: inventory.served,
+    noticeSessionIds,
   };
 }
 
@@ -357,7 +312,9 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='suspended']")).not.toBeNull();
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(0);
   expect(container.textContent).toContain("test-threadless");
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(listModels).not.toHaveBeenCalled();
+  expect(listSubscriptions).not.toHaveBeenCalled();
+  expect(archiveSession).not.toHaveBeenCalled();
 
   await pushSandboxChanges(sandboxStream, [], [sandbox("test-sandbox"), sandbox("test-threadless")]);
   expect(container.querySelector('a[href="/sandboxes/test-sandbox"]')).toBeNull();
@@ -367,11 +324,9 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
 
 it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
   vi.useFakeTimers();
-  const {
-    sandboxStream: { served, pathname },
-  } = await render([], { original: sandbox("original") });
+  const { sandboxStream: served } = await render([], { original: sandbox("original") });
   const mark = () => container.querySelector("button.agentplane-thread-list-state-icon")?.getAttribute("aria-label");
-  const first = latestOn(served, pathname);
+  const first = served.at(-1)!;
   const label = mark();
   expect(label).toMatch(/^Sandbox status: /);
   await act(async () => first.drop());
@@ -380,20 +335,19 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  const partial = latestOn(served, pathname);
-  const snapshot = { snapshot: { environments: [toJson(EnvironmentDescriptorSchema, sandbox("replacement"))] } };
-  await act(async () => partial.send(snapshot));
+  const partial = served.at(-1)!;
+  await act(async () => partial.send({ frame: { case: "upsert", value: sandbox("replacement") } }));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
-  await act(async () => partial.send({ removed: { uid: sandbox("original").uid } }));
+  await act(async () => partial.send({ frame: { case: "removed", value: { uid: sandbox("original").uid } } }));
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  const complete = latestOn(served, pathname);
+  const complete = served.at(-1)!;
   await act(async () => {
-    complete.send(snapshot);
-    complete.send({ snapshotComplete: {} });
+    complete.send({ frame: { case: "upsert", value: sandbox("replacement") } });
+    complete.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(mark()).toBe(label);
   expect(container.textContent).toContain("replacement");
@@ -448,12 +402,12 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   vi.useFakeTimers({ now: new Date(2026, 0, 1, 17, 21, 4) });
   const { stream } = await render(threads, sandboxes);
   // A drop shorter than the grace is a blip, and changes nothing on screen.
-  await act(async () => latestOn(stream.served, stream.pathname).drop());
+  await act(async () => stream.at(-1)!.drop());
   expect(container.querySelector("[data-connection]")).toBeNull();
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
   expect(container.querySelector('[data-connection="degraded"]')?.getAttribute("aria-label")).toMatch(
-    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · test stream dropped$/
+    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · \[unavailable\] test stream dropped$/
   );
   expect(container.textContent).toContain("Retained thread");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
@@ -656,7 +610,31 @@ it("opens the stable Thread route and highlights that Thread", async () => {
   expect(location()).toBe("/threads/t-1");
 });
 
-it("hides archived threads until the switch is toggled, and archives a thread from its row action", async () => {
+it("ignores a late attachment lookup after selecting a different Session", async () => {
+  await render(
+    [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
+    { "demo-a1b2": sandbox("demo-a1b2") }
+  );
+  let finish!: (value: SubscriptionList) => void;
+  listSubscriptions.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  await act(async () => row("First thread").click());
+  expect(location()).toBe("/");
+  await act(async () => row("Second thread").click());
+  await act(async () => {
+    finish({
+      subscriptions: [{ source: { provider: { case: "threads", value: { threadId: "late" } } }, accepted: true }],
+    });
+  });
+  expect(location()).toBe("/threads/t-2");
+});
+
+async function openThreadFilters(): Promise<void> {
+  const filters = container.querySelector('button[aria-label="Thread filters"]');
+  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Thread filters button");
+  await act(async () => filters.click());
+}
+
+it("shows archived threads through the expanded filters and archives a thread from its row action", async () => {
   await render(
     [
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
@@ -677,27 +655,22 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
   );
 
   expect(container.textContent).not.toContain("Old spike");
-  expect(container.textContent).toContain("Show archived (1)");
+  const archivedSwitch = () => document.querySelector('input[aria-label="Show archived threads"]');
+  expect(archivedSwitch()).toBeNull();
 
-  const toggle = container.querySelector('input[aria-label="Show archived threads"]');
-  if (!(toggle instanceof HTMLInputElement)) throw new Error("missing archived switch");
+  await openThreadFilters();
+  const toggle = archivedSwitch();
+  if (!(toggle instanceof HTMLInputElement)) throw new Error("missing Show archived switch");
+  expect(toggle.checked).toBe(false);
   await act(async () => toggle.click());
+  expect(toggle.checked).toBe(true);
   expect(container.textContent).toContain("Old spike");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='archived']")).toHaveLength(1);
 
   const archiveButton = container.querySelector('button[aria-label="Archive Active thread"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
-  const archiveCall = fetchMock.mock.calls.find(
-    ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
-  );
-  expect(archiveCall).toBeDefined();
-  if (!archiveCall) throw new Error("missing archive request");
-  expect(
-    (archiveCall[0] instanceof Request ? archiveCall[0] : new Request(archiveCall[0], archiveCall[1])).method
-  ).toBe("POST");
+  expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it("grows the window a page at a time and narrows it to a search", async () => {
@@ -727,7 +700,7 @@ it("grows the window a page at a time and narrows it to a search", async () => {
   expect(container.textContent).not.toContain("Listed thread 49");
 });
 
-it("keeps the open Thread in the list while it is archived and the archived switch is off", async () => {
+it("keeps the open Thread in the list while it is archived and the archive filter is off", async () => {
   await render(
     [
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
@@ -762,7 +735,6 @@ it("keeps the open Thread in the list while it is archived and the archived swit
 
   expect(row("Open archive").className).toContain("current");
   expect(container.textContent).not.toContain("Other archive");
-  expect(container.textContent).toContain("Show archived (2)");
 
   await act(async () => row("Active thread").click());
   expect(container.textContent).not.toContain("Open archive");
@@ -804,12 +776,7 @@ it.each([
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   expect(archiveButton.disabled).toBe(false);
   await act(async () => archiveButton.click());
-  const archiveCall = fetchMock.mock.calls.find(
-    ([input, init]) =>
-      new URL((input instanceof Request ? input : new Request(input, init)).url).pathname ===
-      "/upstream/dispatcher/v1/sessions/t-1:archive"
-  );
-  expect(archiveCall).toBeDefined();
+  expect(archiveSession.mock.calls[0]?.[0].sessionId).toBe("t-1");
 });
 
 it.each([
@@ -842,13 +809,39 @@ it.each([
 
 it("keeps the last snapshot when archiving fails and reports the error", async () => {
   await render([sandboxThread("t-1", "Keep this thread", "demo")], { demo: sandbox("demo") });
-  fetchMock.mockResolvedValueOnce(Response.json({ detail: "Archive unavailable" }, { status: 503 }));
+  archiveSession.mockImplementationOnce(() => {
+    throw new ConnectError("Archive unavailable", Code.Unavailable);
+  });
   const archiveButton = container.querySelector('button[aria-label="Archive Keep this thread"]');
   if (!(archiveButton instanceof HTMLButtonElement)) throw new Error("missing archive button");
   await act(async () => archiveButton.click());
   expect(row("Keep this thread")).toBeDefined();
   expect(container.textContent).toContain("Archive unavailable");
-  expect(container.textContent).not.toContain("Show archived (1)");
+});
+
+it("holds and reports only the Thread whose archive is being sent", async () => {
+  await render(
+    [sandboxThread("t-1", "First archived thread", "demo"), sandboxThread("t-2", "Second archived thread", "demo")],
+    { demo: sandbox("demo") }
+  );
+  let refuse!: (reason: ConnectError) => void;
+  archiveSession.mockImplementationOnce(() => new Promise<never>((_, reject) => (refuse = reject)));
+  const archiveButton = (name: string) => {
+    const found = container.querySelector(`button[aria-label="Archive ${name}"]`);
+    if (!(found instanceof HTMLButtonElement)) throw new Error(`missing archive button for ${name}`);
+    return found;
+  };
+  const failure = (name: string) => row(name).querySelector('[role="alert"]')?.textContent;
+
+  await act(async () => archiveButton("First archived thread").click());
+  await vi.waitFor(() => expect(archiveButton("First archived thread").dataset.loading).toBe("true"));
+  expect(archiveButton("Second archived thread").disabled).toBe(false);
+  await act(async () => archiveButton("Second archived thread").click());
+  await act(async () => refuse(new ConnectError("Test archive refused", Code.FailedPrecondition)));
+
+  await vi.waitFor(() => expect(failure("First archived thread")).toContain("Test archive refused"));
+  expect(failure("Second archived thread")).toBeUndefined();
+  expect(archiveSession.mock.calls.map(([request]) => request.sessionId)).toEqual(["t-1", "t-2"]);
 });
 
 function footerButton(label: string): HTMLButtonElement {
@@ -1030,26 +1023,24 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     sandboxThread("00000000-0000-4000-8000-000000000003", "Delivery-failed thread", "box"),
     sandboxThread("00000000-0000-4000-8000-000000000004", "Empty-inbox thread", "box"),
   ];
-  const { noticeUrls } = await render(threads, sandboxes, {
+  const { noticeSessionIds } = await render(threads, sandboxes, {
     notices: {
       "00000000-0000-4000-8000-000000000001": {
         queued: 2,
         unacknowledged: 1,
         eligibleAt: "2026-01-01T00:05:00Z",
       },
-      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
+      "00000000-0000-4000-8000-000000000002": { unacknowledged: 1, noticeState: DeliveryState.RUNNER_ADMITTED },
       "00000000-0000-4000-8000-000000000003": {
         queued: 1,
-        noticeState: "DELIVERY_STATE_FAILED",
+        noticeState: DeliveryState.FAILED,
         error: "runner unreachable",
       },
-      "00000000-0000-4000-8000-000000000004": { noticeState: "DELIVERY_STATE_RUNNER_ADMITTED" },
+      "00000000-0000-4000-8000-000000000004": { noticeState: DeliveryState.RUNNER_ADMITTED },
     },
   });
   await act(async () => {});
-  expect(
-    noticeUrls.map((url) => decodeURIComponent(new URL(url, "http://test").pathname.split("/").at(-3)!)).sort()
-  ).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
+  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");
     return element === null ? undefined : [element.getAttribute("data-state"), element.textContent];
@@ -1060,7 +1051,5 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
   expect(badge("Delivery-failed thread")).toEqual(["error", "1"]);
   expect(badge("Empty-inbox thread")).toBeUndefined();
   // Viewing the list sends nothing back: only the agent acknowledges its inbox.
-  expect(
-    fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)).method)
-  ).not.toContain("POST");
+  expect(acknowledgeMailbox).not.toHaveBeenCalled();
 });

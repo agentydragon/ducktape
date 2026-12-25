@@ -24,7 +24,7 @@ go_test(
     srcs = ["identity_test.go"],
     embed = [":identity"],
     deps = [
-        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+        "//agentplane/policy/api/resourcev1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "@agentplane_provider_controller_runtime//pkg/client",

@@ -10,18 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
-func TestSubmitInputRequiresText(t *testing.T) {
-	inputs, err := NewInputs(time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := `"sandbox":{"name":"test-worker","uid":"00000000-0000-0000-0000-000000000000"},` +
-		`"session_id":"00000000-0000-0000-0000-000000000000","command_id":"00000000-0000-0000-0000-000000000000",`
-	input := inputFor(inputs.SubmitInput)
-	checkInputBoundary(t, input, `{`+base+`"text":"hello"}`, true)
-	checkInputBoundary(t, input, `{`+base[:len(base)-1]+`}`, false)
-}
-
 func TestNumericInputBounds(t *testing.T) {
 	inputs, err := NewInputs(time.Second)
 	if err != nil {
@@ -54,6 +42,7 @@ func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
 		base + `,"inbox_tags":["` + strings.Repeat("x", 64) + `"]}`,
 		base + `,"launcher_grants":["send_message","send_message"]}`,
 		base + `,"launcher_grants":["unknown_action"]}`,
+		base + `,"launcher_grants":["submit_input"]}`,
 	} {
 		checkInputBoundary(t, input, invalid, false)
 	}
@@ -85,19 +74,4 @@ func inputFor[T any](input catalog.Input[T]) commandInput {
 			return err
 		},
 	}
-}
-
-func TestHiddenLauncherGrantsAffectAdmissionOnly(t *testing.T) {
-	inputs, err := NewInputs(time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admission, err := inputs.LaunchForAdmission(time.Second, map[string]struct{}{ActionSubmitInput: {}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := `{"name":"test-worker","template":"test-template","launcher_grants":["submit_input"]}`
-	checkInputBoundary(t, inputFor(admission), old, false)
-	checkInputBoundary(t, inputFor(inputs.LaunchSandbox), old, true)
-	checkInputBoundary(t, inputFor(admission), `{"name":"test-worker","template":"test-template","launcher_grants":["session_create","session_control","session_read","send_message"]}`, true)
 }

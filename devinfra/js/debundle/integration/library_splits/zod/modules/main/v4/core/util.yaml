@@ -1,0 +1,142 @@
+imports:
+  - module: v4/core/index
+  - module: runtime
+  - module: v4/core/core
+source_matches:
+  # Public keys anchor the locals returned by the namespace getters.
+  - match: |
+      register(util, {
+        BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES, CONSTANT_CATCH: () => CONSTANT_CATCH,
+        Class: () => Class, NUMBER_FORMAT_RANGES: () => NUMBER_FORMAT_RANGES, ANYTHING
+      });
+    bindings: [util, BIGINT_FORMAT_RANGES, CONSTANT_CATCH, Class, NUMBER_FORMAT_RANGES]
+  - match: |
+      register(util, EXPR);
+    claim_statement: true
+  - match: |
+      register(util, {ANYTHING, aborted: () => aborted, allowsEval: () => allowsEval,
+        assert: () => assert, assertEqual: () => assertEqual, assertIs: () => assertIs,
+        assertNever: () => assertNever, assertNotEqual: () => assertNotEqual, ANYTHING
+      });
+    bindings: [aborted, allowsEval, assert, assertEqual, assertIs, assertNever, assertNotEqual]
+  - match: |
+      register(util, {ANYTHING,
+        assignProp: () => assignProp, attachSchema: () => attachSchema,
+        base64ToUint8Array: () => base64ToUint8Array, base64urlToUint8Array: () => base64urlToUint8Array,
+        cached: () => cached, captureStackTrace: () => captureStackTrace, ANYTHING
+      });
+    bindings: [assignProp, attachSchema, base64ToUint8Array, base64urlToUint8Array, cached, captureStackTrace]
+  - match: |
+      register(util, {ANYTHING,
+        cleanEnum: () => cleanEnum, cleanRegex: () => cleanRegex, clone: () => clone, cloneDef: () => cloneDef,
+        codePointLength: () => codePointLength, constantCatch: () => constantCatch,
+        createTransparentProxy: () => createTransparentProxy, defineLazy: () => defineLazy, ANYTHING
+      });
+    bindings:
+      [cleanEnum, cleanRegex, clone, cloneDef, codePointLength, constantCatch, createTransparentProxy, defineLazy]
+  - match: |
+      register(util, {ANYTHING,
+        defineLazyInternal: () => defineLazyInternal, derived: () => derived, esc: () => esc, escapeRegex: () => escapeRegex,
+        explicitlyAborted: () => explicitlyAborted, extend: () => extend, finalizeIssue: () => finalizeIssue, ANYTHING
+      });
+    bindings: [defineLazyInternal, derived, esc, escapeRegex, explicitlyAborted, extend, finalizeIssue]
+  - match: |
+      register(util, {ANYTHING,
+        floatSafeRemainder: () => floatSafeRemainder, getElementAtPath: () => getElementAtPath,
+        getEnumValues: () => getEnumValues, getLengthableOrigin: () => getLengthableOrigin,
+        getParsedType: () => getParsedType, ANYTHING
+      });
+    bindings: [floatSafeRemainder, getElementAtPath, getEnumValues, getLengthableOrigin, getParsedType]
+  - match: |
+      register(util, {ANYTHING,
+        getSizableOrigin: () => getSizableOrigin, hexToUint8Array: () => hexToUint8Array, hide: () => hide,
+        installLazyProp: () => installLazyProp, isObject: () => isObject, isPlainObject: () => isPlainObject,
+        issue: () => issue, ANYTHING
+      });
+    bindings: [getSizableOrigin, hexToUint8Array, hide, installLazyProp, isObject, isPlainObject, issue]
+  - match: |
+      register(util, {ANYTHING,
+        joinValues: () => joinValues, jsonStringifyReplacer: () => jsonStringifyReplacer,
+        members: () => members, merge: () => merge, mergeDefs: () => mergeDefs, normalizeParams: () => normalizeParams,
+        ANYTHING
+      });
+    bindings: [joinValues, jsonStringifyReplacer, members, merge, mergeDefs, normalizeParams]
+  - match: |
+      register(util, {ANYTHING,
+        nullish: () => nullish, numKeys: () => numKeys, objectClone: () => objectClone, omit: () => omit,
+        optionalKeys: () => optionalKeys, own: () => own, parsedType: () => parsedType, ANYTHING
+      });
+    bindings: [nullish, numKeys, objectClone, omit, optionalKeys, own, parsedType]
+  - match: |
+      register(util, {ANYTHING,
+        partial: () => partial, pick: () => pick, prefixIssues: () => prefixIssues, primitiveTypes: () => primitiveTypes,
+        promiseAllObject: () => promiseAllObject, propertyKeyTypes: () => propertyKeyTypes, ANYTHING
+      });
+    bindings: [partial, pick, prefixIssues, primitiveTypes, promiseAllObject, propertyKeyTypes]
+  - match: |
+      register(util, {ANYTHING,
+        randomString: () => randomString, rawShape: () => rawShape, required: () => required,
+        safeExtend: () => safeExtend, shallowClone: () => shallowClone, sizeCaps: () => sizeCaps, slugify: () => slugify,
+        ANYTHING
+      });
+    bindings: [randomString, rawShape, required, safeExtend, shallowClone, sizeCaps, slugify]
+  - match: |
+      register(util, {ANYTHING,
+        stringifyPrimitive: () => stringifyPrimitive, toZod: () => toZod, uint8ArrayToBase64: () => uint8ArrayToBase64,
+        uint8ArrayToBase64url: () => uint8ArrayToBase64url, uint8ArrayToHex: () => uint8ArrayToHex,
+        unwrapMessage: () => unwrapMessage
+      });
+    bindings: [stringifyPrimitive, toZod, uint8ArrayToBase64, uint8ArrayToBase64url, uint8ArrayToHex, unwrapMessage]
+
+  # Private helpers used by object schema transformations and lazy properties.
+  - match: |
+      function extended(schema, shape) {
+        let target = {};
+        return mirrorShape(target, schema, Reflect.ownKeys(sourceShape(schema))), mirrorProps(target, shape), target;
+      }
+    bindings: [extended, mirrorShape, sourceShape]
+  - match: |
+      function mirrorProps(target, source) {
+        for (let key of Reflect.ownKeys(source)) {
+          let desc = Object.getOwnPropertyDescriptor(source, key);
+          desc.enumerable && (desc.get ? deferProp(target, key, EXPR) : putProp(target, key, desc.value));
+        }
+      }
+    bindings: [mirrorProps, deferProp, putProp]
+  - match: |
+      function pick(schema, mask) {
+        STMT_LIST;
+        let target = {};
+        return mirrorShape(target, schema, maskedKeys(schema, mask)), EXPR;
+      }
+    bindings: [maskedKeys]
+  - match: |
+      function members(proto, table) {
+        for (let key in table) {
+          let desc = Object.getOwnPropertyDescriptor(table, key);
+          desc.get ? EXPR : defineBound(proto, key, desc.value);
+        }
+      }
+    bindings: [defineBound]
+  - match: |
+      function claim(inst, key) {
+        let proto = Object.getPrototypeOf(inst);
+        return key in proto ? void 0 : proto;
+      }
+    bindings: [claim]
+  - match: |
+      function cached(getter) { return new Cached(getter); }
+    bindings: [Cached]
+  - match: |
+      var EVALUATING = Symbol("evaluating");
+    bindings: [EVALUATING]
+  - match: |
+      function codePointLength(input) {
+        let length = input.length;
+        if (!highSurrogate.test(input)) return length;
+        STMT_LIST;
+      }
+    bindings: [highSurrogate]
+  - match: |
+      var installing, broke = !1, breaker = {configurable: !0, get() { broke = !0; }};
+    bindings: [installing, broke, breaker]

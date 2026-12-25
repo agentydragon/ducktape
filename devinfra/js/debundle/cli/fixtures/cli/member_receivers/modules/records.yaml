@@ -1,0 +1,4 @@
+source_matches:
+  - match: "const selected = { id: 7, next() { STMT_LIST; } };"
+    bindings: [selected]
+imports: []

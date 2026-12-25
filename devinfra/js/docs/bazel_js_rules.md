@@ -19,7 +19,8 @@ configuration rather than copying a standalone upstream setup.
 - BUILD dependencies name exact `//:node_modules/<package>` targets. Runtime plugin
   discovery may additionally require hoisting in `MODULE.bazel`.
 - Bundlers consume the emitted JavaScript. Browser SPAs bundle through
-  [`spa_bundle`](../spa_bundle.bzl) (native `esbuild()`).
+  [`vite_bundle`](../vite_bundle.bzl). A page or worker that needs one classic script, such as a visual-test harness opened from
+  `file://`, uses [`vite_script`](../vite_script.bzl).
 
 ## Compilation and specs
 

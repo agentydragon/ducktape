@@ -1,4 +1,0 @@
-source_matches:
-  - match: |
-      var requireOutside = __commonJS(AST_CONTAINS_STRING('Must provide a hilo val of "<" or ">"'));
-    bindings: [requireOutside]

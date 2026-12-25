@@ -70,11 +70,6 @@ def _settings(**overrides: object) -> config_pb2.Settings:
 _OAUTH_FILE = {"oauth_file": "/etc/agentplane-mcp/oauth"}
 _SERVER_TLS = peertls_config.ClientTLS(ca_file=_CA, server_uri=ACTIONS_URI)
 _EDGE_SVID = _svid(ACTIONS_URI)
-# CLEANUP(added 2026-12-18): drop the rpc_tls cases once rpc_tls is reserved.
-_OPERATOR_LISTENER = peertls_config.ServerTLSListener(
-    listen="0.0.0.0:8082", cert_file=_CERT, key_file=_KEY, client_ca_file=_CLIENT_CA
-)
-_LEGACY = {"rpc": None, "rpc_tls": _OPERATOR_LISTENER}
 
 
 @pytest.mark.parametrize(
@@ -82,7 +77,6 @@ _LEGACY = {"rpc": None, "rpc_tls": _OPERATOR_LISTENER}
     [
         pytest.param({}, id="no OAuth"),
         pytest.param({"operator_services": [APP_URI]}, id="operator services"),
-        pytest.param({**_LEGACY, "operator_services": [APP_URI]}, id="legacy operator listener"),
         pytest.param({**_OAUTH_FILE, "actions_tls": _EDGE_SVID}, id="OAuth with edge SVID"),
     ],
 )
@@ -93,16 +87,6 @@ def test_valid_settings(overrides: dict[str, object]) -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param(
-            {
-                "rpc": None,
-                "rpc_tls": peertls_config.ServerTLSListener(listen="0.0.0.0:8443", cert_file=_CERT, key_file=_KEY),
-                "operator_services": [APP_URI],
-            },
-            id="legacy operator services without client CA",
-        ),
-        pytest.param(_LEGACY, id="legacy client CA without operator services"),
-        pytest.param({"rpc_tls": _OPERATOR_LISTENER}, id="both listener forms"),
         pytest.param({"rpc": None}, id="no listener"),
         pytest.param({"rpc": _listener("0.0.0.0:8081")}, id="shared listener"),
         pytest.param({"policy_service": _policy_service(APP_URI)}, id="policy caller is another service"),

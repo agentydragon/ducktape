@@ -3,7 +3,6 @@ package rpc
 import (
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -57,26 +56,24 @@ func (s *served) execute(t *testing.T, request store.ActionRequest, outcome stor
 
 const pending = action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING
 
-func TestASetWatchSendsTheFilteredSetInBoundedChunksThenEachChange(t *testing.T) {
+func TestASetWatchOpensWithEachRequestOfTheFilteredSetThenSendsEachChange(t *testing.T) {
 	s := serve(t)
 	want := map[string]bool{}
-	for i := range snapshotChunk + 1 {
+	// One more than a store page, so the opening reads two.
+	for i := range listPage + 1 {
 		want[s.submit(t, s.caller, fmt.Sprintf("test-pending-%d", i)).ID.String()] = true
 	}
 	s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
 	stream := s.watchSet(t, callerCertificate, pending)
-	chunks := grpcstream.Snapshot(t, stream)
 	got := map[string]bool{}
-	for _, chunk := range chunks {
-		if len(chunk.GetActionRequests()) > snapshotChunk {
-			t.Errorf("a chunk of %d requests", len(chunk.GetActionRequests()))
+	for _, request := range grpcstream.Opening(t, stream) {
+		if got[request.GetId()] {
+			t.Errorf("the opening repeats %s", request.GetId())
 		}
-		for _, request := range chunk.GetActionRequests() {
-			got[request.GetId()] = true
-		}
+		got[request.GetId()] = true
 	}
-	if len(chunks) != 2 || !maps.Equal(got, want) {
-		t.Errorf("%d chunks of %d requests, want 2 of the %d pending", len(chunks), len(got), len(want))
+	if !maps.Equal(got, want) {
+		t.Errorf("an opening of %d requests, want the %d pending", len(got), len(want))
 	}
 
 	entered := s.submit(t, s.caller, "test-entered")
@@ -89,12 +86,12 @@ func TestASetWatchSendsTheFilteredSetInBoundedChunksThenEachChange(t *testing.T)
 	wantUpsert(t, stream, sentinel, pending)
 }
 
-func TestAnEmptySetCompletesItsSnapshotAlone(t *testing.T) {
+func TestAnEmptySetOpensWithCaughtUpAlone(t *testing.T) {
 	s := serve(t)
 	s.submit(t, s.caller, "test-pending")
 	stream := s.watchSet(t, s.operatorToken, action_servicepb.ActionState_ACTION_STATE_CANCELLED)
-	if frame := grpcstream.Recv(t, stream); frame.GetSnapshotComplete() == nil {
-		t.Errorf("first frame %v, want snapshot_complete", frame)
+	if frame := grpcstream.Recv(t, stream); frame.GetCaughtUp() == nil {
+		t.Errorf("first frame %v, want caught_up", frame)
 	}
 }
 
@@ -104,11 +101,11 @@ func TestASetWatchShowsOnlyWhatItsPrincipalMayRead(t *testing.T) {
 	foreign := s.submit(t, s.otherCaller, "test-foreign")
 	callers := s.watchSet(t, callerCertificate)
 	readers := s.watchSet(t, readerCertificate)
-	if chunks := grpcstream.Snapshot(t, callers); len(chunks) != 1 || !slices.Equal(orderedIDs(chunks[0].GetActionRequests()), []string{own.ID.String()}) {
-		t.Errorf("the caller's snapshot: %v", chunks)
+	if opening := grpcstream.Opening(t, callers); !slices.Equal(orderedIDs(opening), []string{own.ID.String()}) {
+		t.Errorf("the caller's opening: %v", opening)
 	}
-	if chunks := grpcstream.Snapshot(t, readers); len(chunks) != 1 || !slices.Equal(requestIDs(chunks[0].GetActionRequests()), idsOf(own, foreign)) {
-		t.Errorf("the reader's snapshot: %v", chunks)
+	if opening := grpcstream.Opening(t, readers); !slices.Equal(requestIDs(opening), idsOf(own, foreign)) {
+		t.Errorf("the reader's opening: %v", opening)
 	}
 	foreignChange := s.decide(t, foreign, store.VerdictDeny)
 	wantUpsert(t, readers, foreignChange, action_servicepb.ActionState_ACTION_STATE_DENIED)
@@ -120,8 +117,8 @@ func TestAWatchEndsWhenItsCredentialOrIdentityBindingIsRevoked(t *testing.T) {
 	s := serve(t)
 	unboundWatch := s.watchSet(t, callerCertificate)
 	revokedWatch := s.watchSet(t, otherCertificate)
-	grpcstream.Snapshot(t, unboundWatch)
-	grpcstream.Snapshot(t, revokedWatch)
+	grpcstream.Opening(t, unboundWatch)
+	grpcstream.Opening(t, revokedWatch)
 	s.removeCallerBinding(t)
 	s.submit(t, s.caller, "test-after-binding-removal")
 	grpcstream.WantEnd(t, "an unbound Identity's watch", unboundWatch, codes.Unauthenticated)
@@ -143,7 +140,7 @@ func TestDrainingRenewsASetWatchAndEndsAReceiptWatch(t *testing.T) {
 	s := serve(t)
 	request := s.submit(t, s.caller, "test-watched")
 	set := s.watchSet(t, s.operatorToken)
-	grpcstream.Snapshot(t, set)
+	grpcstream.Opening(t, set)
 	receipt, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{RequestId: request.ID.String()})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +158,7 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 	s := serve(t)
 	request := s.submit(t, s.caller, "test-watched")
 	set := s.watchSet(t, s.operatorToken, pending)
-	grpcstream.Snapshot(t, set)
+	grpcstream.Opening(t, set)
 	receipt, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{RequestId: request.ID.String()})
 	if err != nil {
 		t.Fatal(err)
@@ -249,24 +246,21 @@ func TestAWatchOfWhatTheCallerMayNotReadOrCannotNameFails(t *testing.T) {
 	grpcstream.WantEnd(t, "a set watch of an unspecified state", set, codes.InvalidArgument)
 }
 
-func TestTheHTTPFacadeStreamsAWatchAsLinesOfJSON(t *testing.T) {
+func TestNativeActionServiceStreamsARequestWatch(t *testing.T) {
 	s := serve(t)
 	denied := s.decide(t, s.submit(t, s.caller, "test-denied"), store.VerdictDeny)
-	call, err := http.NewRequestWithContext(as(t, callerCertificate), http.MethodGet,
-		s.facadeURL(callerCertificate)+"/v1/action-requests/"+denied.ID.String()+":watch?until=WATCH_UNTIL_DECISION", nil)
+	stream, err := s.client.WatchActionRequest(as(t, callerCertificate), &action_servicepb.WatchActionRequestRequest{
+		RequestId: denied.ID.String(), Until: action_servicepb.WatchUntil_WATCH_UNTIL_DECISION,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := http.DefaultClient.Do(call)
+	frame, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
-	stream := grpcstream.Gateway(t, response)
-	frame := &action_servicepb.WatchActionRequestResponse{}
-	stream.Read(frame)
-	stream.WantEnd()
 	if frame.GetActionRequest().GetId() != denied.ID.String() {
 		t.Errorf("receipt %v, want request %s", frame, denied.ID)
 	}
+	grpcstream.WantEnd(t, "the completed request watch", stream, codes.OK)
 }

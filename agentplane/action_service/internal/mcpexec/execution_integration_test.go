@@ -14,8 +14,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -358,11 +360,7 @@ func TestADrainLetsTheCallInFlightFinishWhileItsLeaseAndItsExecutorAreKeptAlive(
 	if len(echo.made()) != 1 {
 		t.Errorf("the tool was called %d times", len(echo.made()))
 	}
-	select {
-	case <-s.Done:
-	case <-time.After(dispatchtest.AwaitBound):
-		t.Fatal("the executor did not stop once the call ended")
-	}
+	channeltest.ClosedWithin(t, dispatchtest.AwaitBound, s.Done, "executor shutdown after the call ended")
 	if health := group(t, groups).Health; health.State != action_servicepb.McpLifecycle_MCP_LIFECYCLE_STOPPED {
 		t.Errorf("health %v", health)
 	}

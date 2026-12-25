@@ -4,10 +4,8 @@ Starts k3s with kube-proxy and no Cilium, loads the Bazel-built service images, 
 manifest and yields the app's address and the test operator's ID token once every Deployment is Available.
 It fails at the first Deployment that does not, with the Pod states and logs of whatever did not start.
 
-The test process reaches the app (and Dex) by their in-cluster Service names, which it resolves
-through `/etc/hosts`: OIDC redirects name them. Dex's
-certificate and loopback origins are prepared by `mcp_access.py` before runtime fixture filling. After
-Deployments are Available, that module owns the app and MCP edge port-forwards and the Dex operator login.
+The test process reaches the app by its in-cluster Service name, which it resolves through `/etc/hosts`:
+OIDC redirects name it.
 """
 
 import asyncio
@@ -29,7 +27,7 @@ from typing import Any
 
 import yaml
 
-from agentplane.system_tests.deployment import certificates, mcp_access, process_traces, rendered_fixture
+from agentplane.system_tests.deployment import certificates, process_traces, rendered_fixture
 from agentplane.system_tests.deployment.operator_tokens import OperatorTokens
 from agentplane.system_tests.deployment.virtualization import (
     GuestLifecycle,
@@ -40,7 +38,6 @@ from agentplane.system_tests.deployment.virtualization import (
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.fixture_database import POSTGRES
-from agentplane.system_tests.driver.identity import create_scenario_identity
 from agentplane.system_tests.driver.native_platform import template_writer_client
 from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
@@ -140,7 +137,6 @@ class Stack:
     base_url: str | None
     # The test operator's ID token, which the app accepts as a bearer.
     token: str | None
-    mcp_fixtures: mcp_access.Access | None
 
 
 @tracer.start_as_current_span("system_test.network.resolve")
@@ -158,9 +154,13 @@ def _resolve_on_node(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> Non
     hosts.write_text("\n".join(kept) + "\n")
 
 
+def _container_images(spec: dict[str, Any]) -> set[str]:
+    return {container["image"] for container in spec.get("initContainers", []) + spec["containers"]}
+
+
 def _pod_images(spec: dict[str, Any]) -> set[str]:
     # The runner disk is mounted as an image volume, independently of the container image.
-    return {container["image"] for container in spec.get("initContainers", []) + spec["containers"]} | {
+    return _container_images(spec) | {
         volume["image"]["reference"] for volume in spec.get("volumes", []) if "image" in volume
     }
 
@@ -189,6 +189,17 @@ def _runtime_images(objects: list[dict[str, Any]]) -> set[str]:
 
 def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
     return {image for doc in objects if doc["kind"] == "PodTemplate" for image in _pod_images(doc["template"]["spec"])}
+
+
+def _firecracker_container_images(objects: list[dict[str, Any]]) -> set[str]:
+    configs = [
+        config
+        for doc in objects
+        if doc["kind"] == "EnvironmentTemplate"
+        if (config := doc["spec"]["forProvider"].get("firecracker")) is not None
+    ]
+    disks = {config[field] for config in configs for field in ("bootImage", "runnerImage")}
+    return {image for config in configs for image in _container_images(config["pod"]["spec"])} - disks
 
 
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
@@ -357,6 +368,27 @@ def _baseline_clean(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None
         for item in json.loads(k3s.kubectl("get", "pv", "-o", "json"))["items"]
         if item.get("spec", {}).get("claimRef", {}).get("namespace") in namespaces
     ]
+    sampler_name = "central-sampler"
+    if any(
+        doc["kind"] == "Deployment"
+        and doc["metadata"].get("namespace") == fixture.namespace
+        and doc["metadata"]["name"] == sampler_name
+        for doc in fixture.objects
+    ):
+        # Sampler still reads live work and releases Session ownership during drain.
+        # Keep PostgreSQL and its service peers available until its Pods have exited.
+        with tracer.start_as_current_span("system_test.stack.sampler.drain"):
+            k3s.kubectl(
+                "-n",
+                fixture.namespace,
+                "delete",
+                f"deployment/{sampler_name}",
+                "--cascade=foreground",
+                "--ignore-not-found=true",
+                "--wait=true",
+                "--timeout=60s",
+                timeout=65,
+            )
     _delete_namespaces(k3s, namespaces)
     # Keep the collector available until all workload Pods have stopped. Its
     # Service and EndpointSlice can then drain alongside cluster resource cleanup.
@@ -573,7 +605,6 @@ def running_stack(
             ca_cert, ca_key = _openssl_ca(work)
             cluster_ca = Path(k3s.data_dir / "server/tls/server-ca.crt").read_text()
             system_roots = Path("/etc/ssl/certs/ca-certificates.crt").read_text()
-            mcp = mcp_access.prepare_inputs(work, fixture.mcp_fixtures) if fixture.mcp_fixtures is not None else None
             operator_tokens = OperatorTokens(fixture.operator_tokens) if fixture.operator_tokens is not None else None
             with tracer.start_as_current_span("system_test.fixture.configure"):
                 fixture = rendered_fixture.fill(
@@ -582,7 +613,6 @@ def running_stack(
                         ca_cert=ca_cert, ca_key=ca_key, system_roots=system_roots, cluster_ca=cluster_ca
                     ),
                     models,
-                    mcp,
                     operator_tokens.public_key if operator_tokens is not None else None,
                 )
                 if guest is not None:
@@ -592,16 +622,21 @@ def running_stack(
                 raise ValueError(f"Guest images are used by Deployments: {sorted(used)}")
             if missing := deployment_images - fixture_images.keys():
                 raise ValueError(f"Fixture workloads lack OCI layouts for: {sorted(missing)}")
-            # PodTemplates do not start Pods when applied. Import their private images while
-            # the Deployments start, but join before the suite can create a Sandbox from them.
+            install_baseline = not baseline_warm
+            # Templates do not start Pods when published. Overlap their private container images
+            # with Deployment startup, keeping cold Firecracker disk unpack ahead of workload writes.
             template_images = _pod_template_images(fixture.objects) if runtime is None else set()
+            if install_baseline and fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
+                template_images = _firecracker_container_images(fixture.objects)
             deferred_images = {
                 image: layout
-                for image, layout in fixture_images.items()
+                for image, layout in (fixture_images | guest_images).items()
                 if image in template_images and image not in deployment_images
             }
             startup_images = {image: layout for image, layout in fixture_images.items() if image not in deferred_images}
-            install_baseline = not baseline_warm
+            startup_guest_images = {
+                image: layout for image, layout in guest_images.items() if image not in deferred_images
+            }
             # A later group may already have an ID alias while CRI is still publishing its tag.
             # Register every current runfile image before any of the import-group sweeps.
             declared_images = pki_images | infrastructure_images | fixture_images | guest_images
@@ -626,17 +661,32 @@ def running_stack(
             elif guest_setup_image_references:
                 k3s.import_images({image: infrastructure_images[image] for image in guest_setup_image_references})
             cleanup.callback(certificates.report, k3s.kubectl, cert_manager + trust_manager)
-            # Import the next group's images during apply/readiness work for the preceding group. A single
-            # worker preserves blob deduplication and joins before k3s teardown, including on setup failure.
-            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="image-import") as importing:
+
+            def prepare_virtualization(infrastructure: RetainedInfrastructure) -> None:
+                if install_baseline:
+                    infrastructure.install(k3s)
+                    setup.add_event("KubeVirt and Kyverno applied")
+                infrastructure.wait_for_apis(k3s)
+
+            # KubeVirt and Kyverno use the infrastructure images imported above. Their CRDs
+            # and webhook can start during PKI setup. Keep imports serial for blob deduplication
+            # and join both workers before k3s teardown, including on setup failure.
+            with (
+                ThreadPoolExecutor(max_workers=1, thread_name_prefix="image-import") as importing,
+                ThreadPoolExecutor(max_workers=1, thread_name_prefix="virtualization") as virtualization,
+            ):
                 pki_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, pki_images)
                     if install_baseline
                     else None
                 )
-                if retained_infrastructure is not None and install_baseline:
-                    retained_infrastructure.install(k3s)
-                    setup.add_event("KubeVirt and Kyverno applied")
+                apis = (
+                    virtualization.submit(
+                        contextvars.copy_context().run, prepare_virtualization, retained_infrastructure
+                    )
+                    if retained_infrastructure is not None
+                    else None
+                )
                 if runtime_setup is not None:
                     runtime_setup.install(k3s)
                 # Applying a workload before its image is imported would pull it from the registry.
@@ -655,7 +705,7 @@ def running_stack(
                 if guest_images and not install_baseline:
                     # Opt-in sampling overlaps the VM root image import and joins at fixture teardown.
                     _start_containerd_import_profiles(k3s, cleanup, enabled=profile_image_imports, cold_baseline=False)
-                guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, guest_images)
+                guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, startup_guest_images)
                 deferred_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, deferred_images)
                     if deferred_images
@@ -665,8 +715,8 @@ def running_stack(
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()
-                if retained_infrastructure is not None:
-                    retained_infrastructure.wait_for_apis(k3s)
+                if apis is not None:
+                    apis.result()
                 if runtime_setup is not None:
                     runtime_setup.wait_for_apis(k3s)
                 setup.add_event("APIs ready")
@@ -697,7 +747,7 @@ def running_stack(
                 setup.add_event("workload CA issued and trust distributed")
                 # Guest images serve Sandboxes created after stack readiness, so they can import during apply.
                 guest_import.result()
-                if guest_images:
+                if guest_images and deferred_import is None:
                     setup.add_event("images imported")
                 deployments = [f"deployment/{d['metadata']['name']}" for d in rest if d["kind"] == "Deployment"]
                 with tracer.start_as_current_span("system_test.deployment.ready"):
@@ -736,26 +786,9 @@ def running_stack(
                 runtime_setup.wait_until_ready(k3s)
                 setup.add_event("guest runtime ready")
             _resolve_on_node(k3s, fixture)
-            access = None
-            token = None
-            if mcp is not None and fixture.mcp_fixtures is not None:
-                access = cleanup.enter_context(
-                    mcp_access.open_access(
-                        k3s, fixture.namespace, fixture.mcp_fixtures, mcp, work=work, system_roots=system_roots
-                    )
-                )
-                token = access.operator_token
-                asyncio.run(
-                    create_scenario_identity(
-                        cluster, rendered_fixture.MCP_EDGE_TEST_CALLER, [rendered_fixture.MCP_EDGE_TEST_POLICY]
-                    )
-                )
-            if operator_tokens is not None:
-                token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME)
-            if fixture.app_origin is None and token is not None:
-                raise ValueError("an App-free fixture cannot issue an App operator token")
-            if fixture.app_origin is not None and token is None:
-                raise ValueError("the App fixture neither pins an operator-token key nor runs Dex")
+            token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME) if operator_tokens is not None else None
+            if (fixture.app_origin is None) != (token is None):
+                raise ValueError(f"{fixture.app_origin=} does not match {token is None=}")
             print("memory:", run("free", "-m"))
             setup.add_event("stack ready")
             if guest is not None:
@@ -773,7 +806,7 @@ def running_stack(
                 workspace_storage,
             )
             persistence_output.write_text(json.dumps(persistence_evidence))
-        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token, mcp_fixtures=access)
+        yield Stack(k3s=k3s, cluster=cluster, base_url=fixture.app_origin, token=token)
         with tracer.start_as_current_span("system_test.stack.diagnostics"):
             print(k3s.report(fixture.namespace))
             if guest is not None:

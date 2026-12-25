@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 // Captured from GitHub CLI 2.106.1 against a local TLS fixture:
@@ -94,13 +94,13 @@ func TestGitHubCLIDraft(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("github", map[string]string{"token": "fixture-token"}))
-	rule := func(repo string) v1alpha1.Rule {
-		return v1alpha1.Rule{
-			Type: resources.GitHubAPIRuleType, CredentialRef: &v1alpha1.CredentialRef{Name: credential.Name, UID: credential.UID},
-			GitHubAPI: &v1alpha1.GitHubAPIRule{
-				APIBaseURL: origin + "/api/v3", Repository: repo, CredentialPrincipalID: "42",
-				PullRequests: &v1alpha1.GitHubPullRequestRule{
-					Read: true, Edit: &v1alpha1.GitHubPRAuthor{Author: "credentialPrincipal"},
+	rule := func(repo string) *resourcepb.Rule {
+		return &resourcepb.Rule{
+			Type: resources.GitHubAPIRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
+			GithubApi: &resourcepb.GitHubAPIRule{
+				ApiBaseUrl: origin + "/api/v3", Repository: repo, CredentialPrincipalId: "42",
+				PullRequests: &resourcepb.GitHubPullRequestRule{
+					Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"},
 				},
 			},
 		}

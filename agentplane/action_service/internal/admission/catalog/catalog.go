@@ -26,10 +26,6 @@ var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 const maxKeyLength = 200
 
-// DirectToolSeparator joins a group's key and an Action's into the name of a direct tool, which is split at the first
-// one.
-const DirectToolSeparator = "__"
-
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
 	Description           string
@@ -96,9 +92,7 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// OrchestrationBinding launches Session Sandboxes and drives their Sessions, on the Decision of each request. Its
-// caller_identity profile forwards normal Session operations to the owning APIs; broker-only launch remains a
-// service-authorized operation.
+// OrchestrationBinding lists presets and launches Session Sandboxes under service authority.
 type OrchestrationBinding struct {
 	// Description is the executor as a caller sees it.
 	Description string
@@ -118,6 +112,7 @@ const (
 	Environments      = "environments"
 	SessionDispatcher = "session_dispatcher"
 	History           = "history"
+	Threads           = "threads"
 )
 
 func (MCPBinding) isBinding()           {}
@@ -157,9 +152,6 @@ type Catalog struct {
 	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
 }
-
-// ExecutionProfiles are the server-configured profiles keyed by stable ID.
-type ExecutionProfiles map[string]executionprofile.Profile
 
 // Groups are the catalog's groups in key order, as they stood when the iteration began.
 func (c *Catalog) Groups() iter.Seq2[string, *Group] {
@@ -387,6 +379,8 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:
 		return ServiceBinding{Kind: SessionDispatcher, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:
+		return ServiceBinding{Kind: Threads, Description: s.GetDescription()}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
 		return ServiceBinding{Kind: History, Description: s.GetDescription()}, nil
 	default:
@@ -436,6 +430,11 @@ func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefiniti
 		result[name] = definition
 	}
 	for name := range group.HiddenActions {
+		// Older orchestration replicas need this setting to keep the retired
+		// command closed to new submissions during rollout and rollback.
+		if _, broker := group.Executor.(OrchestrationBinding); broker && name == "submit_input" {
+			continue
+		}
 		if _, offered := result[name]; !offered {
 			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
 		}

@@ -1,5 +1,0 @@
-main_chunk_id: main
-inputs: { root: ., js_list_path: js-files.txt }
-module_roots: { expression: main }
-unassigned_mode: { main: { kind: inline_in_entry } }
-import_order: { main: [marker] }

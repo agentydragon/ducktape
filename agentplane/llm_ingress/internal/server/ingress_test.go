@@ -27,31 +27,31 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
-	"google.golang.org/protobuf/proto"
-
-	"go.opentelemetry.io/otel/baggage"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/baggage"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -452,11 +452,7 @@ func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 	if err != nil || first != "first\n" {
 		t.Fatalf("first streamed chunk = %q, err=%v", first, err)
 	}
-	select {
-	case <-backend.streamCancelled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("client disconnect did not cancel backend request")
-	}
+	channeltest.ReceiveWithin(t, 5*time.Second, backend.streamCancelled, "backend request cancellation after client disconnect")
 }
 
 func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
@@ -1059,11 +1055,7 @@ func TestLargeRequestBodyStreamsWithoutFullBuffering(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The request body is still open: only a streaming proxy has delivered bytes to the backend.
-	select {
-	case <-received:
-	case <-time.After(5 * time.Second):
-		t.Fatal("backend received nothing while the request body was still open")
-	}
+	channeltest.ClosedWithin(t, 5*time.Second, received, "backend request receipt while the body is open")
 	if _, err := pipeWriter.Write(firstChunk); err != nil {
 		t.Fatal(err)
 	}
@@ -1168,8 +1160,8 @@ func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream 
 	}
 	resource := &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID}}
 	for _, frame := range []*policypb.WatchIdentitiesResponse{
-		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: []*policypb.Identity{resource}}}},
-		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+		{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: resource}},
+		{Frame: &policypb.WatchIdentitiesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
 	} {
 		if err := stream.Send(frame); err != nil {
 			return err

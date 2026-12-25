@@ -1,0 +1,5 @@
+main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode: { main: { kind: inline_in_entry } }
+import_order: { main: [start, box, label] }
+chunk_imports: { main: [{ module: start }, { module: box }, { module: label }] }

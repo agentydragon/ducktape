@@ -1,0 +1,15 @@
+imports:
+  - module: v4/classic/compat
+  - module: runtime
+  - module: v4/core/api
+  - module: v4/classic/schemas
+source_matches:
+  - match: |
+      register(iso, {
+        ANYTHING, date: () => isoDate, datetime: () => isoDateTime,
+        duration: () => isoDuration, time: () => isoTime
+      });
+    bindings: [iso, isoDate, isoDateTime, isoDuration, isoTime]
+  - match: |
+      register(iso, EXPR);
+    claim_statement: true

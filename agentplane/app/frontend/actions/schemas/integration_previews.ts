@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const modifyThreadLabelsArguments: z.ZodType<{
   thread_ids: string[];

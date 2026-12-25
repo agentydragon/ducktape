@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/sqlcdb"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 // Approvals returns every request awaiting a Decision and each request of ids, whatever its state, oldest first: what
@@ -14,8 +14,7 @@ import (
 func (s *Store) Approvals(ctx context.Context, ids []uuid.UUID) ([]ActionRequest, error) {
 	var requests []ActionRequest
 	err := s.read(ctx, func(tx *sql.Tx) error {
-		rows, err := scanRequests(ctx, tx, `SELECT `+requestColumns+` FROM action_request
-			WHERE state = $1 OR id = ANY($2::uuid[]) ORDER BY created_at, id`, storedState(action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING), pq.Array(ids))
+		rows, err := decodeRequests(sqlcdb.New(tx).Approvals(ctx, storedState(action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING), ids))
 		if err != nil {
 			return err
 		}

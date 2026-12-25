@@ -1,0 +1,8 @@
+imports: [{ module: noop }, { module: curve/cardinalclosed }, { module: curve/catmullrom }]
+members:
+  - selector: { export: curveCatmullRomClosed }
+source_matches:
+  - match: "CatmullRomClosed.prototype = { areaStart: noop, ANYTHING, point: AST_CONTAINS_BINDING(catmullRomPoint) };"
+    bindings: [CatmullRomClosed]
+  - match: "CatmullRomClosed.prototype = EXPR;"
+    claim_statement: true

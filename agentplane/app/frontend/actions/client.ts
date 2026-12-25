@@ -1,19 +1,11 @@
-import { create, fromJson, fromJsonString, toJson, toJsonString } from "@bufbuild/protobuf";
-
-import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
+import { actions, actionClient, operatorActions, previews } from "../transport/actions_client";
+import { fetchWithLogin, type Fetcher } from "../transport/client";
 import { required } from "../transport/response_fields";
 import type { StreamConnection } from "../transport/stream_reader";
-import { followWatch } from "../transport/watch_stream";
+import { followConnect } from "../transport/connect";
 import {
   ActionState,
   Verdict,
-  GetActionRequestResponseSchema,
-  ListActionGroupsResponseSchema,
-  ListActionRequestHistoryResponseSchema,
-  ListActionRequestsRequestSchema,
-  ListActionRequestsResponseSchema,
-  WatchActionGroupsResponseSchema,
-  WatchActionRequestsResponseSchema,
   type WatchActionGroupsResponse,
   type WatchActionRequestsResponse,
   type ActionGroup,
@@ -21,26 +13,15 @@ import {
   type Decision,
   type ListActionRequestHistoryResponse,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import {
-  DecideActionRequestRequestSchema,
-  DecideActionRequestResponseSchema,
-  GetGitHubLabelSummariesResponseSchema,
   type GetGitHubLabelSummariesResponse,
-  GetGitHubPushFilesPreviewResponseSchema,
   type GetGitHubPushFilesPreviewResponse,
-  GetGmailResourceSummariesResponseSchema,
   type GetGmailResourceSummariesResponse,
-  GetGmailThreadSummariesResponseSchema,
-  GetGoogleCalendarEventPreviewResponseSchema,
   type GetGoogleCalendarEventPreviewResponse,
-  GetGrocyReferenceSummariesResponseSchema,
   type GrocyReferenceSummary,
-  GetShellCommandPreviewResponseSchema,
   type GetShellCommandPreviewResponse,
-  GetTanaNodeSummariesResponseSchema,
 } from "../../../action_service/api/contracts/operator_action_service_pb";
-
-const ACTIONS_PATH = "/upstream/actions";
 
 function validateDecision(value: Decision): void {
   switch (value.verdict) {
@@ -96,16 +77,6 @@ function validateActionRequest(value: ActionRequest): ActionRequest {
   return value;
 }
 
-function actionStateJson(value: ActionState): string {
-  const json = toJson(ListActionRequestsRequestSchema, create(ListActionRequestsRequestSchema, { state: [value] }));
-  if (json === null || Array.isArray(json) || typeof json !== "object") {
-    throw new Error("Could not encode the Action state.");
-  }
-  const states = json.state;
-  if (!Array.isArray(states) || typeof states[0] !== "string") throw new Error("Could not encode the Action state.");
-  return states[0];
-}
-
 // The service's largest page of ListActionRequests.
 const LIST_PAGE_SIZE = 128;
 
@@ -114,16 +85,15 @@ export async function listActionRequests(
   state?: ActionState,
   fetcher: Fetcher = fetchWithLogin
 ): Promise<ActionRequest[]> {
+  const client = actionClient(fetcher);
   const requests: ActionRequest[] = [];
   let cursor: string | undefined;
   do {
-    const query = new URLSearchParams({ limit: String(LIST_PAGE_SIZE) });
-    if (state !== undefined) query.set("state", actionStateJson(state));
-    if (cursor !== undefined) query.set("cursor", cursor);
-    const response = fromJsonString(
-      ListActionRequestsResponseSchema,
-      await fetchText(`${ACTIONS_PATH}/v1/action-requests?${query}`, {}, fetcher)
-    );
+    const response = await client.listActionRequests({
+      limit: LIST_PAGE_SIZE,
+      state: state === undefined ? [] : [state],
+      cursor,
+    });
     requests.push(...response.actionRequests.map(validateActionRequest));
     cursor = response.nextCursor;
   } while (cursor !== undefined);
@@ -131,19 +101,12 @@ export async function listActionRequests(
 }
 
 export async function listActionGroups(): Promise<ActionGroup[]> {
-  const response = fromJsonString(ListActionGroupsResponseSchema, await fetchText(`${ACTIONS_PATH}/v1/action-groups`));
+  const response = await actions.listActionGroups({});
   return response.actionGroups;
 }
 
 export async function getAction(requestId: string, fetcher: Fetcher = fetchWithLogin): Promise<ActionRequest> {
-  const response = fromJsonString(
-    GetActionRequestResponseSchema,
-    await fetchText(
-      `${ACTIONS_PATH}/v1/action-requests/${encodeURIComponent(requestId)}`,
-      { cache: "no-store" },
-      fetcher
-    )
-  );
+  const response = await actionClient(fetcher).getActionRequest({ requestId });
   return validateActionRequest(required(response.actionRequest, "request"));
 }
 
@@ -154,19 +117,12 @@ export async function getIntegrationPreviewNames(
   signal?: AbortSignal
 ): Promise<ReadonlyMap<string, string>> {
   const timeout = AbortSignal.timeout(3000);
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
-  const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store" } as const;
+  const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   if (kind === "gmail") {
-    const { threads } = fromJsonString(
-      GetGmailThreadSummariesResponseSchema,
-      await fetchText(`${path}/gmail-thread-summaries`, options, fetch)
-    );
+    const { threads } = await previews.getGmailThreadSummaries({ requestId }, options);
     return new Map(threads.map(({ threadId, subject }) => [threadId, subject]));
   }
-  const { nodes, workspace } = fromJsonString(
-    GetTanaNodeSummariesResponseSchema,
-    await fetchText(`${path}/tana-node-summaries`, options, fetch)
-  );
+  const { nodes, workspace } = await previews.getTanaNodeSummaries({ requestId }, options);
   const names = new Map(nodes.map(({ nodeId, name }) => [nodeId, name]));
   if (workspace !== undefined) names.set(workspace.workspaceId, workspace.name);
   return names;
@@ -176,14 +132,9 @@ export async function getGoogleCalendarPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGoogleCalendarEventPreviewResponse> {
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
-  return fromJsonString(
-    GetGoogleCalendarEventPreviewResponseSchema,
-    await fetchText(
-      `${path}/google-calendar-event-preview`,
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" },
-      fetch
-    )
+  return previews.getGoogleCalendarEventPreview(
+    { requestId },
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
 }
 
@@ -191,10 +142,9 @@ export async function getGitHubLabelSummaries(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGitHubLabelSummariesResponse> {
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-label-summaries`;
-  return fromJsonString(
-    GetGitHubLabelSummariesResponseSchema,
-    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  return previews.getGitHubLabelSummaries(
+    { requestId },
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
 }
 
@@ -202,10 +152,9 @@ export async function getGitHubPushFilesPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGitHubPushFilesPreviewResponse> {
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-push-files-preview`;
-  return fromJsonString(
-    GetGitHubPushFilesPreviewResponseSchema,
-    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  return previews.getGitHubPushFilesPreview(
+    { requestId },
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
 }
 
@@ -215,10 +164,9 @@ export async function getShellCommandPreview(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetShellCommandPreviewResponse> {
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/shell-command-preview`;
-  return fromJsonString(
-    GetShellCommandPreviewResponseSchema,
-    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  return previews.getShellCommandPreview(
+    { requestId },
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
 }
 
@@ -226,10 +174,9 @@ export async function getGmailResourceSummaries(
   requestId: string,
   signal: AbortSignal
 ): Promise<GetGmailResourceSummariesResponse> {
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/gmail-resource-summaries`;
-  return fromJsonString(
-    GetGmailResourceSummariesResponseSchema,
-    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  return previews.getGmailResourceSummaries(
+    { requestId },
+    { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) }
   );
 }
 
@@ -237,13 +184,8 @@ export async function getGrocyReferenceSummaries(
   requestId: string,
   signal: AbortSignal
 ): Promise<ReadonlyMap<string, GrocyReferenceSummary>> {
-  const timeout = AbortSignal.timeout(3000);
-  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}`;
-  const options = { signal: AbortSignal.any([signal, timeout]), cache: "no-store" } as const;
-  const { references } = fromJsonString(
-    GetGrocyReferenceSummariesResponseSchema,
-    await fetchText(`${path}/grocy-reference-summaries`, options, fetch)
-  );
+  const options = { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) };
+  const { references } = await previews.getGrocyReferenceSummaries({ requestId }, options);
   return new Map(references.map((summary) => [summary.key, summary]));
 }
 
@@ -251,12 +193,7 @@ export async function actionHistory(
   cursor?: string,
   includeAutoAllowed = true
 ): Promise<ListActionRequestHistoryResponse> {
-  const query = new URLSearchParams({ limit: "50", includeAutoAllowed: String(includeAutoAllowed) });
-  if (cursor !== undefined) query.set("cursor", cursor);
-  const response = fromJsonString(
-    ListActionRequestHistoryResponseSchema,
-    await fetchText(`${ACTIONS_PATH}/v1/action-requests:history?${query}`)
-  );
+  const response = await actions.listActionRequestHistory({ limit: 50, includeAutoAllowed, cursor });
   response.actionRequests.forEach(validateActionRequest);
   return response;
 }
@@ -268,23 +205,12 @@ export async function decideActionById(
   fetcher: Fetcher = fetchWithLogin
 ): Promise<ActionRequest> {
   if (expectedVersion < 1n) throw new Error("The reviewed Action version must be positive.");
-  const decision = create(DecideActionRequestRequestSchema, {
+  const response = await operatorActions(fetcher).decideActionRequest({
+    requestId,
     verdict,
     expectedVersion,
     idempotencyKey: crypto.randomUUID(),
   });
-  const response = fromJsonString(
-    DecideActionRequestResponseSchema,
-    await fetchText(
-      `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/decision`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: toJsonString(DecideActionRequestRequestSchema, decision),
-      },
-      fetcher
-    )
-  );
   return validateActionRequest(required(response.actionRequest, "decided request"));
 }
 
@@ -293,15 +219,10 @@ export function followActionRequests(handlers: {
   onFrame: (frame: WatchActionRequestsResponse) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  const query = new URLSearchParams({ state: actionStateJson(ActionState.DECISION_PENDING) });
-  return followWatch(`${ACTIONS_PATH}/v1/action-requests:watch?${query}`, {
+  return followConnect((options) => actions.watchActionRequests({ state: [ActionState.DECISION_PENDING] }, options), {
     ...handlers,
-    onFrame: (result) => {
-      const message = fromJson(WatchActionRequestsResponseSchema, result);
+    onFrame: (message) => {
       switch (message.frame.case) {
-        case "snapshot":
-          message.frame.value.actionRequests.forEach(validateActionRequest);
-          break;
         case "upsert":
           validateActionRequest(message.frame.value);
           break;
@@ -318,10 +239,9 @@ export function followMcpActionGroups(handlers: {
   onFrame: (frame: WatchActionGroupsResponse["frame"]) => void;
   onConnection: (connection: StreamConnection) => void;
 }): () => void {
-  return followWatch(`${ACTIONS_PATH}/v1/action-groups:watch?executorKinds=EXECUTOR_KIND_MCP`, {
+  return followConnect((options) => actions.watchActionGroups({ executorKinds: [ExecutorKind.MCP] }, options), {
     ...handlers,
-    onFrame: (result) => {
-      const message = fromJson(WatchActionGroupsResponseSchema, result);
+    onFrame: (message) => {
       if (message.frame.case === undefined) throw new Error("The Action Service returned an empty group watch frame.");
       handlers.onFrame(message.frame);
     },

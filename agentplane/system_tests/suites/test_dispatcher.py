@@ -1,4 +1,4 @@
-"""Executable dispatcher scenarios sharing one k3s stack."""
+"""Dispatcher scenarios sharing one k3s stack per Bazel shard."""
 
 from __future__ import annotations
 
@@ -19,30 +19,17 @@ def crictl_command(deployment: Stack) -> tuple[str, ...]:
 
 
 @pytest.mark.timeout(600)
-async def test_peer_recovers_queued_command_before_runtime_starts(
-    crictl_command: tuple[str, ...], cluster: Cluster
-) -> None:
-    await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, crash_mid_delivery=False
-    )
-
-
-@pytest.mark.timeout(600)
-async def test_replica_dies_after_runtime_admission_and_peer_recovers_session(
-    crictl_command: tuple[str, ...], cluster: Cluster
-) -> None:
-    await dispatcher.deployed_dispatcher_waits_for_ready_then_records_runner_admission(
-        crictl_command, cluster, crash_mid_delivery=True
-    )
-
-
-@pytest.mark.timeout(600)
 async def test_deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
     crictl_command: tuple[str, ...], cluster: Cluster
 ) -> None:
     await dispatcher.deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notification_sends(
         crictl_command, cluster
     )
+
+
+@pytest.mark.timeout(600)
+async def test_controller_succession_preserves_runtime(cluster: Cluster) -> None:
+    await dispatcher.controller_succession(cluster)
 
 
 if __name__ == "__main__":

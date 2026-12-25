@@ -1,0 +1,70 @@
+# gazelle:resolve py agentplane.controlplane.environments.v1.environment_service_pb2 //agentplane/controlplane/environments/v1:environment_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//agentplane:__subpackages__"],
+)
+
+py_library(
+    name = "identity",
+    srcs = ["identity.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "kubernetes",
+    testonly = True,
+    srcs = ["kubernetes.py"],
+    deps = [
+        ":identity",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/controlplane/environments/v1:environment_service_pb2",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:tls",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
+    name = "sandbox_namespace",
+    srcs = ["sandbox_namespace.py"],
+    deps = [
+        "//agentplane:subjects",
+        "//agentplane/controlplane/environments/testing:controller_site",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//kubernetes_asyncio",
+    ],
+)
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    deps = [
+        "//agentplane/policy/testing:fixtures",
+        "//testing:postgres_fixtures",
+    ],
+)
+
+py_test(
+    name = "test_kubernetes",
+    size = "medium",
+    srcs = ["test_kubernetes.py"],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        ":kubernetes",
+        "//:conftest",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

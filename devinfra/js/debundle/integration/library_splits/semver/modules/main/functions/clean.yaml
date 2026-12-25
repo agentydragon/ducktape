@@ -1,0 +1,15 @@
+imports:
+  - module: commonjs
+  - module: functions/parse
+source_matches:
+  - match: |
+      var requireClean = __commonJS((exports, module) => {
+        AST_CONTAINS_BINDING(requireParse);
+        var ANYTHING = (value, options) => {
+          STMT_LIST;
+          let parsed = parse(value.trim().replace(ARGS), ARGS);
+          STMT_LIST;
+        };
+        STMT_LIST;
+      });
+    bindings: [requireClean]

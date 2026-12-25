@@ -1,7 +1,0 @@
-source_matches:
-  - match: |
-      var blockMsg = EXPR, isBlock = token => token && (token.type === "block-map" || token.type === "block-seq");
-      function resolveFlowCollection({ composeNode: node, composeEmptyNode: empty }, ctx, token, onError, tag) {
-        STMT_LIST;
-      }
-    bindings: [blockMsg, isBlock, resolveFlowCollection]

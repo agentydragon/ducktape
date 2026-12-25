@@ -10,20 +10,27 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
+// Commands need the conversation's context references as well as the fenced Session.
+func lockCommandSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string) (*Conversation, *Session, error) {
+	conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+	return conversation, session, err
+}
+
 func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) (*Command, error) {
 	var next *Command
 	var started *Conversation
 	err := s.transaction(ctx, "sampler.next_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -37,8 +44,8 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 			next, err = commandFor(ctx, tx, sessionID, *session.ActiveCommand)
 			return err
 		}
-		next, err = scanCommand(tx.QueryRowContext(ctx, acceptedCommandsSQL+` LIMIT 1 FOR UPDATE`, sessionID,
-			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)))
+		row, err := sqlcdb.New(tx).NextAcceptedCommand(ctx, sessionID, acceptedOutcome)
+		next, err = commandResult(sqlcdb.GetCommandRow(row), err)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -49,9 +56,10 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 		if err := proto.Unmarshal(next.Payload, payload); err != nil {
 			return err
 		}
-		// Polls, active commands and Session-only changes don't use the transcript.
+		// Polls, active commands, interrupts of ended turns and compaction starts don't use the transcript.
+		// A model change reads it to check for unfinished work.
 		changesContext := payload.GetSubmitInput() != nil || payload.GetChangeReasoningEffort() != nil
-		if changesContext {
+		if changesContext || payload.GetChangeModel() != nil {
 			if err := loadConversationItems(ctx, tx, conversation); err != nil {
 				return err
 			}
@@ -86,30 +94,28 @@ func (s *Store) NextCommand(ctx context.Context, owner Owner, sessionID string) 
 				return err
 			}
 		case payload.GetChangeModel() != nil:
-			previous := session.Model
-			session.Model = payload.GetChangeModel().GetModel()
-			next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
-			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
-				return err
+			// Admission checks settled work only for an idle Session; a change queued behind other
+			// work is checked here, when it applies.
+			if !conversation.SettledForModelChange() {
+				next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
+				reason := "cannot change model while the conversation has unfinished work"
+				if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, &reason); err != nil {
+					return err
+				}
+				if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_CommandFailed{
+					CommandFailed: &eventpb.CommandFailed{CommandId: next.ID, Reason: reason},
+				}}); err != nil {
+					return err
+				}
+				break
 			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
-				ModelChanged: &eventpb.ModelChanged{CommandId: next.ID, PreviousModel: previous, Model: session.Model},
-			}}); err != nil {
+			next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
+			if err := s.applyModelChange(ctx, tx, session, next.ID, payload.GetChangeModel().GetModel()); err != nil {
 				return err
 			}
 		case payload.GetChangeReasoningEffort() != nil:
-			previous := session.Effort
-			session.Effort = payload.GetChangeReasoningEffort().GetEffort()
-			if err := conversation.apply(func(state protocol.Context) error { return state.ChangeEffort(session.Effort) }); err != nil {
-				return err
-			}
 			next.Outcome = samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
-			if err := setCommandOutcome(ctx, tx, sessionID, next.ID, next.Outcome, nil); err != nil {
-				return err
-			}
-			if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ReasoningEffortChanged{
-				ReasoningEffortChanged: &eventpb.ReasoningEffortChanged{CommandId: next.ID, PreviousEffort: previous, Effort: session.Effort},
-			}}); err != nil {
+			if err := s.applyEffortChange(ctx, tx, conversation, session, next.ID, payload.GetChangeReasoningEffort().GetEffort()); err != nil {
 				return err
 			}
 		case payload.GetInterruptTurn() != nil:
@@ -153,32 +159,35 @@ func (input userInput) confirmation(turnID string) *eventpb.Event {
 	}}
 }
 
-// steeringInputs returns the queued SubmitInput commands at the head of the session's queue, in
-// admission order, that can join its active input turn. Other queued commands keep their order: input
-// admitted after one waits for a later turn. A pending interrupt of the turn takes precedence.
-func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]userInput, error) {
+// steeringCommand is a queued command that joins the active input turn: user input, or a model or reasoning
+// effort change.
+type steeringCommand struct {
+	id      string
+	payload *commandpb.Command
+}
+
+func steers(payload *commandpb.Command) bool {
+	return payload.GetSubmitInput() != nil || payload.GetChangeModel() != nil || payload.GetChangeReasoningEffort() != nil
+}
+
+// steeringCommands returns the queued SubmitInput, ChangeModel and ChangeReasoningEffort commands at the head
+// of the session's queue, in admission order, that can join its active input turn. Other queued commands keep
+// their order: commands admitted after one wait for a later turn. A pending interrupt of the turn takes
+// precedence.
+func steeringCommands(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]steeringCommand, error) {
 	if session.ActiveTurn == nil || session.ActiveCommand == nil || *session.ActiveCommand != *session.ActiveTurn {
 		return nil, nil
 	}
-	var interrupting bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
-		conversation.ID, conversation.Generation, *session.ActiveTurn).Scan(&interrupting); err != nil {
+	interrupting, err := sqlcdb.New(tx).TurnInterruptPending(ctx, conversation.ID, int32(conversation.Generation), *session.ActiveTurn)
+	if err != nil || interrupting {
 		return nil, err
 	}
-	if interrupting {
-		return nil, nil
-	}
-	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
+	queued, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var inputs []userInput
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			return nil, err
-		}
+	var commands []steeringCommand
+	for _, command := range queued {
 		if command.ID == *session.ActiveCommand {
 			continue
 		}
@@ -186,17 +195,19 @@ func steeringInputs(ctx context.Context, tx *sql.Tx, conversation *Conversation,
 		if err := proto.Unmarshal(command.Payload, payload); err != nil {
 			return nil, err
 		}
-		if payload.GetSubmitInput() == nil {
+		if !steers(payload) {
 			break
 		}
-		inputs = append(inputs, userInput{commandID: command.ID, text: payload.GetSubmitInput().GetText()})
+		commands = append(commands, steeringCommand{id: command.ID, payload: payload})
 	}
-	return inputs, rows.Err()
+	return commands, nil
 }
 
-// HasSteeringInput snapshots the live owner, active turn, pending interrupt and first queued command
-// in one statement. A running cell's unresolved intent does not hide input, so foreground observation
-// can yield. The result is advisory; DrainSteeringInput rechecks and applies under the write lock.
+// HasSteeringInput snapshots the live owner, active turn, pending interrupt and queued commands in one
+// statement, and reports whether the steering commands at the head of the queue include input. A running
+// cell's unresolved intent does not hide input, so foreground observation can yield; a model or effort
+// change alone gives the model nothing new to read. The result is advisory; DrainSteeringCommands rechecks
+// and applies under the write lock.
 func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -204,79 +215,87 @@ func (s *Store) HasSteeringInput(ctx context.Context, owner Owner, sessionID str
 	if err != nil {
 		return false, err
 	}
-	var ownerActive, sessionExists bool
-	var wire []byte
-	err = s.db.QueryRowContext(ctx, `SELECT
-		COALESCE(c.owner=$2 AND c.generation=$3 AND c.lease_until>clock_timestamp(),FALSE),
-		s.id IS NOT NULL,
-		head.payload
-		FROM sampler_conversation c
-		LEFT JOIN sampler_session s ON s.conversation_id=c.id AND s.id=$4
-		LEFT JOIN LATERAL (
-			SELECT queued.payload FROM sampler_command queued
-			WHERE s.active_turn IS NOT NULL AND s.active_command=s.active_turn
-				AND queued.session_id=s.id
-				AND queued.outcome=$5
-				AND queued.id<>s.active_command
-				AND NOT EXISTS (
-					SELECT 1 FROM sampler_interrupt pending_interrupt
-					WHERE pending_interrupt.conversation_id=c.id AND pending_interrupt.generation=c.generation
-						AND pending_interrupt.target_turn=s.active_turn AND pending_interrupt.result_json IS NULL
-				)
-			ORDER BY queued.admission LIMIT 1
-		) head ON TRUE
-		WHERE c.id=$1`, owner.ConversationID, lease.Holder, lease.Generation, sessionID,
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)).Scan(&ownerActive, &sessionExists, &wire)
+	snapshot, err := sqlcdb.New(s.db).SteeringSnapshot(ctx, sqlcdb.SteeringSnapshotParams{
+		Holder: lease.Holder.String(), Generation: int32(lease.Generation), SessionID: sessionID, AcceptedOutcome: acceptedOutcome,
+		ConversationID: owner.ConversationID,
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, &LostOwnershipError{Reason: "conversation no longer exists"}
 	}
 	if err != nil {
 		return false, err
 	}
-	if !ownerActive {
+	if !snapshot.OwnerActive {
 		return false, &LostOwnershipError{}
 	}
-	if !sessionExists {
+	if !snapshot.SessionExists {
 		return false, protocol.ErrMissing
 	}
-	if wire == nil {
-		return false, nil
+	for _, wire := range snapshot.Payloads {
+		payload := &commandpb.Command{}
+		if err := proto.Unmarshal(wire, payload); err != nil {
+			return false, err
+		}
+		if !steers(payload) {
+			break
+		}
+		if payload.GetSubmitInput() != nil {
+			return true, nil
+		}
 	}
-	payload := &commandpb.Command{}
-	if err := proto.Unmarshal(wire, payload); err != nil {
-		return false, err
-	}
-	return payload.GetSubmitInput() != nil, nil
+	return false, nil
 }
 
-// DrainSteeringInput records queued user input into the active turn and applies its commands.
+// DrainSteeringCommands applies the queued steering commands to the active turn: it records user input and
+// switches the model and reasoning effort for the turn's next step.
 //
 // Codex rust-v0.162.1 core/src/session/turn.rs run_turn: input submitted while a turn runs is
 // pending input, recorded at the start of the next sampling step; pending input also keeps a turn
 // that would otherwise end sampling.
-func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID string) (bool, error) {
+func (s *Store) DrainSteeringCommands(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	var updated *Conversation
-	err := s.transaction(ctx, "sampler.drain_steering_input", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
+	var applied bool
+	err := s.transaction(ctx, "sampler.drain_steering_commands", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
-		if err != nil {
-			return err
-		}
-		// Input joins only at a step boundary, never between an intent and its outcome.
+		// Steering joins only at a step boundary, never between an intent and its outcome.
 		if conversation.Pending != nil {
 			return nil
 		}
-		inputs, err := steeringInputs(ctx, tx, conversation, session)
-		if err != nil || len(inputs) == 0 {
+		commands, err := steeringCommands(ctx, tx, conversation, session)
+		if err != nil || len(commands) == 0 {
 			return err
 		}
 		if err := loadConversationItems(ctx, tx, conversation); err != nil {
 			return err
 		}
-		for _, input := range inputs {
+		for _, command := range commands {
+			if model := command.payload.GetChangeModel(); model != nil {
+				// An unsettled change waits for NextCommand, which fails it if the work is still unfinished.
+				if !conversation.SettledForModelChange() {
+					break
+				}
+				if err := s.applyModelChange(ctx, tx, session, command.id, model.GetModel()); err != nil {
+					return err
+				}
+				applied = true
+				continue
+			}
+			if effort := command.payload.GetChangeReasoningEffort(); effort != nil {
+				// A turn that would end here has no next step; NextCommand applies the change after it.
+				if conversation.TurnComplete() {
+					break
+				}
+				if err := s.applyEffortChange(ctx, tx, conversation, session, command.id, effort.GetEffort()); err != nil {
+					return err
+				}
+				applied = true
+				updated = conversation
+				continue
+			}
+			input := userInput{commandID: command.id, text: command.payload.GetSubmitInput().GetText()}
 			if err := conversation.appendUserCommand(input.commandID, input.text); err != nil {
 				return err
 			}
@@ -286,84 +305,111 @@ func (s *Store) DrainSteeringInput(ctx context.Context, owner Owner, sessionID s
 			if _, err := s.appendEvent(ctx, tx, session, input.confirmation(*session.ActiveTurn)); err != nil {
 				return err
 			}
+			applied = true
+			updated = conversation
 		}
-		updated = conversation
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
-			return err
+		if !applied {
+			return nil
+		}
+		if updated != nil {
+			if err := s.updateConversation(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		return persistSession(ctx, tx, session)
 	})
-	if err == nil && updated != nil {
+	if err != nil {
+		return false, err
+	}
+	if updated != nil {
 		s.publishTurnCheckpoint(ctx, updated, "steering")
 	}
-	return updated != nil, err
+	return applied, nil
 }
 
-const (
-	commandColumns      = `id,payload,outcome`
-	acceptedCommandsSQL = `SELECT ` + commandColumns + ` FROM sampler_command
- WHERE session_id=$1 AND outcome=$2 ORDER BY admission`
-)
-
-func lockAcceptedCommands(ctx context.Context, tx *sql.Tx, sessionID string) (*sql.Rows, error) {
-	return tx.QueryContext(ctx, acceptedCommandsSQL+` FOR UPDATE`, sessionID, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+// applyEffortChange sets the Session's reasoning effort and records the change in its context, for routes
+// that carry effort in messages.
+func (s *Store) applyEffortChange(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, commandID, effort string) error {
+	previous := session.Effort
+	session.Effort = effort
+	if err := conversation.apply(func(state protocol.Context) error { return state.ChangeEffort(effort) }); err != nil {
+		return err
+	}
+	if err := setCommandOutcome(ctx, tx, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
+		return err
+	}
+	_, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ReasoningEffortChanged{
+		ReasoningEffortChanged: &eventpb.ReasoningEffortChanged{CommandId: commandID, PreviousEffort: previous, Effort: effort},
+	}})
+	return err
 }
 
-func scanCommand(row rowScanner) (*Command, error) {
-	var command Command
-	if err := row.Scan(&command.ID, &command.Payload, &command.Outcome); err != nil {
+// applyModelChange switches the Session's model for its next provider request.
+func (s *Store) applyModelChange(ctx context.Context, tx *sql.Tx, session *Session, commandID, model string) error {
+	previous := session.Model
+	session.Model = model
+	if err := setCommandOutcome(ctx, tx, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED, nil); err != nil {
+		return err
+	}
+	_, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_ModelChanged{
+		ModelChanged: &eventpb.ModelChanged{CommandId: commandID, PreviousModel: previous, Model: model},
+	}})
+	return err
+}
+
+const acceptedOutcome = int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED)
+
+// lockAcceptedCommands locks the Session's accepted commands in admission order.
+func lockAcceptedCommands(ctx context.Context, tx *sql.Tx, sessionID string) ([]*Command, error) {
+	rows, err := sqlcdb.New(tx).LockAcceptedCommands(ctx, sessionID, acceptedOutcome)
+	if err != nil {
 		return nil, err
 	}
-	return &command, nil
+	var commands []*Command
+	for _, row := range rows {
+		command, _ := commandResult(sqlcdb.GetCommandRow(row), nil)
+		commands = append(commands, command)
+	}
+	return commands, nil
+}
+
+func commandResult(row sqlcdb.GetCommandRow, err error) (*Command, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &Command{ID: row.ID, Payload: row.Payload, Outcome: samplerpb.CommandOutcome(row.Outcome)}, nil
 }
 
 func (s *Store) ensureTurnInterrupt(ctx context.Context, tx *sql.Tx, owner Owner, session *Session) error {
 	if session.ActiveTurn == nil {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT payload FROM sampler_command WHERE session_id=$1 AND outcome=$2 ORDER BY admission`,
-		session.ID, int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	q := sqlcdb.New(tx)
+	payloads, err := q.AcceptedCommandPayloads(ctx, session.ID, acceptedOutcome)
 	if err != nil {
 		return err
 	}
 	found := false
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			rows.Close()
-			return err
-		}
+	for _, raw := range payloads {
 		candidate := &commandpb.Command{}
 		if err := proto.Unmarshal(raw, candidate); err != nil {
-			rows.Close()
 			return err
 		}
-		interrupt := candidate.GetInterruptTurn()
-		if interrupt == nil || interrupt.GetTurnId() != *session.ActiveTurn {
-			continue
+		if interrupt := candidate.GetInterruptTurn(); interrupt != nil && interrupt.GetTurnId() == *session.ActiveTurn {
+			found = true
+			break
 		}
-		found = true
-		break
-	}
-	rowsErr := rows.Err()
-	rows.Close()
-	if rowsErr != nil {
-		return rowsErr
 	}
 	if !found {
 		return nil
 	}
-	var pending bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_interrupt WHERE conversation_id=$1 AND generation=$2 AND target_turn=$3 AND result_json IS NULL)`,
-		owner.ConversationID, owner.Generation, *session.ActiveTurn).Scan(&pending); err != nil {
+	pending, err := q.TurnInterruptPending(ctx, owner.ConversationID, int32(owner.Generation), *session.ActiveTurn)
+	if err != nil || pending {
 		return err
 	}
-	if pending {
-		return nil
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sampler_interrupt(id,conversation_id,generation,target_turn) VALUES($1,$2,$3,$4)`,
-		uuid.New(), owner.ConversationID, owner.Generation, *session.ActiveTurn)
-	return err
+	return q.InsertTurnInterrupt(ctx, sqlcdb.InsertTurnInterruptParams{
+		InterruptID: uuid.NewString(), ConversationID: owner.ConversationID, Generation: int32(owner.Generation), TurnID: *session.ActiveTurn,
+	})
 }
 
 func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, commandID string, result TurnResult) error {
@@ -371,11 +417,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 		return fmt.Errorf("%w: turn result %q does not finish a command", protocol.ErrInvalid, result)
 	}
 	return s.transaction(ctx, "sampler.finish_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -440,7 +482,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 			if result == TurnDone {
 				turnStatus = eventpb.TurnStatus_TURN_STATUS_COMPLETED
 				if session.awaitingNativeRecoveryTurn {
-					if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET successful_turns=successful_turns+1`); err != nil {
+					if err := sqlcdb.New(tx).CountSuccessfulRecoveryTurn(ctx); err != nil {
 						return err
 					}
 					session.awaitingNativeRecoveryTurn = false
@@ -472,17 +514,12 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 // acceptedInterruptIDsForTurn locks the Session's accepted commands and returns
 // matching IDs in admission order. It closes the result set before callers update those rows.
 func acceptedInterruptIDsForTurn(ctx context.Context, tx *sql.Tx, sessionID, turnID string) ([]string, error) {
-	rows, err := lockAcceptedCommands(ctx, tx, sessionID)
+	commands, err := lockAcceptedCommands(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var ids []string
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			return nil, err
-		}
+	for _, command := range commands {
 		payload := &commandpb.Command{}
 		if err := proto.Unmarshal(command.Payload, payload); err != nil {
 			return nil, err
@@ -491,7 +528,7 @@ func acceptedInterruptIDsForTurn(ctx context.Context, tx *sql.Tx, sessionID, tur
 			ids = append(ids, command.ID)
 		}
 	}
-	return ids, rows.Err()
+	return ids, nil
 }
 
 func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, result TurnResult) error {
@@ -502,28 +539,13 @@ func settleTurnInterrupts(ctx context.Context, tx *sql.Tx, session *Session, res
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result_json=$3::json WHERE conversation_id=$1 AND target_turn=$2 AND result_json IS NULL`, session.ConversationID, *session.ActiveTurn, wire)
-	return err
+	return sqlcdb.New(tx).SettleTurnInterrupts(ctx, wire, session.ConversationID, *session.ActiveTurn)
 }
 
 func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, reason string) error {
-	rows, err := lockAcceptedCommands(ctx, tx, session.ID)
+	queued, err := lockAcceptedCommands(ctx, tx, session.ID)
 	if err != nil {
 		return err
-	}
-	var queued []*Command
-	for rows.Next() {
-		command, err := scanCommand(rows)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		queued = append(queued, command)
-	}
-	rowsErr := rows.Err()
-	rows.Close()
-	if rowsErr != nil {
-		return rowsErr
 	}
 	for _, command := range queued {
 		payload := &commandpb.Command{}
@@ -551,11 +573,7 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
 	}()
 	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		session, err := lockSessionForConversation(ctx, tx, sessionID, conversation.ID)
+		conversation, session, err := lockCommandSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -582,24 +600,22 @@ func findBlockingCause(ctx context.Context, tx *sql.Tx, conversation *Conversati
 	if conversation.Pending != nil {
 		return blockingCause{kind: "intent", id: conversation.Pending.ID, intentKind: string(conversation.Pending.Kind)}, nil
 	}
-	var intentID, kind sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id::text,effect_kind FROM sampler_intent
-  WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id LIMIT 1`, conversation.ID).Scan(&intentID, &kind)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	q := sqlcdb.New(tx)
+	intent, err := q.FirstUnresolvedIntent(ctx, conversation.ID)
+	if err == nil {
+		return blockingCause{kind: "intent", id: intent.ID, intentKind: deref(intent.EffectKind)}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return blockingCause{}, err
 	}
-	if intentID.Valid {
-		return blockingCause{kind: "intent", id: intentID.String, intentKind: kind.String}, nil
-	}
-	var id string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM sampler_cell WHERE conversation_id=$1 AND status='live' ORDER BY id LIMIT 1`, conversation.ID).Scan(&id)
+	id, err := q.FirstLiveCell(ctx, conversation.ID)
 	if err == nil {
 		return blockingCause{kind: "cell", id: id}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return blockingCause{}, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') ORDER BY id LIMIT 1`, conversation.ID).Scan(&id)
+	id, err = q.FirstLiveProcess(ctx, conversation.ID)
 	if err == nil {
 		return blockingCause{kind: "process", id: id}, nil
 	}
@@ -764,7 +780,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 }
 
 func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*Command, error) {
-	command, err := scanCommand(tx.QueryRowContext(ctx, `SELECT `+commandColumns+` FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID))
+	command, err := commandResult(sqlcdb.New(tx).GetCommand(ctx, sessionID, commandID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
@@ -773,15 +789,15 @@ func commandFor(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (*
 
 // An absent command is distinct from one that has already finished.
 func commandAccepted(ctx context.Context, tx *sql.Tx, sessionID, commandID string) (bool, error) {
-	var outcome samplerpb.CommandOutcome
-	err := tx.QueryRowContext(ctx, `SELECT outcome FROM sampler_command WHERE session_id=$1 AND id=$2`, sessionID, commandID).Scan(&outcome)
+	outcome, err := sqlcdb.New(tx).CommandOutcome(ctx, sessionID, commandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, protocol.ErrMissing
 	}
-	return outcome == samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED, err
+	return outcome == acceptedOutcome, err
 }
 
 func setCommandOutcome(ctx context.Context, tx *sql.Tx, sessionID, commandID string, outcome samplerpb.CommandOutcome, reason *string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE sampler_command SET outcome=$3,failure_reason=$4 WHERE session_id=$1 AND id=$2`, sessionID, commandID, int32(outcome), nullableString(reason))
-	return err
+	return sqlcdb.New(tx).SetCommandOutcome(ctx, sqlcdb.SetCommandOutcomeParams{
+		Outcome: int32(outcome), FailureReason: nullString(reason), SessionID: sessionID, CommandID: commandID,
+	})
 }

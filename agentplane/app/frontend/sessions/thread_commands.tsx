@@ -10,7 +10,7 @@ import type { LocalCommands, LocalCommand, PendingCommand } from "./local_comman
 import { useThreadSync } from "./thread_sync";
 import { normalizeDeliveryState } from "./client";
 import { deliveryOperationLabel } from "./delivery_labels";
-import { DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
+import { DismissNotice, DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
 import {
   executionNotice,
   isDeliveryIssue,
@@ -27,7 +27,7 @@ import { Operation } from "../../../proto/command_pb";
 import {
   DeliveryState,
   type DispatchWorksetItem,
-} from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 
 type CommandEntity = ThreadEntity & { entity: { case: "command"; value: ThreadCommand } };
 export type LocalNotice = (command: LocalCommand) =>
@@ -66,7 +66,7 @@ function localReceiptReason(receipt: LocalCommand["dispatch"]): string | undefin
 function progressStage(
   outcome: ThreadCommandOutcome | null,
   admitted: boolean,
-  receipt?: LocalCommand["dispatch"] | LocalCommand["interruptResult"],
+  receipt?: LocalCommand["dispatch"],
   issue?: CommandIssue
 ): CommandStage {
   if (outcome === ThreadCommandOutcome.EFFECTED) return "effected";
@@ -110,8 +110,7 @@ export function executionFailureProgress(
   if (!isCommandEntity(row)) return;
   const notice = executionNotice(row);
   if (!notice) return;
-  const { acknowledged, saving } = attention.state(notice);
-  if (acknowledged) return;
+  if (attention.acknowledged(notice)) return;
   return (
     <>
       <CommandProgress
@@ -119,16 +118,11 @@ export function executionFailureProgress(
         subject={subject(row.entity.value.operation)}
         reason={row.entity.value.outcomeReason}
       />
-      <Button
-        size="compact-xs"
-        variant="subtle"
-        loading={saving}
-        disabled={attention.pending !== null && !saving}
-        onClick={() => attention.acknowledge(notice)}
-        aria-label={`Dismiss execution failure for command ${row.entityId}`}
-      >
-        Dismiss
-      </Button>
+      <DismissNotice
+        notice={notice}
+        acknowledge={attention.acknowledge}
+        label={`Dismiss execution failure for command ${row.entityId}`}
+      />
     </>
   );
 }
@@ -192,7 +186,10 @@ export function PendingInputMessages({
 }): JSX.Element | null {
   const inputCommands = commands.filter((value) => value.command.operation.case === "submitInput");
   const byId = new Map(localSendRows.map((row) => [row.entityId, row]));
-  useEffect(() => store.observeCommandIds(new Set(localSendRows.map((row) => row.entityId))), [localSendRows, store]);
+  useEffect(
+    () => void store.observeCommandIds(new Set(localSendRows.map((row) => row.entityId))),
+    [localSendRows, store]
+  );
   const localCommandIds = new Set(inputCommands.map((value) => value.command.commandId));
   const confirmedCommandIds = new Set(
     entities
@@ -238,12 +235,13 @@ export function PendingInputMessages({
         const dispatchAdmitted =
           dispatchState !== undefined && normalizeDeliveryState(dispatchState) === DeliveryState.RUNNER_ADMITTED;
         const admitted = row !== undefined || value.admission !== null || dispatchAdmitted;
-        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null && !value.interruptResult;
+        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null;
         const stage = progressStage(outcome, admitted, value.dispatch, issue);
         const failed =
           notice?.failed ||
           outcome === ThreadCommandOutcome.FAILED ||
           stage === "dispatch_failed" ||
+          stage === "runner_refused" ||
           stage === "cancelled" ||
           stage === "unknown" ||
           stage === "delivery_error_unknown" ||
@@ -280,7 +278,7 @@ export function PendingInputMessages({
                       label: "Retry",
                       onClick: () => void deliver(value),
                     }
-                  : { label: "Cancel", onClick: () => store.cancelUnsent(id) }
+                  : { label: "Cancel", onClick: () => void store.cancelUnsent(id) }
                 : undefined
             }
           />
@@ -334,7 +332,7 @@ function LocalControlRows({
   localNotice: LocalNotice;
 }): JSX.Element {
   useEffect(() => {
-    store.observeCommandIds(new Set(rows.map((row) => row.entityId)));
+    void store.observeCommandIds(new Set(rows.map((row) => row.entityId)));
   }, [rows, store]);
   const projectedIds = new Set([...rows, ...entities.filter(isCommandEntity)].map((row) => row.entityId));
   return (
@@ -347,7 +345,7 @@ function LocalControlRows({
           const operation = value.command.operation;
           const admitted = value.admission !== null;
           const issue = commandIssue(value, errors);
-          const stage = progressStage(null, admitted, value.dispatch ?? value.interruptResult, issue);
+          const stage = progressStage(null, admitted, value.dispatch, issue);
           return (
             <ControlCommandBubble
               key={value.command.commandId}
@@ -359,11 +357,7 @@ function LocalControlRows({
                   <CommandOutcome
                     stage={stage}
                     subject={subject(operation.case)}
-                    reason={
-                      stage === "admitted"
-                        ? undefined
-                        : (localReceiptReason(value.dispatch) ?? value.interruptResult?.reason ?? issue?.message)
-                    }
+                    reason={stage === "admitted" ? undefined : (localReceiptReason(value.dispatch) ?? issue?.message)}
                     local
                     unsent={!value.attempted}
                   />
@@ -372,13 +366,12 @@ function LocalControlRows({
               action={
                 !admitted &&
                 !notice?.hasDispatcherReceipt &&
-                value.dispatch === null &&
-                !value.interruptResult && (
+                value.dispatch === null && (
                   <Button
                     size="compact-xs"
                     variant="subtle"
                     onClick={() =>
-                      value.attempted ? void deliver(value) : store.cancelUnsent(value.command.commandId)
+                      value.attempted ? void deliver(value) : void store.cancelUnsent(value.command.commandId)
                     }
                   >
                     {value.attempted ? "Retry" : "Cancel"}

@@ -1,0 +1,25 @@
+imports: [{ module: doc/directives }, { module: nodes/identity }, { module: visit }]
+source_matches:
+  - match: |
+      function anchorIsValid(anchor) {
+        if (EXPR.test(anchor)) { STMT_LIST; throw new Error(EXPR); }
+        return !0;
+      }
+    bindings: [anchorIsValid]
+  - match: |
+      function anchorNames(root) {
+        let names = new Set();
+        return visit(root, { Value(key, node) { STMT_LIST; } }), names;
+      }
+    bindings: [anchorNames]
+  - match: |
+      function findNewAnchor(prefix, exclude) {
+        for (let i = 1; ; ++i) { STMT_LIST; if (!exclude.has(name)) return name; }
+      }
+    bindings: [findNewAnchor]
+  - match: |
+      function createNodeAnchors(doc, prefix) {
+        STMT_LIST;
+        return { onAnchor: EXPR, setAnchors: EXPR, sourceObjects: EXPR };
+      }
+    bindings: [createNodeAnchors]

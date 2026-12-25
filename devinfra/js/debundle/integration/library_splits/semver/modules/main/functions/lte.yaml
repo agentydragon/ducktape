@@ -1,0 +1,11 @@
+imports:
+  - module: commonjs
+  - module: functions/compare
+source_matches:
+  - match: |
+      var requireLte = __commonJS((exports, module) => {
+        STMT_LIST;
+        var compare = requireCompare(), lte = (left, right, options) => compare(left, right, ARGS) <= 0;
+        STMT_LIST;
+      });
+    bindings: [requireLte]

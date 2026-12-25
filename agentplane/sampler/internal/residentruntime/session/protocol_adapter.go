@@ -33,8 +33,24 @@ type providerAttribution struct {
 
 // providerAuthorization is the Authorization value and the attribution headers of one provider
 // call. Agentplane's LLM ingress is called as a delegating actor for the Session's execution
-// Identity. A bearer connection is never delegated to.
+// Identity, and also receives the call's step and attempt.
 func providerAuthorization(connection *samplerconfig.Connection, attribution providerAttribution) (string, map[string]string, error) {
+	authorization, headers, err := sessionAuthorization(connection, attribution)
+	if err != nil || samplersettings.AuthType(connection.GetAuth()) != samplersettings.AuthTypeAgentplaneIngress {
+		return authorization, headers, err
+	}
+	if attribution.StepID == "" || attribution.AttemptID == "" || attribution.AttemptNo <= 0 {
+		return "", nil, protocol.ErrInvalid
+	}
+	headers["x-agentplane-step-id"] = attribution.StepID
+	headers["x-agentplane-attempt-id"] = attribution.AttemptID
+	headers["x-agentplane-attempt-no"] = strconv.Itoa(attribution.AttemptNo)
+	return authorization, headers, nil
+}
+
+// sessionAuthorization is the Authorization value and the headers that attribute provider calls to the Session
+// alone, as a WebSocket handshake does for every call on the socket. A bearer connection is never delegated to.
+func sessionAuthorization(connection *samplerconfig.Connection, attribution providerAttribution) (string, map[string]string, error) {
 	serviceSVID := samplersettings.UsesServiceSVID(connection)
 	credential := ""
 	if !serviceSVID {
@@ -47,8 +63,7 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 	if samplersettings.AuthType(connection.GetAuth()) != samplersettings.AuthTypeAgentplaneIngress {
 		return "Bearer " + credential, map[string]string{"x-agentplane-session-id": attribution.SessionID}, nil
 	}
-	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" ||
-		attribution.StepID == "" || attribution.AttemptID == "" || attribution.AttemptNo <= 0 {
+	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" {
 		return "", nil, protocol.ErrInvalid
 	}
 	encoded, err := auth.EncodeDelegationHeader(&delegationpb.Delegation{
@@ -58,11 +73,7 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 	if err != nil {
 		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
 	}
-	headers := map[string]string{
-		auth.DelegationMetadataKey: encoded,
-		"x-agentplane-step-id":     attribution.StepID, "x-agentplane-attempt-id": attribution.AttemptID,
-		"x-agentplane-attempt-no": strconv.Itoa(attribution.AttemptNo),
-	}
+	headers := map[string]string{auth.DelegationMetadataKey: encoded}
 	if serviceSVID {
 		return "", headers, nil
 	}
@@ -145,16 +156,34 @@ func (a responsesAdapter) sample(ctx context.Context, client *http.Client, conne
 	if err != nil {
 		return nil, nil, err
 	}
+	result, err := responsesResult(response)
+	return response, result, err
+}
+
+// sampleSocket makes one sampling call on a Responses WebSocket.
+func (a responsesAdapter) sampleSocket(ctx context.Context, socket *responses.Socket, wire []byte, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	response, err := socket.Sample(ctx, wire, samplersettings.Dialect(a.config), evidence, hooks)
+	if err != nil {
+		return nil, err
+	}
+	return responsesResult(response)
+}
+
+func responsesResult(response *responses.Response) (*sampleResult, error) {
 	records := make([]json.RawMessage, 0, len(response.Output))
 	for _, item := range response.Output {
 		record, err := json.Marshal(item)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		records = append(records, record)
 	}
-	return response, &sampleResult{
-		Records: records, Audit: response.Audit(), ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, err
+	}
+	return &sampleResult{
+		Records: records, Audit: audit, ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
 	}, nil
 }
 
@@ -173,8 +202,12 @@ func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, conne
 	if err != nil {
 		return nil, nil, err
 	}
+	audit, err := response.Audit()
+	if err != nil {
+		return nil, nil, err
+	}
 	return response, &sampleResult{
-		Records: []json.RawMessage{response.Message}, Audit: response.Audit(), ContextTokens: response.ContextTokens, ResponseID: response.ID(),
+		Records: []json.RawMessage{response.Message}, Audit: audit, ContextTokens: response.ContextTokens, ResponseID: response.ID(),
 	}, nil
 }
 
@@ -207,7 +240,11 @@ func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 			return result, err
 		}),
 		Apply: func(intentID string) (protocol.Context, error) {
-			return responses.ValidateCompaction(original, result.Records, response.Audit(), response.Events, intentID)
+			audit, err := response.Audit()
+			if err != nil {
+				return nil, err
+			}
+			return responses.ValidateCompaction(original, result.Records, audit, response.Events, intentID)
 		},
 	}, nil
 }
@@ -235,7 +272,11 @@ func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 			return result, err
 		}),
 		Apply: func(intentID string) (protocol.Context, error) {
-			return plan.Apply(result.Records, response.Audit(), response.Events, intentID)
+			audit, err := response.Audit()
+			if err != nil {
+				return nil, err
+			}
+			return plan.Apply(result.Records, audit, response.Events, intentID)
 		},
 	}, nil
 }

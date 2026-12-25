@@ -1,3 +1,0 @@
-members:
-  - selector: { export: initial }
-  - selector: { export: write }

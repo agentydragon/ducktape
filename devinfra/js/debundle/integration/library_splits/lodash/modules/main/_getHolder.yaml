@@ -1,0 +1,5 @@
+imports: []
+source_matches:
+  - match: |
+      function getHolder(func) { STMT_LIST; return wrapper.placeholder; }
+    bindings: [getHolder]

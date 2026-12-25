@@ -6,28 +6,25 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
-// Work scans select on durable pending work only. The conversation's `stopped` flag stays set
-// after a rejected turn until the next command is processed, so filtering on it hid queued input
-// whose direct wake reached a retiring driver or another replica.
-const sessionWork = `(ss.setup_state=$2
-		OR EXISTS(SELECT 1 FROM sampler_command cmd WHERE cmd.session_id=ss.id AND cmd.outcome=$3)
-		OR EXISTS(SELECT 1 FROM sampler_cell cell WHERE cell.conversation_id=c.id AND cell.status='live')
-		OR EXISTS(SELECT 1 FROM sampler_process proc WHERE proc.conversation_id=c.id AND proc.status NOT IN ('exited','exited_unread','abandoned'))
-		OR EXISTS(SELECT 1 FROM sampler_intent intent WHERE intent.conversation_id=c.id AND intent.result_json IS NULL))`
+// settledSetupStates are the setup states in which a block is settleable; see RecoverableSessions in
+// sqlcdb/recovery.sql.
+var settledSetupStates = []int32{
+	int32(sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED), int32(sessionpb.SetupState_SETUP_STATE_SUCCEEDED),
+}
 
-// RecoverableSessions lists unowned Sessions with pending work. A blocked Session is included
-// only when its recorded JavaScript host is not instanceID: the owner that claims it settles the
-// lost work in ReconcileCodeHostLoss and unblocks it, so a wedge never outlives the host that
-// caused it, while a block recorded on the host still serving the Session waits for its operator.
+// RecoverableSessions lists unowned Sessions with pending work or a settleable block. A blocked
+// Session is included when its recorded JavaScript host is not instanceID, or when its block is
+// settleable: the owner that claims it settles the lost work in ReconcileCodeHostLoss and unblocks
+// it, so a wedge never outlives the host or the failure that caused it. A block that executor work
+// keeps, recorded on the host still serving the Session, waits for its operator.
 func (s *Store) RecoverableSessions(ctx context.Context, exclude []string, limit int, instanceID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -40,12 +37,10 @@ func (s *Store) RecoverableSessions(ctx context.Context, exclude []string, limit
 	if exclude == nil {
 		exclude = []string{}
 	}
-	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
-		WHERE (ss.blocked=FALSE OR c.code_host_instance IS NOT NULL AND c.code_host_instance<>$5::uuid)
-		AND (c.owner IS NULL OR c.lease_until IS NULL OR c.lease_until<=clock_timestamp())
-		AND NOT (ss.id=ANY($1::varchar[])) AND `+sessionWork+`
-		ORDER BY ss.id LIMIT $4`, pq.Array(exclude), int32(sessionpb.SetupState_SETUP_STATE_RUNNING),
-		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED), limit, instanceID)
+	return sqlcdb.New(s.db).RecoverableSessions(ctx, sqlcdb.RecoverableSessionsParams{
+		Exclude: exclude, InstanceID: instanceID, RunningSetupState: int32(sessionpb.SetupState_SETUP_STATE_RUNNING),
+		AcceptedOutcome: int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED), SettledSetupStates: settledSetupStates, RowLimit: int32(limit),
+	})
 }
 
 // OwnedWork returns pending work for the leases held by this runtime, including idle residents.
@@ -55,10 +50,8 @@ func (s *Store) OwnedWork(ctx context.Context, tokens []string) ([]string, error
 	if len(tokens) == 0 {
 		return nil, nil
 	}
-	return postgres.QueryColumn[string](ctx, s.db, `SELECT ss.id FROM sampler_session ss JOIN sampler_conversation c ON c.id=ss.conversation_id
-		WHERE ss.blocked=FALSE AND c.owner=ANY($1::uuid[])
-		AND c.lease_until>clock_timestamp() AND `+sessionWork+` ORDER BY ss.id`, pq.Array(tokens),
-		int32(sessionpb.SetupState_SETUP_STATE_RUNNING), int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
+	return sqlcdb.New(s.db).OwnedWork(ctx, tokens, int32(sessionpb.SetupState_SETUP_STATE_RUNNING),
+		int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
 }
 
 func (s *Store) Claim(ctx context.Context, conversationID string, duration time.Duration) (Owner, error) {
@@ -112,9 +105,8 @@ func (s *Store) Release(ctx context.Context, owner Owner) error {
 		if err := ownership.Release(ctx, tx, held); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE sampler_interrupt SET result_json=$3::json WHERE conversation_id=$1 AND generation=$2 AND result_json IS NULL`,
-			owner.ConversationID, owner.Generation, `{"status":"not_applied","reason":"owner completed before observing request"}`)
-		if err != nil {
+		if err := sqlcdb.New(tx).SettlePendingInterrupts(ctx, `{"status":"not_applied","reason":"owner completed before observing request"}`,
+			owner.ConversationID, int32(owner.Generation)); err != nil {
 			return err
 		}
 		return notifyWork(ctx, tx)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -16,25 +15,38 @@ import httpx
 import pytest
 import pytest_bazel
 import tenacity
-from google.protobuf.json_format import ParseError
+from google.protobuf import empty_pb2
+from google.protobuf.json_format import MessageToDict, ParseDict
+from google.protobuf.message import DecodeError, Message
 from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, TraceState
 
+from agentplane.app import app_service_pb2
 from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
+from agentplane.app.testing.connect import procedure
+from agentplane.app.testing.connect_stream import ConnectStreamError, encode_frame, frame
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
-from agentplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.environments.v1 import environment_service_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.session_events import covered_cursor
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 
 # A server answers one connection per call: `(after_cursor, writer)`. Raw sockets let the tests
-# observe the exact generated-facade request and response.
+# observe the exact Connect request and response.
 Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
+
+
+def _connect_stream(*messages: dict[str, object], error: dict[str, object] | None = None) -> bytes:
+    end = {"metadata": {}} if error is None else {"error": error}
+    return b"".join(
+        frame(ParseDict(message, environment_service_pb2.WatchEnvironmentsResponse()).SerializeToString())
+        for message in messages
+    ) + encode_frame(end, flags=2)
 
 
 @pytest.mark.parametrize(
@@ -77,25 +89,39 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
 
     def respond(request: httpx.Request) -> httpx.Response:
         match request.url.path:
-            case path if path == f"/upstream/dispatcher/v1/sessions/{session_id}":
+            case path if path == procedure("dispatcher", "GetSession"):
                 return httpx.Response(
                     200,
-                    json={
-                        "session": {
-                            "sessionId": str(session_id),
-                            "createdAt": "2026-11-01T00:00:00Z",
-                            "status": {"archived": True, "admission": "ADMISSION_CLOSED"},
-                        }
-                    },
+                    content=ParseDict(
+                        {
+                            "session": {
+                                "sessionId": str(session_id),
+                                "createdAt": "2026-11-01T00:00:00Z",
+                                "status": {"archived": True, "admission": "ADMISSION_CLOSED"},
+                            }
+                        },
+                        session_dispatcher_pb2.GetSessionResponse(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
                 )
-            case path if path == f"/upstream/history/v1/sessions/{session_id}/summary":
-                return httpx.Response(200, json={"sessionId": str(session_id), "foldedThrough": "7"})
-            case path if path == f"/upstream/app/v1/threads/{session_id}":
+            case path if path == procedure("history", "GetSessionSummary"):
+                return httpx.Response(
+                    200,
+                    content=ParseDict(
+                        {"sessionId": str(session_id), "foldedThrough": "7"}, history_service_pb2.SessionSummary()
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
+                )
+            case path if path == procedure("app", "GetThreadMetadata"):
                 return httpx.Response(
                     200 if has_metadata else 404,
-                    json={"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
-                    if has_metadata
-                    else {},
+                    content=ParseDict(
+                        {"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
+                        if has_metadata
+                        else {},
+                        app_service_pb2.ThreadMetadata(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
                 )
             case _:
                 raise AssertionError(f"unexpected request {request.url}")
@@ -113,10 +139,16 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
     session_id = uuid4()
 
     def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"/upstream/dispatcher/v1/sessions/{session_id}":
-            return httpx.Response(200, json={"session": {"sessionId": str(session_id)}})
-        if request.url.path == f"/upstream/history/v1/sessions/{session_id}/summary":
-            return httpx.Response(200, json={})
+        if request.url.path == procedure("dispatcher", "GetSession"):
+            return httpx.Response(
+                200,
+                content=ParseDict(
+                    {"session": {"sessionId": str(session_id)}}, session_dispatcher_pb2.GetSessionResponse()
+                ).SerializeToString(),
+                headers={"Content-Type": "application/proto"},
+            )
+        if request.url.path == procedure("history", "GetSessionSummary"):
+            return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
         return httpx.Response(403, json={"message": "denied"})
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
@@ -127,7 +159,6 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
 
 async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata() -> None:
     first, second, pending, other = (str(uuid4()) for _ in range(4))
-    observed: list[httpx.Request] = []
 
     def session(session_id: str, uid: str, *, central: bool = False) -> dict[str, object]:
         placement = (
@@ -138,35 +169,45 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
         return {"sessionId": session_id, "createdAt": "2026-11-01T00:00:00Z", "placement": placement}
 
     def respond(request: httpx.Request) -> httpx.Response:
-        observed.append(request)
-        if request.url.path == "/upstream/dispatcher/v1/sessions":
-            assert request.url.params["limit"] == "100"
-            if request.url.params.get("page_token") == "next":
-                return httpx.Response(200, json={"sessions": [session(second, "test-uid", central=True)]})
+        if request.url.path == procedure("dispatcher", "ListSessions"):
+            body = MessageToDict(session_dispatcher_pb2.ListSessionsRequest.FromString(request.content))
+            assert body["limit"] == 100
+            if body.get("pageToken") == "next":
+                return httpx.Response(
+                    200,
+                    content=ParseDict(
+                        {"sessions": [session(second, "test-uid", central=True)]},
+                        session_dispatcher_pb2.ListSessionsResponse(),
+                    ).SerializeToString(),
+                    headers={"Content-Type": "application/proto"},
+                )
             return httpx.Response(
                 200,
-                json={
-                    "sessions": [session(first, "test-uid"), session(pending, "test-uid"), session(other, "other-uid")],
-                    "nextPageToken": "next",
-                },
+                content=ParseDict(
+                    {
+                        "sessions": [
+                            session(first, "test-uid"),
+                            session(pending, "test-uid"),
+                            session(other, "other-uid"),
+                        ],
+                        "nextPageToken": "next",
+                    },
+                    session_dispatcher_pb2.ListSessionsResponse(),
+                ).SerializeToString(),
+                headers={"Content-Type": "application/proto"},
             )
-        if request.url.path in {
-            f"/upstream/history/v1/sessions/{first}/summary",
-            f"/upstream/history/v1/sessions/{second}/summary",
-        }:
-            return httpx.Response(200, json={})
-        if request.url.path in {
-            f"/upstream/app/v1/threads/{first}",
-            f"/upstream/app/v1/threads/{second}",
-            f"/upstream/history/v1/sessions/{pending}/summary",
-        }:
+        if request.url.path == procedure("history", "GetSessionSummary"):
+            session_id = history_service_pb2.GetSessionSummaryRequest.FromString(request.content).session_id
+            return httpx.Response(
+                404 if session_id == pending else 200, content=b"", headers={"Content-Type": "application/proto"}
+            )
+        if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"unexpected request {request.url}")
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
         views = [view async for view in Client(http).threads(sandbox_uid="test-uid")]
     assert [str(view.id) for view in views] == [first, second]
-    assert not any(request.url.path == "/upstream/app/v1/threads" for request in observed)
 
 
 async def test_native_dispatcher_transport_avoids_operator_only_http_facade() -> None:
@@ -186,9 +227,9 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
     dispatcher.unary.return_value = session_dispatcher_pb2.ListSessionsResponse(sessions=[session])
 
     def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"/upstream/history/v1/sessions/{session_id}/summary":
-            return httpx.Response(200, json={})
-        if request.url.path == f"/upstream/app/v1/threads/{session_id}":
+        if request.url.path == procedure("history", "GetSessionSummary"):
+            return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
+        if request.url.path == procedure("app", "GetThreadMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"native client must not use the operator HTTP facade: {request.url}")
 
@@ -211,7 +252,7 @@ async def _respond(
 
 @asynccontextmanager
 async def _app(
-    *connections: Connection, port: int = 0, requests: list[str] | None = None
+    *connections: Connection, port: int = 0, requests: list[tuple[str, bytes]] | None = None
 ) -> AsyncIterator[tuple[Client, asyncio.Server]]:
     remaining = list(connections)
 
@@ -227,8 +268,8 @@ async def _app(
                 ),
                 0,
             )
-            body = (await reader.readexactly(length)).decode() if length else ""
-            requests.append(request + body)
+            body = await reader.readexactly(length)
+            requests.append((request, body))
         after = int(parse_qs(urlsplit(request_target).query).get("after_cursor", ["0"])[0])
         try:
             await remaining.pop(0)(after, writer)
@@ -242,10 +283,15 @@ async def _app(
 
 
 async def test_client_propagates_active_trace_context() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
 
     async def accepted(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"presets":[]}', "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict({"presets": []}, app_service_pb2.ListSandboxPresetsResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     span_context = SpanContext(
         trace_id=0x1234567890ABCDEF1234567890ABCDEF,
@@ -257,7 +303,7 @@ async def test_client_propagates_active_trace_context() -> None:
     with trace.use_span(NonRecordingSpan(span_context)):
         async with _app(accepted, requests=observed) as (client, _):
             await client.presets()
-    assert "traceparent: 00-1234567890abcdef1234567890abcdef-1234567890abcdef-01\r\n" in observed[0].lower()
+    assert "traceparent: 00-1234567890abcdef1234567890abcdef-1234567890abcdef-01\r\n" in observed[0][0].lower()
 
 
 async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
@@ -265,7 +311,7 @@ async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
 
     def respond(request: httpx.Request) -> httpx.Response:
         observed.append(request)
-        return httpx.Response(200, json={"presets": []})
+        return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
 
     async with httpx.AsyncClient(
         base_url="https://app.test", cookies={"operator": "cookie-token"}, transport=httpx.MockTransport(respond)
@@ -281,21 +327,24 @@ async def test_client_uses_the_callers_authentication_and_lifetime() -> None:
 async def test_create_session_preserves_override_presence(
     overrides: dict[str, object] | None, setup_script: str | None
 ) -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     session_id, sandbox_uid = uuid4(), str(uuid4())
 
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
-            "201 Created",
-            json.dumps(
+            "200 OK",
+            ParseDict(
                 {
-                    "sessionId": str(session_id),
-                    "status": {"materialization": "MATERIALIZATION_WAITING"},
-                    "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
-                }
-            ).encode(),
-            "application/json",
+                    "session": {
+                        "sessionId": str(session_id),
+                        "status": {"materialization": "MATERIALIZATION_WAITING"},
+                        "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
+                    }
+                },
+                app_service_pb2.CreateSessionResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(opened, requests=observed) as (client, _):
@@ -307,35 +356,39 @@ async def test_create_session_preserves_override_presence(
             setup_script=setup_script,
         )
 
-    assert observed[0].startswith(f"POST /environment-uids/{sandbox_uid}/sessions ")
-    body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
+    assert observed[0][0].startswith(f"POST {procedure('app', 'CreateSession')} ")
+    assert "content-type: application/proto\r\n" in observed[0][0].lower()
+    body = MessageToDict(app_service_pb2.CreateSessionRequest.FromString(observed[0][1]))
     assert body == {
-        "session_id": str(session_id),
-        "identity_uid": "demo-identity-uid",
+        "sessionId": str(session_id),
+        "environmentUid": sandbox_uid,
+        "identityUid": "demo-identity-uid",
         "spec": overrides or {},
-        **({"setup_script": setup_script} if setup_script is not None else {}),
+        **({"setupScript": setup_script} if setup_script is not None else {}),
     }
 
 
-async def test_app_config_client_decodes_generated_proto_json() -> None:
+async def test_app_config_client_decodes_generated_protobuf() -> None:
     async def models(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
+                    "grouping": {"groups": [{"id": "local", "displayName": "Local", "models": ["model-a"]}]},
                     "models": [{"model": "model-a", "displayName": "Model A", "reasoningEfforts": ["low"]}],
                     "harnesses": [{"harness": "HARNESS_CODEX", "models": ["model-a"]}],
-                }
-            ).encode(),
-            "application/json",
+                },
+                app_service_pb2.ListModelsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async def presets(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "presets": [
                         {
@@ -359,15 +412,18 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
                             "setupScript": "",
                         }
                     },
-                }
-            ).encode(),
-            "application/json",
+                },
+                app_service_pb2.ListSandboxPresetsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(models, presets) as (client, _):
         catalog = await client.models()
         presets_response = await client.presets()
 
+    (group,) = catalog.route_groups
+    assert (group.id, group.display_name, group.models) == ("local", "Local", ["model-a"])
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
     (preset,) = presets_response.presets
@@ -376,12 +432,12 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
     assert not thread.HasField("reasoning_effort")
 
 
-async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and_64_bit_fields() -> None:
+async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_64_bit_fields() -> None:
     async def status(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
@@ -406,39 +462,35 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
                             "stage": "ENVIRONMENT_RUNTIME_LIFECYCLE_STAGE_RUNNING",
                         },
                     },
-                }
-            ).encode(),
-            "application/json",
+                },
+                environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     async with _app(status, requests=observed) as (client, _):
         result = await client.runtime_diagnostics(
             identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid")
         )
 
-    assert "GET /upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'GetRuntimeDiagnostics')} HTTP/1.1" in observed[0][0]
     (process,) = result.processes
     assert process.pid == 9223372036854775807
     assert process.harness == session_pb2.HARNESS_CODEX
     assert process.state == 99
     assert list(process.assigned_session_ids) == ["session-1"]
-    assert "authorization: bearer test-token\r\n" in observed[0].lower()
+    assert "authorization: bearer test-token\r\n" in observed[0][0].lower()
     assert result.lifecycle.desired_generation == 18446744073709551615
     assert result.lifecycle.progress_generation == 9223372036854775808
 
 
-async def test_runtime_diagnostics_rejects_unknown_proto_json_fields() -> None:
+async def test_runtime_diagnostics_rejects_malformed_protobuf() -> None:
     async def status(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(
-            writer,
-            "200 OK",
-            b'{"status":{"environment_runtime_boot_id":"boot-1","new_field":true}}',
-            "application/json",
-        )
+        await _respond(writer, "200 OK", b"\x80", "application/proto")
 
     async with _app(status) as (client, _):
-        with pytest.raises(ParseError, match="new_field"):
+        with pytest.raises(DecodeError):
             await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
 
 
@@ -458,16 +510,17 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
         await _respond(
             writer,
             "200 OK",
-            json.dumps(
+            ParseDict(
                 {
                     "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
                     "observedAt": "2026-01-01T00:00:00Z",
                     "status": {"environmentRuntimeBootId": "boot-1"},
                     **invalid,
-                }
-            ).encode(),
-            "application/json",
+                },
+                environment_service_pb2.GetRuntimeDiagnosticsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(status) as (client, _):
@@ -511,12 +564,18 @@ def test_covered_cursor_rejects_an_unreported_gap() -> None:
 
 
 async def test_client_reads_generated_history_pages_with_the_exact_facade_route() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     thread_id = uuid4()
 
     async def history(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"lastCursor":"18446744073709551615","entries":[{"cursor":"9223372036854775808"}]}'
+            writer,
+            "200 OK",
+            ParseDict(
+                {"lastCursor": "18446744073709551615", "entries": [{"cursor": "9223372036854775808"}]},
+                history_service_pb2.ReadSessionEventsResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(history, requests=observed) as (client, _):
@@ -524,18 +583,28 @@ async def test_client_reads_generated_history_pages_with_the_exact_facade_route(
 
     assert page.last_cursor == 18446744073709551615
     assert page.entries[0].cursor == 9223372036854775808
-    request = observed[0].split("\r\n", 1)[0]
-    assert request == (
-        f"GET /upstream/history/v1/sessions/{thread_id}/events?after_cursor=9223372036854775807&limit=1 HTTP/1.1"
-    )
-    assert "authorization: bearer test-token\r\n" in observed[0].lower()
+    request = observed[0][0].split("\r\n", 1)[0]
+    assert request == f"POST {procedure('history', 'ReadSessionEvents')} HTTP/1.1"
+    assert MessageToDict(history_service_pb2.ReadSessionEventsRequest.FromString(observed[0][1])) == {
+        "sessionId": str(thread_id),
+        "afterCursor": "9223372036854775807",
+        "limit": 1,
+    }
+    assert "authorization: bearer test-token\r\n" in observed[0][0].lower()
 
 
 async def test_client_reads_raw_summary_cursors_without_collapsing_folded_and_committed() -> None:
     thread_id = uuid4()
 
     async def summary(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"committedCursor":"22","foldedThrough":"19"}')
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(
+                {"committedCursor": "22", "foldedThrough": "19"}, history_service_pb2.SessionSummary()
+            ).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(summary) as (client, _):
         result = await client.session_summary(thread_id)
@@ -655,7 +724,7 @@ async def test_history_reader_retries_proxy_outage_but_not_real_authorization_re
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(history_reads_module, "RECONNECT_PAUSE_SECONDS", 0)
-    requests: list[str] = []
+    requests: list[tuple[str, bytes]] = []
 
     async def unavailable(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(writer, "503 Service Unavailable")
@@ -664,7 +733,12 @@ async def test_history_reader_retries_proxy_outage_but_not_real_authorization_re
         await _respond(writer, "403 Forbidden", b"Access denied\r\n", "text/plain")
 
     async def healthy(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b'{"lastCursor":"0"}')
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict({"lastCursor": "0"}, history_service_pb2.ReadSessionEventsResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(unavailable, proxy_denied, healthy, requests=requests) as (client, _):
         assert await SessionEventReader(client, uuid4()).read_page() == []
@@ -756,15 +830,161 @@ async def test_history_reader_preserves_native_dispatcher_refusals(code: grpc.St
     assert caught.value is (missing if code == grpc.StatusCode.NOT_FOUND else refusal)
 
 
-async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
+def _caught_up(through_cursor: int) -> history_service_pb2.FollowSessionResponse:
+    return history_service_pb2.FollowSessionResponse(through_cursor=through_cursor, caught_up=empty_pb2.Empty())
+
+
+def _entries(through_cursor: int) -> history_service_pb2.FollowSessionResponse:
+    entries = history_service_pb2.Entries()
+    entries.entries.append(_entry(through_cursor))
+    return history_service_pb2.FollowSessionResponse(through_cursor=through_cursor, entries=entries)
+
+
+def _history_stream(*messages: Message) -> bytes:
+    return b"".join(frame(message.SerializeToString()) for message in messages) + encode_frame(
+        {"metadata": {}}, flags=2
+    )
+
+
+async def test_history_reader_waits_for_a_commit_only_after_reading_to_the_tail() -> None:
+    thread_id = uuid4()
+    client = create_autospec(Client, instance=True)
+    full = history_service_pb2.ReadSessionEventsResponse(last_cursor=3)
+    full.entries.extend([_entry(1), _entry(2)])
+    tail = history_service_pb2.ReadSessionEventsResponse(last_cursor=3)
+    tail.entries.append(_entry(3))
+    client.read_session_events.side_effect = [full, tail]
+    sent: list[int] = []
+
+    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+        assert after_cursor == 3
+        for through in (3, 5, 6):
+            sent.append(through)
+            yield _caught_up(through) if through == 3 else _entries(through)
+
+    client.follow_session.side_effect = follow
+    reader = SessionEventReader(client, thread_id, limit=2)
+
+    await reader.read_page()
+    await reader.wait_for_next_page()
+    client.follow_session.assert_not_called()
+    await reader.read_page()
+    await reader.wait_for_next_page()
+    # The opening catch-up at the read cursor is not a commit; the first frame past it is.
+    assert sent == [3, 5]
+
+
+async def test_history_reader_waits_for_history_to_record_a_pending_session() -> None:
+    thread_id = uuid4()
+    client = create_autospec(Client, instance=True)
+    request = httpx.Request("GET", "https://app.test.invalid/history")
+    client.read_session_events.side_effect = httpx.HTTPStatusError(
+        "missing", request=request, response=httpx.Response(404, request=request)
+    )
+    client.session.return_value = object()
+    reader = SessionEventReader(client, thread_id)
+
+    await reader.read_page()
+    await reader.wait_for_next_page()
+
+    client.wait_for_history_session.assert_awaited_once_with(thread_id)
+    client.follow_session.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("code", "read_first", "raises"),
+    [
+        # Before the first read, the read decides whether History has yet to record the Session.
+        ("not_found", False, False),
+        ("not_found", True, True),
+        ("unavailable", True, False),
+        ("permission_denied", True, True),
+    ],
+)
+async def test_history_reader_reads_again_only_after_a_transient_wakeup_failure(
+    code: str, read_first: bool, raises: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(history_reads_module, "RECONNECT_PAUSE_SECONDS", 0)
+    client = create_autospec(Client, instance=True)
+    client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
+
+    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+        del after_cursor
+        raise ConnectStreamError({"code": code, "message": "test refusal"})
+        yield
+
+    client.follow_session.side_effect = follow
+    reader = SessionEventReader(client, uuid4())
+    if read_first:
+        await reader.read_page()
+
+    if raises:
+        with pytest.raises(ConnectStreamError):
+            await reader.wait_for_next_page()
+    else:
+        await reader.wait_for_next_page()
+
+
+async def test_follow_session_resumes_after_planned_renewal_and_rejects_a_bare_end() -> None:
+    thread_id = uuid4()
+    bodies: list[history_service_pb2.FollowSessionRequest] = []
+    streams = [
+        _history_stream(
+            _caught_up(4),
+            history_service_pb2.FollowSessionResponse(through_cursor=4, reconnect_required=empty_pb2.Empty()),
+        ),
+        _history_stream(_entries(6)),
+    ]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == procedure("history", "FollowSession")
+        bodies.append(history_service_pb2.FollowSessionRequest.FromString(request.content[5:]))
+        return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
+
+    async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
+        frames = Client(http).follow_session(thread_id, after_cursor=2)
+        assert (await anext(frames)).HasField("caught_up")
+        assert (await anext(frames)).through_cursor == 6
+        with pytest.raises(ConnectionError):
+            await anext(frames)
+
+    assert [(body.session_id, body.after_cursor, body.follow) for body in bodies] == [
+        (str(thread_id), 2, True),
+        (str(thread_id), 4, True),
+    ]
+
+
+async def test_history_session_wait_returns_once_the_summary_appears() -> None:
+    thread_id = uuid4()
+    bodies: list[history_service_pb2.WatchSessionSummariesRequest] = []
+    empty = history_service_pb2.WatchSessionSummariesResponse(caught_up=empty_pb2.Empty())
+    renewal = history_service_pb2.WatchSessionSummariesResponse(reconnect_required=empty_pb2.Empty())
+    recorded = history_service_pb2.WatchSessionSummariesResponse(
+        upsert=history_service_pb2.SessionSummary(session_id=str(thread_id))
+    )
+    streams = [_history_stream(empty, renewal), _history_stream(empty, recorded)]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == procedure("history", "WatchSessionSummaries")
+        bodies.append(history_service_pb2.WatchSessionSummariesRequest.FromString(request.content[5:]))
+        return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
+
+    async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
+        await Client(http).wait_for_history_session(thread_id)
+
+    assert not streams
+    assert [(list(body.selected.session_ids), list(body.selected.field_mask.paths)) for body in bodies] == [
+        ([str(thread_id)], ["session_id"])
+    ] * 2
+
+
+async def test_sandbox_subscription_assembles_the_opening_upserts() -> None:
     async def snapshots(after: int, writer: asyncio.StreamWriter) -> None:
         del after
-        body = (
-            b'{"result":{"snapshot":{"environments":[{"name":"one","uid":"u1"}]}}}\n'
-            b'{"result":{"snapshot":{"environments":[{"name":"two","uid":"u2"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
+        body = _connect_stream(
+            {"upsert": {"name": "one", "uid": "u1"}}, {"upsert": {"name": "two", "uid": "u2"}}, {"caughtUp": {}}
         )
-        await _respond(writer, "200 OK", body, "application/x-ndjson")
+        await _respond(writer, "200 OK", body, "application/connect+proto")
 
     async with _app(snapshots) as (client, _):
         updates = client.sandbox_snapshots()
@@ -779,14 +999,16 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
-            b'{"result":{"removed":{"uid":"old"}}}\n'
-            b'{"result":{"upsert":{"name":"box","uid":"new"}}}\n'
-            b'{"result":{"removed":{"uid":"old"}}}\n'
-            b'{"result":{"upsert":{"name":"other","uid":"u2"}}}\n'
-            b'{"result":{"removed":{"uid":"new"}}}\n',
-            "application/x-ndjson",
+            _connect_stream(
+                {"upsert": {"name": "box", "uid": "old"}},
+                {"caughtUp": {}},
+                {"removed": {"uid": "old"}},
+                {"upsert": {"name": "box", "uid": "new"}},
+                {"removed": {"uid": "old"}},
+                {"upsert": {"name": "other", "uid": "u2"}},
+                {"removed": {"uid": "new"}},
+            ),
+            "application/connect+proto",
         )
 
     async with _app(updates) as (client, _):
@@ -804,19 +1026,20 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n'
-            b'{"error":{"code":14,"message":"reconnect for a current snapshot"}}\n',
-            "application/x-ndjson",
+            _connect_stream(
+                {"upsert": {"name": "box", "uid": "old"}},
+                {"caughtUp": {}},
+                error={"code": "unavailable", "message": "reconnect for a current snapshot"},
+            ),
+            "application/connect+proto",
         )
 
     async def restarted(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"new"}]}}}\n'
-            b'{"result":{"snapshotComplete":{}}}\n',
-            "application/x-ndjson",
+            _connect_stream({"upsert": {"name": "box", "uid": "new"}}, {"caughtUp": {}}),
+            "application/connect+proto",
         )
 
     async with _app(interrupted, restarted) as (client, _):
@@ -829,7 +1052,10 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
 async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> None:
     async def refused(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"error":{"code":7,"message":"permission denied"}}\n', "application/x-ndjson"
+            writer,
+            "200 OK",
+            _connect_stream(error={"code": "permission_denied", "message": "permission denied"}),
+            "application/connect+proto",
         )
 
     async with _app(refused) as (client, _):
@@ -837,14 +1063,17 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
             await anext(client.sandbox_snapshots())
 
 
-async def test_sandbox_subscription_rejects_an_update_before_initial_snapshot() -> None:
+async def test_sandbox_subscription_rejects_a_removal_before_caught_up() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer, "200 OK", b'{"result":{"upsert":{"name":"too-early","uid":"u"}}}\n', "application/x-ndjson"
+            writer,
+            "200 OK",
+            _connect_stream({"upsert": {"name": "opening", "uid": "u"}}, {"removed": {"uid": "u"}}),
+            "application/connect+proto",
         )
 
     async with _app(early) as (client, _):
-        with pytest.raises(RuntimeError, match="before snapshot completion"):
+        with pytest.raises(RuntimeError, match="before caught_up"):
             await anext(client.sandbox_snapshots())
 
 
@@ -865,16 +1094,24 @@ async def test_sandbox_subscription_does_not_retry_any_authorization_refusal(sta
 
 
 async def test_get_environment_uses_the_exact_generated_route_and_uid_query() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
 
     async def descriptor(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"name":"box","uid":"target-uid",'
-            b'"observedState":{"operatingMode":"OPERATING_MODE_RUNNING",'
-            b'"readiness":{"state":"READINESS_STATE_READY"}}}',
-            "application/json",
+            ParseDict(
+                {
+                    "name": "box",
+                    "uid": "target-uid",
+                    "observedState": {
+                        "operatingMode": "OPERATING_MODE_RUNNING",
+                        "readiness": {"state": "READINESS_STATE_READY"},
+                    },
+                },
+                environment_service_pb2.EnvironmentDescriptor(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(descriptor, requests=observed) as (client, _):
@@ -883,15 +1120,25 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
     assert (environment.name, environment.uid) == ("box", "target-uid")
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
-    assert "GET /upstream/environments/v1/environment-uids/target-uid HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'GetEnvironment')} HTTP/1.1" in observed[0][0]
+    assert MessageToDict(environment_service_pb2.GetEnvironmentRequest.FromString(observed[0][1])) == {
+        "environmentUid": "target-uid"
+    }
 
 
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     uid = "opaque-sandbox-uid"
 
     async def created(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "201 Created", json.dumps({"name": "box", "uid": str(uid)}).encode(), "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(
+                {"name": "box", "uid": str(uid)}, environment_service_pb2.CreateEnvironmentResponse()
+            ).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(created, requests=observed) as (client, _):
         target = await client.create_sandbox(
@@ -901,16 +1148,23 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
     assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
     assert client.opened_sandbox_uids == {uid}
     assert len(observed) == 1
-    assert "POST /upstream/environments/v1/environments HTTP/1.1" in observed[0]
+    assert f"POST {procedure('environments', 'CreateEnvironment')} HTTP/1.1" in observed[0][0]
 
 
 async def test_create_session_rejects_a_different_sandbox_uid() -> None:
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
-            "201 Created",
-            b'{"placement":{"environmentHosted":{"environment":{"name":"box","uid":"different-uid"}}}}',
-            "application/json",
+            "200 OK",
+            ParseDict(
+                {
+                    "session": {
+                        "placement": {"environmentHosted": {"environment": {"name": "box", "uid": "different-uid"}}}
+                    }
+                },
+                app_service_pb2.CreateSessionResponse(),
+            ).SerializeToString(),
+            "application/proto",
         )
 
     async with _app(opened) as (client, _):
@@ -920,17 +1174,22 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
 
 async def test_sandbox_mutations_carry_the_expected_uid() -> None:
-    observed: list[str] = []
+    observed: list[tuple[str, bytes]] = []
     uid = str(uuid4())
 
     target = identity_pb2.EnvironmentTarget(name="box", uid=uid)
 
     async def accepted(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(writer, "200 OK", b"{}", "application/json")
+        await _respond(writer, "200 OK", b"", "application/proto")
 
     async def resumed(_after: int, writer: asyncio.StreamWriter) -> None:
         body = {"environmentUid": uid, "outcome": "RESUME_OUTCOME_REQUESTED", "wakeGeneration": "8"}
-        await _respond(writer, "200 OK", json.dumps(body).encode(), "application/json")
+        await _respond(
+            writer,
+            "200 OK",
+            ParseDict(body, environment_service_pb2.ResumeEnvironmentResponse()).SerializeToString(),
+            "application/proto",
+        )
 
     async with _app(accepted, resumed, accepted, requests=observed) as (client, _):
         await client.suspend_sandbox(target)
@@ -942,13 +1201,15 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
     assert response.HasField("wake_generation")
     assert response.wake_generation == 8
 
-    paths_and_methods = [request.split("\r\n", 1)[0] for request in observed]
+    paths_and_methods = [request.split("\r\n", 1)[0] for request, _ in observed]
     assert paths_and_methods == [
-        f"POST /upstream/environments/v1/environment-uids/{uid}:suspend HTTP/1.1",
-        f"POST /upstream/environments/v1/environment-uids/{uid}:resume HTTP/1.1",
-        f"DELETE /upstream/environments/v1/environment-uids/{uid} HTTP/1.1",
+        f"POST {procedure('environments', 'SuspendEnvironment')} HTTP/1.1",
+        f"POST {procedure('environments', 'ResumeEnvironment')} HTTP/1.1",
+        f"POST {procedure('environments', 'DeleteEnvironment')} HTTP/1.1",
     ]
-    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [{}, {}]
+    assert environment_service_pb2.SuspendEnvironmentRequest.FromString(observed[0][1]).environment_uid == uid
+    assert environment_service_pb2.ResumeEnvironmentRequest.FromString(observed[1][1]).environment_uid == uid
+    assert environment_service_pb2.DeleteEnvironmentRequest.FromString(observed[2][1]).environment_uid == uid
 
 
 if __name__ == "__main__":
