@@ -1,457 +1,144 @@
-# Experiments: what it costs to go further
+# Debundle experiments and proof history
 
-Start with the [Debundle CLI](../../README.md) and its [contract](../../cli/SPEC.md).
-These experiments describe the checker at the time of each run.
+Most results here describe prototypes that predate the current Debundle CLI.
+They are evidence about those experiments, not guarantees of the current tool.
+The current [CLI contract](../../cli/SPEC.md), [proof outline](../../cli/ALGORITHM.md),
+[CoreJS tests](../../model/README.md), [footprint analysis](../../effects/README.md),
+and [translation validator](../../translation/README.md) are the maintained references.
 [`lowersplit`, `split_diagnostic` and `ordered_plan_move_census` were retired](https://github.com/agentydragon/ducktape/pull/22924).
-For current interpreter tests see [CoreJS differential coverage](../../model/README.md).
-Line counts are Lean code lines (no comments, no blank lines).
 
-## 1. Sound plans without a spec
-
-[`EsmSplit/Correct.lean`](../../EsmSplit/Correct.lean) defines `Sound` and proves `sound_correct`:
-if a recovered plan passes the structural and ordering checks, it satisfies `Correct`. The translation
-validator (§ 12) uses those checks on a plan recovered from a bundle and an output tree. Its pairing,
-renaming and JavaScript front end are not covered by that theorem.
-
-An earlier verbatim-output checker exposed a callback/TDZ bug in the extractor: it treated a callback's
-read as lazy even when the callback ran during initialization. The regression now checks the extractor's
-eager read and the translation validator's verdict, and runs the unsafe output in Node.
-
-## 3. Custom proofs for pairs the syntax check refuses
-
-[`EsmSplitTest/CustomMoveExample.lean`](../../EsmSplitTest/CustomMoveExample.lean) starts with two expression statements that evaluate boolean literals. `movesOk` refuses to swap them. The example proves the two steps commute in either order and passes that relation to the production `moves_preserve_run_of_sound` theorem.
-
-## 4. How much does Lean's own automation write?
-
-`Semantics.lean` needed fiddly list/commutation facts to prove its swaps commute; `Experiments/Automation.lean` (deleted; recorded here) tracked the ones that took the most iterations by hand, each compiling with the noted scaffolding:
-
-| Lemma                                         | `grind` unaided | with a little scaffolding                                                    |
-| --------------------------------------------- | --------------- | ---------------------------------------------------------------------------- |
-| nodup + pairwise of the shortened list        | works           | –                                                                            |
-| membership bookkeeping                        | fails           | `simp`, then `grind`                                                         |
-| moved element conflicts with nothing after it | fails           | unfold `Pairwise`/`Nodup`, then `grind`                                      |
-| commutation of non-conflicting statements     | fails           | case split + the two frame facts by hand, then one generic `first \| … \| …` |
-
-Tactics finish leaf goals. The ideas (the frame fact, "slide the maximum to the end") were mine.
-
-## 5. How far does the check scale?
-
-The historical whole-plan checker replaced repeated list scans and closure recomputation with
-indexed tables and proved those algorithms equivalent to the specifications. Its benchmark
-results describe that checker, not the current Debundle CLI. The
-[measurements and raw output at the time](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/experiments)
-remain in Git history. For current scaling work see the [Debundle plan](../../cli/PLAN.md).
-
-## 6. Lower the AST into Lean
-
-The idea: acorn's ESTree goes into Lean as data, and Lean computes the footprints. Then the thing analyzed and the thing emitted are the
-same nodes, and the analysis that was my weakest trusted part (including the callback soundness hole in § 1) becomes Lean code that can be tested,
-and later proved.
-
-[`dump_ast.mjs`](../../frontend/dump_ast.mjs) writes ESTree as JSON, with an independent oracle (`eslint-scope`) for each statement's free variables.
-Lean treats each declarator in a top-level `var`, `let` or `const` list as a separate unit, so a spec can place them apart.
-
-Run the dumper through Bazel from the repository root, or use Node after the [standalone frontend setup](../../frontend/README.md).
-
-```sh
-bb run //devinfra/js/debundle/frontend:dump_ast -- /path/to/bundle.mjs > bundle.json
-node devinfra/js/debundle/frontend/dump_ast.mjs /path/to/bundle.mjs > bundle.json
-```
-
-[`Lower.lean`](../../EsmSplit/Lower.lean) (306 lines) reads it as `Lean.Json`, which is untyped, so **every** node type of JavaScript is representable.
-It scans what each statement declares, mentions and assigns. The scan is total and sound by construction:
-
-- a name is local only if a _recognized_ binder introduces it;
-- any node type it does not recognize goes through a fallback: every identifier below is a reference. That can add dependencies, never drop one.
-
-Whether a statement touches the world, and which names it may change, is not decided here: [`Effects.lean`](../translation_validation/Effects.lean) does that (§ 13), and the model uses no other classification.
-
-Adding precision is the only way to get something wrong. So I compared against the oracle on real code
-([`compare.mjs`](../../lowering/compare.mjs)), on four packages bundled by esbuild (readable and minified) and on a hand-written scoping stress file:
-
-| Bundle                                                            | Statements | Inert | Effect | Hoisted functions | Missed free names | Mis-classified eager | Exactly the oracle's set |
-| ----------------------------------------------------------------- | ---------- | ----- | ------ | ----------------- | ----------------- | -------------------- | ------------------------ |
-| lodash (subset)                                                   | 670        | 636   | 34     | 167               | 0                 | 0                    | 99.3%                    |
-| acorn                                                             | 447        | 155   | 292    | 42                | 0                 | 0                    | 99.8%                    |
-| semver (CJS)                                                      | 59         | 57    | 2      | 0                 | 0                 | 0                    | 100%                     |
-| zod                                                               | 1,072      | 873   | 199    | 560               | 0                 | 0                    | 100%                     |
-| acorn, minified                                                   | 447        | 155   | 292    | 42                | 0                 | 0                    | 99.8%                    |
-| zod, minified                                                     | 1,072      | 873   | 199    | 560               | 0                 | 0                    | 100%                     |
-| scoping stress file ([`torture.mjs`](../../lowering/torture.mjs)) | 28         | 28    | 0      | 10                | 0                 | 0                    | 100%                     |
-| the 12-statement example                                          | 12         | 10    | 2      | 4                 | 0                 | 0                    | 100%                     |
-
-That is 3,767 real statements with no missed free variable. A minified bundle has the statements of the readable one: its declarator lists are split. "Inert" and "effect" are the verdicts of `Effects.lean`; the oracle has none. Lean records both `register(…)` calls in the example as writes to `registry`.
-No real bundle contained a node type the analysis does not recognize, so the fallback was exercised on a synthetic unknown node: it recorded the type and still collected every identifier below it.
-
-**Does a zero mean anything?** I injected bugs into `Lower.lean` and scored them against the oracle.
-All six _unsound_ mutants were caught: skipping a member expression's object, `extends`, computed keys (caught by the real bundles),
-and ignoring pattern defaults, letting parameters see body-level names, binding a catch parameter over the whole `try` (caught only by the stress file).
-One mutant, forgetting a catch parameter is local, is on the safe side and is correctly not flagged. The oracle is only as strong as its corpus.
-
-**What real bundles look like**, from the same runs. `Effects.lean` makes 1,018 of 3,767 statements effects (27%); the allow-list of the first version made 1,272 (37%):
-
-- acorn: 292 (minified too), of which 272 are `proto.method = function …`: a store into the prototype of an exported class, and the names a bundle exports start out held by the world;
-- semver: 2 (a call and a member read);
-- zod: 199 (minified too), of which 183 are `var X = factory(…)` calls;
-- lodash: 34: 17 calls, 9 logical expressions, 4 conditionals, 3 member reads and an `if`.
-
-The bundles also contain statements that assign to a top-level name (lodash 1, acorn 2, zod 7), which the model cannot place in another module.
-
-**What lowering does not buy.**
-
-- The parser. acorn is still trusted.
-- A proof about the analysis. `Lower.lean` is `partial` over untyped JSON, so the kernel cannot run it and Lean cannot prove things about it.
-  The principled endpoint is a typed ESTree with structural recursion: then `decide` can run the analysis inside the kernel and the certificate covers parse output → footprints → plan.
-- A semantics. The frame assumption is unchanged. Only its _footprint side_ moved into Lean.
-- Imports from outside modules, top-level reassignment, and `import.meta`: rejected or guarded, not modeled. `lowersplit` keeps a bundle's `import` statements in the entry and writes them first; that this keeps the order of evaluation is argued in the [README](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/x/ordered_plan/README.md#what-is-not-proved), not proved.
-
-### Public bundle inputs
-
-From the repository root, set `out` to an empty absolute output directory.
-Prepare the public bundles, then generate annotated ESTree with the Lean parser
-only for the footprint comparison:
-
-```sh
-p=//devinfra/js/debundle
-bb run "$p/integration/library_splits:prepare" -- "$out"
-for file in "$out"/*.mjs; do
-  bb run "$p/native_js:native_js" -- parse "$file" > "${file%.mjs}.json"
-done
-bb run "$p/lowering:compare_footprints" -- "$out/"*.json
-```
-
-To run the same builder outside Bazel, copy `package.json.in` to `package.json` in [the fixture package](../../integration/library_splits), run `npm ci` there, then `node prepare.mjs "$out"`. Pass library variants after the output directory (for example, `semver zod.min`) to select which complete bundle outputs to build; this does not select exports within a bundle. The comparison uses Acorn and `eslint-scope` as its independent reference.
-
-## 7. Library placement experiments
-
-The retired placement sweep tested 2,892 splits of six public bundles. Its findings included
-invalid cross-module assignments, observable initialization reordering, and an entry export
-omission; regression cases remain in the current suites. These were tests of the historical
-checker, not certificates for the Debundle CLI. The
-[results and per-bundle summary](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/integration/library_splits/results)
-remain in Git history.
-
-## 9. What already exists, and what I would reuse
-
-I found no formalization of JavaScript or of ESTree in Lean. A search for one returned only
-[`autoform`](https://github.com/mbhatt1/autoform), which maps source code onto a generic interpreter through Joern's code property graph.
-That is a different approach, not a semantics of JavaScript.
-
-Elsewhere (from my earlier searches, not rechecked): JSCert (Coq, ES5, with an executable reference interpreter), KJS, λJS/S5 and JaVerT (all ES5-era). ES5 has no modules, so none of them covers the
-feature this experiment depends on. A port would cost months and would still need a theory of footprints on top.
-The footprint abstraction is what avoids it: the proof never looks inside a statement.
-A separate [ESMeta probe](esmeta.md) tested whether its executable ECMAScript semantics could run the emitted module graph.
-
-Used here:
-
-| Tool                                                                             | For                                                                                                           |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Node (V8)                                                                        | the oracle for module semantics: the fuzzer (§ README), the split matrix (§ 7), the module-order check (§ 10) |
-| `eslint-scope`                                                                   | an independent oracle for scoping and free variables ([`compare.mjs`](../../lowering/compare.mjs), § 6)       |
-| acorn, esbuild                                                                   | parser (trusted) and bundle generator                                                                         |
-| Lean: `decide +kernel`, `native_decide`, `Std.TreeMap`, `grind`, `simp`, `omega` | the checks and the proofs                                                                                     |
-
-Worth reusing, not done:
-
-- **test262**, `language/module-code` and `language/import`: a much larger oracle for the module evaluation order and for cycles than my 500 random graphs.
-- **`eslint-visitor-keys`** ([npm](https://npmjs.com/package/eslint-visitor-keys)) or `@babel/types`: tables of the child keys of every ESTree node.
-  They would generate a _typed_ ESTree for Lean. Then the analysis (`Lower.lean`, `partial` over untyped `Json` today) can use structural recursion,
-  and the kernel certificate can cover parse output → footprints → plan.
-- **CompCert's validation architecture**: an untrusted transformation plus a verified checker
-  ([Tristan and Leroy, POPL 2008](https://xavierleroy.org/bibrefs/Tristan-Leroy-scheduling.html)). That is the structure here: `mkPlan` is untrusted, `Valid` is checked.
-  Their symbolic-execution validator was exponential until [Six et al.](https://hal.archives-ouvertes.fr/hal-03200774) added verified hash-consing.
-  The speed-ups in § 5 are the same kind of change: share work through an index, prove the fast version equal to the plain statement.
-
-## 10. Does the model's module order match Node?
-
-[`Plan.evalOrder`](../../EsmSplit/Plan.lean) visits imports depth-first in source order,
-skips modules already entered and runs each module after its dependencies.
-`OrderOk` uses this order. Agreement with Node is checked separately.
-
-[`check.mjs`](../es_order/check.mjs) compares the module names printed by Node
-with [`evalorder`](../es_order/EvalOrder.lean) on 40 seeded random graphs
-(2–8 modules, 0–3 imports each) and a fixed cycle with an unreachable module.
-Reversing the fixed graph's imports in Node alone must change the observed order.
-
-```sh
-bbr test //devinfra/js/debundle/x/es_order:es_order_test
-bbr test //devinfra/js/debundle/x/es_order:es_order_sweep_test  # 500 graphs
-```
-
-## 11. Historical debundle e2e cases
-
-The [Rust debundler's corpus](https://github.com/agentydragon/ducktape/tree/606c71be8a/devinfra/js/debundle/cases) paired each bundle and spec with its expected verdict.
-The original experiment compared diagnostic previews with Node. [Archived corpus adapter](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/debundle_cases/README.md)
-
-| Outcome                                                                                    | Entries |
-| ------------------------------------------------------------------------------------------ | ------- |
-| both accept, same stdout                                                                   | 69      |
-| both reject (`atomic_conflict` 8, `cycle` 7)                                               | 15      |
-| I reject, debundle accepts (6 would run, 1 does not load)                                  | 7       |
-| I accept and the output differs                                                            | 0       |
-| refusal tests (debundle's error text)                                                      | 7       |
-| not run: the adapter cannot translate the spec (selectors, chunks, imports, comma lists)   | 103     |
-| refused by `lowersplit`: a direct `eval` or a top-level `await`; debundle rejects them too | 6       |
-
-- **It found two soundness gaps in my front end,** both fixed: a `var` nested in a top-level block (4 entries accepted, then they fail with `ReferenceError` or `SyntaxError`), and an entry export name that collides with a glue export (1 entry accepted, then `SyntaxError`; the glue now exports under a fresh name, and `ExportsUnique` checks it).
-- **14 of the 15 expected rejections fail `OrderOk`,** and 14 of the 15 break when written anyway. Where we disagree, debundle models more: purity (3), repeated `var` (3), and an import for evaluation order (1).
-
-## 12. Translation validation: is this tree the bundle, renamed and reshuffled?
-
-The experiments so far start from a spec and a splitter. [`translation/`](../../translation/README.md) starts from the other end: a bundle and _any_ tree of modules, however it was made.
-A front end annotates every identifier with what it means (`eslint-scope`). A pairing tool matches output units to bundle units. Lean checks that each pair is equal up to renaming,
-that every reference resolves, through the imports and exports, to the right declaration, that the entry exports what the bundle exports, that a unit assigning a module-scope name sits with its declaration (ES imports are read-only), and that the plan the tree describes is `Sound`.
-Three rewrites besides renaming are accepted as listed premises (an outside import swapped for a member chain, a moved dynamic-import path, a worker URL made relative to the module). Anything else is a rejection.
-
-Run it with `translation:fixtures_test`. The fixtures' tampered trees (a changed literal, a reference to the wrong declaration, a parameter that captures a module-scope name, a missing import, an assignment moved away from its declaration, …) and a mutation test are all rejected.
-A tree with renamed locals is accepted. Two effects run in the other order give obligations instead of a verdict of "invalid".
-
-[`translation/fuzz.mjs`](../../translation/README.md#fuzzer) asks the converse: does the checker ever accept a tree that behaves differently from its bundle? It generates random bundles and random splits of them, runs both in Node and compares with the verdict. It found two holes that the fixtures missed (a pure read of a reassigned variable moving across the assignment, and a unit using `import.meta` moving to another module), and both are fixed with a fixture.
-
-On a large production bundle that is not in this repository, the checker accepts the translation, with every unit equal up to renaming and every link resolved, and reports only effect-order obligations.
-What justifies those is the next step: [`translation/PLAN.md`](../../translation/PLAN.md).
-
-## 13. Footprints by abstract interpretation
-
-`Effects.lean` decides what each unit touches by running the bundle's top level once over abstract values. [`effects/`](../../effects/README.md) has the rules, the premises and the tests. `lower`, `translate` and `lowersplit` use it and no other classification: there is no allow-list of inert shapes and no recognizer for calls it can clear. The model has `UnitSummary.deps` (names a statement reads through functions it calls). A hoisted declaration does not conflict with a unit that binds the same name, since running it changes nothing (`step_hoisted`); that halved the obligations on the large bundle.
-
-Evidence, none of it a proof:
-
-- 201 small bundles in [`effects/cases.mjs`](../../effects/cases.mjs) and [`effects/cases_general.mjs`](../../effects/cases_general.mjs): the classification of every unit of the first 110, and 182 reordered programs. Node runs 180 of them differently from the original, and `translate` must not accept those; it must accept the other two, which Node runs the same. `node run.mjs --permutations N` adds N random permutations of every case's units and fails on a wrong accept; CI runs 3 per case.
-- The translation fuzzer ([`translation/fuzz.mjs`](../../translation/README.md#fuzzer)) generates random bundles and random splits of them, runs both in Node and compares with the verdict. CI runs the random catalog, the AST corpus, the callback corpus and the `--leaks` templates on fixed seeds.
-- The suites that existed before ran on it: the fixtures, the emission tests, the Shift grammar fuzzers, the real-bundle splits (§ 7: no accepted split behaved differently) and debundle's e2e cases (§ 11).
-- 71 mutants of the checker, run by [`translation/fuzz_mutate.py`](../../translation/fuzz_mutate.py): each removes one rule of the analysis or of the model, and the cases, the fuzzer or a proof that stops building must catch it. In the last run 66 were caught by a case or the fuzzer, 4 by a proof, and 1 survives (`no Hygienic`, redundant with the link check).
-
-**What reading the code found that the fuzzer did not.** The first version had passed seven fuzz seeds. Reading every place where the interpreter does not run code, and asking what that code could still do, gave eleven programs it accepted wrongly (Node prints something else): a generator body, which runs when the iterator is advanced, in a later unit; a call deeper than the analysis follows, or through more candidates than it follows, whose callee was not marked as run; the same for a constructor; an `await`, whose continuation runs after the program in the order the awaits were reached; a read of state that a module outside the tree keeps; a getter, a setter and an inherited accessor; and an object assigned to a variable that the world's handler reads. The fuzzer's catalog had been written by the hand that wrote the analysis. The rules that came out of it: a give-up must escape what the skipped code can reach, and a rule that assumes code runs now must ask whether it runs later. Each is a case with the reordered program, and a mutant that removes it.
-
-**What running the older suites on it found.** A bundle that defines a getter on `Object.prototype` and later reads `{}.missing` was accepted (`fixtures/inherited_getter`): the analysis assumed the intrinsics unpatched, and the bundle patched one itself. A patch the bundle makes by name is seen now. A change to a static member (`Symbol.dispose ??= …`) makes the units that read it effects. A change to a prototype, to an unknown key or to a conversion hook makes every unit that is not a function declaration an effect. The first version treated every patch that way, and the one polyfill in the large bundle turned 2,059 effect units into 6,571. A value that may also be another object does not count as a patch, or every library that walks a prototype chain would. `zod`'s constructor helper overflowed the stack, because a bound function stored where its target came from calls itself. No case covered the rule that exported names start out held by the world. Fixtures and cases that expected a refusal where Node prints the same were limits of the earlier recognizers: they are accepted now.
-
-**An independent attempt to break the patch rules.** A fresh agent with no stake in the analysis tried to break it with about 400 small bundles and found 24 minimal programs that were accepted wrongly: a bare assignment to an intrinsic global; `Function` and `Reflect`, which were not intrinsic globals; the prototype chain of an intrinsic and of a primitive; `__defineGetter__`; the code of a replaced static member; `Error.stackTraceLimit`, which `new Error` reads; two paths to one object (`TypeError` and `Error`); a getter that `Object.assign` or `Object.prototype.toString` runs (not a patch: any getter that writes state); and patches in code the analysis does not run. 22 of the 24 are refused now, each with a case, and the text of code that is not run is read for the names of intrinsics. The fix also showed a regression on minified `zod`: a value that only may be a primitive got the prototypes of the five wrappers, and a guarded `Object.defineProperty(Object.getPrototypeOf(e), …)` became a patch of all of them (117 effect units became 245). The wrappers' prototypes apply to a value that is a primitive for certain now. Five programs stay accepted wrongly and are kept as the limits of P1 in [`effects/debug/p1_known_gaps`](../../effects/debug/p1_known_gaps/README.md).
-
-**A second independent attempt, on the general rules.** Another fresh agent wrote 63 small programs, in 15 causes, that were accepted wrongly. A callback got the wrong parameters, `reduce` did not return its initial value, `new Map(map)` and `Object.entries` had the wrong shape, a spread was one argument position, a computed key was not converted to a string, the object a class constructor returns was dropped, an async function that returns a thenable did not call its `then`, a chain of 11 prototypes was cut short, `arguments` in an arrow function was its own, and the iterator of a `Map` was a copy with no cursor. Standard functions also call methods through a protocol: `test` calls `exec`, `replace` calls the `Symbol.replace` of its pattern, `instanceof` calls `Symbol.hasInstance`, and the error constructors read `cause`. 58 of the 63 are refused now, each a case in [`effects/cases_general.mjs`](../../effects/cases_general.mjs). Five stay accepted wrongly and are kept as the limits of the general rules in [`effects/debug/general_known_gaps`](../../effects/debug/general_known_gaps/README.md).
-
-**A third independent attempt, on the core language.** A third fresh agent went after the interpreter's handling of the language itself, not the standard library: about 400 programs, 29 minimal wrong accepts in 11 causes. The call memo replayed a call that had grown the heap, and dropped what the call threw. A named read of an array or a collection missed what was stored under a computed key. A `Symbol.iterator` or `toString` installed on an array by `Object.assign`, or found on a replaced prototype, never ran. The fields of a derived class ran before `super()`, and a static field before the methods defined after it. The object a parent constructor returns was not `this`, and the object `super(args)` builds in `Map` or `Set` was not held by the instance. Parameter defaults saw the declarations of the body, and a function declared in a `switch` case was never bound. Two closures made at one site shared one `this`. A standard function used as a getter or a `valueOf` was never called. All 29 are refused now, each a case in [`effects/cases_general.mjs`](../../effects/cases_general.mjs).
-
-**On the large production bundle** (private; numbers only; the committed readable tree, 9,707 units):
-
-| footprints                                              | effect units | obligations | analysis | whole run |
-| ------------------------------------------------------- | -----------: | ----------: | -------: | --------: |
-| no premises                                             |        2,059 |     865,930 |    114 s |     324 s |
-| premise P3                                              |        1,583 |     669,532 |    114 s |     288 s |
-| P3 and 40 imports assumed to only allocate (unreviewed) |          730 |     344,781 |    132 s |     219 s |
-
-The obligations are effect-effect pairs the tree runs in the opposite order from the bundle: 1,583 effect units make 1.25 million pairs, and 1,527 of the units run unknown code (`EFFECTS_WHY=1 lower …` lists the first reason for each). One vendor import is called, directly or through a local wrapper, by 511 units; 451 read or assign a property of a value the world returned, which may run a getter or setter the world made (premise P3 does not cover those); 527 units apply a decorator helper to a class or a prototype (`f([decorators], C.prototype, "member", …)`); a few dozen other imports account for most of the rest. What would clear them is a reviewed table of vendor functions that only allocate, keyed by package and export, and an audited claim that decorators on different prototypes commute ([`translation/PLAN.md`](../../translation/PLAN.md)). The table in the last row is keyed by minified names and was written to see what a table could do: it is an illustration, not a result.
-
-## 14. An executable model of a core of JavaScript
-
-[`CoreJS`](../../EsmSplit/CoreJS/) is the model that footprint rules are to be proved against ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). It is an interpreter: total functions by recursion on a fuel bound, no `partial`, no `sorry`. A program has one right answer, so the model is tested against Node.
-
-| File                                                                                                                                                                                        | Holds                                                                                                                                                                                         | Lines |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: |
-| [`Syntax.lean`](../../EsmSplit/CoreJS/Syntax.lean)                                                                                                                                          | the typed syntax tree, opaque statements, modules, which names a scope declares, and the free names of a piece of code                                                                        |   317 |
-| [`Number.lean`](../../EsmSplit/CoreJS/Number.lean)                                                                                                                                          | `Number::toString`, `StringToNumber`, `%`, `ToInt32`, exactly, on the bits of a `Float`                                                                                                       |   170 |
-| [Object model](../../EsmSplit/CoreJS/ObjectModel.lean), [state](../../EsmSplit/CoreJS/State.lean), [world](../../EsmSplit/CoreJS/World.lean), [runtime](../../EsmSplit/CoreJS/Runtime.lean) | values, the heap, bindings, host conversations, conversions, operators, and property operations                                                                                               |     — |
-| [`Eval.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean)                                   | the interpreter: twelve mutually recursive functions, and how a program is linked and run                                                                                                     |   635 |
-| [`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)                                                                                                                                      | the syntax checks the proofs rest on: `Expr.allocOnly`, `Expr.readsNow`, `Stmt.inert`, `Stmt.allocs`, `mayMove`                                                                               |    77 |
-| [`Frame.lean`](../../EsmSplit/CoreJS/Footprint/Frame.lean)                                                                                                                                  | the proof of the allocation rule below                                                                                                                                                        |   497 |
-| [`Fuel.lean`](../../EsmSplit/CoreJS/Evaluation/Fuel.lean)                                                                                                                                   | more fuel never changes a run that finished                                                                                                                                                   |   311 |
-| [`Scope.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Scope.lean)                                 | code sees a scope only through its free names                                                                                                                                                 |   630 |
-| [`Split.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Split.lean)                                 | a split that keeps the order ends as the bundle does                                                                                                                                          |   893 |
-| [`Move.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Move.lean)                                   | a split that moves statements that only allocate and function declarations past each other ends as the bundle does                                                                            |   961 |
-| [`Run.lean`](../../EsmSplit/CoreJS/Run.lean)                                                                                                                                                | the `corejs` executable and its world                                                                                                                                                         |   706 |
-| [`FromESTree.lean`](../../EsmSplit/CoreJS/Lowering/FromESTree.lean)                                                                                                                         | the front end: annotated ESTree to the model's syntax, or a refusal with the node type                                                                                                        |   803 |
-| [`model/differential.mjs`](../../model/differential.mjs)                                                                                                                                    | the test against Node, with [`model/cases.mjs`](../../model/cases.mjs), [`model/module_cases.mjs`](../../model/module_cases.mjs) and [`model/opaque_cases.mjs`](../../model/opaque_cases.mjs) | 1,589 |
-
-**What it covers.** Strict-mode module code. Numbers, strings, booleans, `undefined`, `null`. `var`, `let`, `const` with hoisting and the temporal dead zone. Functions, arrows and methods as closures; calls with `this`, method calls, `new`. Object literals with data properties, getters, setters and `__proto__`; array literals (read only). Classes without `extends`: methods, accessors, instance and static fields. Property read, write, `delete` and `in` along the prototype chain, with getters and setters run on the receiver. `Object.defineProperty` with the specification's validation, `Object.create`, `Object.getPrototypeOf`, `Object.setPrototypeOf`. `throw`, `try`, `catch`, `finally`; `if`, `for`, `while`, `break`, `continue`, `return`. The operators except `**` and `instanceof`; `typeof`; template literals; `console.log` of primitives.
-
-**Modules.** A program is a set of modules and an entry. A module has `import { a as b, c } from "./m.mjs"`, `import d from`, bare `import "./m.mjs"`, `export { a as b, c }`, `export` before a declaration, and `export default`. The example renderer emits a subset of these forms.
-
-- _Linking comes first._ Every binding of every module the entry reaches is made before any statement runs. An imported name is the exporter's binding itself, so the importer sees every later assignment. The declared functions of all modules get their values then; `let`, `const` and class names are uninitialized until their declaration runs, and a `var` is `undefined`.
-- _Importing a name the module does not export_ ends the run with a `SyntaxError` before anything is printed, as in Node.
-- _An import cannot be assigned._ Which declaration a name means is decided by the text, so the front end marks an assignment whose target is an imported name (`Target.frozen`), and the model throws a `TypeError` there, after the right side ran.
-- _The order of evaluation_ is the specification's for modules without a top-level `await`: depth-first over the `import`s in source order, a module after the modules it imports, a module that was entered already skipped. It does not depend on what the modules do, so the model computes it first (`Program.evalOrder`) and then runs the bodies. A throw ends the run.
-- A program of one module is the case `Program.single`.
-
-**Unknown code is an outcome, not a guess.** A run ends with a value, a thrown value, out of fuel, or `unknown`: it reached code the model does not define. A value of the host can be stored and passed; converting or comparing it ends the run as `unknown`. So do a call of a host function the world does not answer for (below), the methods of `Object.prototype`, `Function.prototype` and `Array.prototype` (which exist in the model's heap, as host values under their real names), a write to an array, the conversion of an object to a primitive (`valueOf` and `toString` are not run), and `console.log` of an object. What unknown code may change is not modelled yet.
-
-**The world is a parameter.** A host function that works on primitives is in the model without a definition. The model runs in a `World`:
-
-```lean
-structure World where
-  σ : Type
-  init : σ
-  step : (fn : String) → (this : Primitive) → (args : List Primitive) → σ → HostResult × σ
-```
-
-- A world has a state of its own and one deterministic step: the host function `fn`, called with a receiver and arguments, ends with a primitive, a thrown primitive or a thrown error of some kind, and leaves the next state. The state of the model holds the state of the world (`State W`).
-- _Which functions the model asks the world about_ is a table in [`Runtime/Host/Interaction.lean`](../../EsmSplit/CoreJS/Runtime/Host/Interaction.lean) (`worldFunction`), 88 of them: 32 methods of strings, 5 of numbers, 2 of booleans, which take their receiver; the 35 functions of `Math`, 6 of `Number`, 2 of `String`, and `Boolean`, `Number`, `isFinite`, `isNaN`, `parseFloat`, `parseInt`, which do not. The claim for each is: called with a primitive receiver and primitive arguments, it returns a primitive or throws, and it reads and changes nothing the program can reach. Left out on purpose: `match`, `matchAll` and `split`, which return objects.
-- _Anything that would hand the host an object_ ends the run as `unknown` in this stage: an object as receiver or argument, and a host function that is not in the table.
-- _How a program gets such a function._ A property that a string, a number or a boolean does not have itself is a member of its prototype, a host value under its real name, when the prototype has that name; otherwise it is looked up on `Object.prototype`, which the program can change, and a getter found there runs with the primitive as `this`. `Math.abs` is a read of a member of a host global. A program that had replaced one of these would have ended as `unknown` at the write.
-- _Strings._ CoreJS strings are UTF-16 code units. Host recordings preserve every string, including supplementary characters and isolated surrogates (`["s16", units]`). `console.log` of a string containing an isolated surrogate ends the run as `unknown`.
-- **Everything proved about the model holds for every world**: `fuel_mono`, `Ends.unique` and the allocation rule take `W` as a parameter and say nothing about it.
-
-**What the front end refuses**, each with the node type: destructuring, spread, default and rest parameters, `arguments`, generators, `async`, `class … extends`, private names, static blocks, labels, `switch`, `do`, `for`-`in`, `for`-`of`, optional chains, tagged templates, regular expressions, BigInt, `import * as`, `export … from`, an import attribute, an import of anything but a relative path, `import()`, `import.meta`, `**`, `instanceof`, a string containing an isolated UTF-16 surrogate, a function under a computed key (its `name` would be computed at run time), and any name the program does not declare and the host defines, except the eight globals the model has a rule for (`Math`, `Number`, `String`, `Boolean`, `isFinite`, `isNaN`, `parseFloat`, `parseInt`). The model ends `unknown` for a module that exports a name it imports. Given a scope analysis, the front end makes a refused top-level unit opaque instead (below).
-
-**Addresses, and the identity of a statement.** An object or a binding lives at `(region, index)`. JavaScript cannot observe an address, so any choice of unused ones is faithful.
-
-- Every top-level statement of a program carries an _identity_, a number no other statement of the program has. The statement with identity `i` owns region `i + 1`. Its bindings and, for a function declaration, its function are made there when the program is linked, and what it allocates when it runs goes there too.
-- So where a statement allocates depends on its identity and on nothing else: not on its module, and not on what ran before it. Two statements that only allocate end in equal states in either order, with no renaming of addresses.
-- A program that is split into modules keeps the identities of its statements. The front end numbers the top-level statements of a file as [`frontend/annotated_estree.mjs`](../../frontend/annotated_estree.mjs) numbers a bundle's (a declaration list counts once for each name), and takes other numbers for a file when told: `split_diagnostic … --plan` writes, for each module, the bundle statements it holds.
-- A closure keeps only the bindings of the names its code can mean (`Env.capture` of `Func.closes`, the free names of the function). So two scopes that give those names the same bindings give the same closure, and a function made in a module of a split is the object it is in the bundle.
-- Linking visits the statements of all modules in the order of their identities, not module by module. No program code runs while a program is linked, so that order cannot be observed, and it makes the state after linking independent of how the statements are divided into modules.
-
-**Checked against Node** by `corejs_differential_sweep_test` in CI. Both sides must print the same lines and end the same way (a thrown primitive by value, an error by its kind). [`model/README.md`](../../model/README.md) maps the landed features to manual and generated execution, required reordered splits, and remaining gaps.
-
-**The world of the test is Node, as a recording.** Every program runs in Node first, with the 88 functions wrapped; each call that a file of the program makes with a primitive receiver and primitive arguments is written down with how it ended. The model then runs in the world that answers exactly those calls in that order (`replay` in [`Run.lean`](../../EsmSplit/CoreJS/Run.lean)). So the model has to make the calls Node made, the same function with the same receiver and arguments in the same order, and it gets Node's answers. A call that is not the next recorded one fails the test; so does a recorded call the model did not make before it ended, and a listed function that returns an object. `Math.random` needs nothing special: its answers are in the recording.
-
-- 42 hand-written cases for what the generator rarely writes: a getter three prototypes up, a setter that throws, `finally` overriding `return`, `delete` of a missing and of a fixed property, a method with another `this`, closures over a loop variable, `var` hoisting, the dead zone, descriptor validation, a getter put on `Object.prototype`, class fields, number printing; and for the world: methods of strings and numbers, `Math`, the parsing functions, a host function that throws, a property of a string found on `Object.prototype`, a host function stored and called later. Eleven of them must end `unknown`, among them a host function that is handed an object and `console.log` of a string containing an isolated UTF-16 surrogate.
-- 19 hand-written programs of several modules: a live binding read after the exporter assigned it, a function called before the body of its module ran, the dead zone and `var` across modules, bare imports, a cycle of three, export and import under other names, a module imported twice, a missing export, an assigned import (also in its dead zone), default exports, a module that throws, modules in directories. For each, the order in which the model runs the modules is also compared with `Plan.evalOrder` of the proved checker (the `evalorder` executable): they agree on all 19.
-- Programs of [`translation/gen`](../../translation/testing/gen/). The generator leans on the standard library, so the front end accepts no whole program. A program is cut down to the units the front end accepts alone and whose names are still declared; a unit where the model then reaches unknown code is dropped and the program is run again. Of 2,040 programs (340 for each of the six sets of families, seeds 1000 to 1339): 52,652 units, 24,890 accepted alone (47%), 9,000 left in the programs that ran (17%). 123 programs had no unit left. The other 1,917 agree with Node, all of them, and the model made every host call Node made (3,529 in this run, those of the hand-written cases included). Before the world was a parameter, 4,665 units (9%) were left and 387 programs had none: a method of a string ended the run. What ends it most often now is a method of an array, which takes an object.
-- **Splits by the real tool.** In this experiment, programs the model ran to the end were split by the historical diagnostic preview under three specs each: consecutive pieces run in order, a random module for each statement with `sequential`, and the same with the order left to the imports. These test invocations emit uncertified previews. For every split accepted by the diagnostic checker, four runs must agree: the bundle in Node, the bundle in the model, the split in Node, the split in the model. The front end must also give every statement of the split the tokens it gave that statement of the bundle, and the model must run the modules in the order of the plan. With `--count 40 --seed 1 --splits 150`: 135 programs, 405 specs, 219 accepted (127 of the consecutive ones, 46 with `sequential`, 46 without). On 218 the four runs agree, 196 of those with the statements in the bundle's order. The model never differed from Node, and no accepted split of a bundle that ends normally differed from its bundle. No accepted split asked the world for anything else than its bundle did, or in another order. Every accepted split that runs the statements in the bundle's order was also run in the world its bundle recorded, and ended in the bundle's state: every object and binding at the same address, by a hash of the whole state (189 of 189 in a run of `--count 40 --seed 1 --splits 150`).
-- The members the model gives the six prototypes are compared with Node's own, and every function of the table has to be a function of this Node.
-
-**A split that moves code is compared with its bundle only if the bundle ends normally.** The tool's verdict is for a bundle whose evaluation completes: premise P4 of [`effects/README.md`](../../effects/README.md). Two named cases (`splitCases` in [`model/cases.mjs`](../../model/cases.mjs)) hold the line between what the tool orders and what the premise covers:
-
-```js
-console.log("printed");
-throw 1.5;
-```
-
-`lowersplit` must reject a spec that puts the `throw` in a module that runs first: a `throw` it reaches is unknown code and keeps its place.
-
-```js
-const o = { a: undefined };
-console.log("printed");
-const w = o.a.b;
-```
-
-Here the spec puts the first and the third statement in a module of their own, which the entry imports, so the `TypeError` is raised first and nothing is printed. `lowersplit` accepts: an exception that the language raises itself in pure code is not an effect to it. The model agrees with Node on both programs. So the theorem for a split that moves code has P4 as a hypothesis ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § Direction). A split that runs the statements in the bundle's order needs none, and the test compares such a split with its bundle however the bundle ends.
-
-The low share of generated units is the finding of [`SUPPORT.md`](../../SUPPORT.md) again: no small fragment covers what programs use. The model is for proving rules about a core, not for running the inputs.
-
-One disagreement was found on the way: `x ** 2` differed from Node in the last bit for one operand. The specification leaves `**` to the implementation, and the C library's `pow` is not V8's. `**` is refused now.
-
-**What is proved** ([`Frame.lean`](../../EsmSplit/CoreJS/Footprint/Frame.lean), on Lean's three standard axioms). The shape `Expr.allocOnly`: a literal, a name, a function, an object literal of named data properties, an array literal, nested.
-
-```lean
-theorem allocOnly_extends {W : World} (h : e.allocOnly = true) (fuel : Nat) (env : Env) (s : State W) :
-    (evalExpr fuel env e s).Keeps s
-theorem decl_allocOnly {W : World} (h : e.allocOnly = true) (fuel : Nat) (env : Env) (kind : DeclKind) (x : Name)
-    (s : State W) : (execStmt fuel env (.decl kind x e) s).KeepsBut (env.vars.lookup x) s
-```
-
-However the expression ends, every object and binding that existed is unchanged, nothing is printed and the world is in the state it was in; what it made is new. A declaration with such an initializer changes no binding but its own. This is the footprint "binds its name, no effect", proved for that shape.
-
-[`Fuel.lean`](../../EsmSplit/CoreJS/Evaluation/Fuel.lean) proves that the bound on the depth is only a bound:
-
-```lean
-theorem fuel_mono {W : World} (h : runProgram W n P = r) (hr : r ≠ .fuel) (hnm : n ≤ m) : runProgram W m P = r
-def Ends (W : World) (P : Program) (r : Res W Unit) : Prop := ∃ n, runProgram W n P = r ∧ r ≠ .fuel
-theorem Ends.unique {W : World} (h : Ends W P r) (h' : Ends W P r') : r = r'
-```
-
-A run that ends with a value, a throw or unknown code ends the same way with any larger bound, so a program ends in at most one way. The proof compares the two runs rule by rule; no rule of the interpreter had to change for it.
-
-[`Scope.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Scope.lean) proves that code sees a scope only through the names that are free in it. `Agree N env env'` says that two scopes have the same `this` and give every name of `N` the same binding, or none.
-
-```lean
-theorem same : ∀ n, Same W n
-theorem runUnit_agree (h : Agree s.free env env') (fuel id : Nat) : runUnit fuel env id s = runUnit fuel env' id s
-theorem capture_faithful (n : Nat) (env : Env) (s : Stmt) (N : List Name) (hN : ∀ x ∈ s.free, x ∈ N) :
-    execStmt n (env.capture N) s = execStmt n env s
-```
-
-`Same W n` is that statement for each of the nine functions of the interpreter that take a scope: with `Agree` on the free names of the code, the two computations are equal, for every bound and every world. They are equal as functions of the state, results and final states included, not related up to something: a closure made on either side keeps the same bindings. `capture_faithful` is the reason closures may keep so little: code runs in the kept bindings as it runs in the scope.
-
-[`Split.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Split.lean) proves the first slice of the theorem of [historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md), a split that keeps the order:
-
-```lean
-def ScopesAgree (P P' : Program) : Prop :=
-  ∀ frames, FramesOf P.tops frames → ∃ L L', P.scopes frames P.loaded = .ok L ∧ P'.scopes frames P'.loaded = .ok L' ∧
-    SameUnits (unitsOf L) (unitsOf L') ∧ (unitsOf L).Pairwise fun a b => a.1 ≤ b.1
-theorem order_kept_preserves {P P' : Program} (hregions : P.regions = P'.regions) (htops : P.tops = P'.tops)
-    (hscopes : ScopesAgree P P') : (∀ r, Ends W P r → Ends W P' r) ∧ (∀ r, Ends W P' r → Ends W P r)
-```
-
-- _What it says._ Two programs that hold the same statements under the same identities (`htops`, `hregions`), run them in the same order, the order of the identities, and give every statement a scope that agrees with its scope in the other program on the names it mentions (`ScopesAgree`), end the same way in every world. A bundle and a split of it that keeps the order are two such programs.
-- **`≈` is equality.** A result is how the run ended (normally, with a thrown value, at unknown code) and the state it ended in: what was printed, the state of the world, every object and every binding. The theorem says the two results are equal. Nothing is related up to a renaming. What differs between the two programs, the scopes of their modules, is not part of a result.
-- _The hypotheses._ `htops` and `hregions` are equalities of lists and numbers that the tool can compute. `ScopesAgree` speaks about every choice of addresses for the bindings, so it is not a check as it stands.
-- **For a plan that `Valid` accepts**, `valid_order_kept_preserves` is the theorem with no further hypotheses than footprints that say what the text says (`FootprintsOfSyntax`). It rests on two facts. `split_holds_statements`: `splitProgram`, the modeled program for a plan, has the bundle's statements when the plan keeps the order; the model's order of evaluation is `Plan.visit` (`split_visit`). `split_scopes_agree`: the scopes of `splitProgram` agree with the bundle's. The second is the substance: an import resolves, through the export it names, to the binding of the one statement that declares the name. It needs the exporting module to declare the name, which `Linkable` asks: the model does not follow an `export` statement that publishes a name its module imports.
-- _What the test adds._ The conclusion, the same final state, holds on every order-kept split the real tool produced in the test (above). It also checks the model against `Valid`: a split the test finds wrong would be a counterexample to `valid_order_kept_preserves` or to `FootprintsOfSyntax`.
-
-**A split that moves code** ([`Move.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Move.lean)):
-
-```lean
-theorem moves_preserve (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
-    (hmove : P.execOrder.Pairwise fun a b => a < b ∨ MayMove ss a b = true) (s : State W) :
-    Ends W (Program.single ss) (.ok () s) ↔ Ends W (splitProgram ss B P) (.ok () s)
-```
-
-- _What it says._ For a plan that `Valid` accepts, the bundle ends normally in a state exactly when the split ends normally in the same state, in every world, if every pair of statements the split runs out of bundle order may move past each other.
-- _`MayMove`_ ([`Fragment.lean`](../../EsmSplit/CoreJS/Fragment.lean)) is a check on the syntax, not on the footprints: one of the two is a function declaration, a `var` without initializer or an opaque statement that declares only functions (`Stmt.inert`), or both only allocate (`Stmt.allocs`) and neither reads a name the other declares before it returns. A statement that only allocates is a declaration whose initializer only allocates (`Expr.allocOnly`, reading `Expr.readsNow`), or an opaque statement that only makes functions, which reads nothing.
-- _Why it holds._ Statement `i` allocates in its own region. A declaration whose initializer only allocates reads only its own region and the bindings it names, and writes only its own region (`Local`, `decl_local`); an opaque statement that only makes functions reads only its own region (`closures_local`). Two such statements commute when neither reads the other's binding (`local_units_commute`); an inert statement commutes with any statement (`commute_inert`). The reorder argument of [`Semantics.lean`](../../EsmSplit/Semantics.lean) (`foldl_reorder`) then carries the commutations through the run, and `split_units_agree` gives each moved statement the scope it had in the bundle.
-- _Only normal endings._ The theorem says nothing about a run that throws or reaches unknown code. That is why it needs no invariant that an allocating expression never ends `unknown`: a run that ends normally ran every statement to its end.
-- _Class boundary:_ fixed-string-key classes may have deferred instance fields and allocation-only static initializers. The proof tracks static initializers' eager binding reads; static blocks, effectful initializers and heritage remain outside `Expr.allocOnly`.
-
-`corejs --lowering-census bundle.json [--host-contract contract.json]` reports every executable unit refused by concrete linked lowering, including units that structural mode can retain as opaque. The annotated ESTree is produced by `frontend:dump_ast`. The default profile is `empty`; select `ecmascript` or `browser-page` with a contract such as `{"profile":"ecmascript"}`. Refusals include the unit ordinal and its first reason. The census does not link providers or certify a split; callable bodies may be deferred opaque code. [Public corpus results](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#one-lowering-in-lean).
-
-The retired `ordered_plan_move_census --moves program.json [footprints.jsonl]` counted, per statement, what `MayMove` can move. On the large bundle (9,707 units) 3,136 are inert (764 in the model's syntax, 2,372 opaque function declarations: async, generator, or destructuring parameters) and 3,606 only allocate (2,921 declarations in the model's syntax, 685 opaque declarations of a function or an arrow): 6,742, 69% of the units. The other 2,579 opaque units run code: 1,333 declarations that call a function or construct, 607 expression statements, 421 classes and 218 other declarations. Against the footprints of `lower` without P3 (one line per identity), the analysis calls none of the 6,742 an effect and lists every name the allocating ones read; it describes all 3,606 as writing their names, which is more than is proved, not wrong.
-
-**What the proofs showed about the model's shape.**
-
-- Stating every lemma against a fixed earlier state (`Extends base s`) made a change to a new object free: an address that is unused in `s` was unused in `base`.
-- The property operations take "what a call does" as a parameter, so they are outside the recursion and their lemmas need no induction.
-- Lean's `do` notation copies the rest of a block into both branches of an `if` in the middle of it. Rules written that way did not match the sequencing lemma, and three helpers (`selfScope`, `initSelf`, `addPrototype`) were split out. New rules should keep each `if` inside a helper.
-- `Float` has no equations in Lean. That costs nothing here, since a frame fact never looks at a number.
-- A proof that walks every rule of the interpreter (`fuel_mono`) is short when it is one tactic that takes a rule apart into sequences and case splits and closes each part with the hypothesis for the smaller bound. It has to match terms without unfolding definitions (`with_reducible`), or the elaborator unfolds the interpreter itself.
-- A relation between two runs is cheap when it can be equality. The scope theorem compares runs in two different scopes, and would have needed a relation between heaps, because a closure holds its scope. Making the closure keep only the bindings its code names turned the relation into equality, and the proof into the same walk over the rules as `fuel_mono`.
-- Where the rest of a rule depends on what the first part returned (the name an assignment target gave, the names a new frame declares), the sequencing lemma has to hand the continuation that fact (`M.bind_congr_ok`); a plain congruence does not.
-- Taking the world as a parameter cost no proof: `State W` threads through every definition, and the lemmas never look at `W`.
-
-**The world, stage two: opaque code.** Stage one stops where the host would be handed an object. Stage two lets the world run code that the model does not define, and that code may be handed objects and functions. It is built for one use: a statement outside the model's syntax becomes an _opaque statement_, and the world runs it. That is what lets the order-kept theorem reach real bundles ([historical `PLAN.md`](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md) § State when parked).
-
-- _An opaque statement_ is `Stmt.opaque code decls funs free run`: a number for its code, the names it declares (with their kind), the functions it declares (with their `length` and whether they construct), the other names it mentions, and whether the world runs it (`OpaqueRun`). The front end takes all of them from the scope analysis. The statement's free names are these names (`opaqueNames`), so `Same` and `capture_faithful` hold for it with no new argument.
-- _The world names an object only by its position in the list of objects it was handed_ (`Host.handed`, part of the state). An object goes on the list when it is given to the world, as an argument, a `this`, or the answer to a request. A handle that is not on the list ends the run as `unknown`. So the world reaches only what it was handed and what it read from that, by construction.
-- _A run of opaque code is a conversation_ (`World.talk`, `converse` in [`Eval.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Eval.lean)). The model tells the world what to run. The world answers with a request, the model carries it out on a smaller bound and tells the world how it ended, until the world ends the code with a value, a throw or `unknown`. The requests: read, write or initialize a binding it was handed (by its position in `opaqueNames`), read, write or delete a property, `in`, the own keys of an object, call or construct a function, make an object or a function, and the model's primitive operations. A request that throws is told to the world as a throw, so opaque code can catch it.
-- _Functions of opaque code._ A function the statement declares is made when the program is linked, as for any function declaration. The world can also make one (`newFunction`). Each is a part of the statement's code, closed over the bindings the statement was handed. When the program calls it, the world runs that part with the callee, `this` and the arguments as handles.
-- _Opaque code that only makes functions_ (`OpaqueRun.closures`): a function declaration, or a declaration whose initializer is a function or an arrow, whatever its parameters and body. The world does not run it. A function declaration does nothing when it runs; a declaration gives each name a new function of the next part, with the `name`, `length` and constructibility the front end read from the text, as a declaration with that initializer would. Creating a function runs none of its code (default parameters run at the call), so this is the language's meaning, not an assumption about the world. Gap, as for opaque function declarations: a generator function gets no `prototype` object.
-- _Every proof holds for every world, opaque code included._ `fuel_mono`, `Same`, `order_kept_preserves` and `valid_order_kept_preserves` did not change their statements. The proofs needed one more case each: the conversation is monotone in the bound (`Mono.converse`), and an opaque statement sees the scope only through the bindings of its names (`opaqueCells_agree`).
-- _What the meaning trusts._ The world may do anything with what it can reach, so a real statement fits it if the front end listed every name the statement can mean. That reading of the scope analysis is trusted, as the reading of declared names was before.
-
-**The front end makes opaque statements** from the scope annotations ([`OpaqueInput.lean`](../../EsmSplit/CoreJS/OpaqueInput.lean), [`LinkedInput.lean`](../../EsmSplit/CoreJS/Modules/LinkedInput.lean)). A top-level unit it refuses becomes one opaque statement. Some units it still refuses, because no statement of the model can stand for them: a top-level `await` or `using`, a direct `eval`, `import.meta`, and `import()`, whose meaning depends on the file the unit is in. A name that no statement declares and that is not one of the host globals the model knows is refused in the model's syntax, so the unit is opaque and the world holds that name.
-
-**Checked against Node, with scripts for the world.** The test needs a world that does what the real code does. The hand-written programs in [`model/opaque_cases.mjs`](../../model/opaque_cases.mjs) each supply a script for every part of their opaque code. The scripted world (`replay` in [`Run.lean`](../../EsmSplit/CoreJS/Run.lean)) answers with those requests in order. Cases cover destructuring, callbacks, throws, binding and property writes, object and function creation, getters, and opaque function initializers. Two cases exercise indirect reachability: opaque code calls a closure through an object without mentioning the captured binding itself. Initializing the binding before that call completes normally; moving the initializer after it throws in the dead zone. The test asserts those endings and agreement with Node. A wrong script fails the test. Before retirement, `lowersplit` also tried each program as two consecutive modules and the test compared behavior and final state on accepted splits.
-
-**Footprints against the syntax (historical).** The retired `corejs --footprints` checked `FootprintsOfSyntax` ([`Split.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/Split.lean)) on a real bundle: for each statement, the names it declares are the footprint's `defs`, and every name it mentions is in `defs`, `eager` or `lazy`. On the large bundle, with its import line blanked and the vendor module as part of the world, it holds for all 9,708 statements. That run took the 41 units with `import()` as opaque too, which is faithful only if the split leaves every module in the directory of the chunk: a specifier then resolves to the same file.
-
-**Historical source-only diagnostics.** `split_diagnostic` lowered the source AST through
-`FromESTree`. With outside imports removed it checked the premises of
-`valid_order_kept_preserves` (`Valid`, `OrderKept`
-and `FootprintsOfSyntax`). Unsupported units yielded no verdict. Earlier results from
-the `translation/core_program.mjs` sidecar measured a supplied model. Neither workflow
-established that the emitted files matched the checked plan.
-
-**How much of a bundle is opaque** (historical, measured by the retired JavaScript front end; `corejs --lowering-census` reports the current lowering). A unit is a top-level statement, or one declarator of a list.
-
-| Bundle                                |  Units | In the model's syntax |         Opaque |    Refused |
-| ------------------------------------- | -----: | --------------------: | -------------: | ---------: |
-| the large bundle, application chunk   |  9,707 |         4,071 (41.9%) |  5,595 (57.6%) |  41 (0.4%) |
-| a second web application, 62 chunks   | 45,615 |        19,388 (42.5%) | 26,046 (57.1%) | 181 (0.4%) |
-| a command-line application, 75 chunks | 35,009 |        11,929 (34.1%) | 22,702 (64.8%) | 378 (1.1%) |
-
-The front end accepts 98.9 to 99.6% of the units, in the model's syntax or opaque. The refusals are `import()` (41; 179; 183) and `import.meta` (none; 2; 195).
-
-**Conditional framing of opaque code.** [`OpaqueFrame.lean`](https://github.com/agentydragon/ducktape/blob/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS/OpaqueFrame.lean) separates a conversation's orchestration from the operations its requests execute. `Frames` requires a computation to ignore replacement of a protected region and preserve the bindings an allocation reads. It covers normal results, throws and unknown results; checking normal results alone would miss an exception that the world catches. `converse_frames` lifts that condition from each request the world can issue to the actual interpreter conversation; `opaque_world_frames` lifts it to an opaque statement. `decl_opaque_world_commute` then proves both directions of commutation with an allocation-only declaration under that request condition. A concrete world that reads one external binding supplies a nonvacuous instance, with kernel-checked normal and caught-exception executions.
-
-This does not derive the request condition from JavaScript footprints. The existing move proof's `Commute` quantifies over arbitrary states, including states where the world already holds a closure reaching the protected binding. Even on real program prefixes, disjoint direct names do not exclude a callback through another object (the paired cases above). Extending the slice needs a reachability invariant covering escaped objects, closures, prototypes and accessors, proved through linking and the reordered prefixes. `MayMove` and the tool's verdict remain conservative; these conditional lemmas certify no additional real-bundle pairs yet.
-
-The stage-two design also asked for the following, and it is not built:
-
-- _Deriving the opaque frame condition from reachability._ The conversation lemma above leaves its per-request condition explicit. Prove that the functions and objects reachable by a request exclude the protected region, then establish that invariant for the program prefixes where the checker permits a move.
-- _Node's side of a conversation as a recording_, with a proxy around every object that is handed over. The test's scripts are written by hand.
-- _Host calls of stage one as conversations._ The 88 functions of the table still take primitives only.
-- _A class for each function, not only a list._ Stage one has two classes: takes its receiver, or does not. The table should say per function what it may do: "a function of its arguments", "reads its receiver's own properties", "calls its argument". The step of a function of the first class would not see the state of the world at all.
-- _That class is what a split that moves code needs._ With one world state, two host calls can never change places: the test compares the calls a split makes with its bundle's, in order, for that reason. Moving `Math.abs` past `Math.max` is sound only because neither reads or changes the world, and the world type has to be able to say so.
-- _Host functions should be objects._ `Val.host` is a name, so `typeof Math.abs` and `Math.abs === Math.abs` end as `unknown`. In stage two a host function is on the heap, with host code, so it has an identity and properties and can be handed back to the host.
-- _Strings should be code units._ The boundary showed the gap: the host returns strings the model cannot hold. With strings as sequences of UTF-16 code units, nothing the host returns is outside the model, and the front end no longer refuses literals.
-- _Errors are objects the host makes._ Stage one keeps them opaque (`Val.error`), which is why a caught error cannot be inspected. In stage two they are objects the world asks the model to make.
+## Historical checker scale
+
+The old whole-plan checker replaced repeated list scans and closure recomputation
+with indexed tables, then proved those algorithms equivalent to their simple
+specifications. Its measurements are archived in [the experiment results at
+commit `cc87e42`](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/experiments).
+They do not measure the current CLI. Current scaling work belongs in the
+[Debundle plan](../../cli/PLAN.md).
+
+## Library placement sweep
+
+The retired placement sweep checked 2,892 splits of six public bundles. It found
+cross-module assignments, observable initialization reordering, and an omitted
+entry export. Regression coverage remains in current suites. The
+[per-bundle results](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/integration/library_splits/results)
+are historical.
+
+## Historical Debundle end-to-end comparison
+
+The old Rust debundler corpus paired bundles and specs with expected verdicts.
+The experiment compared its diagnostic previews with Node; it did not validate
+the current CLI.
+
+| Historical outcome                                                | Cases |
+| ----------------------------------------------------------------- | ----: |
+| Both tools accepted and printed the same output                   |    69 |
+| Both rejected: 8 atomic conflicts, 7 cycles                       |    15 |
+| The old checker rejected; Rust accepted (6 ran, 1 failed to load) |     7 |
+| The old checker accepted output that differed                     |     0 |
+| Refusal-message cases                                             |     7 |
+| Not run because the adapter could not translate the spec          |   103 |
+| Direct `eval` or top-level `await`, refused by both               |     6 |
+
+The comparison found two soundness gaps in the old front end, both fixed: a
+`var` nested in a top-level block, and an entry export colliding with a glue
+export. Current checks cover [block bindings](../../cli/tests/bindings/lexical_block_test.mjs)
+and [entry export identity](../../cli/tests/corpus/corpus_emission_test.mjs).
+The original corpus and adapter are in [Git history](https://github.com/agentydragon/ducktape/tree/606c71be8a/devinfra/js/debundle/cases).
+
+## Historical ESTree and footprint measurements
+
+An earlier Lean scan compared free names with `eslint-scope` on 3,767 real
+statements. It missed no free names and misclassified no eager reads. All six
+injected unsound mutants were caught; one conservative mutant was correctly
+left unflagged. No real bundle exercised its unknown-node fallback; a
+synthetic unknown node checked that it collected nested identifiers. The oracle
+was only as strong as this corpus, and this did not prove the parser or current
+analysis.
+
+The old JavaScript front end also measured how many bundle units its CoreJS
+lowering could represent. A unit was a top-level statement or one declarator
+from a declaration list.
+
+| Historical bundle                   |  Units |  CoreJS syntax |         Opaque |    Refused |
+| ----------------------------------- | -----: | -------------: | -------------: | ---------: |
+| Large web application, one chunk    |  9,707 |  4,071 (41.9%) |  5,595 (57.6%) |  41 (0.4%) |
+| Second web application, 62 chunks   | 45,615 | 19,388 (42.5%) | 26,046 (57.1%) | 181 (0.4%) |
+| Command-line application, 75 chunks | 35,009 | 11,929 (34.1%) | 22,702 (64.8%) | 378 (1.1%) |
+
+Those runs represented 98.9–99.6% of units as modeled or opaque. The refusals
+were `import()` (41, 179, 183) and `import.meta` (0, 2, 195). These counts came
+from an older frontend and do not describe current linked lowering; see the
+[current model coverage](../../model/README.md).
+
+A separate retired `corejs --footprints` check passed on 9,708 statements
+after blanking the bundle's import line. Its 41 opaque `import()` units were
+faithful only if every split module stayed in the original chunk's directory,
+so each relative specifier resolved to the same file.
+
+## Historical translation-validator evidence
+
+On one private 9,707-unit bundle, the old validator measured these effect and
+ordering counts. The last row used an unreviewed table of 40 imports and was an
+illustration, not a justified premise.
+
+| Assumptions                            | Effect units | Ordering obligations | Analysis | Whole run |
+| -------------------------------------- | -----------: | -------------------: | -------: | --------: |
+| No optional premises                   |        2,059 |              865,930 |    114 s |     324 s |
+| P3: no world-installed hooks           |        1,583 |              669,532 |    114 s |     288 s |
+| P3 plus the unreviewed 40-import table |          730 |              344,781 |    132 s |     219 s |
+
+An obligation was an effect-effect pair that ran in the opposite order. Under
+P3, 1,583 effect units produced about 1.25 million pairs; 1,527 units ran
+unknown code. One vendor import was reached by 511 units; 451 units read or
+assigned a property on a value returned by the world, and 527 applied
+decorators to a class or prototype.
+These counts motivated the [open vendor-table and decorator work](../../translation/PLAN.md),
+but they do not justify assuming those helpers commute. Current premises,
+tests, and cost measurements are in the [effects documentation](../../effects/README.md).
+
+## CoreJS proof boundary
+
+The historical order-preserving proof required a structurally valid plan and
+footprints matching each statement's declarations and names. It showed that
+the original and split models reached the same ending state for every world
+when they ran the same statements in the same order. Scope agreement was the
+substantive step: each import had to reach the binding for the declaration it
+named, and a linked export had to be declared by its exporting module. The
+proof did not establish that the parser or scope annotations described the
+JavaScript source. The old [split proof](https://github.com/agentydragon/ducktape/tree/14b4303c9b146773559222c1bb22f430fe2d8511/devinfra/js/debundle/lean/EsmSplit/CoreJS)
+records the definitions and assumptions. The current [structural proof](../../EsmSplit/Correct.lean)
+establishes plan properties; it does not prove that extraction or parsing matches source.
+
+A separate historical move theorem allowed inert declarations and certain
+allocation-only statements to pass one another when neither read a name the
+other declared. It covered normal endings only; it said nothing about throws
+or unknown-code outcomes. Its allocation-only rule excluded static blocks,
+effectful initializers, and class heritage.
+
+The retired `ordered_plan_move_census` classified 3,136 of the large bundle's
+9,707 units as inert and 3,606 as allocation-only: 6,742 units, or 69%. The
+other 2,579 opaque units ran code. This measured the old syntax rule, not moves
+proved by the current CLI.
+
+Unsupported statements could be represented as opaque code run by a host
+world. That proof trusted the scope analysis to list every name opaque code
+could access. Node comparisons used hand-written scripts for the world, not
+recordings of Node. Conditional frame lemmas did not derive their per-request
+condition from JavaScript footprints, so they certified no extra real-bundle
+moves: a callback reachable through an escaped object can still touch a
+protected binding. The source-only diagnostic also did not prove that emitted
+files matched the plan it checked. The current CLI's stronger guarantee and
+its trust boundary are in the [maintained proof outline](../../cli/ALGORITHM.md#what-an-accepted-split-guarantees).
+
+## Related work
+
+The [ESMeta probe](esmeta.md) records a failed attempt to evaluate an emitted
+module graph at ESMeta 0.8.2; its module loader was a no-op at the tested
+revision. Earlier survey notes named ES5-era work (JSCert, KJS, λJS/S5, and
+JaVerT) but did not find module semantics; that survey was not rechecked.
+[`autoform`](https://github.com/mbhatt1/autoform) mapped code through Joern's
+code property graph, a different goal. The [CompCert validator paper](https://xavierleroy.org/bibrefs/Tristan-Leroy-scheduling.html)
+and [verified hash-consing work](https://hal.archives-ouvertes.fr/hal-03200774)
+were references for the checker architecture. Current ECMAScript test coverage
+is described in [CoreJS differential coverage](../../model/README.md#test262-execution).

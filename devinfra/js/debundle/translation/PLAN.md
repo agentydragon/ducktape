@@ -6,8 +6,10 @@ Acceptance for every step: the fixtures and mutants of `:fixtures_test` still pa
 
 ## 1. Effect summaries: obligations become justified
 
-The [bundle measurements](../x/experiments/README.md#13-footprints-by-abstract-interpretation)
-record obligation counts, vendor experiments and cost. Open work:
+The [historical bundle measurements](../x/experiments/README.md#historical-translation-validator-evidence)
+record obligation counts and unreviewed vendor-table experiments. Current
+premises and cost are in the [effects documentation](../effects/README.md).
+Open work:
 
 - **Reviewed vendor table.** Key entries by package and export path. Draft one package at a time, review each entry and report which entries the checker used. `translate --table` lists the rewrites a tree relies on.
 - **Decorators and registrations.** Establish which targets and registries each vendor helper can change before allowing applications on different targets to commute (§ 2).
