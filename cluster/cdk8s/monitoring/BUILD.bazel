@@ -408,7 +408,6 @@ py_test(
         "testdata/roaming_node_rules.yaml",
         "testdata/seaweedfs_rules.yaml",
         "testdata/talos_system_disk_rules.yaml",
-        "//cluster:generated/platform-monitoring/platform-monitoring.k8s.yaml",
         "@multitool//tools/promtool",
         "@nodejs_linux_amd64//:bin/node",
     ],
@@ -417,13 +416,15 @@ py_test(
         "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
     },
     deps = [
+        ":network_alerts",
+        ":rules",
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/seaweedfs:monitoring",
         "//cluster/cdk8s/testing:promtool",
+        "@pypi//cdk8s",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
     ],
 )
 
