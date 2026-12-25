@@ -11,333 +11,6 @@ kind: PersistentVolumeClaim
 metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
-  name: profile
-  namespace: attendant
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 2Gi
-  storageClassName: piraeus-ssd-2-autodiskful
-  volumeMode: Filesystem
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: owner
-  namespace: attendant
-spec:
-  allowRepeat: true
-  digits: 12
-  length: 48
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: owner
-  namespace: attendant
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: owner
-  refreshPolicy: CreatedOnce
-  target:
-    immutable: true
-    name: owner
-    template:
-      data:
-        token: "{{ .password }}"
-      type: Opaque
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: blueshield
-  namespace: attendant
-spec:
-  allowRepeat: true
-  digits: 12
-  length: 48
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: blueshield
-  namespace: attendant
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: blueshield
-  refreshPolicy: CreatedOnce
-  target:
-    immutable: true
-    name: blueshield
-    template:
-      data:
-        token: "{{ .password }}"
-      type: Opaque
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: myquest
-  namespace: attendant
-spec:
-  allowRepeat: true
-  digits: 12
-  length: 48
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: myquest
-  namespace: attendant
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: myquest
-  refreshPolicy: CreatedOnce
-  target:
-    immutable: true
-    name: myquest
-    template:
-      data:
-        token: "{{ .password }}"
-      type: Opaque
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: quest-scheduler
-  namespace: attendant
-spec:
-  allowRepeat: true
-  digits: 12
-  length: 48
-  noUpper: false
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: quest-scheduler
-  namespace: attendant
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: quest-scheduler
-  refreshPolicy: CreatedOnce
-  target:
-    immutable: true
-    name: quest-scheduler
-    template:
-      data:
-        token: "{{ .password }}"
-      type: Opaque
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: attendant
-  namespace: attendant
-spec:
-  minReadySeconds: 0
-  progressDeadlineSeconds: 600
-  replicas: 1
-  revisionHistoryLimit: 10
-  selector:
-    matchLabels:
-      cdk8s.io/metadata.addr: attendant-desktop-c8639402
-  strategy:
-    type: Recreate
-  template:
-    metadata:
-      labels:
-        attendant.allegedly.works/owner-auth: oidc
-        cdk8s.io/metadata.addr: attendant-desktop-c8639402
-    spec:
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: topology.kubernetes.io/zone
-                    operator: In
-                    values:
-                      - hil-ovh
-      automountServiceAccountToken: false
-      containers:
-        - args:
-            - --state-dir
-            - /data/attendant
-            - --host
-            - 0.0.0.0
-            - --public-origin
-            - https://attendant.allegedly.works
-            - --owner-oidc
-          env:
-            - name: HOME
-              value: /tmp
-            - name: ATTENDANT_OWNER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: owner
-            - name: ATTENDANT_BLUESHIELD_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: blueshield
-            - name: ATTENDANT_MYQUEST_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: myquest
-            - name: ATTENDANT_QUEST_SCHEDULER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: quest-scheduler
-            - name: ATTENDANT_ISSUER
-              valueFrom:
-                secretKeyRef:
-                  key: ATTENDANT_ISSUER
-                  name: attendant-oidc
-            - name: ATTENDANT_CLIENT_ID
-              valueFrom:
-                secretKeyRef:
-                  key: ATTENDANT_CLIENT_ID
-                  name: attendant-oidc
-            - name: ATTENDANT_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  key: ATTENDANT_CLIENT_SECRET
-                  name: attendant-oidc
-            - name: ATTENDANT_SESSION_SECRET
-              valueFrom:
-                secretKeyRef:
-                  key: ATTENDANT_SESSION_SECRET
-                  name: attendant-oidc
-            - name: ATTENDANT_ALLOWED_SUBJECT
-              valueFrom:
-                secretKeyRef:
-                  key: ATTENDANT_ALLOWED_SUBJECT
-                  name: attendant-oidc
-            - name: SSL_CERT_FILE
-              value: /var/run/public-web-pki/ca-certificates.crt
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant:unset
-          imagePullPolicy: Always
-          livenessProbe:
-            failureThreshold: 3
-            httpGet:
-              path: /healthz
-              port: 8080
-              scheme: HTTP
-          name: attendant
-          ports:
-            - containerPort: 8080
-              name: http
-          readinessProbe:
-            failureThreshold: 3
-            httpGet:
-              path: /healthz
-              port: 8080
-              scheme: HTTP
-          resources:
-            limits:
-              cpu: "2"
-              memory: 2048Mi
-            requests:
-              cpu: 100m
-              memory: 512Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            privileged: false
-            readOnlyRootFilesystem: true
-            runAsNonRoot: true
-          startupProbe:
-            failureThreshold: 24
-            httpGet:
-              path: /healthz
-              port: 8080
-              scheme: HTTP
-            periodSeconds: 5
-          volumeMounts:
-            - mountPath: /data
-              name: pvc-profile
-            - mountPath: /tmp
-              name: tmp
-            - mountPath: /var/run/public-web-pki
-              name: configmap-public-web-pki
-              readOnly: true
-      dnsPolicy: ClusterFirst
-      hostNetwork: false
-      imagePullSecrets:
-        - name: ducktape-images-gitlab
-      restartPolicy: Always
-      securityContext:
-        fsGroup: 1000
-        fsGroupChangePolicy: Always
-        runAsGroup: 1000
-        runAsNonRoot: true
-        runAsUser: 1000
-        seccompProfile:
-          type: RuntimeDefault
-      setHostnameAsFQDN: false
-      shareProcessNamespace: false
-      terminationGracePeriodSeconds: 30
-      volumes:
-        - name: pvc-profile
-          persistentVolumeClaim:
-            claimName: profile
-            readOnly: false
-        - emptyDir: {}
-          name: tmp
-        - configMap:
-            name: public-web-pki
-          name: configmap-public-web-pki
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: attendant
-  namespace: attendant
-spec:
-  externalIPs: []
-  ports:
-    - name: http
-      port: 8080
-  selector:
-    cdk8s.io/metadata.addr: attendant-desktop-c8639402
-  type: ClusterIP
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  annotations:
-    kustomize.toolkit.fluxcd.io/prune: disabled
   name: platforms
   namespace: attendant
 spec:
@@ -413,6 +86,45 @@ spec:
     template:
       data:
         token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: platforms-billing
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-billing
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-billing
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-billing
+    template:
+      data:
+        token: "{{ .password }}"
+      metadata:
+        annotations:
+          reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: plaid-mcp
+          reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: plaid-mcp
       type: Opaque
 ---
 apiVersion: apps/v1
@@ -498,6 +210,11 @@ spec:
                 secretKeyRef:
                   key: token
                   name: platforms-evaluation
+            - name: ATTENDANT_BILLING_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-billing
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime:unset
           name: platforms
           ports:
