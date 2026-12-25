@@ -6,7 +6,7 @@
  * and the long lists are not virtualized.
  */
 import { type Mutation, type MutationKey, useMutationState } from "@tanstack/react-query";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 
 import { Listeners } from "./listeners";
 import { type ChangeInFlight, streamRegistry } from "./stream_status";
@@ -86,20 +86,20 @@ export const changeViews: ChangeViews = new ChangeViews();
 export function useOffScreenChanges(): readonly ChangeInFlight[] {
   const pending = useMutationState({ filters: { status: "pending" }, select: changeOf });
   useSyncExternalStore(changeViews.subscribe, changeViews.getVersion);
-  const [now, setNow] = useState(() => streamRegistry.now());
+  // A counter, not the time, so that a timer firing before the clock has moved still re-renders and sets the next.
+  const [firings, fire] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (pending.length === 0) return;
     // Wakes when the next change reaches the threshold, then each second for the ages the topbar shows.
+    const now = streamRegistry.now();
     const waits = pending.map(({ since }) => {
       const waited = now - since;
       return since + (waited < OFF_SCREEN_AFTER_MS ? OFF_SCREEN_AFTER_MS : (Math.floor(waited / 1_000) + 1) * 1_000);
     });
-    const timer = window.setTimeout(
-      () => setNow(streamRegistry.now()),
-      Math.max(0, Math.min(...waits) - streamRegistry.now())
-    );
+    const timer = window.setTimeout(fire, Math.max(0, Math.min(...waits) - now));
     return () => window.clearTimeout(timer);
-  }, [pending, now]);
+  }, [pending, firings]);
+  const now = streamRegistry.now();
   return pending
     .filter(({ key, since }) => now - since >= OFF_SCREEN_AFTER_MS && !changeViews.shows(key))
     .map(({ label, since }) => ({ label, since }))
