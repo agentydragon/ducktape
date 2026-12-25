@@ -9,6 +9,8 @@ import { MissingActionRendering, useActionRendering } from "./rendering/dispatch
 import { ActionState, type ActionRequest } from "../../../action_service/api/contracts/action_service_pb";
 import { actionArguments, actionIdentity, executionPrincipal } from "./presentation";
 import { ActionRequestsContext, RequestDecisionButtons } from "./requests";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import "./sidebar.css";
 
 const MANUAL_CLOSE_KEY = "agentplane-actions-sidebar-manually-closed";
@@ -336,17 +338,24 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
       </UnstyledButton>
       {open && (
         <div id="agentplane-actions-sidebar-content" className="agentplane-actions-sidebar-content">
-          {actions.loading && (
-            <Text size="xs" c="dimmed" role="status">
-              Loading pending actions…
-            </Text>
-          )}
-          {!actions.loading && pending.length === 0 && (
-            <Text size="xs" c="dimmed">
-              No pending actions.
-            </Text>
-          )}
-          <PendingActionList pending={pending} onNavigate={onNavigate} />
+          {actions?.stream &&
+            (actions.loading ? (
+              <Placeholder
+                waitingFor={actions.stream.name}
+                since={actions.stream.connection.since}
+                shape="rows"
+                count={2}
+              />
+            ) : (
+              <LastSeen status={actions.stream}>
+                {pending.length === 0 && (
+                  <Text size="xs" c="dimmed">
+                    No pending actions.
+                  </Text>
+                )}
+                <PendingActionList pending={pending} onNavigate={onNavigate} />
+              </LastSeen>
+            ))}
         </div>
       )}
     </section>

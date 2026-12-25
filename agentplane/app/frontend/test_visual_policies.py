@@ -922,6 +922,17 @@ async def _open_history_receipts(page: Page) -> None:
     await page.mouse.move(0, 0)
 
 
+@MOBILE_ONLY
+async def test_pending_actions_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.ACTIONS_WAITING)
+    await app.age_outage(6000)
+    await app.mount_app("/actions")
+    page = view.page
+    await expect(page.get_by_role("status", name="Waiting for Actions")).to_be_visible()
+    await expect(page.get_by_text(re.compile(r"^Waiting for Actions · \d+ s$"))).to_be_visible()
+    await view.capture(target=page.locator("#app"))
+
+
 @DESKTOP_AND_MOBILE
 async def test_action_history_summaries(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PENDING_ACTIONS)

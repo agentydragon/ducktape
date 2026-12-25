@@ -16,7 +16,7 @@ import {
 } from "../../../action_service/api/contracts/action_service_pb";
 import { OperatorActionService } from "../../../action_service/api/contracts/operator_action_service_pb";
 import { IdentitySchema } from "../../../proto/identity_pb";
-import { STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
+import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timestampText } from "../transport/response_fields";
 import { actionCaller } from "./presentation";
 import { listActionRequests } from "./client";
@@ -273,12 +273,12 @@ describe("ActionRequests", () => {
 
   it("renders server-pushed pending state without requests of its own and closes the stream", async () => {
     const container = await mount(<ActionRequests />);
-    expect(container.textContent).toContain("Loading actions");
+    expect(container.querySelector('[aria-label="Waiting for Actions"]')).not.toBeNull();
     expect(container.textContent).not.toContain("No requests are waiting");
     expect(container.textContent).not.toContain("Pending (0)");
     await sendActionRequests([]);
     expect(container.textContent).toContain("No requests are waiting");
-    expect(container.textContent).not.toContain("Loading actions");
+    expect(container.querySelector('[aria-label="Waiting for Actions"]')).toBeNull();
     await sendActionRequests([request(ActionState.DECISION_PENDING, 1)]);
     expect(container.textContent).toContain("Pending (1)");
     // A decision reaches the open stream as an upsert of the request's new state.
@@ -317,7 +317,7 @@ describe("ActionRequests", () => {
     expect(container.textContent).not.toContain(kept.title);
   });
 
-  it("keeps a dropped stream's requests without comment until it has been down a minute", async () => {
+  it("keeps a dropped stream's requests, under Last seen once the topbar's grace has passed", async () => {
     vi.useFakeTimers();
     try {
       const container = await renderLive(<ActionRequests />, [request(ActionState.DECISION_PENDING, 1)]);
@@ -327,10 +327,11 @@ describe("ActionRequests", () => {
       });
       expect([...streamRegistry.getStatuses().values()].map((status) => status.standing)).toEqual(["current"]);
       expect(container.textContent).toContain("Pending (1)");
+      expect(container.textContent).not.toContain("Last seen");
 
-      await act(async () => vi.advanceTimersByTime(STALE_AFTER_MS));
-      expect([...streamRegistry.getStatuses().values()].map((status) => status.standing)).toEqual(["stale"]);
+      await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
       expect(container.textContent).toContain("Pending (1)");
+      expect(container.textContent).toContain("Last seen");
     } finally {
       vi.useRealTimers();
     }

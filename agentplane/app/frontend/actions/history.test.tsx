@@ -73,7 +73,7 @@ async function renderHistory(
       <ActionHistory />
     </MemoryRouter>
   );
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Loading actions"));
+  await vi.waitFor(() => expect(container.querySelector('[aria-label="Waiting for Action history"]')).toBeNull());
   return container;
 }
 
@@ -150,7 +150,7 @@ describe("ActionHistory", () => {
     expect(container.textContent).toContain(JSON.stringify(failure));
     expect(container.textContent).not.toContain("[object Object]");
     expect(container.textContent).not.toContain("No decided requests");
-    expect(container.textContent).not.toContain("Loading actions");
+    expect(container.querySelector('[aria-label="Waiting for Action history"]')).toBeNull();
   });
 
   it("renders every terminal outcome with its decision, result, and error", async () => {
@@ -401,7 +401,7 @@ describe("ActionHistory", () => {
         <ActionHistory />
       </MemoryRouter>
     );
-    await vi.waitFor(() => expect(container.textContent).not.toContain("Loading actions"));
+    await vi.waitFor(() => expect(container.querySelector('[aria-label="Waiting for Action history"]')).toBeNull());
     expect(container.querySelector<HTMLInputElement>('input[value="all"]')?.checked).toBe(true);
     expect(requests.every(({ includeAutoAllowed }) => includeAutoAllowed === true)).toBe(true);
   });

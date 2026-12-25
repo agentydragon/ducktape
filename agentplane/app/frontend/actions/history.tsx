@@ -24,7 +24,8 @@ import { TimeAgo } from "../ui/time_ago";
 import { displayableError } from "../transport/client";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
 import { JsonBlock } from "../ui/text_block";
-import { useOptionalStreamStatus } from "../transport/stream_status";
+import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
+import { Placeholder } from "../ui/placeholder";
 import type { StreamConnection } from "../transport/stream_reader";
 import { ActionCall } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
@@ -314,7 +315,10 @@ function ActionHistoryRequests({
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [waitingSince] = useState(() => streamRegistry.now());
+  /** When the page being loaded was asked for; null while none is. */
+  const [loadingMoreSince, setLoadingMoreSince] = useState<number | null>(null);
+  const loadingMore = loadingMoreSince !== null;
   const [pageError, setPageError] = useState<string | null>(null);
   const rows = useRef<ActionRequest[]>([]);
   const loadedMore = useRef(false);
@@ -401,7 +405,7 @@ function ActionHistoryRequests({
     // A ref closes the gap before React commits loadingMore, so one cursor has one request.
     if (!active.current || !cursor || pageInFlight.current) return;
     pageInFlight.current = true;
-    setLoadingMore(true);
+    setLoadingMoreSince(streamRegistry.now());
     setPageError(null);
     try {
       const page = await actionHistory(cursor, includeAutoAllowed);
@@ -417,7 +421,7 @@ function ActionHistoryRequests({
       if (active.current) setPageError(displayableError(failure));
     } finally {
       pageInFlight.current = false;
-      if (active.current) setLoadingMore(false);
+      if (active.current) setLoadingMoreSince(null);
     }
   }, [cursor, includeAutoAllowed, replaceRows]);
   useEffect(() => {
@@ -442,7 +446,7 @@ function ActionHistoryRequests({
       {groups.error && (
         <Alert color="orange">Action group metadata could not be loaded. {displayableError(groups.error)}</Alert>
       )}
-      {loading && <Text role="status">Loading actions…</Text>}
+      {loading && <Placeholder waitingFor="Action history" since={waitingSince} shape="rows" count={3} />}
       {!loading && !error && decided.length === 0 && (
         <Stack gap="xs">
           <Text c="dimmed">
@@ -464,7 +468,9 @@ function ActionHistoryRequests({
         />
       ))}
       <div ref={sentinel} data-testid="action-history-sentinel">
-        {loadingMore && <Text role="status">Loading older actions…</Text>}
+        {loadingMoreSince !== null && (
+          <Placeholder waitingFor="older Action history" since={loadingMoreSince} shape="rows" count={1} />
+        )}
         {pageError && (
           <Alert color="red" title="Older actions could not be loaded">
             <Text size="sm">{pageError}</Text>
