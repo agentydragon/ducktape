@@ -70,7 +70,7 @@ enum Command {
     },
 }
 
-// Mirrors devinfra/claude/session_paths.py.
+// The Python statusline checks this same daemon socket path.
 pub(crate) fn daemon_dir_path(session_id: &str) -> PathBuf {
     PathBuf::from("/tmp/claude-hd").join(session_id)
 }

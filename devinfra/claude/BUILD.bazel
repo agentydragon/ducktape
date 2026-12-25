@@ -7,15 +7,6 @@ py_library(
 )
 
 py_library(
-    name = "session_paths",
-    srcs = ["session_paths.py"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "@pypi//platformdirs",
-    ],
-)
-
-py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],

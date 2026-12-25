@@ -410,16 +410,15 @@ rec {
     pname = "claude-statusline";
     description = "Python Claude Code statusline";
     importsCheck = [ "devinfra.claude.statusline.statusline" ];
-    # SYNC: This list must match `requires` in //devinfra/claude/statusline:claude_statusline_wheel.
-    # The wheel declares pip-level deps; this provides Nix-level equivalents.
-    # When adding a dependency, update BOTH places.
+    # SYNC: The source wheel deps are in //devinfra/claude/statusline:claude_statusline_wheel.
+    # Keep platformdirs for the older wheel until the new source wheel is pinned.
     propagatedBuildInputs = [
       ducktape-claude-api
+      python314Packages.rich
     ]
-    ++ (with python314Packages; [
-      platformdirs
-      rich
-    ]);
+    ++ lib.optional (lib.hasInfix "sha256-81db0f0c7ebe/" (
+      artifacts.claude-statusline.url or ""
+    )) python314Packages.platformdirs;
   };
 
   # Rust claude-hook binary — static, no runtime deps.
