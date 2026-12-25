@@ -1,0 +1,68 @@
+imports:
+  - { module: src/cline-sdk/cline-tool-call-display }
+  - { module: web-ui/src/utils/strip-ansi }
+source_matches:
+  - match: |
+      function getToolDisplay(toolName, input) {
+        return getClineToolCallDisplay(toolName, input);
+      }
+    bindings: [getToolDisplay]
+  - match: |
+      function formatToolInputForDisplay(toolName, input) {
+        STMT_LIST;
+        try {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("runcommands")) STMT;
+        } catch {
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [formatToolInputForDisplay]
+  - match: |
+      function isToolOperationResult(value) {
+        if (AST_CONTAINS_STRING("result")) STMT;
+        STMT_LIST;
+      }
+    bindings: [isToolOperationResult]
+  - match: |
+      function toToolOutputResult(item) {
+        return {
+          query: String(item.query ?? ""),
+          content: stripAnsi(item.result),
+          error: typeof item.error == "string" ? stripAnsi(item.error) : null,
+          success: item.success,
+        };
+      }
+    bindings: [toToolOutputResult]
+  - match: |
+      function parseToolOutput(output) {
+        try {
+          STMT_LIST;
+          if (EXPR) return { results: EXPR };
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [parseToolOutput]
+  - match: |
+      function normalizeSectionValue(lines) {
+        const value = lines
+          .join(
+            `
+      `,
+          )
+          .trim();
+        return value.length > 0 ? value : null;
+      }
+    bindings: [normalizeSectionValue]
+  - match: |
+      function parseToolMessageContent(content) {
+        STMT_LIST;
+        let toolName = "unknown",
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [parseToolMessageContent]

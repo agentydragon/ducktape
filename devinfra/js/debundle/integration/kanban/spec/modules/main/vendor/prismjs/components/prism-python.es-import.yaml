@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/prismjs/components/prism-python }
+source_matches:
+  - match: "requirePrismPython();"
+    claim_statement: true

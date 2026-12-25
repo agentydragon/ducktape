@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/color/index }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/value/types/test }
+  - { module: vendor/motion-dom/dist/es/value/types/dimensions }
+source_matches:
+  - match: "const valueTypes = [...dimensionValueTypes, color, complex];"
+    bindings: [valueTypes]
+  - match: "const findValueType = (e) => valueTypes.find(testValueType(e));"
+    bindings: [findValueType]

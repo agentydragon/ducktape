@@ -1,0 +1,38 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/instrument/handlers }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/supports }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/types }
+source_matches:
+  - match: |
+      function addHistoryInstrumentationHandler(handler) {
+        const type = "history";
+        (addHandler(type, handler), maybeInstrument(type, instrumentHistory));
+      }
+    bindings: [addHistoryInstrumentationHandler]
+  - match: |
+      function instrumentHistory() {
+        STMT_LIST;
+        function historyReplacementFunction(originalHistoryFunction) {
+          return function (ANYTHING) {
+            STMT_LIST;
+            if (url) {
+              const from = lastHref,
+                DECLARATORS = null;
+              STMT_LIST;
+            }
+            STMT_LIST;
+          };
+        }
+        AST_CONTAINS_STRING("pushState");
+      }
+    bindings: [instrumentHistory, lastHref]
+  - match: |
+      function getAbsoluteUrl(urlOrPath) {
+        try {
+          return new URL(urlOrPath, WINDOW$types.location.origin).toString();
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [getAbsoluteUrl]

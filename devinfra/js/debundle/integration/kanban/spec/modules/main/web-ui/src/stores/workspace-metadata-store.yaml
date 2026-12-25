@@ -1,0 +1,178 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      const workspaceMetadataState = {
+        homeGitSummary: null,
+        homeGitStateVersion: 0,
+        taskWorkspaceInfoByTaskId: {},
+        taskWorkspaceSnapshotByTaskId: {},
+        taskWorkspaceStateVersionByTaskId: {},
+      };
+    bindings: [workspaceMetadataState]
+  - match: |
+      function emitTaskMetadata(taskId) {
+        const listeners = taskMetadataListenersByTaskId.get(taskId);
+        if (listeners) for (const listener of listeners) listener();
+        for (const listener of anyTaskMetadataListeners) listener(taskId);
+      }
+    bindings: [emitTaskMetadata, taskMetadataListenersByTaskId, anyTaskMetadataListeners]
+  - match: |
+      function toTaskWorkspaceInfo(metadata) {
+        return { ANYTHING, exists: EXPR, ANYTHING };
+      }
+    bindings: [toTaskWorkspaceInfo]
+  - match: |
+      function toTaskWorkspaceSnapshot(metadata) {
+        return { ANYTHING, changedFiles: EXPR, ANYTHING };
+      }
+    bindings: [toTaskWorkspaceSnapshot]
+  - match: |
+      function subscribeToTaskId(taskId, listener) {
+        const listeners = taskMetadataListenersByTaskId.get(taskId) ?? EXPR;
+        return (listeners.add(listener), taskMetadataListenersByTaskId.set(taskId, listeners), SEQ_EXPRS);
+      }
+    bindings: [subscribeToTaskId]
+  - match: |
+      function areGitSummariesEqual(a, b) {
+        return EXPR ? EXPR : EXPR ? EXPR : EXPR && a.behindCount === EXPR;
+      }
+    bindings: [areGitSummariesEqual]
+  - match: |
+      function areTaskWorkspaceInfosEqual(a, b) {
+        return EXPR ? EXPR : EXPR ? EXPR : EXPR && a.headCommit === EXPR;
+      }
+    bindings: [areTaskWorkspaceInfosEqual]
+  - match: |
+      function areTaskWorkspaceSnapshotsEqual(a, b) {
+        return EXPR ? EXPR : EXPR ? EXPR : EXPR && a.deletions === EXPR;
+      }
+    bindings: [areTaskWorkspaceSnapshotsEqual]
+  - match: |
+      function setHomeGitMetadata(summary, stateVersion) {
+        const DECLARATORS = null,
+          versionChanged = workspaceMetadataState.homeGitStateVersion !== stateVersion;
+        STMT_LIST;
+      }
+    bindings: [setHomeGitMetadata]
+  - match: |
+      function setHomeGitSummary(summary) {
+        const nextStateVersion = areGitSummariesEqual(workspaceMetadataState.homeGitSummary, summary)
+          ? workspaceMetadataState.homeGitStateVersion
+          : Date.now();
+        return setHomeGitMetadata(summary, nextStateVersion);
+      }
+    bindings: [setHomeGitSummary]
+  - match: |
+      function getTaskWorkspaceInfo(taskId, baseRef) {
+        STMT_LIST;
+        const value = workspaceMetadataState.taskWorkspaceInfoByTaskId[normalizedTaskId] ?? EXPR;
+        STMT_LIST;
+      }
+    bindings: [getTaskWorkspaceInfo]
+  - match: |
+      function setTaskWorkspaceInfo(info) {
+        STMT_LIST;
+        const existing = workspaceMetadataState.taskWorkspaceInfoByTaskId[EXPR] ?? EXPR;
+        STMT_LIST;
+      }
+    bindings: [setTaskWorkspaceInfo]
+  - match: |
+      function clearTaskWorkspaceInfo(taskId) {
+        STMT_LIST;
+        const { ANYTHING } = workspaceMetadataState.taskWorkspaceInfoByTaskId;
+        STMT_LIST;
+      }
+    bindings: [clearTaskWorkspaceInfo]
+  - match: |
+      function getTaskWorkspaceSnapshot(taskId) {
+        const normalizedTaskId = taskId == null ? void 0 : taskId.trim();
+        return normalizedTaskId
+          ? (workspaceMetadataState.taskWorkspaceSnapshotByTaskId[normalizedTaskId] ?? null)
+          : null;
+      }
+    bindings: [getTaskWorkspaceSnapshot]
+  - match: |
+      function resetWorkspaceMetadataStore() {
+        STMT_LIST;
+        ((workspaceMetadataState.homeGitSummary = EXPR), SEQ_EXPRS, emitHomeGitSummary());
+        STMT_LIST;
+      }
+    bindings: [resetWorkspaceMetadataStore, emitHomeGitSummary]
+  - match: |
+      function replaceWorkspaceMetadata(metadata) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          (workspaceMetadataState.taskWorkspaceSnapshotByTaskId = nextTaskWorkspaceSnapshotByTaskId),
+          SEQ_EXPRS);
+        STMT_LIST;
+      }
+    bindings: [replaceWorkspaceMetadata]
+  - match: |
+      function subscribeToAnyTaskMetadata(listener) {
+        return (
+          anyTaskMetadataListeners.add(listener),
+          () => {
+            anyTaskMetadataListeners.delete(listener);
+          }
+        );
+      }
+    bindings: [subscribeToAnyTaskMetadata]
+  - match: |
+      function useHomeGitSummaryValue() {
+        return reactExports.useSyncExternalStore(
+          (e) => (
+            homeGitSummaryListeners.add(e),
+            () => {
+              homeGitSummaryListeners.delete(e);
+            }
+          ),
+          () => workspaceMetadataState.homeGitSummary,
+          () => null,
+        );
+      }
+    bindings: [useHomeGitSummaryValue, homeGitSummaryListeners]
+  - match: |
+      function useHomeGitStateVersionValue() {
+        return reactExports.useSyncExternalStore(
+          (e) => (
+            homeGitSummaryListeners.add(e),
+            () => {
+              homeGitSummaryListeners.delete(e);
+            }
+          ),
+          () => workspaceMetadataState.homeGitStateVersion,
+          () => 0,
+        );
+      }
+    bindings: [useHomeGitStateVersionValue]
+  - match: |
+      function useTaskWorkspaceInfoValue(taskId, baseRef) {
+        const normalizedTaskId = (taskId == null ? void 0 : taskId.trim()) ?? "";
+        return reactExports.useSyncExternalStore(
+          (r) => (normalizedTaskId ? subscribeToTaskId(normalizedTaskId, r) : () => {}),
+          () => getTaskWorkspaceInfo(normalizedTaskId, baseRef),
+          () => null,
+        );
+      }
+    bindings: [useTaskWorkspaceInfoValue]
+  - match: |
+      function useTaskWorkspaceSnapshotValue(taskId) {
+        const normalizedTaskId = (taskId == null ? void 0 : taskId.trim()) ?? "";
+        return reactExports.useSyncExternalStore(
+          (n) => (normalizedTaskId ? subscribeToTaskId(normalizedTaskId, n) : () => {}),
+          () => getTaskWorkspaceSnapshot(normalizedTaskId),
+          () => null,
+        );
+      }
+    bindings: [useTaskWorkspaceSnapshotValue]
+  - match: |
+      function useTaskWorkspaceStateVersionValue(taskId) {
+        STMT_LIST;
+        return reactExports.useSyncExternalStore(
+          ARGS,
+          () => workspaceMetadataState.taskWorkspaceStateVersionByTaskId[normalizedTaskId] ?? EXPR,
+          ARGS,
+        );
+      }
+    bindings: [useTaskWorkspaceStateVersionValue]

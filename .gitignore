@@ -127,3 +127,6 @@ cluster/.claude/
 !/devinfra/claude/web_env/rootfs/root/.claude/skills
 tgarchive/*.session
 tgarchive/backup/
+
+# Upstream directory names (dist, config, hooks, logs) in a spec tree.
+!/devinfra/js/debundle/integration/kanban/spec/**

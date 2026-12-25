@@ -1,0 +1,41 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/instrument/handlers }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/types }
+source_matches:
+  - match: |
+      function addClickKeypressInstrumentationHandler(handler) {
+        (addHandler("dom", handler), maybeInstrument("dom", instrumentDOM));
+      }
+    bindings: [addClickKeypressInstrumentationHandler]
+  - match: |
+      function instrumentDOM() {
+        STMT_LIST;
+        AST_CONTAINS_STRING("EventTarget");
+      }
+    bindings: [instrumentDOM]
+  - match: |
+      function isSimilarToLastCapturedEvent(event) {
+        if (EXPR !== lastCapturedEventType) STMT;
+        try {
+          if (EXPR || event.target._sentryId !== lastCapturedEventTargetId) STMT;
+        } catch {}
+        STMT_LIST;
+      }
+    bindings: [isSimilarToLastCapturedEvent, lastCapturedEventType, lastCapturedEventTargetId]
+  - match: |
+      function shouldSkipDOMEvent(eventType, target) {
+        return AST_CONTAINS_STRING("keypress");
+      }
+    bindings: [shouldSkipDOMEvent]
+  - match: |
+      function makeDOMEventHandler(handler, ANYTHING) {
+        return (n) => {
+          STMT_LIST;
+          const target = getEventTarget(n);
+          STMT_LIST;
+          (SEQ_EXPRS, (debounceTimerID = WINDOW$types.setTimeout(ARGS, DEBOUNCE_DURATION)));
+        };
+      }
+    bindings: [makeDOMEventHandler, DEBOUNCE_DURATION, debounceTimerID, getEventTarget]

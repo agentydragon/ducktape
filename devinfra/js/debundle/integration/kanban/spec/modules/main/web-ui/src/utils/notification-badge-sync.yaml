@@ -1,0 +1,38 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: "const NOTIFICATION_BADGE_CLEAR_EVENT_KEY = LocalStorageKey.NotificationBadgeClearEvent;"
+    bindings: [NOTIFICATION_BADGE_CLEAR_EVENT_KEY]
+  - match: |
+      function parseNotificationBadgeClearEvent(raw) {
+        STMT_LIST;
+        try {
+          STMT_LIST;
+          const sourceId = AST_CONTAINS_STRING("sourceId"),
+            DECLARATORS = null;
+          STMT_LIST;
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [parseNotificationBadgeClearEvent]
+  - match: |
+      function createNotificationBadgeSyncSourceId() {
+        return typeof crypto < "u" && typeof crypto.randomUUID == "function"
+          ? crypto.randomUUID()
+          : `badge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
+    bindings: [createNotificationBadgeSyncSourceId]
+  - match: |
+      function broadcastNotificationBadgeClear(sourceId, workspaceId) {
+        STMT_LIST;
+        const payload = { sourceId, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [broadcastNotificationBadgeClear]
+  - match: |
+      function subscribeToNotificationBadgeClear(sourceId, onClear) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("storage");
+      }
+    bindings: [subscribeToNotificationBadgeClear]

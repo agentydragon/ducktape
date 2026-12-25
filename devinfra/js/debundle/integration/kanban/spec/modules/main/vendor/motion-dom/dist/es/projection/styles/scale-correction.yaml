@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/projection/styles/scale-border-radius }
+  - { module: vendor/motion-dom/dist/es/projection/styles/scale-box-shadow }
+source_matches:
+  - match: "const scaleCorrectors = { ANYTHING, boxShadow: correctBoxShadow };"
+    bindings: [scaleCorrectors]

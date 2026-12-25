@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+source_matches:
+  - match: |
+      function createCollection(name) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          ITEM_DATA_ATTR = "data-radix-collection-item",
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [createCollection]

@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/posthog-js/dist/module }
+  - { module: web-ui/src/telemetry/posthog-config }
+source_matches:
+  - match: |
+      function toTelemetrySelectedAgentId(agentId) {
+        return agentId ?? "unknown";
+      }
+    bindings: [toTelemetrySelectedAgentId]
+  - match: |
+      function captureTelemetryEvent(eventName, properties) {
+        if (isTelemetryEnabled())
+          try {
+            ea.capture(eventName, properties);
+          } catch {}
+      }
+    bindings: [captureTelemetryEvent]
+  - match: |
+      function trackTaskCreated(properties) {
+        captureTelemetryEvent("task_created", properties);
+      }
+    bindings: [trackTaskCreated]
+  - match: |
+      function trackTaskDependencyCreated() {
+        captureTelemetryEvent("task_dependency_created", {});
+      }
+    bindings: [trackTaskDependencyCreated]
+  - match: |
+      function trackTasksAutoStartedFromDependency(startedTaskCount) {
+        captureTelemetryEvent("tasks_auto_started_from_dependency", {
+          started_task_count: startedTaskCount,
+        });
+      }
+    bindings: [trackTasksAutoStartedFromDependency]
+  - match: |
+      function trackTaskResumedFromTrash() {
+        captureTelemetryEvent("task_resumed_from_trash", {});
+      }
+    bindings: [trackTaskResumedFromTrash]

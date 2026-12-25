@@ -1,0 +1,29 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/hello-pangea/dnd/dist/dnd.esm }
+  - { module: web-ui/src/state/drag-rules }
+  - { module: web-ui/src/components/board-column }
+  - { module: web-ui/src/components/dependencies/dependency-overlay }
+  - { module: web-ui/src/components/dependencies/use-dependency-linking }
+  - { module: web-ui/src/state/board-state }
+source_matches:
+  - match: |
+      function isRectVerticallyVisibleWithinContainer(rect, containerRect) {
+        return rect.top >= containerRect.top && rect.bottom <= containerRect.bottom;
+      }
+    bindings: [isRectVerticallyVisibleWithinContainer]
+  - match: |
+      function KanbanBoard(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          requestProgrammaticCardMove = reactExports.useCallback((se) => {
+            STMT_LIST;
+            const sourceOrderIndex = BOARD_COLUMN_ORDER.indexOf(sourceColumnId),
+              DECLARATORS_2 = null;
+            STMT_LIST;
+          }, ARGS);
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-board kb-dependency-surface");
+      }
+    bindings: [KanbanBoard, BOARD_COLUMN_ORDER]

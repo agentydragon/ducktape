@@ -1,0 +1,51 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-extension-gfm-table/lib/edit-map }
+  - { module: vendor/micromark-extension-gfm-table/lib/infer }
+source_matches:
+  - match: |
+      function gfmTable() {
+        return { flow: { null: { name: "table", tokenize: tokenizeTable, resolveAll: resolveTable } } };
+      }
+    bindings: [gfmTable]
+  - match: |
+      function tokenizeTable(effects, ok, nok) {
+        STMT_LIST;
+        function headRowBefore(code) {
+          return AST_CONTAINS_STRING("tableHead");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeTable]
+  - match: |
+      function resolveTable(events, context) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("tableBody");
+        }
+        STMT_LIST;
+      }
+    bindings: [resolveTable]
+  - match: |
+      function flushCell(map, context, range, rowKind, rowEnd, previousCell) {
+        const DECLARATORS = null,
+          valueName = "tableContent";
+        STMT_LIST;
+      }
+    bindings: [flushCell]
+  - match: |
+      function flushTableEnd(map, context, index, table, tableBody) {
+        const DECLARATORS = null,
+          related = getPoint(context.events, index);
+        STMT_LIST;
+      }
+    bindings: [flushTableEnd]
+  - match: |
+      function getPoint(events, index) {
+        const event = events[index],
+          side = event[0] === "enter" ? "start" : "end";
+        return event[1][side];
+      }
+    bindings: [getPoint]

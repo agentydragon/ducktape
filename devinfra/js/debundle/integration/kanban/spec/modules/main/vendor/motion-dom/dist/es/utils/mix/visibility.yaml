@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: 'const invisibleValues = new Set(["none", "hidden"]);'
+    bindings: [invisibleValues]
+  - match: |
+      function mixVisibility(origin, target) {
+        return invisibleValues.has(origin)
+          ? (n) => (n <= 0 ? origin : target)
+          : (n) => (n >= 1 ? target : origin);
+      }
+    bindings: [mixVisibility]

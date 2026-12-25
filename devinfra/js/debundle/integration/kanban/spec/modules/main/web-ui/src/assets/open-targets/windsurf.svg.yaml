@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: |
+      const OPEN_TARGET_OPTIONS = [
+        DEFAULT_OPEN_TARGET,
+        EXPR,
+        EXPR,
+        { ANYTHING, iconSrc: windsurfIcon },
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [windsurfIcon]

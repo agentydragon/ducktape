@@ -1,0 +1,33 @@
+imports: []
+source_matches:
+  - match: 'AST_CONTAINS_STRING("named-entity");'
+    claim_statement: true
+  - match: 'Prism.languages.markup.tag.inside["attr-value"].inside.entity = Prism.languages.markup.entity;'
+    claim_statement: true
+  - match: 'Prism.languages.markup.doctype.inside["internal-subset"].inside = Prism.languages.markup;'
+    claim_statement: true
+  - match: |
+      Prism.hooks.add("wrap", function (env) {
+        env.type === "entity" && (env.attributes.title = env.content.replace(/&amp;/, "&"));
+      });
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("cdata");'
+    claim_statement: true
+  - match: 'Object.defineProperty(ARGS, "addAttribute", ARGS);'
+    claim_statement: true
+  - match: "Prism.languages.html = Prism.languages.markup;"
+    claim_statement: true
+  - match: "Prism.languages.mathml = Prism.languages.markup;"
+    claim_statement: true
+  - match: "Prism.languages.svg = Prism.languages.markup;"
+    claim_statement: true
+  - match: 'Prism.languages.xml = Prism.languages.extend("markup", {});'
+    claim_statement: true
+  - match: "Prism.languages.ssml = Prism.languages.xml;"
+    claim_statement: true
+  - match: "Prism.languages.atom = Prism.languages.xml;"
+    claim_statement: true
+  - match: "Prism.languages.rss = Prism.languages.xml;"
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("___");'
+    claim_statement: true

@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: 'const SEMANTIC_ATTRIBUTE_SENTRY_SOURCE = "sentry.source";'
+    bindings: [SEMANTIC_ATTRIBUTE_SENTRY_SOURCE]
+  - match: 'const SEMANTIC_ATTRIBUTE_SENTRY_SAMPLE_RATE = "sentry.sample_rate";'
+    bindings: [SEMANTIC_ATTRIBUTE_SENTRY_SAMPLE_RATE]
+  - match: 'const SEMANTIC_ATTRIBUTE_SENTRY_PREVIOUS_TRACE_SAMPLE_RATE = "sentry.previous_trace_sample_rate";'
+    bindings: [SEMANTIC_ATTRIBUTE_SENTRY_PREVIOUS_TRACE_SAMPLE_RATE]
+  - match: 'const SEMANTIC_ATTRIBUTE_SENTRY_OP = "sentry.op";'
+    bindings: [SEMANTIC_ATTRIBUTE_SENTRY_OP]
+  - match: 'const SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN = "sentry.origin";'
+    bindings: [SEMANTIC_ATTRIBUTE_SENTRY_ORIGIN]
+  - match: 'const SEMANTIC_ATTRIBUTE_PROFILE_ID = "sentry.profile_id";'
+    bindings: [SEMANTIC_ATTRIBUTE_PROFILE_ID]
+  - match: 'const SEMANTIC_ATTRIBUTE_EXCLUSIVE_TIME = "sentry.exclusive_time";'
+    bindings: [SEMANTIC_ATTRIBUTE_EXCLUSIVE_TIME]
+  - match: 'const GEN_AI_CONVERSATION_ID_ATTRIBUTE = "gen_ai.conversation.id";'
+    bindings: [GEN_AI_CONVERSATION_ID_ATTRIBUTE]

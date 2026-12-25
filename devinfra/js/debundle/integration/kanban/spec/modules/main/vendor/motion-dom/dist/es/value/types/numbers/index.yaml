@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+source_matches:
+  - match: |
+      const number$motionDom = {
+        test: (e) => typeof e == "number",
+        parse: parseFloat,
+        transform: (e) => e,
+      };
+    bindings: [number$motionDom]
+  - match: "const alpha = { ...number$motionDom, transform: (e) => clamp$clamp(0, 1, e) };"
+    bindings: [alpha]
+  - match: "const scale = { ...number$motionDom, default: 1 };"
+    bindings: [scale]

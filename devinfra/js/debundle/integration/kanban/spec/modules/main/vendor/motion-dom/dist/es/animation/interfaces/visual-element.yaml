@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-dynamic-variants }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/visual-element-target }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/visual-element-variant }
+source_matches:
+  - match: |
+      function animateVisualElement(visualElement, definition, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("AnimationComplete");
+      }
+    bindings: [animateVisualElement]

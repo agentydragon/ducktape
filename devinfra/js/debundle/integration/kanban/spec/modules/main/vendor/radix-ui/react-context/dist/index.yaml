@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function createContext2(rootComponentName, defaultContext) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("Provider");
+        STMT_LIST;
+      }
+    bindings: [createContext2]
+  - match: |
+      function createContextScope(scopeName, ANYTHING) {
+        STMT_LIST;
+        function createContext3(rootComponentName, defaultContext) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("Provider");
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [createContextScope]
+  - match: |
+      function composeContextScopes(ANYTHING) {
+        STMT_LIST;
+        return ((createScope.scopeName = EXPR), SEQ_EXPRS);
+      }
+    bindings: [composeContextScopes]

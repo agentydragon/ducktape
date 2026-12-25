@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+source_matches:
+  - match: |
+      function createLogContainerEnvelopeItem(items) {
+        return [
+          {
+            type: "log",
+            item_count: items.length,
+            content_type: "application/vnd.sentry.items.log+json",
+          },
+          { items },
+        ];
+      }
+    bindings: [createLogContainerEnvelopeItem]
+  - match: |
+      function createLogEnvelope(logs, metadata, tunnel, dsn) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(createLogContainerEnvelopeItem);
+      }
+    bindings: [createLogEnvelope]

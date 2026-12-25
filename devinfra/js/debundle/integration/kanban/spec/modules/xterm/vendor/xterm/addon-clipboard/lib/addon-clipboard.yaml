@@ -1,0 +1,207 @@
+imports: []
+source_matches:
+  - match: 'var U$3 = "3.7.8";'
+    bindings: [U$3]
+  - match: "var $$1 = U$3;"
+    bindings: [$$1]
+  - match: 'var f = typeof Buffer == "function";'
+    bindings: [f]
+  - match: 'var _ = typeof TextDecoder == "function" ? new TextDecoder() : void 0;'
+    bindings: [_]
+  - match: 'var C = typeof TextEncoder == "function" ? new TextEncoder() : void 0;'
+    bindings: [C]
+  - match: 'var N$1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";'
+    bindings: [N$1]
+  - match: "var c = Array.prototype.slice.call(N$1);"
+    bindings: [c]
+  - match: |
+      var d = ((e) => {
+        let t = {};
+        return (e.forEach((r, o) => (t[r] = o)), t);
+      })(c);
+    bindings: [d]
+  - match: 'var k$2 = /^(?:[A-Za-z\d+\/]{4})*?(?:[A-Za-z\d+\/]{2}(?:==)?|[A-Za-z\d+\/]{3}=?)?$/;'
+    bindings: [k$2]
+  - match: "var n = String.fromCharCode.bind(String);"
+    bindings: [n]
+  - match: |
+      var B =
+        typeof Uint8Array.from == "function"
+          ? Uint8Array.from.bind(Uint8Array)
+          : (e) => new Uint8Array(Array.prototype.slice.call(e, 0));
+    bindings: [B]
+  - match: 'var S$1 = (e) => e.replace(/=/g, "").replace(/[+\/]/g, (t) => (t == "+" ? "-" : "_"));'
+    bindings: [S$1]
+  - match: 'var I$1 = (e) => e.replace(/[^A-Za-z0-9\+\/]/g, "");'
+    bindings: [I$1]
+  - match: 'var F$2 = AST_CONTAINS_STRING("invalid character found");'
+    bindings: [F$2]
+  - match: |
+      var m =
+        typeof btoa == "function"
+          ? (e) => btoa(e)
+          : f
+            ? (e) => Buffer.from(e, "binary").toString("base64")
+            : F$2;
+    bindings: [m]
+  - match: |
+      var b$1 = f
+        ? (e) => Buffer.from(e).toString("base64")
+        : (e) => {
+            let r = [];
+            for (let o = 0, i = e.length; o < i; o += 4096)
+              r.push(n.apply(null, e.subarray(o, o + 4096)));
+            return m(r.join(""));
+          };
+    bindings: [b$1]
+  - match: "var x = (e, t = false) => (t ? S$1(b$1(e)) : b$1(e));"
+    bindings: [x]
+  - match: |
+      var H = (e) => {
+        if (e.length < 2) {
+          var t = e.charCodeAt(0);
+          return t < 128
+            ? e
+            : t < 2048
+              ? n(192 | (t >>> 6)) + n(128 | (t & 63))
+              : n(224 | ((t >>> 12) & 15)) + n(128 | ((t >>> 6) & 63)) + n(128 | (t & 63));
+        } else {
+          var t = 65536 + (e.charCodeAt(0) - 55296) * 1024 + (e.charCodeAt(1) - 56320);
+          return (
+            n(240 | ((t >>> 18) & 7)) +
+            n(128 | ((t >>> 12) & 63)) +
+            n(128 | ((t >>> 6) & 63)) +
+            n(128 | (t & 63))
+          );
+        }
+      };
+    bindings: [H]
+  - match: 'var J$3 = /[\uD800-\uDBFF][\uDC00-\uDFFFF]|[^\x00-\x7F]/g;'
+    bindings: [J$3]
+  - match: "var P = (e) => e.replace(J$3, H);"
+    bindings: [P]
+  - match: |
+      var T = f
+        ? (e) => Buffer.from(e, "utf8").toString("base64")
+        : C
+          ? (e) => b$1(C.encode(e))
+          : (e) => m(P(e));
+    bindings: [T]
+  - match: "var p = (e, t = false) => (t ? S$1(T(e)) : T(e));"
+    bindings: [p]
+  - match: "var v = (e) => p(e, true);"
+    bindings: [v]
+  - match: 'var q$1 = /[\xC0-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF7][\x80-\xBF]{3}/g;'
+    bindings: [q$1]
+  - match: |
+      var G = (e) => {
+        switch (e.length) {
+          case 4:
+            var t =
+                ((7 & e.charCodeAt(0)) << 18) |
+                ((63 & e.charCodeAt(1)) << 12) |
+                ((63 & e.charCodeAt(2)) << 6) |
+                (63 & e.charCodeAt(3)),
+              r = t - 65536;
+            return n((r >>> 10) + 55296) + n((r & 1023) + 56320);
+          case 3:
+            return n(
+              ((15 & e.charCodeAt(0)) << 12) | ((63 & e.charCodeAt(1)) << 6) | (63 & e.charCodeAt(2)),
+            );
+          default:
+            return n(((31 & e.charCodeAt(0)) << 6) | (63 & e.charCodeAt(1)));
+        }
+      };
+    bindings: [G]
+  - match: "var D = (e) => e.replace(q$1, G);"
+    bindings: [D]
+  - match: 'var w$2 = AST_CONTAINS_STRING("malformed base64.");'
+    bindings: [w$2]
+  - match: |
+      var y =
+        typeof atob == "function"
+          ? (e) => atob(I$1(e))
+          : f
+            ? (e) => Buffer.from(e, "base64").toString("binary")
+            : w$2;
+    bindings: [y]
+  - match: |
+      var R = f
+        ? (e) => B(Buffer.from(e, "base64"))
+        : (e) =>
+            B(
+              y(e)
+                .split("")
+                .map((t) => t.charCodeAt(0)),
+            );
+    bindings: [R]
+  - match: "var E = (e) => R(O$1(e));"
+    bindings: [E]
+  - match: |
+      var K$3 = f
+        ? (e) => Buffer.from(e, "base64").toString("utf8")
+        : _
+          ? (e) => _.decode(R(e))
+          : (e) => D(y(e));
+    bindings: [K$3]
+  - match: 'var O$1 = (e) => I$1(e.replace(/[-_]/g, (t) => (t == "-" ? "+" : "/")));'
+    bindings: [O$1]
+  - match: "var h$1 = (e) => K$3(O$1(e));"
+    bindings: [h$1]
+  - match: |
+      var M = (e) => {
+        STMT_LIST;
+        let t = EXPR(/={0,2}$/, ARGS);
+        STMT_LIST;
+      };
+    bindings: [M]
+  - match: "var z$2 = (e) => ({ value: e, enumerable: false, writable: true, configurable: true });"
+    bindings: [z$2]
+  - match: 'var Z$1 = AST_CONTAINS_STRING("fromBase64");'
+    bindings: [Z$1]
+  - match: |
+      var V$1 = function () {
+        let e = (t, r) => Object.defineProperty(Uint8Array.prototype, t, z$2(r));
+        (e("toBase64", function (t) {
+          return x(this, t);
+        }),
+          e("toBase64URI", function () {
+            return x(this, true);
+          }),
+          e("toBase64URL", function () {
+            return x(this, true);
+          }));
+      };
+    bindings: [V$1]
+  - match: |
+      var Q = () => {
+        (Z$1(), V$1());
+      };
+    bindings: [Q]
+  - match: "var u = { ANYTHING, atob: y, ANYTHING };"
+    bindings: [u]
+  - match: |
+      var j$2 = class class_ {
+        ANYTHING;
+        _readText(t, r) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [j$2]
+  - match: |
+      var g$1 = class class_ {
+        async readText(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [g$1]
+  - match: |
+      var A$1 = class class_ {
+        encodeText(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [A$1]

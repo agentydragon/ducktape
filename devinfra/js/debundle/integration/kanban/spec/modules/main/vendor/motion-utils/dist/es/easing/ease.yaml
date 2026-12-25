@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/cubic-bezier }
+source_matches:
+  - match: "const easeIn = cubicBezier(0.42, 0, 1, 1);"
+    bindings: [easeIn]
+  - match: "const easeOut = cubicBezier(0, 0, 0.58, 1);"
+    bindings: [easeOut]
+  - match: "const easeInOut = cubicBezier(0.42, 0, 0.58, 1);"
+    bindings: [easeInOut]

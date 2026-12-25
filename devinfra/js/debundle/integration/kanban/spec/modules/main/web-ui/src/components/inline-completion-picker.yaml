@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: vendor/radix-ui/react-popover/dist/index }
+source_matches:
+  - match: |
+      function InlineCompletionPicker(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING(
+          "var(--radix-popover-trigger-width, var(--radix-popover-anchor-width))",
+        );
+      }
+    bindings: [InlineCompletionPicker]

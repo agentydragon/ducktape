@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/loader-circle }
+  - { module: web-ui/src/components/ui/cn }
+source_matches:
+  - match: |
+      function Spinner({ size = 16, className }) {
+        return jsxRuntimeExports.jsx(LoaderCircle, {
+          size,
+          className: cn$cn("animate-spin text-text-secondary", className),
+        });
+      }
+    bindings: [Spinner]

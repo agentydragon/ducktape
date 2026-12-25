@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+  - { module: vendor/extend/index }
+source_matches:
+  - match: "var extendExports = requireExtend();"
+    bindings: [extendExports]
+  - match: "const extend = getDefaultExportFromCjs(extendExports);"
+    bindings: [extend]

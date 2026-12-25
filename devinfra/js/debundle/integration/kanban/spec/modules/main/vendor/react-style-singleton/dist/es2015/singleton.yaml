@@ -1,0 +1,26 @@
+imports:
+  - { module: vendor/get-nonce/dist/es2015/index }
+source_matches:
+  - match: |
+      function makeStyleTag() {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("nonce");
+      }
+    bindings: [makeStyleTag]
+  - match: |
+      function injectStyles(tag, css) {
+        tag.styleSheet ? (tag.styleSheet.cssText = css) : tag.appendChild(document.createTextNode(css));
+      }
+    bindings: [injectStyles]
+  - match: |
+      function insertStyleTag(tag) {
+        var head = document.head || document.getElementsByTagName("head")[0];
+        head.appendChild(tag);
+      }
+    bindings: [insertStyleTag]
+  - match: |
+      var stylesheetSingleton = function () {
+        STMT_LIST;
+        return { ANYTHING, remove: EXPR };
+      };
+    bindings: [stylesheetSingleton]

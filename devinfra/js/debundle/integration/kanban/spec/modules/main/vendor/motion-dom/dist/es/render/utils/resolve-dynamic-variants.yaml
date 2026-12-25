@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-variants }
+source_matches:
+  - match: |
+      function resolveVariant(visualElement, definition, custom) {
+        const props = visualElement.getProps();
+        return resolveVariantFromProps(
+          props,
+          definition,
+          custom !== void 0 ? custom : props.custom,
+          visualElement,
+        );
+      }
+    bindings: [resolveVariant]

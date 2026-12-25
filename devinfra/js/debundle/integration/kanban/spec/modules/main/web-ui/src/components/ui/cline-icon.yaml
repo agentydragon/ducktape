@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+source_matches:
+  - match: |
+      function ClineIcon(ANYTHING) {
+        return AST_CONTAINS_STRING("0 0 92 95");
+      }
+    bindings: [ClineIcon]

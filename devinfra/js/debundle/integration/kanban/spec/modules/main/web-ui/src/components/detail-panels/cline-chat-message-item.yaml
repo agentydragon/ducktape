@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/brain }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-right }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/task-image-strip }
+  - { module: vendor/radix-ui/react-collapsible/dist/index }
+  - { module: web-ui/src/components/detail-panels/cline-chat-message-utils }
+  - { module: web-ui/src/components/detail-panels/cline-markdown-content }
+source_matches:
+  - match: |
+      function ToolMessageBlock(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("cursor-pointer");
+      }
+    bindings: [ToolMessageBlock]
+  - match: |
+      function ReasoningMessageBlock(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("shrink-0 font-semibold group-hover:text-text-secondary");
+      }
+    bindings: [ReasoningMessageBlock]
+  - match: |
+      function ClineChatMessageItem(ANYTHING) {
+        STMT_LIST;
+        const label = AST_CONTAINS_STRING("status");
+        STMT_LIST;
+      }
+    bindings: [ClineChatMessageItem]

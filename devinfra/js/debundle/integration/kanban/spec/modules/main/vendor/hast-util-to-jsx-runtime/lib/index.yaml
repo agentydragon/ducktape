@@ -1,0 +1,185 @@
+imports:
+  - { module: vendor/comma-separated-tokens/index }
+  - { module: vendor/estree-util-is-identifier-name/lib/index }
+  - { module: vendor/hast-util-whitespace/lib/index }
+  - { module: vendor/property-information/lib/hast-to-react }
+  - { module: vendor/property-information/lib/find }
+  - { module: vendor/property-information/index }
+  - { module: vendor/space-separated-tokens/index }
+  - { module: vendor/style-to-js/cjs/index.es-import }
+  - { module: vendor/unist-util-position/lib/index }
+  - { module: vendor/vfile-message/lib/index }
+source_matches:
+  - match: 'const tableElements$hastUtilToJsxRuntime = new Set(["table", "tbody", "thead", "tfoot", "tr"]);'
+    bindings: [tableElements$hastUtilToJsxRuntime]
+  - match: 'const tableCellElement = new Set(["td", "th"]);'
+    bindings: [tableCellElement]
+  - match: 'const docs = "https://github.com/syntax-tree/hast-util-to-jsx-runtime";'
+    bindings: [docs]
+  - match: |
+      function toJsxRuntime(tree, options) {
+        STMT_LIST;
+        const state = AST_CONTAINS_STRING("react"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [toJsxRuntime]
+  - match: |
+      function one$hastUtilToJsxRuntime(state, node, key) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("mdxFlowExpression")) STMT;
+        STMT_LIST;
+        if (EXPR) return text(state, node);
+      }
+    bindings: [one$hastUtilToJsxRuntime, text]
+  - match: |
+      function element(state, node, key) {
+        const parentSchema = state.schema;
+        STMT_LIST;
+        return AST_CONTAINS_STRING("string");
+      }
+    bindings: [element]
+  - match: |
+      function mdxExpression(state, node) {
+        if (EXPR) {
+          const expression = node.data.estree.body[EXPR];
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [mdxExpression]
+  - match: |
+      function mdxEsm(state, node) {
+        if (node.data && node.data.estree && state.evaluater)
+          return state.evaluater.evaluateProgram(node.data.estree);
+        crashEstree(state, node.position);
+      }
+    bindings: [mdxEsm]
+  - match: |
+      function mdxJsxElement(state, node, key) {
+        const parentSchema = state.schema;
+        let schema = parentSchema;
+        (node.name === "svg" &&
+          parentSchema.space === "html" &&
+          ((schema = svg$propertyInformation), (state.schema = schema)),
+          state.ancestors.push(node));
+        const type = node.name === null ? state.Fragment : findComponentFromName(state, node.name, true),
+          props = createJsxElementProps(state, node),
+          children = createChildren(state, node);
+        return (
+          addNode(state, props, type, node),
+          addChildren(props, children),
+          state.ancestors.pop(),
+          (state.schema = parentSchema),
+          state.create(node, type, props, key)
+        );
+      }
+    bindings: [mdxJsxElement]
+  - match: |
+      function root$hastUtilToJsxRuntime(state, node, key) {
+        const props = {};
+        return (
+          addChildren(props, createChildren(state, node)),
+          state.create(node, state.Fragment, props, key)
+        );
+      }
+    bindings: [root$hastUtilToJsxRuntime]
+  - match: |
+      function addNode(state, props, type, node) {
+        typeof type != "string" && type !== state.Fragment && state.passNode && (props.node = node);
+      }
+    bindings: [addNode]
+  - match: |
+      function addChildren(props, children) {
+        if (children.length > 0) {
+          const value = children.length > 1 ? children : children[0];
+          value && (props.children = value);
+        }
+      }
+    bindings: [addChildren]
+  - match: |
+      function productionCreate(_, jsx, jsxs) {
+        STMT_LIST;
+        function create(__, type, props, key) {
+          const fn = Array.isArray(props.children) ? jsxs : jsx;
+          STMT_LIST;
+        }
+      }
+    bindings: [productionCreate]
+  - match: |
+      function developmentCreate(filePath, jsxDEV) {
+        STMT_LIST;
+        function create(node, type, props, key) {
+          STMT_LIST;
+          return jsxDEV(ARGS, { ANYTHING, fileName: filePath, ANYTHING }, ARGS);
+        }
+      }
+    bindings: [developmentCreate]
+  - match: |
+      function createElementProps(state, node) {
+        STMT_LIST;
+        if (alignValue) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("textAlign");
+        }
+        STMT_LIST;
+      }
+    bindings: [createElementProps]
+  - match: |
+      function createJsxElementProps(state, node) {
+        STMT_LIST;
+        for (const attribute of node.attributes) STMT;
+        STMT_LIST;
+      }
+    bindings: [createJsxElementProps]
+  - match: |
+      function createChildren(state, node) {
+        STMT_LIST;
+        const countsByName = state.passKeys ? EXPR : emptyMap;
+        STMT_LIST;
+      }
+    bindings: [createChildren, emptyMap]
+  - match: |
+      function createProperty(state, prop, value) {
+        const info = find(state.schema, prop);
+        STMT_LIST;
+      }
+    bindings: [createProperty]
+  - match: |
+      function parseStyle(state, value) {
+        try {
+          STMT_LIST;
+        } catch (error) {
+          STMT_LIST;
+          throw AST_CONTAINS_STRING("#cannot-parse-style-attribute");
+        }
+      }
+    bindings: [parseStyle]
+  - match: |
+      function findComponentFromName(state, name, allowExpression) {
+        STMT_LIST;
+        if (EXPR === "Literal") STMT;
+        STMT_LIST;
+      }
+    bindings: [findComponentFromName]
+  - match: |
+      function crashEstree(state, place) {
+        const message = AST_CONTAINS_STRING("mdx-estree");
+        STMT_LIST;
+      }
+    bindings: [crashEstree]
+  - match: |
+      function transformStylesToCssCasing(domCasing) {
+        const cssCasing = {};
+        let from;
+        for (from in domCasing)
+          own.call(domCasing, from) && (cssCasing[transformStyleToCssCasing(from)] = domCasing[from]);
+        return cssCasing;
+      }
+    bindings: [transformStylesToCssCasing, own]
+  - match: |
+      function transformStyleToCssCasing(from) {
+        let to = from.replace(cap$hastUtilToJsxRuntime, toDash);
+        return (to.slice(0, 3) === "ms-" && (to = "-" + to), to);
+      }
+    bindings: [transformStyleToCssCasing, cap$hastUtilToJsxRuntime, toDash]

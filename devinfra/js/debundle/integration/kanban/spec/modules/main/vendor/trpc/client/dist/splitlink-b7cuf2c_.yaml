@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/trpc/server/dist/observable-umo3vua_ }
+source_matches:
+  - match: |
+      function createChain(opts) {
+        return AST_CONTAINS_STRING("No more links to execute - did you forget to add an ending link?");
+      }
+    bindings: [createChain]

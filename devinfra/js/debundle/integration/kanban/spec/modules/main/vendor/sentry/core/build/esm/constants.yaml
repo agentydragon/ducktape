@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function getDynamicSamplingContextFromClient(trace_id, client) {
+        const DECLARATORS = null,
+          dsc = { environment: EXPR || DEFAULT_ENVIRONMENT, ANYTHING };
+        return AST_CONTAINS_STRING("createDsc");
+      }
+    bindings: [DEFAULT_ENVIRONMENT]

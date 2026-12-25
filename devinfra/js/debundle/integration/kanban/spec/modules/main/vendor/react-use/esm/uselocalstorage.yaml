@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/misc/util }
+source_matches:
+  - match: 'var useLocalStorage = AST_CONTAINS_STRING("useLocalStorage key may not be falsy");'
+    bindings: [useLocalStorage]

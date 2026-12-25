@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+source_matches:
+  - match: |
+      function renderFuzzyHighlightedText(value, positions, matchedTextStyle) {
+        STMT_LIST;
+        for (let index = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("match");
+        }
+        STMT_LIST;
+      }
+    bindings: [renderFuzzyHighlightedText]

@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      var useInterval$useinterval = function (callback, delay) {
+        var savedCallback = reactExports.useRef(ARGS);
+        (reactExports.useEffect(ARGS), SEQ_EXPRS);
+      };
+    bindings: [useInterval$useinterval]

@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      const columnIndicatorColors = {
+        backlog: "var(--color-text-primary)",
+        in_progress: "var(--color-accent)",
+        review: "var(--color-accent-2)",
+        trash: "var(--color-status-red)",
+      };
+    bindings: [columnIndicatorColors]

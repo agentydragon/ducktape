@@ -1,0 +1,19 @@
+imports: []
+source_matches:
+  - match: |
+      function trough() {
+        const DECLARATORS = null,
+          pipeline = { ANYTHING, use };
+        STMT_LIST;
+      }
+    bindings: [trough]
+  - match: |
+      function wrap$trough(middleware, callback) {
+        STMT_LIST;
+        function wrapped(ANYTHING) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("function");
+        }
+        STMT_LIST;
+      }
+    bindings: [wrap$trough]

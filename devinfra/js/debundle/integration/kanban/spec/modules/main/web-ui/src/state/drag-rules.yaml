@@ -1,0 +1,66 @@
+imports: []
+source_matches:
+  - match: |
+      function isMatchingProgrammaticCardMove(
+        taskId,
+        fromColumnId,
+        toColumnId,
+        programmaticCardMoveInFlight,
+      ) {
+        return (
+          taskId != null &&
+          (programmaticCardMoveInFlight == null ? void 0 : programmaticCardMoveInFlight.taskId) ===
+            taskId &&
+          programmaticCardMoveInFlight.fromColumnId === fromColumnId &&
+          programmaticCardMoveInFlight.toColumnId === toColumnId
+        );
+      }
+    bindings: [isMatchingProgrammaticCardMove]
+  - match: |
+      function isAllowedCrossColumnCardMove(fromColumnId, toColumnId, options) {
+        return (fromColumnId === "backlog" && toColumnId === "in_progress") ||
+          (toColumnId === "trash" && fromColumnId !== "trash") ||
+          (fromColumnId === "trash" && toColumnId === "review")
+          ? true
+          : (fromColumnId === "in_progress" && toColumnId === "review") ||
+              (fromColumnId === "review" && toColumnId === "in_progress")
+            ? isMatchingProgrammaticCardMove(
+                options == null ? void 0 : options.taskId,
+                fromColumnId,
+                toColumnId,
+                options == null ? void 0 : options.programmaticCardMoveInFlight,
+              )
+            : false;
+      }
+    bindings: [isAllowedCrossColumnCardMove]
+  - match: |
+      function findCardColumnId(columns, taskId) {
+        for (const column of columns) if (column.cards.some((r) => r.id === taskId)) return column.id;
+        return null;
+      }
+    bindings: [findCardColumnId]
+  - match: |
+      function isCardDropDisabled(columnId, activeDragSourceColumnId, options) {
+        return activeDragSourceColumnId
+          ? columnId === "review"
+            ? !isAllowedCrossColumnCardMove(activeDragSourceColumnId, columnId, {
+                taskId: options == null ? void 0 : options.activeDragTaskId,
+                programmaticCardMoveInFlight:
+                  options == null ? void 0 : options.programmaticCardMoveInFlight,
+              })
+            : columnId === "backlog"
+              ? activeDragSourceColumnId !== "backlog"
+              : columnId === "in_progress"
+                ? activeDragSourceColumnId === "backlog" || activeDragSourceColumnId === "in_progress"
+                  ? false
+                  : !isAllowedCrossColumnCardMove(activeDragSourceColumnId, columnId, {
+                      taskId: options == null ? void 0 : options.activeDragTaskId,
+                      programmaticCardMoveInFlight:
+                        options == null ? void 0 : options.programmaticCardMoveInFlight,
+                    })
+                : columnId === "trash"
+                  ? activeDragSourceColumnId === "trash"
+                  : false
+          : false;
+      }
+    bindings: [isCardDropDisabled]

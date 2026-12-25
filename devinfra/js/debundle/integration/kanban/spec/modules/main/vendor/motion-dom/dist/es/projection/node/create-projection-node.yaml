@@ -1,0 +1,209 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-utils/dist/es/subscription-manager }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/animation/utils/get-value-transition }
+  - { module: vendor/motion-dom/dist/es/value/index }
+  - { module: vendor/motion-dom/dist/es/animation/optimized-appear/get-appear-id }
+  - { module: vendor/motion-dom/dist/es/frameloop/microtask }
+  - { module: vendor/motion-dom/dist/es/utils/is-svg-element }
+  - { module: vendor/motion-dom/dist/es/utils/is-svg-svg-element }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/models }
+  - { module: vendor/motion-dom/dist/es/projection/utils/has-transform }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-apply }
+  - { module: vendor/motion-dom/dist/es/projection/styles/scale-correction }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/copy }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-calc }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-remove }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/utils }
+  - { module: vendor/motion-dom/dist/es/projection/utils/each-axis }
+  - { module: vendor/motion-dom/dist/es/projection/styles/transform }
+  - { module: vendor/motion-dom/dist/es/projection/animation/mix-values }
+  - { module: vendor/motion-dom/dist/es/animation/animate/single-value }
+  - { module: vendor/motion-dom/dist/es/projection/utils/flat-tree }
+  - { module: vendor/motion-dom/dist/es/utils/delay }
+  - { module: vendor/motion-dom/dist/es/value/utils/resolve-motion-value }
+  - { module: vendor/motion-dom/dist/es/projection/shared/stack }
+  - { module: vendor/motion-dom/dist/es/projection/node/state }
+source_matches:
+  - match: 'const transformAxes = ["", "X", "Y", "Z"];'
+    bindings: [transformAxes]
+  - match: |
+      function resetDistortingTransform(key, visualElement, values, sharedAnimationValues) {
+        const { latestValues } = visualElement;
+        latestValues[key] &&
+          ((values[key] = latestValues[key]),
+          visualElement.setStaticValue(key, 0),
+          sharedAnimationValues && (sharedAnimationValues[key] = 0));
+      }
+    bindings: [resetDistortingTransform]
+  - match: |
+      function cancelTreeOptimisedTransformAnimations(projectionNode) {
+        STMT_LIST;
+        const { parent } = projectionNode;
+        STMT_LIST;
+      }
+    bindings: [cancelTreeOptimisedTransformAnimations]
+  - match: |
+      function createProjectionNode(ANYTHING) {
+        return class {
+          constructor(ANYTHING, ANYTHING) {
+            ((this.id = id$createProjectionNode++), SEQ_EXPRS);
+            STMT_LIST;
+          }
+          ANYTHING;
+          finishAnimation() {
+            (EXPR && (EXPR && EXPR(animationTarget), SEQ_EXPRS), SEQ_EXPRS);
+          }
+          ANYTHING;
+        };
+      }
+    bindings: [createProjectionNode, animationTarget, id$createProjectionNode]
+  - match: |
+      function updateLayout(node) {
+        node.updateLayout();
+      }
+    bindings: [updateLayout]
+  - match: |
+      function notifyLayoutUpdate(node) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("didUpdate")) STMT;
+        else STMT;
+        STMT_LIST;
+      }
+    bindings: [notifyLayoutUpdate]
+  - match: |
+      function propagateDirtyNodes(node) {
+        node.parent && EXPR;
+      }
+    bindings: [propagateDirtyNodes]
+  - match: |
+      function cleanDirtyNodes(node) {
+        node.isProjectionDirty = node.isSharedProjectionDirty = node.isTransformDirty = false;
+      }
+    bindings: [cleanDirtyNodes]
+  - match: |
+      function clearSnapshot(node) {
+        node.clearSnapshot();
+      }
+    bindings: [clearSnapshot]
+  - match: |
+      function clearMeasurements(node) {
+        node.clearMeasurements();
+      }
+    bindings: [clearMeasurements]
+  - match: |
+      function forceLayoutMeasure(node) {
+        ((node.isLayoutDirty = true), node.updateLayout());
+      }
+    bindings: [forceLayoutMeasure]
+  - match: |
+      function clearIsLayoutDirty(node) {
+        node.isLayoutDirty = false;
+      }
+    bindings: [clearIsLayoutDirty]
+  - match: |
+      function ensureDraggedNodesSnapshotted(node) {
+        node.isAnimationBlocked &&
+          node.layout &&
+          !node.isLayoutDirty &&
+          ((node.snapshot = node.layout), (node.isLayoutDirty = true));
+      }
+    bindings: [ensureDraggedNodesSnapshotted]
+  - match: |
+      function resetTransformStyle(node) {
+        const { visualElement } = node.options;
+        (visualElement &&
+          visualElement.getProps().onBeforeLayoutMeasure &&
+          visualElement.notify("BeforeLayoutMeasure"),
+          node.resetTransform());
+      }
+    bindings: [resetTransformStyle]
+  - match: |
+      function finishAnimation(node) {
+        (node.finishAnimation(),
+          (node.targetDelta = node.relativeTarget = node.target = void 0),
+          (node.isProjectionDirty = true));
+      }
+    bindings: [finishAnimation]
+  - match: |
+      function resolveTargetDelta(node) {
+        node.resolveTargetDelta();
+      }
+    bindings: [resolveTargetDelta]
+  - match: |
+      function calcProjection(node) {
+        node.calcProjection();
+      }
+    bindings: [calcProjection]
+  - match: |
+      function resetSkewAndRotation(node) {
+        node.resetSkewAndRotation();
+      }
+    bindings: [resetSkewAndRotation]
+  - match: |
+      function removeLeadSnapshots(stack) {
+        stack.removeLeadSnapshot();
+      }
+    bindings: [removeLeadSnapshots]
+  - match: |
+      function mixAxisDelta(output, delta, p) {
+        ((output.translate = mixNumber(delta.translate, 0, p)),
+          (output.scale = mixNumber(delta.scale, 1, p)),
+          (output.origin = delta.origin),
+          (output.originPoint = delta.originPoint));
+      }
+    bindings: [mixAxisDelta]
+  - match: |
+      function mixAxis(output, from, to, p) {
+        ((output.min = mixNumber(from.min, to.min, p)), (output.max = mixNumber(from.max, to.max, p)));
+      }
+    bindings: [mixAxis]
+  - match: |
+      function mixBox(output, from, to, p) {
+        (mixAxis(output.x, from.x, to.x, p), mixAxis(output.y, from.y, to.y, p));
+      }
+    bindings: [mixBox]
+  - match: |
+      function hasOpacityCrossfade(node) {
+        return node.animationValues && node.animationValues.opacityExit !== void 0;
+      }
+    bindings: [hasOpacityCrossfade]
+  - match: "const defaultLayoutTransition = { duration: 0.45, ease: [0.4, 0, 0.1, 1] };"
+    bindings: [defaultLayoutTransition]
+  - match: |
+      const userAgentContains = (e) =>
+        typeof navigator < "u" && navigator.userAgent && navigator.userAgent.toLowerCase().includes(e);
+    bindings: [userAgentContains]
+  - match: |
+      const roundPoint =
+        userAgentContains("applewebkit/") && !userAgentContains("chrome/") ? Math.round : noop$noop;
+    bindings: [roundPoint]
+  - match: |
+      function roundAxis(axis) {
+        ((axis.min = roundPoint(axis.min)), (axis.max = roundPoint(axis.max)));
+      }
+    bindings: [roundAxis]
+  - match: |
+      function roundBox(box) {
+        (roundAxis(box.x), roundAxis(box.y));
+      }
+    bindings: [roundBox]
+  - match: |
+      function shouldAnimatePositionOnly(animationType, snapshot, layout) {
+        return (
+          animationType === "position" ||
+          (animationType === "preserve-aspect" &&
+            !isNear(aspectRatio(snapshot), aspectRatio(layout), 0.2))
+        );
+      }
+    bindings: [shouldAnimatePositionOnly]
+  - match: |
+      function checkNodeWasScrollRoot(node) {
+        var _a2;
+        return node !== node.root && ((_a2 = node.scroll) == null ? void 0 : _a2.wasRoot);
+      }
+    bindings: [checkNodeWasScrollRoot]

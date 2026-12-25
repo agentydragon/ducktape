@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function requireUtilities() {
+        if (hasRequiredUtilities) STMT;
+        STMT_LIST;
+        var CUSTOM_PROPERTY_REGEX = /^--[a-zA-Z0-9_-]+$/,
+          DECLARATORS = null;
+        return (SEQ_EXPRS, utilitiesCjs);
+      }
+    bindings: [requireUtilities, utilitiesCjs, hasRequiredUtilities]

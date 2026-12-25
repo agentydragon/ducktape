@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-rule }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-rule-repetition }
+source_matches:
+  - match: |
+      function thematicBreak$thematicBreak2(_, _1, state) {
+        const value = (checkRule(state) + (state.options.ruleSpaces ? " " : "")).repeat(
+          checkRuleRepetition(state),
+        );
+        return state.options.ruleSpaces ? value.slice(0, -1) : value;
+      }
+    bindings: [thematicBreak$thematicBreak2]

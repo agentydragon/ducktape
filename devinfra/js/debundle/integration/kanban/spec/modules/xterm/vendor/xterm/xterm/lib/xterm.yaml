@@ -1,0 +1,2552 @@
+imports: []
+source_matches:
+  - match: "var zs = Object.defineProperty;"
+    bindings: [zs]
+  - match: "var Rl = Object.getOwnPropertyDescriptor;"
+    bindings: [Rl]
+  - match: |
+      var Ll = (s, t) => {
+        for (var e in t) zs(s, e, { get: t[e], enumerable: true });
+      };
+    bindings: [Ll]
+  - match: |
+      var M2 = (s, t, e, i) => {
+        for (var r = i > 1 ? void 0 : i ? Rl(t, e) : t, n = s.length - 1, o; n >= 0; n--)
+          (o = s[n]) && (r = (i ? o(t, e, r) : o(r)) || r);
+        return (i && r && zs(t, e, r), r);
+      };
+    bindings: [M2]
+  - match: 'var Gs = "Terminal input";'
+    bindings: [Gs]
+  - match: "var mi = { get: () => Gs, set: (s) => (Gs = s) };"
+    bindings: [mi]
+  - match: 'var $s = "Too much output to announce, navigate to rows manually to read";'
+    bindings: [$s]
+  - match: "var _i = { get: () => $s, set: (s) => ($s = s) };"
+    bindings: [_i]
+  - match: |
+      function Al(s) {
+        return s.replace(/\r?\n/g, "\r");
+      }
+    bindings: [Al]
+  - match: |
+      function kl(s, t) {
+        return t ? "\x1B[200~" + s + "\x1B[201~" : s;
+      }
+    bindings: [kl]
+  - match: |
+      function Vs(s, t) {
+        (s.clipboardData && s.clipboardData.setData("text/plain", t.selectionText), s.preventDefault());
+      }
+    bindings: [Vs]
+  - match: |
+      function qs(s, t, e, i) {
+        if ((s.stopPropagation(), s.clipboardData)) {
+          let r = s.clipboardData.getData("text/plain");
+          Cn(r, t, e, i);
+        }
+      }
+    bindings: [qs]
+  - match: |
+      function Cn(s, t, e, i) {
+        (SEQ_EXPRS, e.triggerDataEvent(ARGS), SEQ_EXPRS);
+      }
+    bindings: [Cn]
+  - match: |
+      function Mn(s, t, e) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("20px");
+      }
+    bindings: [Mn]
+  - match: |
+      function Pn(s, t, e, i, r) {
+        (Mn(s, t, e), r && i.rightClickSelect(s), (t.value = i.selectionText), t.select());
+      }
+    bindings: [Pn]
+  - match: |
+      function It(s, ANYTHING, ANYTHING) {
+        STMT_LIST;
+        for (let r = t; EXPR; EXPR) {
+          STMT_LIST;
+          EXPR ? EXPR : (i += String.fromCharCode(n_));
+        }
+        STMT_LIST;
+      }
+    bindings: [It]
+  - match: |
+      var er = class {
+        constructor() {
+          this._interim = EXPR;
+        }
+        ANYTHING;
+        decode(t, e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [er]
+  - match: |
+      var tr = class {
+        constructor() {
+          this.interim = EXPR;
+        }
+        ANYTHING;
+        decode(t, e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [tr]
+  - match: |
+      var q = class s extends De2 {
+        constructor() {
+          STMT_LIST;
+          this.extended = new rt();
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [q, rt]
+  - match: |
+      function Xs(s) {
+        return s[Hn] || [];
+      }
+    bindings: [Xs, Hn]
+  - match: |
+      function ie(s) {
+        STMT_LIST;
+        let t = AST_CONTAINS_BINDING(Pl);
+        return (SEQ_EXPRS, Fn.set(s, t), SEQ_EXPRS);
+      }
+    bindings: [Fn]
+  - match: |
+      function Pl(s, t, e) {
+        t[js] === t ? t[Hn].push({ id: s, index: e }) : ((t[Hn] = [{ id: s, index: e }]), (t[js] = t));
+      }
+    bindings: [Pl, js]
+  - match: 'var F = ie("BufferService");'
+    bindings: [F, ie]
+  - match: 'var rr = ie("CoreMouseService");'
+    bindings: [rr]
+  - match: 'var ge = ie("CoreService");'
+    bindings: [ge]
+  - match: 'var Zs = ie("CharsetService");'
+    bindings: [Zs]
+  - match: 'var xt2 = ie("InstantiationService");'
+    bindings: [xt2]
+  - match: 'var nr = ie("LogService");'
+    bindings: [nr]
+  - match: 'var sr = ie("OscLinkService");'
+    bindings: [sr]
+  - match: 'var Js = ie("UnicodeService");'
+    bindings: [Js]
+  - match: 'var Be = ie("DecorationService");'
+    bindings: [Be]
+  - match: 'var wt = AST_CONTAINS_STRING("http:");'
+    bindings: [wt]
+  - match: "wt = M2([S(0, F), S(1, H2), S(2, sr)], wt);"
+    claim_statement: true
+  - match: "wt = M2([S(ARGS), EXPR, EXPR], wt);"
+    bindings: [S]
+  - match: "wt = M2([EXPR, S(ARGS, H2), EXPR], wt);"
+    bindings: [H2]
+  - match: |
+      function Ol(s, t) {
+        if (EXPR) {
+          let i = window.open();
+          STMT_LIST;
+        }
+      }
+    bindings: [Ol]
+  - match: 'var nt = ie("CharSizeService");'
+    bindings: [nt]
+  - match: 'var ae = ie("CoreBrowserService");'
+    bindings: [ae]
+  - match: 'var Dt = ie("MouseService");'
+    bindings: [Dt]
+  - match: 'var ce = ie("RenderService");'
+    bindings: [ce]
+  - match: 'var Qs = ie("SelectionService");'
+    bindings: [Qs]
+  - match: 'var or = ie("CharacterJoinerService");'
+    bindings: [or]
+  - match: 'var Re = ie("ThemeService");'
+    bindings: [Re]
+  - match: 'var lr = ie("LinkProviderService");'
+    bindings: [lr]
+  - match: |
+      var DECLARATORS = null,
+        lr = ie("LinkProviderService");
+      var Wn = class {
+          ANYTHING;
+          addListener(t) {
+            STMT_LIST;
+          }
+          emit(t) {
+            STMT_LIST;
+          }
+          ANYTHING;
+          setUnexpectedErrorHandler(t) {
+            STMT_LIST;
+          }
+          ANYTHING;
+        },
+        DECLARATORS_2 = null;
+    bindings: [Wn]
+  - match: |
+      function Lt(s) {
+        Nl(s) || Bl.onUnexpectedError(s);
+      }
+    bindings: [Lt, Bl]
+  - match: |
+      function Nl(s) {
+        return s instanceof bi ? true : s instanceof Error && s.name === Un && s.message === Un;
+      }
+    bindings: [Nl, Un]
+  - match: |
+      var bi = class extends Error {
+        constructor() {
+          (super(Un), (this.name = this.message));
+        }
+      };
+    bindings: [bi]
+  - match: |
+      function eo(s) {
+        return new Error(`Illegal argument: ${s}`);
+      }
+    bindings: [eo]
+  - match: |
+      function eo(s) {
+        return new Error(`Illegal argument: ${s}`);
+      }
+      var ar = AST_CONTAINS_STRING("CodeExpectedError"),
+        DECLARATORS = null;
+    bindings: [ar]
+  - match: |
+      var Rt = class s extends Error {
+        constructor(t) {
+          (super(t || "An unexpected bug occurred."), Object.setPrototypeOf(this, s.prototype));
+        }
+      };
+    bindings: [Rt]
+  - match: |
+      var DECLARATORS = null,
+        Rt = class s extends Error {
+          constructor(t) {
+            (super(t || "An unexpected bug occurred."), Object.setPrototypeOf(this, s.prototype));
+          }
+        };
+      function Se(s, t = 0) {
+        return s[s.length - (1 + t)];
+      }
+      var ro;
+    bindings: [ro]
+  - match: |
+      var ro;
+      AST_CONTAINS_BINDING(ro);
+    claim_statement: true
+  - match: |
+      AST_CONTAINS_BINDING(ro);
+      function Kn(s, t) {
+        let e = this,
+          i = false,
+          r;
+        return function () {
+          if (i) return r;
+          if (((i = true), t));
+          else r = s.apply(e, arguments);
+          return r;
+        };
+      }
+    bindings: [Kn]
+  - match: |
+      AST_CONTAINS_BINDING(ro);
+      function Kn(s, t) {
+        let e = this,
+          i = false,
+          r;
+        return function () {
+          if (i) return r;
+          if (((i = true), t));
+          else r = s.apply(e, arguments);
+          return r;
+        };
+      }
+      var zn;
+    bindings: [zn]
+  - match: |
+      var zn;
+      AST_CONTAINS_BINDING(zn);
+    claim_statement: true
+  - match: |
+      AST_CONTAINS_BINDING(zn);
+      function fr(s) {
+        return s;
+      }
+    bindings: [fr]
+  - match: |
+      function ho(ANYTHING) {
+        let t = C2(() => Ne(s));
+        STMT_LIST;
+      }
+    bindings: [C2]
+  - match: |
+      var dr = AST_CONTAINS_BINDING(vi);
+      dr.DISABLE_DISPOSED_WARNING = false;
+    claim_statement: true
+  - match: |
+      var D2 = class {
+        constructor() {
+          STMT_LIST;
+          vi(ARGS);
+        }
+        ANYTHING;
+        _register(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [D2, vi]
+  - match: |
+      var dr = AST_CONTAINS_BINDING(vi);
+      dr.DISABLE_DISPOSED_WARNING = false;
+      var Ee = dr,
+        D2 = class {
+          ANYTHING;
+          _register(t) {
+            STMT_LIST;
+          }
+        };
+    bindings: [dr]
+  - match: "D2.None = Object.freeze({ dispose() {} });"
+    claim_statement: true
+  - match: |
+      var ye = class {
+        ANYTHING;
+        clearAndLeak() {
+          STMT_LIST;
+        }
+      };
+    bindings: [ye]
+  - match: |
+      var kt = class kt_ {
+        constructor(t) {
+          ((this.element = t), (this.next = kt_.Undefined), (this.prev = kt_.Undefined));
+        }
+      };
+    bindings: [kt]
+  - match: "kt.Undefined = new kt(void 0);"
+    claim_statement: true
+  - match: "var G2 = kt;"
+    bindings: [G2]
+  - match: |
+      var Ct = class {
+        ANYTHING;
+        _insert(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Ct]
+  - match: |
+      var DECLARATORS = null,
+        Ct = class {
+          ANYTHING;
+          _insert(t, e) {
+            STMT_LIST;
+          }
+          ANYTHING;
+        };
+      var zl = globalThis.performance && typeof globalThis.performance.now == "function",
+        DECLARATORS_2 = null;
+    bindings: [zl]
+  - match: |
+      var zl = globalThis.performance && typeof globalThis.performance.now == "function",
+        mr = AST_CONTAINS_BINDING(zl);
+    bindings: [mr]
+  - match: "AST_CONTAINS_BINDING(v2);"
+    claim_statement: true
+  - match: |
+      ((Qe) => {
+        STMT_LIST;
+        function a(ANYTHING) {
+          return (T, ANYTHING, w) => {
+            let E = ho(ARGS);
+            STMT_LIST;
+          };
+        }
+        STMT_LIST;
+        function h(y, T) {
+          STMT_LIST;
+          let E = new v2(w_);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(ARGS);
+    bindings: [ho]
+  - match: |
+      ((Qe) => {
+        STMT_LIST;
+        function h(y, T) {
+          STMT_LIST;
+          let E = new v2(w_);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })($ || EXPR);
+    bindings: [$]
+  - match: |
+      var DECLARATORS = null,
+        mr = AST_CONTAINS_BINDING(zl);
+      STMT_LIST;
+      var Mt = AST_CONTAINS_BINDING(mr);
+    bindings: [Mt]
+  - match: |
+      var Mt = AST_CONTAINS_BINDING(mr);
+      ((Mt.all = new Set()), (Mt._idPool = 0));
+    claim_statement: true
+  - match: "var br = AST_CONTAINS_BINDING(qn);"
+    bindings: [br]
+  - match: "br._idPool = 1;"
+    claim_statement: true
+  - match: "var Vn = br;"
+    bindings: [Vn]
+  - match: |
+      var qn = class extends Error {
+        constructor(t, e) {
+          (super(t), (this.name = "ListenerLeakError"), (this.stack = e));
+        }
+      };
+    bindings: [qn]
+  - match: |
+      var Yn = class extends Error {
+        constructor(t, e) {
+          (super(t), (this.name = "ListenerRefusalError"), (this.stack = e));
+        }
+      };
+    bindings: [Yn]
+  - match: |
+      var DECLARATORS = null,
+        Yn = class extends Error {
+          constructor(t, e) {
+            (super(t), (this.name = "ListenerRefusalError"), (this.stack = e));
+          }
+        },
+        Vl = 0,
+        DECLARATORS_2 = null;
+    bindings: [Vl]
+  - match: |
+      var v2 = class {
+        constructor(t) {
+          STMT_LIST;
+          (SEQ_EXPRS,
+            (this._leakageMon = EXPR ? new Vn(ARGS, EXPR ?? po) : EXPR),
+            (this._perfMon = EXPR ? new $n(ARGS) : EXPR),
+            SEQ_EXPRS);
+        }
+        ANYTHING;
+        get event() {
+          return (
+            EXPR ??
+              (this._event = (t, e, i) => {
+                STMT_LIST;
+                (EXPR && ((r.stack = gi.create()), SEQ_EXPRS),
+                  EXPR ? (EXPR ? (EXPR ?? (this._deliveryQueue = new jn()), SEQ_EXPRS) : EXPR) : EXPR,
+                  SEQ_EXPRS);
+                STMT_LIST;
+                if ((SEQ_EXPRS, _r)) STMT;
+                STMT_LIST;
+              }),
+            SEQ_EXPRS
+          );
+        }
+        _removeListener(t) {
+          STMT_LIST;
+          if (EXPR * ql <= EXPR) STMT;
+        }
+        ANYTHING;
+        fire(t) {
+          STMT_LIST;
+          if (EXPR)
+            if (EXPR instanceof Pt) STMT;
+            else STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [v2, $n, po, gi, Pt, ql, _r, jn]
+  - match: |
+      var v2 = AST_CONTAINS_BINDING(Yn);
+      STMT_LIST;
+      var gr = class gr_ {
+        ANYTHING;
+        getZoomLevel(t) {
+          STMT_LIST;
+        }
+        setZoomLevel(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        isFullscreen(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [gr]
+  - match: |
+      var v2 = AST_CONTAINS_BINDING(Yn);
+      var jn = class {
+        constructor() {
+          STMT_LIST;
+        }
+        enqueue(t, e, i) {
+          STMT_LIST;
+        }
+        reset() {
+          STMT_LIST;
+        }
+      };
+      var gr = class gr_ {
+        ANYTHING;
+        getZoomLevel(t) {
+          STMT_LIST;
+        }
+        setZoomLevel(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        isFullscreen(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+      gr.INSTANCE = new gr();
+    claim_statement: true
+  - match: "Si.INSTANCE.onDidChangeZoomLevel;"
+    claim_statement: true
+  - match: |
+      function mo(s) {
+        return Si.INSTANCE.getZoomFactor(s);
+      }
+    bindings: [mo, Si]
+  - match: "Si.INSTANCE.onDidChangeFullscreen;"
+    claim_statement: true
+  - match: 'var Ei = Ot.indexOf("Firefox") >= 0;'
+    bindings: [Ei, Ot]
+  - match: 'var Bt = Ot.indexOf("AppleWebKit") >= 0;'
+    bindings: [Bt]
+  - match: 'var Sr = !Ti && Ot.indexOf("Safari") >= 0;'
+    bindings: [Sr, Ti]
+  - match: 'Ot.indexOf("Electron/") >= 0;'
+    claim_statement: true
+  - match: 'Ot.indexOf("Android") >= 0;'
+    claim_statement: true
+  - match: |
+      if (AST_CONTAINS_BINDING(fe)) {
+        STMT_LIST;
+        (SEQ_EXPRS, Xl(ARGS));
+      }
+    bindings: [Xl]
+  - match: |
+      if (AST_CONTAINS_BINDING(fe)) {
+        STMT_LIST;
+        ((vr = EXPR), SEQ_EXPRS);
+      }
+    bindings: [vr]
+  - match: "if (AST_CONTAINS_BINDING(fe)) STMT;"
+    claim_statement: true
+  - match: |
+      if (AST_CONTAINS_BINDING(fe)) STMT;
+      var Nt = "en",
+        yr = false,
+        xr = false,
+        DECLARATORS = null;
+    bindings: [xr]
+  - match: "AST_CONTAINS_BINDING(xe);"
+    claim_statement: true
+  - match: "EXPR ? (xe = EXPR) : EXPR && typeof (EXPR ? EXPR : _d.node) == EXPR && EXPR;"
+    bindings: [_d]
+  - match: "EXPR ? (xe = Ve.vscode.process) : EXPR;"
+    bindings: [Ve]
+  - match: |
+      var So =
+        typeof ((_e3 = xe == null ? void 0 : xe.versions) == null ? void 0 : _e3.electron) == "string";
+    bindings: [_e3]
+  - match: 'var ra = So && (EXPR ? EXPR : xe.type) === "renderer";'
+    bindings: [ra, So]
+  - match: |
+      if (EXPR) {
+        ((yr = EXPR), SEQ_EXPRS);
+        STMT_LIST;
+      } else AST_CONTAINS_STRING("Mobi");
+    bindings: [yr]
+  - match: |
+      if (EXPR) {
+        (SEQ_EXPRS, Ii && EXPR && EXPR, SEQ_EXPRS);
+        STMT_LIST;
+      } else AST_CONTAINS_BINDING(yr);
+    bindings: [Ii]
+  - match: |
+      if (EXPR) {
+        AST_CONTAINS_BINDING(yr);
+        STMT_LIST;
+        vo = EXPR;
+      } else STMT;
+    bindings: [vo]
+  - match: |
+      if (EXPR) {
+        STMT_LIST;
+        vo = EXPR;
+      } else EXPR ? (SEQ_EXPRS, (bo = Tr)) : EXPR;
+    bindings: [Tr]
+  - match: |
+      if (EXPR) {
+        (SEQ_EXPRS, (Ir = Nt));
+        STMT_LIST;
+      } else AST_CONTAINS_BINDING(Tr);
+    bindings: [Ir]
+  - match: |
+      if (EXPR) {
+        AST_CONTAINS_BINDING(Tr);
+        STMT_LIST;
+      } else EXPR ? (SEQ_EXPRS, (bo = Tr)) : EXPR;
+    bindings: [bo]
+  - match: |
+      if (EXPR) {
+        AST_CONTAINS_BINDING(Tr);
+        STMT_LIST;
+        if (s)
+          try {
+            STMT_LIST;
+            (SEQ_EXPRS, (ia = EXPR));
+          } catch {}
+        STMT_LIST;
+      } else STMT;
+    bindings: [ia]
+  - match: |
+      if (EXPR) {
+        AST_CONTAINS_BINDING(Tr);
+        STMT_LIST;
+      } else EXPR ? (($e = EXPR), SEQ_EXPRS) : EXPR;
+    bindings: [$e]
+  - match: |
+      if (typeof xe == EXPR) {
+        AST_CONTAINS_BINDING(Tr);
+        STMT_LIST;
+      } else STMT;
+    bindings: [xe]
+  - match: |
+      if (AST_CONTAINS_BINDING(xe)) STMT;
+      else STMT;
+    claim_statement: true
+  - match: |
+      if (AST_CONTAINS_BINDING(xe)) {
+        STMT_LIST;
+        if (s)
+          try {
+            STMT_LIST;
+            (SEQ_EXPRS, (ia = EXPR ? EXPR : _f.translationsConfigFile));
+          } catch {}
+        STMT_LIST;
+      } else STMT;
+    bindings: [_f]
+  - match: |
+      if (AST_CONTAINS_BINDING(xe)) {
+        (SEQ_EXPRS, (Tr = Nt), SEQ_EXPRS);
+        STMT_LIST;
+      } else STMT;
+    bindings: [Nt]
+  - match: "var Dr = vo;"
+    bindings: [Dr]
+  - match: "var Fe = $e;"
+    bindings: [Fe]
+  - match: "var st = Ir;"
+    bindings: [st]
+  - match: "AST_CONTAINS_BINDING(st);"
+    claim_statement: true
+  - match: |
+      ((i) => {
+        function s() {
+          return st;
+        }
+        STMT_LIST;
+      })(sa || EXPR);
+    bindings: [sa]
+  - match: |
+      (() => {
+        if (oa) {
+          STMT_LIST;
+          Ve.addEventListener("message", ARGS);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })();
+    bindings: [oa]
+  - match: "AST_CONTAINS_BINDING(oa);"
+    claim_statement: true
+  - match: 'var la = !!(Fe && Fe.indexOf("Chrome") >= 0);'
+    bindings: [la]
+  - match: '!!(Fe && Fe.indexOf("Firefox") >= 0);'
+    claim_statement: true
+  - match: '!!(!la && Fe && Fe.indexOf("Safari") >= 0);'
+    claim_statement: true
+  - match: '!!(Fe && Fe.indexOf("Edg/") >= 0);'
+    claim_statement: true
+  - match: '!!(Fe && Fe.indexOf("Android") >= 0);'
+    claim_statement: true
+  - match: "AST_CONTAINS_BINDING(Dr);"
+    claim_statement: true
+  - match: "({ clipboard: { writeText: EXPR || !!(ot2 && EXPR && EXPR), readText: Dr || EXPR } });"
+    bindings: [ot2]
+  - match: |
+      AST_CONTAINS_BINDING(Dr);
+      var yi = class {
+          ANYTHING;
+          define(t, e) {
+            STMT_LIST;
+          }
+          keyCodeToStr(t) {
+            STMT_LIST;
+          }
+          strToKeyCode(t) {
+            STMT_LIST;
+          }
+        },
+        DECLARATORS = null;
+    bindings: [yi]
+  - match: "AST_CONTAINS_BINDING(Qn);"
+    claim_statement: true
+  - match: |
+      ((o) => {
+        function s(l) {
+          return Jn.keyCodeToStr(l);
+        }
+        STMT_LIST;
+      })(Qn || EXPR);
+    bindings: [Jn]
+  - match: |
+      ((o) => {
+        STMT_LIST;
+        function r(l) {
+          return To.strToKeyCode(l) || EXPR;
+        }
+        STMT_LIST;
+      })(Qn || EXPR);
+    bindings: [To]
+  - match: |
+      ((o) => {
+        STMT_LIST;
+        function r(l) {
+          return EXPR || Io.strToKeyCode(l);
+        }
+        STMT_LIST;
+      })(Qn || EXPR);
+    bindings: [Io]
+  - match: |
+      var Rr = class s {
+        ANYTHING;
+        toKeybinding() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Rr]
+  - match: 'var es = AST_CONTAINS_STRING("chords");'
+    bindings: [es]
+  - match: |
+      function ca(s) {
+        if (s.charCode) {
+          let e = String.fromCharCode(s.charCode).toUpperCase();
+          return Qn.fromString(e);
+        }
+        let t = s.keyCode;
+        if (t === 3) return 7;
+        if (Ei)
+          switch (t) {
+            case 59:
+              return 85;
+            case 60:
+              if (Zn) return 97;
+              break;
+            case 61:
+              return 86;
+            case 107:
+              return 109;
+            case 109:
+              return 111;
+            case 173:
+              return 88;
+            case 224:
+              if (Te) return 57;
+              break;
+          }
+        else if (Bt) {
+          if (Te && t === 93) return 57;
+          if (!Te && t === 92) return 57;
+        }
+        return yo[t] || 0;
+      }
+    bindings: [ca, Zn, yo, Qn]
+  - match: "var ua = Te ? 256 : 2048;"
+    bindings: [ua, Te]
+  - match: |
+      var ua = Te ? 256 : 2048,
+        ha = 512,
+        DECLARATORS = null;
+    bindings: [ha]
+  - match: |
+      var DECLARATORS = null,
+        ha = 512,
+        da = 1024,
+        DECLARATORS_2 = null;
+    bindings: [da]
+  - match: "var fa = Te ? 2048 : 256;"
+    bindings: [fa]
+  - match: "var ft = AST_CONTAINS_BINDING(ca);"
+    bindings: [ft]
+  - match: |
+      function pa(s) {
+        STMT_LIST;
+        return s.parent;
+      }
+    bindings: [pa]
+  - match: |
+      var Lr = class {
+        static getSameOriginWindowChain(t) {
+          let e = wo.get(t);
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Lr, wo]
+  - match: 'var qe = AST_CONTAINS_STRING("dblclick");'
+    bindings: [qe]
+  - match: "var xi = AST_CONTAINS_BINDING(Sr);"
+    bindings: [xi]
+  - match: "AST_CONTAINS_BINDING(ts);"
+    claim_statement: true
+  - match: |
+      ((i) => {
+        STMT_LIST;
+        (SEQ_EXPRS, (i.Cancelled = Object.freeze({ ANYTHING, onCancellationRequested: Do })));
+      })(ma || EXPR);
+    bindings: [ma]
+  - match: |
+      var ts = class {
+        ANYTHING;
+        get isCancellationRequested() {
+          STMT_LIST;
+        }
+        get onCancellationRequested() {
+          return EXPR ? Do : EXPR;
+        }
+        ANYTHING;
+      };
+    bindings: [ts, Do]
+  - match: |
+      var Ye = AST_CONTAINS_STRING("Calling 'cancelAndSet' on a disposed TimeoutTimer");
+    bindings: [Ye]
+  - match: |
+      var kr = AST_CONTAINS_STRING("Calling 'cancelAndSet' on a disposed IntervalTimer");
+    bindings: [kr]
+  - match: |
+      var DECLARATORS = null,
+        kr = AST_CONTAINS_STRING("Calling 'cancelAndSet' on a disposed IntervalTimer");
+      var va;
+    bindings: [va]
+  - match: |
+      var va;
+      AST_CONTAINS_BINDING(va);
+    claim_statement: true
+  - match: |
+      AST_CONTAINS_BINDING(va);
+      var _e = class _e_ {
+        ANYTHING;
+        static merge(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        emitOne(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        reject(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [_e]
+  - match: |
+      AST_CONTAINS_BINDING(va);
+      var _e = class _e_ {
+        ANYTHING;
+        static merge(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        emitOne(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        reject(t) {
+          STMT_LIST;
+        }
+      };
+      _e.EMPTY = _e.fromArray([]);
+    claim_statement: true
+  - match: |
+      var {
+        getWindow: be2,
+        getWindowId: Oo,
+        onDidRegisterWindow: No,
+      } = (function () {
+        STMT_LIST;
+        s.set(fe.vscodeWindowId, t);
+        STMT_LIST;
+      })();
+    bindings: [be2, Oo, "No", fe]
+  - match: |
+      var ss = class {
+        ANYTHING;
+        dispose() {
+          this._handler && EXPR;
+        }
+      };
+    bindings: [ss]
+  - match: |
+      function L(s, t, e, i) {
+        return new ss(s, t, e, i);
+      }
+    bindings: [L]
+  - match: |
+      var os = function (t, e, i, r) {
+        let n = i;
+        return L(t, e, n, r);
+      };
+    bindings: [os]
+  - match: |
+      var Mr = class extends kr {
+        ANYTHING;
+        cancelAndSet(t, e, i) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Mr]
+  - match: |
+      var Di = class {
+        ANYTHING;
+        execute() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Di]
+  - match: |
+      (function () {
+        let s = new Map(),
+          t = new Map(),
+          e = new Map(),
+          i = new Map(),
+          r = (n) => {
+            e.set(n, false);
+            let o = s.get(n) ?? [];
+            for (t.set(n, o), s.set(n, []), i.set(n, true); o.length > 0;)
+              (o.sort(Di.sort), o.shift().execute());
+            i.set(n, false);
+          };
+        mt = (n, o, l = 0) => {
+          let a = Oo(n),
+            u = new Di(o, l),
+            h = s.get(a);
+          return (
+            h || ((h = []), s.set(a, h)),
+            h.push(u),
+            e.get(a) || (e.set(a, true), n.requestAnimationFrame(() => r(a))),
+            u
+          );
+        };
+      })();
+    claim_statement: true
+  - match: |
+      (function () {
+        STMT_LIST;
+        mt = (n, o, ANYTHING) => {
+          let a = Oo(n),
+            DECLARATORS = null;
+          STMT_LIST;
+        };
+      })();
+    bindings: [mt]
+  - match: |
+      function Fo(s) {
+        let t = s.getBoundingClientRect(),
+          e = be2(s);
+        return { left: t.left + e.scrollX, top: t.top + e.scrollY, width: t.width, height: t.height };
+      }
+    bindings: [Fo]
+  - match: 'var Y = AST_CONTAINS_STRING("click");'
+    bindings: [Y]
+  - match: 'var ls = AST_CONTAINS_STRING("translate3d(0px, 0px, 0px)");'
+    bindings: [ls]
+  - match: |
+      function Ie(s) {
+        return typeof s == "number" ? `${s}px` : s;
+      }
+    bindings: [Ie]
+  - match: |
+      function _t(s) {
+        return new ls(s);
+      }
+    bindings: [_t]
+  - match: |
+      var Wt = class {
+        ANYTHING;
+        isMonitoring() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Wt]
+  - match: |
+      function Wo(s, t, e) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("value")) STMT;
+        STMT_LIST;
+      }
+    bindings: [Wo]
+  - match: 'AST_CONTAINS_STRING("-xterm-gesturetap");'
+    claim_statement: true
+  - match: '((n) => ((n.Tap = "-xterm-gesturetap"), SEQ_EXPRS))(He || EXPR);'
+    bindings: [He]
+  - match: |
+      var Q2 = class Q extends D2 {
+        ANYTHING;
+        static addTarget(e) {
+          STMT_LIST;
+          EXPR || (Q.INSTANCE = Gn(ARGS));
+          STMT_LIST;
+        }
+        ANYTHING;
+        onTouchMove(e) {
+          STMT_LIST;
+          for (let r = EXPR, n = EXPR; EXPR; EXPR) {
+            STMT_LIST;
+            ((a.translationX = EXPR - Se(ARGS)), SEQ_EXPRS);
+          }
+          STMT_LIST;
+        }
+      };
+    bindings: [Q2, Se, Gn]
+  - match: |
+      ((Q2.SCROLL_FRICTION = -5e-3),
+        (Q2.HOLD_DELAY = 700),
+        (Q2.CLEAR_TAP_COUNT_TIME = 400),
+        M2([Wo], Q2, "isTouchDevice", 1));
+    claim_statement: true
+  - match: "var Pr = Q2;"
+    bindings: [Pr]
+  - match: |
+      var lt = class extends D2 {
+        ANYTHING;
+        onblur(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [lt]
+  - match: |
+      var Or = class extends lt {
+        constructor(t) {
+          (SEQ_EXPRS, (EXPR.width = Uo + EXPR), SEQ_EXPRS);
+        }
+        ANYTHING;
+      };
+    bindings: [Or, Uo]
+  - match: |
+      var cs = class s {
+        ANYTHING;
+        createScrollEvent(t, e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [cs]
+  - match: |
+      var Ri = class extends D2 {
+        ANYTHING;
+        _setState(e, i) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Ri]
+  - match: |
+      var Br = class {
+        constructor(t, e, i) {
+          ((this.scrollLeft = t), (this.scrollTop = e), (this.isDone = i));
+        }
+      };
+    bindings: [Br]
+  - match: |
+      function as(s, t) {
+        let e = t - s;
+        return function (i) {
+          return s + e * ka(i);
+        };
+      }
+    bindings: [as]
+  - match: |
+      var Nr = class s {
+        ANYTHING;
+        _initAnimation(t, e, i) {
+          if (EXPR) {
+            STMT_LIST;
+            return (SEQ_EXPRS, La(ARGS));
+          }
+          STMT_LIST;
+        }
+        ANYTHING;
+        _tick(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Nr, La]
+  - match: |
+      function Aa(s) {
+        return Math.pow(s, 3);
+      }
+    bindings: [Aa]
+  - match: |
+      function ka(s) {
+        return 1 - Aa(1 - s);
+      }
+    bindings: [ka]
+  - match: 'var Fr = AST_CONTAINS_STRING(" fade");'
+    bindings: [Fr]
+  - match: |
+      var Ut = class extends lt {
+        ANYTHING;
+        _sliderPointerDown(t) {
+          STMT_LIST;
+          (SEQ_EXPRS,
+            EXPR(
+              ARGS,
+              (n) => {
+                STMT_LIST;
+                if (wr && l > Ca) STMT;
+                STMT_LIST;
+              },
+              ARGS,
+            ),
+            SEQ_EXPRS);
+        }
+        ANYTHING;
+      };
+    bindings: [Ut, wr, Ca]
+  - match: |
+      var Kt = class s {
+        ANYTHING;
+        static _computeValues(t, e, i, r, n) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Kt]
+  - match: 'var Wr = AST_CONTAINS_STRING("horizontal");'
+    bindings: [Wr]
+  - match: 'var Ur = AST_CONTAINS_STRING("vertical");'
+    bindings: [Ur]
+  - match: |
+      var us = class {
+        constructor(t, e, i) {
+          ((this.timestamp = t), (this.deltaX = e), (this.deltaY = i), (this.score = 0));
+        }
+      };
+    bindings: [us]
+  - match: |
+      var zr = class zr_ {
+        ANYTHING;
+        accept(t, e, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [zr]
+  - match: "zr.INSTANCE = new zr();"
+    claim_statement: true
+  - match: "var hs = zr;"
+    bindings: [hs]
+  - match: |
+      var ds = class extends lt {
+        ANYTHING;
+        dispose() {
+          ((this._mouseWheelToDispose = Ne(ARGS)), SEQ_EXPRS);
+        }
+        ANYTHING;
+        _onMouseWheel(e) {
+          STMT_LIST;
+          if (EXPR) {
+            STMT_LIST;
+            if (o_) {
+              let c = Ko * o_,
+                DECLARATORS = null;
+              STMT_LIST;
+            }
+            STMT_LIST;
+          }
+          STMT_LIST;
+        }
+        ANYTHING;
+        _scheduleHide() {
+          EXPR && EXPR(ARGS, Ma);
+        }
+      };
+    bindings: [ds, Ne, Ma, Ko]
+  - match: |
+      var Kr = class extends ds {
+        ANYTHING;
+        setScrollPosition(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Kr]
+  - match: |
+      function Pa(s) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING(" mac");
+      }
+    bindings: [Pa]
+  - match: 'var zt = AST_CONTAINS_STRING("smoothScrollDuration");'
+    bindings: [zt]
+  - match: "zt = M2([S(2, F), S(3, ae), S(4, rr), S(5, Re), S(6, H2), S(7, ce)], zt);"
+    claim_statement: true
+  - match: 'var Gt = AST_CONTAINS_STRING("xterm-decoration-container");'
+    bindings: [Gt]
+  - match: "Gt = M2([S(1, F), S(2, ae), S(3, Be), S(4, ce)], Gt);"
+    claim_statement: true
+  - match: |
+      var Gr = class {
+        ANYTHING;
+        _addLineToZone(t, e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Gr]
+  - match: |
+      var bt = class extends D2 {
+        ANYTHING;
+        _refreshDrawConstants() {
+          STMT_LIST;
+          ((at.full = EXPR), SEQ_EXPRS, (Li.full = EXPR), SEQ_EXPRS);
+        }
+        _refreshDrawHeightConstants() {
+          We2.full = EXPR;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [bt, We2, at, Li]
+  - match: "bt = M2([S(2, F), S(3, Be), S(4, ce), S(5, H2), S(6, Re), S(7, ae)], bt);"
+    claim_statement: true
+  - match: "((E) => (SEQ_EXPRS, (E.SOH = EXPR), SEQ_EXPRS))(ARGS);"
+    claim_statement: true
+  - match: "((g) => ((g.PAD = EXPR), SEQ_EXPRS))(ARGS);"
+    claim_statement: true
+  - match: "((g) => ((g.PAD = EXPR), SEQ_EXPRS))(Ai || EXPR);"
+    bindings: [Ai]
+  - match: '((t) => (t.ST = `${b.ESC}\\`))(fs || (fs = {}));'
+    claim_statement: true
+  - match: '((t) => (t.ST = `${b.ESC}\\`))(fs || EXPR);'
+    bindings: [fs]
+  - match: "$t = M2([S(2, F), S(3, H2), S(4, ge), S(5, ce)], $t);"
+    claim_statement: true
+  - match: "$t = M2([EXPR, EXPR, S(ARGS, ge), EXPR], $t);"
+    bindings: [$t]
+  - match: |
+      ((i) => {
+        function s(r, n, o, l) {
+          return EXPR ? `#${vt(r)}${EXPR}${EXPR}${EXPR}` : EXPR;
+        }
+        STMT_LIST;
+      })(j2 || EXPR);
+    bindings: [vt]
+  - match: "AST_CONTAINS_BINDING(vt);"
+    claim_statement: true
+  - match: |
+      ((l) => {
+        function s(a, u) {
+          STMT_LIST;
+          let f = j2.toCss(ue, he, de),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(U || EXPR);
+    bindings: [U]
+  - match: "AST_CONTAINS_BINDING(U);"
+    claim_statement: true
+  - match: |
+      ((l) => {
+        function s(a, u) {
+          STMT_LIST;
+          let f = j2.toCss(ue, he, de),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(U || EXPR);
+    bindings: [ue]
+  - match: |
+      ((l) => {
+        function s(a, u) {
+          STMT_LIST;
+          let f = j2.toCss(ue, he, de),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(U || EXPR);
+    bindings: [he]
+  - match: |
+      ((l) => {
+        function s(a, u) {
+          STMT_LIST;
+          let f = j2.toCss(ue, he, de),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(U || EXPR);
+    bindings: [de]
+  - match: |
+      ((l) => {
+        STMT_LIST;
+        function r(a, u) {
+          return ((J = EXPR), SEQ_EXPRS);
+        }
+        STMT_LIST;
+      })(U || EXPR);
+    bindings: [J]
+  - match: "AST_CONTAINS_BINDING(z);"
+    claim_statement: true
+  - match: "EXPR(ve || EXPR);"
+    claim_statement: true
+  - match: |
+      ((n) => {
+        function s(o, l) {
+          STMT_LIST;
+          return (SEQ_EXPRS, j2.toRgba(ue, he, de));
+        }
+        STMT_LIST;
+        function t(o, l, a) {
+          let u = ve.relativeLuminance(ARGS),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })(ARGS);
+    bindings: [ve]
+  - match: |
+      ((n) => {
+        STMT_LIST;
+        function t(o, l, a) {
+          let u = ve.relativeLuminance(ARGS),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })($r || EXPR);
+    bindings: [$r]
+  - match: |
+      ((n) => {
+        STMT_LIST;
+        function e(o, l, a) {
+          let DECLARATORS = null,
+            m = Xe(ARGS);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      })($r || EXPR);
+    bindings: [Xe]
+  - match: "AST_CONTAINS_BINDING(Xe);"
+    claim_statement: true
+  - match: |
+      var Vr = class extends De2 {
+        constructor(e, i, r) {
+          super();
+          this.content = 0;
+          this.combinedData = "";
+          ((this.fg = e.fg), (this.bg = e.bg), (this.combinedData = i), (this._width = r));
+        }
+        isCombined() {
+          return 2097152;
+        }
+        getWidth() {
+          return this._width;
+        }
+        getChars() {
+          return this.combinedData;
+        }
+        getCode() {
+          return 2097151;
+        }
+        setFromCharData(e) {
+          throw new Error("not implemented");
+        }
+        getAsCharData() {
+          return [this.fg, this.getChars(), this.getWidth(), this.getCode()];
+        }
+      };
+    bindings: [Vr, De2]
+  - match: |
+      var ct = class {
+        ANYTHING;
+        static _mergeRanges(t, e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [ct]
+  - match: "ct = M2([S(0, F)], ct);"
+    claim_statement: true
+  - match: |
+      ct = M2([S(0, F)], ct);
+      function Oa(s) {
+        return 57508 <= s && s <= 57558;
+      }
+    bindings: [Oa]
+  - match: |
+      function Oa(s) {
+        return 57508 <= s && s <= 57558;
+      }
+      function Ba(s) {
+        return 9472 <= s && s <= 9631;
+      }
+    bindings: [Ba]
+  - match: |
+      var Vt = class {
+        ANYTHING;
+        createRow(t, e, i, r, n, o, l, a, u, h, c) {
+          STMT_LIST;
+          for (let y = EXPR; EXPR; EXPR) {
+            STMT_LIST;
+            let ze = EXPR || we;
+            STMT_LIST;
+            switch (ht) {
+              case CASE_REST:
+              case EXPR:
+                (SEQ_EXPRS, EXPR(f_, `background-color:#${qo(ARGS)}`));
+                STMT_LIST;
+              case CASE_REST:
+            }
+            STMT_LIST;
+          }
+          STMT_LIST;
+        }
+        _applyMinimumContrast(t, e, i, r, n, o) {
+          if (EXPR || $o(ARGS)) STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Vt, we, $o, qo]
+  - match: |
+      function qr() {
+        return { width: 0, height: 0 };
+      }
+      var Vt = AST_CONTAINS_STRING("xterm-cursor");
+    bindings: [qr]
+  - match: "Vt = M2([S(1, or), S(2, H2), S(3, ae), S(4, ge), S(5, Be), S(6, Re)], Vt);"
+    claim_statement: true
+  - match: 'var Yr = AST_CONTAINS_STRING("xterm-width-cache-measure-container");'
+    bindings: [Yr]
+  - match: |
+      var ms = class {
+        ANYTHING;
+        update(t, e, i, ANYTHING) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ms]
+  - match: |
+      function Yo() {
+        return new ms();
+      }
+    bindings: [Yo]
+  - match: 'var _s = "xterm-dom-renderer-owner-";'
+    bindings: [_s]
+  - match: 'var Le = "xterm-rows";'
+    bindings: [Le]
+  - match: 'var jr = "xterm-fg-";'
+    bindings: [jr]
+  - match: 'var jo = "xterm-bg-";'
+    bindings: [jo]
+  - match: 'var ki = "xterm-focus";'
+    bindings: [ki]
+  - match: 'var Xr = "xterm-selection";'
+    bindings: [Xr]
+  - match: |
+      var Yt = class extends D2 {
+        constructor(e, i, r, n, o, l, a, u, h, c, d, _, p, m) {
+          STMT_LIST;
+          this._terminalClass = Na++;
+          STMT_LIST;
+          (SEQ_EXPRS, (this.dimensions = Vo()), SEQ_EXPRS);
+        }
+        ANYTHING;
+      };
+    bindings: [Yt, Vo, Na]
+  - match: "Yt = M2([S(7, xt2), S(8, nt), S(9, H2), S(10, F), S(11, ge), S(12, ae), S(13, Re)], Yt);"
+    claim_statement: true
+  - match: "var jt = AST_CONTAINS_BINDING(vs);"
+    bindings: [jt]
+  - match: "jt = M2([S(2, H2)], jt);"
+    claim_statement: true
+  - match: |
+      var Zr = class extends D2 {
+        ANYTHING;
+        _validateAndSet(e, i) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Zr]
+  - match: |
+      var bs = class extends Zr {
+        constructor(e, i, r) {
+          STMT_LIST;
+          this._parentElement = i;
+          STMT_LIST;
+        }
+        measure() {
+          STMT_LIST;
+        }
+      };
+    bindings: [bs]
+  - match: 'var vs = AST_CONTAINS_STRING("fontBoundingBoxAscent");'
+    bindings: [vs]
+  - match: |
+      var Jr = class extends D2 {
+        ANYTHING;
+        get isFocused() {
+          STMT_LIST;
+        }
+      };
+    bindings: [Jr]
+  - match: 'var gs = AST_CONTAINS_STRING("resize");'
+    bindings: [gs]
+  - match: |
+      var Qr = class extends D2 {
+        ANYTHING;
+        registerLinkProvider(e) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Qr]
+  - match: |
+      function Ci(s, t, e) {
+        let DECLARATORS = null,
+          n = AST_CONTAINS_STRING("padding-left"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [Ci]
+  - match: |
+      function Xo(s, t, e, i, r, n, o, l, a) {
+        STMT_LIST;
+        if (u_) return ((u_[EXPR] = Math.ceil(ARGS)), SEQ_EXPRS);
+      }
+    bindings: [Xo]
+  - match: |
+      var Xt = class {
+        ANYTHING;
+        getCoords(t, e, i, r, n) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Xt]
+  - match: "Xt = M2([S(0, ce), S(1, nt)], Xt);"
+    claim_statement: true
+  - match: |
+      var en = class {
+        ANYTHING;
+        _runRefreshCallbacks() {
+          STMT_LIST;
+        }
+      };
+    bindings: [en]
+  - match: "Ll(tn, { ANYTHING, isIpad: EXPR, ANYTHING });"
+    claim_statement: true
+  - match: "Ll(tn, ARGS);"
+    bindings: [tn]
+  - match: "Ll(tn, { ANYTHING, isFirefox: () => Ss, ANYTHING });"
+    bindings: [Ss]
+  - match: "Ll(tn, { ANYTHING, isLegacyEdge: () => Fa, ANYTHING });"
+    bindings: [Fa]
+  - match: |
+      function Ha() {
+        if (!Zo) STMT;
+        let s = AST_CONTAINS_BINDING(Pi);
+        STMT_LIST;
+      }
+    bindings: [Ha, Zo]
+  - match: 'var Zt = ["Macintosh", "MacIntel", "MacPPC", "Mac68K"].includes(Oi);'
+    bindings: [Zt, Oi]
+  - match: 'var Wa = Oi === "iPad";'
+    bindings: [Wa]
+  - match: 'var Ua = Oi === "iPhone";'
+    bindings: [Ua]
+  - match: 'var Es = ["Windows", "Win16", "Win32", "WinCE"].includes(Oi);'
+    bindings: [Es]
+  - match: 'var Bi = Oi.indexOf("Linux") >= 0;'
+    bindings: [Bi]
+  - match: 'var Ts = /\bCrOS\b/.test(Pi);'
+    bindings: [Ts, Pi]
+  - match: |
+      var Is = class extends rn {
+        ANYTHING;
+        _createDeadline(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Is, rn]
+  - match: |
+      var ys = class extends rn {
+        ANYTHING;
+        _cancelCallback(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [ys]
+  - match: 'var Jt = !Mi && "requestIdleCallback" in window ? ys : Is;'
+    bindings: [Jt, Mi]
+  - match: |
+      var nn = class {
+        ANYTHING;
+        flush() {
+          STMT_LIST;
+        }
+      };
+    bindings: [nn]
+  - match: 'var Qt = AST_CONTAINS_STRING("customGlyphs");'
+    bindings: [Qt]
+  - match: "Qt = M2([S(2, H2), S(3, nt), S(4, ge), S(5, Be), S(6, F), S(7, ae), S(8, Re)], Qt);"
+    claim_statement: true
+  - match: |
+      var xs = class {
+        ANYTHING;
+        bufferRows(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [xs]
+  - match: |
+      function Jo(s, t, e, i) {
+        STMT_LIST;
+        let l = Math.abs(ARGS),
+          a = EXPR + Ka(ARGS);
+        STMT_LIST;
+      }
+    bindings: [Jo, Ka]
+  - match: |
+      function za(s, t) {
+        return t.cols - s;
+      }
+    bindings: [za]
+  - match: |
+      function Ga(s, t, e, i, r, n) {
+        return sn(t, i, r, n).length === 0
+          ? ""
+          : Fi(el(s, t, s, t - gt(t, r), false, r).length, Ni("D", n));
+      }
+    bindings: [Ga]
+  - match: |
+      function sn(s, t, e, i) {
+        let r = s - gt(s, e),
+          n = t - gt(t, e),
+          o = Math.abs(r - n) - Va(s, t, e);
+        return Fi(o, Ni(Qo(s, t), i));
+      }
+    bindings: [sn]
+  - match: |
+      function $a(s, t, e, i, r, n) {
+        let o;
+        sn(t, i, r, n).length > 0 ? (o = i - gt(i, r)) : (o = t);
+        let l = i,
+          a = qa(s, t, e, i, r, n);
+        return Fi(el(s, o, e, l, a === "C", r).length, Ni(a, n));
+      }
+    bindings: [$a]
+  - match: |
+      function Va(s, t, e) {
+        STMT_LIST;
+        for (let o = EXPR; o < Math.abs(ARGS); EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [Va]
+  - match: |
+      function gt(s, t) {
+        let DECLARATORS = null,
+          i = t.buffer.lines.get(s),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [gt]
+  - match: |
+      function qa(s, t, e, i, r, n) {
+        let o;
+        return (
+          sn(e, i, r, n).length > 0 ? (o = i - gt(i, r)) : (o = t),
+          (s < e && o <= i) || (s >= e && o < i) ? "C" : "D"
+        );
+      }
+    bindings: [qa]
+  - match: |
+      function Qo(s, t) {
+        return s > t ? "A" : "B";
+      }
+    bindings: [Qo]
+  - match: |
+      function el(s, t, e, i, r, n) {
+        STMT_LIST;
+        return a + n.buffer.translateBufferLineToString(ARGS);
+      }
+    bindings: [el]
+  - match: |
+      function Ni(s, t) {
+        let e = t ? "O" : "[";
+        return b.ESC + e + s;
+      }
+    bindings: [Ni, b]
+  - match: |
+      function Fi(s, t) {
+        s = Math.floor(s);
+        let e = "";
+        for (let i = 0; i < s; i++) e += t;
+        return e;
+      }
+    bindings: [Fi]
+  - match: |
+      var on = class {
+        ANYTHING;
+        handleTrim(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: ["on"]
+  - match: |
+      function ws(s, t) {
+        if (s.start.y > s.end.y) STMT;
+        return EXPR + (s.end.x - EXPR + EXPR);
+      }
+    bindings: [ws]
+  - match: 'var Ja = new RegExp(Za, "g");'
+    bindings: [Ja, Za]
+  - match: |
+      var ei = class extends D2 {
+        ANYTHING;
+        _refresh() {
+          STMT_LIST;
+        }
+        ANYTHING;
+        _getMouseEventScrollAmount(e) {
+          STMT_LIST;
+          return EXPR ? EXPR : (SEQ_EXPRS, (i /= Ds), EXPR + Math.round(i * (Ya - EXPR)));
+        }
+        ANYTHING;
+        _addMouseDownListeners() {
+          (SEQ_EXPRS, (this._dragScrollIntervalTimer = EXPR(ARGS, ja)));
+        }
+        ANYTHING;
+        _handleMouseUp(e) {
+          STMT_LIST;
+          if ((SEQ_EXPRS, EXPR && i_ < Xa && EXPR && EXPR)) STMT;
+          else STMT;
+        }
+        ANYTHING;
+      };
+    bindings: [ei, Ds, Ya, ja, Xa]
+  - match: "ei = M2([S(3, F), S(4, ge), S(5, Dt), S(6, H2), S(7, ce), S(8, ae)], ei);"
+    claim_statement: true
+  - match: |
+      var Hi = class {
+        ANYTHING;
+        clear() {
+          this._data = EXPR;
+        }
+      };
+    bindings: [Hi]
+  - match: |
+      var Wi = class {
+        ANYTHING;
+        setCss(t, e, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Wi]
+  - match: |
+      var re = Object.freeze(
+        (() => {
+          STMT_LIST;
+          for (let e = EXPR; EXPR; EXPR) {
+            STMT_LIST;
+            s.push({ css: j2.toCss(i, r, n_), ANYTHING });
+          }
+          STMT_LIST;
+        })(),
+      );
+    bindings: [re, j2]
+  - match: 'var Ki = z.toColor("#000000");'
+    bindings: [Ki, z]
+  - match: "var il = Ki;"
+    bindings: [il]
+  - match: 'var Ui = { css: "rgba(255, 255, 255, 0.3)", rgba: 4294967117 };'
+    bindings: [Ui]
+  - match: |
+      var ti = class extends D2 {
+        constructor(e) {
+          STMT_LIST;
+          ((this._colors = { foreground: St, ANYTHING, cursor: tl, ANYTHING }), SEQ_EXPRS);
+        }
+        ANYTHING;
+        _setTheme(ANYTHING) {
+          STMT_LIST;
+          if (
+            (SEQ_EXPRS, EXPR === ps && EXPR, SEQ_EXPRS, (i.overviewRulerBorder = K(ARGS, Qa)), SEQ_EXPRS)
+          )
+            STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ti, ps, St, tl, Qa]
+  - match: "ti = M2([S(0, H2)], ti);"
+    claim_statement: true
+  - match: |
+      function K(s, t) {
+        if (EXPR)
+          try {
+            return z.toColor(s);
+          } catch {}
+        STMT_LIST;
+      }
+    bindings: [K]
+  - match: |
+      var Rs = class {
+        constructor(ANYTHING) {
+          this._entries = EXPR;
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Rs]
+  - match: |
+      var ln = class {
+        ANYTHING;
+        getService(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ln]
+  - match: |
+      var ii = class extends D2 {
+        ANYTHING;
+        _updateLogLevel() {
+          this._logLevel = ec[EXPR];
+        }
+        ANYTHING;
+        _log(e, i, r) {
+          (SEQ_EXPRS, e.call(ARGS, (EXPR ? EXPR : tc) + i, ARGS));
+        }
+        ANYTHING;
+      };
+    bindings: [ii, ec, tc]
+  - match: "ii = M2([S(0, H2)], ii);"
+    claim_statement: true
+  - match: 'var zi = AST_CONTAINS_STRING("Can only recycle when the buffer is full");'
+    bindings: [zi]
+  - match: "var X = Object.freeze(new De2());"
+    bindings: [X]
+  - match: |
+      var Ze = class s {
+        ANYTHING;
+        getString(t) {
+          STMT_LIST;
+          return EXPR ? EXPR : EXPR ? Ce(ARGS) : EXPR;
+        }
+        ANYTHING;
+        loadCell(t, e) {
+          return ((an = EXPR), SEQ_EXPRS);
+        }
+        ANYTHING;
+        resize(t, e) {
+          STMT_LIST;
+          let i = t * B2;
+          STMT_LIST;
+          return (SEQ_EXPRS, EXPR * Ls < EXPR);
+        }
+        ANYTHING;
+        copyFrom(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Ze, Ce, B2, an, Ls]
+  - match: |
+      function sl(s, t, e, i, r, n) {
+        STMT_LIST;
+        for (let l = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          EXPR.replaceCells(d_, e, r);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [sl]
+  - match: |
+      function ol(s, t) {
+        STMT_LIST;
+        return { layout: e, ANYTHING };
+      }
+    bindings: [ol]
+  - match: |
+      function ll(s, t) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) e.push(s.get(ARGS));
+        for (let i = EXPR; EXPR; EXPR) s.set(ARGS);
+        STMT_LIST;
+      }
+    bindings: [ll]
+  - match: |
+      function al(s, t, e) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          let u = EXPR.getWidth(ARGS) === EXPR;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [al]
+  - match: |
+      function ri(s, t, e) {
+        STMT_LIST;
+        let DECLARATORS = null,
+          r = EXPR.getWidth(ARGS) === EXPR;
+        STMT_LIST;
+      }
+    bindings: [ri]
+  - match: |
+      var un = class un_ {
+        ANYTHING;
+        register(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [un]
+  - match: "un._nextId = 1;"
+    claim_statement: true
+  - match: "var cn = un;"
+    bindings: [cn]
+  - match: "var Je = ne.B;"
+    bindings: [Je, ne]
+  - match: "ne[EXPR] = { ANYTHING, a: EXPR, b: EXPR, c: EXPR, ANYTHING };"
+    claim_statement: true
+  - match: 'ne.A = { "#": "£" };'
+    claim_statement: true
+  - match: "ne.B = void 0;"
+    claim_statement: true
+  - match: |
+      ne[4] = {
+        "#": "£",
+        "@": "¾",
+        "[": "ij",
+        "\\": "½",
+        "]": "|",
+        "{": "¨",
+        "|": "f",
+        "}": "¼",
+        "~": "´",
+      };
+    claim_statement: true
+  - match: |
+      ne.C = ne[5] = {
+        "[": "Ä",
+        "\\": "Ö",
+        "]": "Å",
+        "^": "Ü",
+        "`": "é",
+        "{": "ä",
+        "|": "ö",
+        "}": "å",
+        "~": "ü",
+      };
+    claim_statement: true
+  - match: |
+      ne.R = {
+        "#": "£",
+        "@": "à",
+        "[": "°",
+        "\\": "ç",
+        "]": "§",
+        "{": "é",
+        "|": "ù",
+        "}": "è",
+        "~": "¨",
+      };
+    claim_statement: true
+  - match: |
+      ne.Q = {
+        "@": "à",
+        "[": "â",
+        "\\": "ç",
+        "]": "ê",
+        "^": "î",
+        "`": "ô",
+        "{": "é",
+        "|": "ù",
+        "}": "è",
+        "~": "û",
+      };
+    claim_statement: true
+  - match: 'ne.K = { "@": "§", "[": "Ä", "\\": "Ö", "]": "Ü", "{": "ä", "|": "ö", "}": "ü", "~": "ß" };'
+    claim_statement: true
+  - match: |
+      ne.Y = {
+        "#": "£",
+        "@": "§",
+        "[": "°",
+        "\\": "ç",
+        "]": "é",
+        "`": "ù",
+        "{": "à",
+        "|": "ò",
+        "}": "è",
+        "~": "ì",
+      };
+    claim_statement: true
+  - match: |
+      ne.E = ne[6] = {
+        "@": "Ä",
+        "[": "Æ",
+        "\\": "Ø",
+        "]": "Å",
+        "^": "Ü",
+        "`": "ä",
+        "{": "æ",
+        "|": "ø",
+        "}": "å",
+        "~": "ü",
+      };
+    claim_statement: true
+  - match: 'ne.Z = { "#": "£", "@": "§", "[": "¡", "\\": "Ñ", "]": "¿", "{": "°", "|": "ñ", "}": "ç" };'
+    claim_statement: true
+  - match: |
+      ne.H = ne[7] = {
+        "@": "É",
+        "[": "Ä",
+        "\\": "Ö",
+        "]": "Å",
+        "^": "Ü",
+        "`": "é",
+        "{": "ä",
+        "|": "ö",
+        "}": "å",
+        "~": "ü",
+      };
+    claim_statement: true
+  - match: |
+      ne["="] = {
+        "#": "ù",
+        "@": "à",
+        "[": "é",
+        "\\": "ç",
+        "]": "ê",
+        "^": "î",
+        _: "è",
+        "`": "ô",
+        "{": "ä",
+        "|": "ö",
+        "}": "ü",
+        "~": "û",
+      };
+    claim_statement: true
+  - match: |
+      var $i = class {
+        constructor(t, e, i) {
+          STMT_LIST;
+          this._nullCell = q.fromCharData([EXPR, ir, EXPR, EXPR]);
+          STMT_LIST;
+        }
+        ANYTHING;
+        _getCorrectBufferLength(t) {
+          STMT_LIST;
+          return EXPR ? cl : e_;
+        }
+        ANYTHING;
+      };
+    bindings: [$i, ir, cl]
+  - match: "var hn = AST_CONTAINS_BINDING($i);"
+    bindings: [hn]
+  - match: |
+      var ni = class extends D2 {
+        constructor(e) {
+          STMT_LIST;
+          ((this.cols = Math.max(ARGS, ks)), (this.rows = Math.max(ARGS, Cs)), SEQ_EXPRS);
+        }
+        ANYTHING;
+        scrollLines(e, i) {
+          STMT_LIST;
+        }
+      };
+    bindings: [ni, ks, Cs]
+  - match: "ni = M2([S(0, H2)], ni);"
+    claim_statement: true
+  - match: 'var si = AST_CONTAINS_STRING("monospace");'
+    bindings: [si]
+  - match: 'var nc = ["normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"];'
+    bindings: [nc]
+  - match: 'var dn = AST_CONTAINS_STRING("wordSeparator");'
+    bindings: [dn]
+  - match: |
+      function sc(s) {
+        return s === "block" || s === "underline" || s === "bar";
+      }
+    bindings: [sc]
+  - match: |
+      function oi(s, ANYTHING) {
+        if (EXPR != "object") STMT;
+        STMT_LIST;
+      }
+    bindings: [oi]
+  - match: "var ul = Object.freeze({ insertMode: false });"
+    bindings: [ul]
+  - match: "var hl = Object.freeze({ ANYTHING, wraparound: EXPR });"
+    bindings: [hl]
+  - match: 'var li = AST_CONTAINS_STRING("sending data (codes)");'
+    bindings: [li]
+  - match: "li = M2([S(0, F), S(1, nr), S(2, H2)], li);"
+    claim_statement: true
+  - match: "var dl = { ANYTHING, X10: EXPR, ANYTHING };"
+    bindings: [dl]
+  - match: |
+      function Ms(s, t) {
+        let e = EXPR | (s.alt ? EXPR : EXPR);
+        STMT_LIST;
+      }
+    bindings: [Ms]
+  - match: "var Ps = String.fromCharCode;"
+    bindings: [Ps]
+  - match: "var fl = { ANYTHING, SGR: EXPR, ANYTHING };"
+    bindings: [fl]
+  - match: "var ai = AST_CONTAINS_BINDING(dl);"
+    bindings: [ai]
+  - match: "ai = M2([S(0, F), S(1, ge), S(2, H2)], ai);"
+    claim_statement: true
+  - match: |
+      var fn = class {
+        constructor() {
+          STMT_LIST;
+          if (!se) {
+            STMT_LIST;
+            for (let t = EXPR; t < Os.length; EXPR) STMT;
+          }
+        }
+        wcwidth(t) {
+          return EXPR ? EXPR : EXPR ? EXPR : EXPR ? EXPR : cc(t, ac) ? EXPR : EXPR;
+        }
+        ANYTHING;
+      };
+    bindings: [fn, Os, ac, se, cc]
+  - match: "var Ae2 = AST_CONTAINS_BINDING(fn);"
+    bindings: [Ae2]
+  - match: |
+      var pn = class {
+        ANYTHING;
+        setgLevel(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [pn]
+  - match: |
+      function Bs(s) {
+        STMT_LIST;
+        EXPR && (i.isWrapped = EXPR);
+      }
+    bindings: [Bs]
+  - match: |
+      var ci = class s {
+        constructor(ANYTHING, ANYTHING) {
+          STMT_LIST;
+          if (e > uc) STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+        addParam(t) {
+          STMT_LIST;
+          (SEQ_EXPRS, (EXPR[EXPR] = EXPR ? Vi : t));
+        }
+        ANYTHING;
+      };
+    bindings: [ci, Vi, uc]
+  - match: |
+      var mn = class {
+        constructor() {
+          STMT_LIST;
+          this._active = qi;
+          STMT_LIST;
+        }
+        ANYTHING;
+        _put(t, e, i) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [mn, qi]
+  - match: |
+      var pe = class {
+        ANYTHING;
+        put(t, e, i) {
+          STMT_LIST;
+        }
+        end(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [pe]
+  - match: |
+      var _n = class {
+        constructor() {
+          STMT_LIST;
+          this._active = Yi;
+          STMT_LIST;
+        }
+        ANYTHING;
+        hook(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [_n, Yi]
+  - match: "var ji = new ci();"
+    bindings: [ji]
+  - match: "ji.addParam(0);"
+    claim_statement: true
+  - match: |
+      var Xi = class {
+        ANYTHING;
+        hook(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Xi]
+  - match: |
+      var Fs = class {
+        ANYTHING;
+        addMany(t, e, i, r) {
+          STMT_LIST;
+        }
+      };
+    bindings: [Fs]
+  - match: |
+      var hc = (function () {
+        STMT_LIST;
+        (SEQ_EXPRS, s.addMany(ARGS));
+        STMT_LIST;
+        return (SEQ_EXPRS, s.add(ke, ARGS), SEQ_EXPRS);
+      })();
+    bindings: [hc, ke]
+  - match: 'var bn = AST_CONTAINS_STRING("only one byte as prefix supported");'
+    bindings: [bn]
+  - match: |
+      var dc =
+        /^([\da-f])\/([\da-f])\/([\da-f])$|^([\da-f]{2})\/([\da-f]{2})\/([\da-f]{2})$|^([\da-f]{3})\/([\da-f]{3})\/([\da-f]{3})$|^([\da-f]{4})\/([\da-f]{4})\/([\da-f]{4})$/;
+    bindings: [dc]
+  - match: 'var fc = /^[\da-f]+$/;'
+    bindings: [fc]
+  - match: |
+      function Ws(s) {
+        STMT_LIST;
+        if (AST_CONTAINS_STRING("rgb:")) STMT;
+        else STMT;
+      }
+    bindings: [Ws]
+  - match: |
+      function Hs(s, t) {
+        let e = s.toString(ARGS),
+          DECLARATORS = null;
+        switch (t) {
+          case CASE_REST:
+          case EXPR:
+            return EXPR.slice(ARGS);
+          case CASE_REST:
+        }
+      }
+    bindings: [Hs]
+  - match: |
+      function ml(s, t = 16) {
+        let [e, i, r] = s;
+        return `rgb:${Hs(e, t)}/${Hs(i, t)}/${Hs(r, t)}`;
+      }
+    bindings: [ml]
+  - match: 'var mc = { "(": 0, ")": 1, "*": 2, "+": 3, "-": 1, ".": 2 };'
+    bindings: [mc]
+  - match: |
+      function bl(s, t) {
+        if (EXPR) return t.setWinLines || EXPR;
+        STMT_LIST;
+      }
+    bindings: [bl]
+  - match: |
+      var vn = class extends D2 {
+        ANYTHING;
+        _logSlowResolvingAsync(e) {
+          EXPR &&
+            EXPR((i) => {
+              STMT_LIST;
+              console.warn(`async parser handler taking longer than ${vl} ms`);
+            });
+        }
+        ANYTHING;
+        parse(e, i) {
+          STMT_LIST;
+          if ((SEQ_EXPRS, EXPR > ut)) STMT;
+          else STMT;
+          STMT_LIST;
+        }
+        ANYTHING;
+        windowOptions(e) {
+          STMT_LIST;
+          switch (EXPR) {
+            case CASE_REST:
+            case EXPR:
+              (EXPR && (SEQ_EXPRS, EXPR > _l && EXPR), SEQ_EXPRS);
+              STMT_LIST;
+            case CASE_REST:
+          }
+          STMT_LIST;
+        }
+        ANYTHING;
+        restoreIndexedColor(e) {
+          STMT_LIST;
+          for (let n = EXPR; EXPR; EXPR)
+            if (EXPR) {
+              STMT_LIST;
+              Sl(o_) && EXPR;
+            }
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [vn, ut, _l, vl, Sl]
+  - match: |
+      var Zi = class {
+        ANYTHING;
+        markDirty(t) {
+          STMT_LIST;
+        }
+        markRangeDirty(t, e) {
+          (EXPR && ((gl = t), SEQ_EXPRS), SEQ_EXPRS);
+        }
+        ANYTHING;
+      };
+    bindings: [Zi, gl]
+  - match: "Zi = M2([S(0, F)], Zi);"
+    claim_statement: true
+  - match: |
+      var gn = class extends D2 {
+        ANYTHING;
+        write(e, i) {
+          if (EXPR > _c) STMT;
+          STMT_LIST;
+        }
+        _innerWrite(ANYTHING, ANYTHING) {
+          STMT_LIST;
+          for (; EXPR;) {
+            STMT_LIST;
+            if ((SEQ_EXPRS, EXPR >= El)) STMT;
+          }
+          (EXPR ? (EXPR > bc && EXPR, SEQ_EXPRS) : EXPR, SEQ_EXPRS);
+        }
+      };
+    bindings: [gn, _c, El, bc]
+  - match: |
+      var ui = class {
+        ANYTHING;
+        _getEntryIdKey(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [ui]
+  - match: "ui = M2([S(0, F)], ui);"
+    claim_statement: true
+  - match: |
+      var Sn = class extends D2 {
+        ANYTHING;
+        writeSync(e, i) {
+          (EXPR && !Tl && EXPR, SEQ_EXPRS);
+        }
+        ANYTHING;
+      };
+    bindings: [Sn, Tl]
+  - match: |
+      var gc = {
+        48: ["0", ")"],
+        49: ["1", "!"],
+        50: ["2", "@"],
+        51: ["3", "#"],
+        52: ["4", "$"],
+        53: ["5", "%"],
+        54: ["6", "^"],
+        55: ["7", "&"],
+        56: ["8", "*"],
+        57: ["9", "("],
+        186: [";", ":"],
+        187: ["=", "+"],
+        188: [",", "<"],
+        189: ["-", "_"],
+        190: [".", ">"],
+        191: ["/", "?"],
+        192: ["`", "~"],
+        219: ["[", "{"],
+        220: ["\\", "|"],
+        221: ["]", "}"],
+        222: ["'", '"'],
+      };
+    bindings: [gc]
+  - match: |
+      function Il(s, t, e, i) {
+        STMT_LIST;
+        let r = { ANYTHING, cancel: EXPR, ANYTHING },
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [Il]
+  - match: |
+      var En = class {
+        ANYTHING;
+        delete(t) {
+          STMT_LIST;
+          do STMT;
+          while (++ee < EXPR && EXPR);
+          STMT_LIST;
+        }
+        ANYTHING;
+        _search(t) {
+          STMT_LIST;
+        }
+      };
+    bindings: [En, ee]
+  - match: |
+      var Tn = class extends D2 {
+        ANYTHING;
+        *getDecorationsAtCell(e, i, r) {
+          STMT_LIST;
+        }
+        forEachDecorationAtCell(e, i, r, n) {
+          EXPR(i, (o) => {
+            ((Us = EXPR), (yl = EXPR), SEQ_EXPRS);
+          });
+        }
+      };
+    bindings: [Tn, Us, yl]
+  - match: |
+      var Ks = class extends Ee {
+        ANYTHING;
+        get backgroundColorRGB() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Ks, Ee]
+  - match: |
+      var In = class {
+        constructor(t, e = Sc) {
+          STMT_LIST;
+        }
+        ANYTHING;
+        _innerRefresh() {
+          STMT_LIST;
+        }
+      };
+    bindings: [In, Sc]
+  - match: |
+      var Tt = class extends D2 {
+        ANYTHING;
+        _handleChar(e) {
+          EXPR < xl + EXPR && EXPR;
+        }
+        ANYTHING;
+      };
+    bindings: [Tt, xl]
+  - match: "Tt = M2([S(1, xt2), S(2, ae), S(3, ce)], Tt);"
+    claim_statement: true
+  - match: 'var hi = AST_CONTAINS_STRING("xterm-hover");'
+    bindings: [hi]
+  - match: "hi = M2([S(1, Dt), S(2, ce), S(3, F), S(4, lr)], hi);"
+    claim_statement: true
+  - match: |
+      function Ec(s, t) {
+        return EXPR && s.range.end.y === EXPR;
+      }
+    bindings: [Ec]
+  - match: 'var yn = AST_CONTAINS_STRING("foreground");'
+    bindings: [yn]
+  - match: |
+      function Tc(s) {
+        return s.keyCode === 16 || s.keyCode === 17 || s.keyCode === 18;
+      }
+    bindings: [Tc]
+  - match: 'var xn = AST_CONTAINS_STRING("Could not dispose an addon that has not been loaded");'
+    bindings: [xn]
+  - match: |
+      var wn = class {
+        ANYTHING;
+        getCell(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [wn]
+  - match: |
+      var Ji = class {
+        ANYTHING;
+        init(t) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Ji]
+  - match: 'var Dn = AST_CONTAINS_STRING("alternate");'
+    bindings: [Dn]
+  - match: |
+      var Rn = class {
+        ANYTHING;
+        addCsiHandler(t, e) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Rn]
+  - match: |
+      var Ln = class {
+        ANYTHING;
+        get activeVersion() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      };
+    bindings: [Ln]
+  - match: 'var Ic = ["cols", "rows"];'
+    bindings: [Ic]
+  - match: |
+      var Dl = class extends D2 {
+        ANYTHING;
+        _verifyIntegers(ANYTHING) {
+          for (Ue of t) STMT;
+        }
+        ANYTHING;
+      };
+    bindings: [Dl, Ue]

@@ -1,0 +1,16 @@
+imports: []
+source_matches:
+  - match: |
+      function requirePrismPhp() {
+        return (
+          hasRequiredPrismPhp ||
+            (SEQ_EXPRS,
+            (function (Prism_) {
+              var comment = /\/\*[\s\S]*?\*\/|\/\/.*|#(?!\[).*/,
+                DECLARATORS = null;
+              STMT_LIST;
+            })(Prism)),
+          prismPhpCjs
+        );
+      }
+    bindings: [requirePrismPhp, prismPhpCjs, hasRequiredPrismPhp]

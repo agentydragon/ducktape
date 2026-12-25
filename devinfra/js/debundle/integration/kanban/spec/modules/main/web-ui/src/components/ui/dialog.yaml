@@ -1,0 +1,88 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: vendor/radix-ui/react-dialog/dist/index }
+  - { module: vendor/radix-ui/react-alert-dialog/dist/index }
+source_matches:
+  - match: |
+      function Dialog({ ANYTHING, contentAriaDescribedBy, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [Dialog]
+  - match: |
+      function DialogHeader(ANYTHING) {
+        return AST_CONTAINS_STRING("flex items-center gap-2 text-sm font-semibold text-text-primary");
+      }
+    bindings: [DialogHeader]
+  - match: |
+      function DialogBody(ANYTHING) {
+        return AST_CONTAINS_STRING("p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 bg-surface-1");
+      }
+    bindings: [DialogBody]
+  - match: |
+      function DialogFooter({ children }) {
+        return jsxRuntimeExports.jsx("div", { className: EXPR, ANYTHING });
+      }
+    bindings: [DialogFooter]
+  - match: |
+      function AlertDialog({ open, onOpenChange, children }) {
+        return AST_CONTAINS_STRING("kb-overlay-show 150ms ease");
+      }
+    bindings: [AlertDialog]
+  - match: |
+      function AlertDialogHeader({ children, className }) {
+        return jsxRuntimeExports.jsx("div", {
+          className: cn$cn(
+            "px-2 py-2 max-md:px-3 max-md:py-3 bg-surface-2 border-b border-[#5A6572] shrink-0 rounded-t-lg",
+            className,
+          ),
+          children,
+        });
+      }
+    bindings: [AlertDialogHeader]
+  - match: |
+      function AlertDialogBody({ children, className }) {
+        return jsxRuntimeExports.jsx("div", {
+          className: cn$cn(
+            "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-surface-1 p-4 text-[13px] text-text-secondary",
+            className,
+          ),
+          children,
+        });
+      }
+    bindings: [AlertDialogBody]
+  - match: |
+      function AlertDialogFooter({ children, className }) {
+        return jsxRuntimeExports.jsx("div", {
+          className: cn$cn(
+            "flex justify-end gap-2 px-2 py-2 max-md:px-3 max-md:py-3 max-md:gap-3 bg-surface-2 border-t border-[#5A6572] shrink-0 rounded-b-lg",
+            className,
+          ),
+          children,
+        });
+      }
+    bindings: [AlertDialogFooter]
+  - match: |
+      const AlertDialogTitle = reactExports.forwardRef(function ({ className, ...props }, ref) {
+        return jsxRuntimeExports.jsx(Title2, {
+          ref,
+          className: cn$cn("text-sm font-semibold text-text-primary", className),
+          ...props,
+        });
+      });
+    bindings: [AlertDialogTitle]
+  - match: |
+      const AlertDialogDescription = reactExports.forwardRef(function ({ className, ...props }, ref) {
+        return jsxRuntimeExports.jsx(Description2, {
+          ref,
+          className: cn$cn("text-[13px] text-text-secondary", className),
+          ...props,
+        });
+      });
+    bindings: [AlertDialogDescription]
+  - match: "const AlertDialogAction = Action;"
+    bindings: [AlertDialogAction]
+  - match: "const AlertDialogCancel = Cancel;"
+    bindings: [AlertDialogCancel]

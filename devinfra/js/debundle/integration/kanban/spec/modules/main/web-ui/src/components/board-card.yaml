@@ -1,0 +1,106 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-dom/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/bot }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-alert }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: vendor/lucide-react/dist/esm/icons/pencil }
+  - { module: vendor/lucide-react/dist/esm/icons/play }
+  - { module: vendor/lucide-react/dist/esm/icons/rotate-ccw }
+  - { module: vendor/lucide-react/dist/esm/icons/trash-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/triangle-alert }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/components/detail-panels/cline-model-picker-options }
+  - { module: src/cline-sdk/cline-tool-call-display }
+  - { module: src/core/agent-catalog }
+  - { module: vendor/hello-pangea/dnd/dist/dnd.esm }
+  - { module: src/workspace/task-worktree-path }
+  - { module: web-ui/src/types/board }
+  - { module: web-ui/src/utils/path-display }
+  - { module: web-ui/src/utils/task-prompt }
+  - { module: web-ui/src/utils/text-measure }
+source_matches:
+  - match: 'const SESSION_ACTIVITY_COLOR = AST_CONTAINS_STRING("var(--color-text-secondary)");'
+    bindings: [SESSION_ACTIVITY_COLOR]
+  - match: 'const DESCRIPTION_EXPAND_LABEL = "See more";'
+    bindings: [DESCRIPTION_EXPAND_LABEL]
+  - match: 'const DESCRIPTION_COLLAPSE_LABEL = "Less";'
+    bindings: [DESCRIPTION_COLLAPSE_LABEL]
+  - match: "const DESCRIPTION_COLLAPSE_SUFFIX = `… ${DESCRIPTION_EXPAND_LABEL}`;"
+    bindings: [DESCRIPTION_COLLAPSE_SUFFIX]
+  - match: "const DESCRIPTION_EXPANDED_SUFFIX = `… ${DESCRIPTION_COLLAPSE_LABEL}`;"
+    bindings: [DESCRIPTION_EXPANDED_SUFFIX]
+  - match: |
+      function reconstructTaskWorktreeDisplayPath(taskId, workspacePath) {
+        if (!workspacePath) return null;
+        try {
+          return buildTaskWorktreeDisplayPath(taskId, workspacePath);
+        } catch {
+          return null;
+        }
+      }
+    bindings: [reconstructTaskWorktreeDisplayPath]
+  - match: |
+      function extractToolInputSummaryFromActivityText(activityText, toolName) {
+        STMT_LIST;
+        const escapedToolName = toolName.replace(ARGS, "\\$&"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [extractToolInputSummaryFromActivityText]
+  - match: |
+      function parseToolCallFromActivityText(activityText) {
+        STMT_LIST;
+        const match = activityText.match(
+          /^(?:Using|Completed|Failed|Calling)\s+([^:()]+?)(?::\s*(.+))?$/,
+        );
+        STMT_LIST;
+      }
+    bindings: [parseToolCallFromActivityText]
+  - match: |
+      function resolveToolCallLabel(activityText, toolName, toolInputSummary) {
+        STMT_LIST;
+        return parsed ? formatClineToolCallLabel(ARGS, parsed.toolInputSummary) : EXPR;
+      }
+    bindings: [resolveToolCallLabel]
+  - match: |
+      function isCardCreditLimitError(summary) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("credit_limit");
+      }
+    bindings: [isCardCreditLimitError]
+  - match: |
+      function getCardSessionActivity(summary) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Waiting for review");
+      }
+    bindings: [getCardSessionActivity]
+  - match: |
+      function BoardCard(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          descriptionDisplay = reactExports.useMemo(() => {
+            STMT_LIST;
+            return {
+              collapsed: clampTextWithInlineSuffix(displayDescription, {
+                ANYTHING,
+                maxLines: DESCRIPTION_COLLAPSE_LINES,
+                ANYTHING,
+              }),
+              expanded: clampTextWithInlineSuffix(displayDescription, {
+                ANYTHING,
+                maxLines: DESCRIPTION_EXPANDED_MAX_LINES,
+                ANYTHING,
+              }),
+            };
+          }, ARGS),
+          DECLARATORS_2 = null;
+        return AST_CONTAINS_STRING("kb-board-card-shell");
+      }
+    bindings: [BoardCard, DESCRIPTION_COLLAPSE_LINES, DESCRIPTION_EXPANDED_MAX_LINES]

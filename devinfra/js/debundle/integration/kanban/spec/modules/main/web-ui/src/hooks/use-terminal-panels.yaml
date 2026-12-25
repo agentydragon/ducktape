@@ -1,0 +1,62 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/terminal/terminal-geometry-registry }
+  - { module: web-ui/src/resize/resize-persistence }
+source_matches:
+  - match: 'const HOME_TERMINAL_TASK_ID = "__home_terminal__";'
+    bindings: [HOME_TERMINAL_TASK_ID]
+  - match: 'const DETAIL_TERMINAL_TASK_PREFIX = "__detail_terminal__:";'
+    bindings: [DETAIL_TERMINAL_TASK_PREFIX]
+  - match: |
+      function estimateShellTerminalCols() {
+        return typeof window > "u"
+          ? 120
+          : Math.max(
+              MIN_TERMINAL_COLS$useTerminalPanels,
+              Math.floor(
+                Math.max(0, window.innerWidth - 96) / APPROX_TERMINAL_CELL_WIDTH_PX$useTerminalPanels,
+              ),
+            );
+      }
+    bindings:
+      [estimateShellTerminalCols, APPROX_TERMINAL_CELL_WIDTH_PX$useTerminalPanels, MIN_TERMINAL_COLS$useTerminalPanels]
+  - match: |
+      function loadBottomTerminalPaneHeight() {
+        return readOptionalPersistedResizeNumber({
+          key: LocalStorageKey.BottomTerminalPaneHeight,
+          normalize: (e) => clampAtLeast(e, MIN_BOTTOM_TERMINAL_PANE_HEIGHT),
+        });
+      }
+    bindings: [loadBottomTerminalPaneHeight, MIN_BOTTOM_TERMINAL_PANE_HEIGHT]
+  - match: |
+      function getDetailTerminalTaskId(taskId) {
+        return `${DETAIL_TERMINAL_TASK_PREFIX}${taskId}`;
+      }
+    bindings: [getDetailTerminalTaskId]
+  - match: |
+      async function resolveShellTerminalGeometry(taskId) {
+        const existingGeometry = getTerminalGeometry(taskId);
+        return (
+          existingGeometry ||
+          (await prepareWaitForTerminalGeometry(taskId)(),
+          getTerminalGeometry(taskId) ?? { cols: estimateShellTerminalCols(), rows: HOME_TERMINAL_ROWS })
+        );
+      }
+    bindings: [resolveShellTerminalGeometry, HOME_TERMINAL_ROWS]
+  - match: "const DEFAULT_DETAIL_TERMINAL_PANEL_STATE = { isExpanded: false, isOpen: false };"
+    bindings: [DEFAULT_DETAIL_TERMINAL_PANEL_STATE]
+  - match: |
+      function useTerminalPanels(ANYTHING) {
+        const DECLARATORS = null,
+          homeTerminalPaneHeight = isHomeTerminalExpanded
+            ? EXPANDED_TERMINAL_PANE_HEIGHT
+            : lastBottomTerminalPaneHeight,
+          DECLARATORS_2 = null,
+          startHomeTerminalSession = AST_CONTAINS_STRING("Could not start terminal session."),
+          DECLARATORS_3 = null;
+        STMT_LIST;
+      }
+    bindings: [useTerminalPanels, EXPANDED_TERMINAL_PANE_HEIGHT]

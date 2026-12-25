@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/resolve-elements }
+source_matches:
+  - match: |
+      function setupGesture(elementOrSelector, options) {
+        const elements = resolveElements(elementOrSelector),
+          gestureAbortController = new AbortController(),
+          eventOptions = { passive: true, ...options, signal: gestureAbortController.signal };
+        return [elements, eventOptions, () => gestureAbortController.abort()];
+      }
+    bindings: [setupGesture]

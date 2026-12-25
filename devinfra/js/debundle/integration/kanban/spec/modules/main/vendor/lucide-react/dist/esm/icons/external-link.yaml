@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$externalLink = AST_CONTAINS_STRING("M10 14 21 3");'
+    bindings: [__iconNode$externalLink]
+  - match: 'const ExternalLink = createLucideIcon("external-link", __iconNode$externalLink);'
+    bindings: [ExternalLink]

@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function makeAnimationInstant(options) {
+        ((options.duration = 0), (options.type = "keyframes"));
+      }
+    bindings: [makeAnimationInstant]

@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function inlineCode(state, node) {
+        const text = { ANYTHING, value: node.value.replace(/\r?\n|\r/g, ARGS) };
+        STMT_LIST;
+      }
+    bindings: [inlineCode]

@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/shared/src/utils/tocamelcase }
+source_matches:
+  - match: |
+      const toPascalCase = (e) => {
+        const camelCase = toCamelCase(e);
+        return camelCase.charAt(0).toUpperCase() + camelCase.slice(1);
+      };
+    bindings: [toPascalCase]

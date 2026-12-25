@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/projection/node/htmlprojectionnode }
+  - { module: vendor/framer-motion/dist/es/gestures/drag/index }
+  - { module: vendor/framer-motion/dist/es/gestures/pan/index }
+  - { module: vendor/framer-motion/dist/es/motion/features/layout/measurelayout }
+source_matches:
+  - match: |
+      const drag = {
+        pan: { Feature: PanGesture },
+        drag: { Feature: DragGesture, ProjectionNode: HTMLProjectionNode, MeasureLayout },
+      };
+    bindings: [drag]

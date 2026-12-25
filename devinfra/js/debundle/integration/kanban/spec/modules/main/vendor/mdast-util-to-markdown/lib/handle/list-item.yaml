@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-bullet }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-list-item-indent }
+source_matches:
+  - match: |
+      function listItem$listItem(node, parent, state, info) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("mixed");
+        STMT_LIST;
+      }
+    bindings: [listItem$listItem]

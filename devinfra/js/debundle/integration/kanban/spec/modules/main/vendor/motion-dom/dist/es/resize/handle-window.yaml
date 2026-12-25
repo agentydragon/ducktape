@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function createWindowResizeHandler() {
+        AST_CONTAINS_STRING("resize");
+      }
+    bindings: [createWindowResizeHandler]
+  - match: |
+      function resizeWindow(callback) {
+        return (windowCallbacks.add(callback), Ou || createWindowResizeHandler(), SEQ_EXPRS);
+      }
+    bindings: [resizeWindow, windowCallbacks, Ou]

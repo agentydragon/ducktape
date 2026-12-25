@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/sentry/react/build/esm/sdk }
+source_matches:
+  - match: 'const sentryDsn = STR_LITERAL_MATCHING_RE("[.]ingest[.]us[.]sentry[.]io/");'
+    bindings: [sentryDsn]
+  - match: |
+      function initializeSentry() {
+        initialized || (init$sdk({ ANYTHING, environment: sentryEnvironment, ANYTHING }), SEQ_EXPRS);
+      }
+    bindings: [initializeSentry, sentryEnvironment, initialized]

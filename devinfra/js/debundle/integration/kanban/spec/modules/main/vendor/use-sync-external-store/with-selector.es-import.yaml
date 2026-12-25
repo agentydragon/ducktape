@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/use-sync-external-store/with-selector }
+source_matches:
+  - match: "requireWithSelector();"
+    claim_statement: true

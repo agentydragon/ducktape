@@ -1,0 +1,81 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/browser }
+  - { module: vendor/sentry/core/build/esm/utils/string }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/url }
+  - { module: vendor/sentry/core/build/esm/breadcrumbs }
+  - { module: vendor/sentry/core/build/esm/instrument/console }
+  - { module: vendor/sentry/core/build/esm/utils/severity }
+  - { module: vendor/sentry/core/build/esm/utils/breadcrumb-log-level }
+  - { module: vendor/sentry/core/build/esm/instrument/fetch }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/instrument/dom }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/instrument/history }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/instrument/xhr }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/debug-build }
+source_matches:
+  - match: 'const INTEGRATION_NAME$breadcrumbs = "Breadcrumbs";'
+    bindings: [INTEGRATION_NAME$breadcrumbs]
+  - match: 'const _breadcrumbsIntegration = AST_CONTAINS_STRING("beforeSendEvent");'
+    bindings: [_breadcrumbsIntegration]
+  - match: "const breadcrumbsIntegration = _breadcrumbsIntegration;"
+    bindings: [breadcrumbsIntegration]
+  - match: |
+      function _getSentryBreadcrumbHandler(client) {
+        return AST_CONTAINS_STRING("event");
+      }
+    bindings: [_getSentryBreadcrumbHandler]
+  - match: |
+      function _getDomBreadcrumbHandler(client, dom) {
+        return function (handlerData) {
+          STMT_LIST;
+          (maxStringLength && maxStringLength > MAX_ALLOWED_STRING_LENGTH && EXPR, SEQ_EXPRS);
+          try {
+            const DECLARATORS = null,
+              element = _isEvent(event) ? EXPR : event;
+            STMT_LIST;
+          } catch {
+            STMT_LIST;
+          }
+          STMT_LIST;
+        };
+      }
+    bindings: [_getDomBreadcrumbHandler, MAX_ALLOWED_STRING_LENGTH, _isEvent]
+  - match: |
+      function _getConsoleBreadcrumbHandler(client) {
+        return AST_CONTAINS_STRING("console.assert");
+      }
+    bindings: [_getConsoleBreadcrumbHandler]
+  - match: |
+      function _getXhrBreadcrumbHandler(client) {
+        return function (handlerData) {
+          if (getClient$currentscopes() !== client) return;
+          const { startTimestamp, endTimestamp } = handlerData,
+            sentryXhrData = handlerData.xhr[SENTRY_XHR_DATA_KEY];
+          if (!startTimestamp || !endTimestamp || !sentryXhrData) return;
+          const { method, url, status_code, body } = sentryXhrData,
+            data = { method, url, status_code },
+            hint = { xhr: handlerData.xhr, input: body, startTimestamp, endTimestamp },
+            breadcrumb = {
+              category: "xhr",
+              data,
+              type: "http",
+              level: getBreadcrumbLogLevelFromHttpStatusCode(status_code),
+            };
+          (client.emit("beforeOutgoingRequestBreadcrumb", breadcrumb, hint),
+            addBreadcrumb(breadcrumb, hint));
+        };
+      }
+    bindings: [_getXhrBreadcrumbHandler]
+  - match: |
+      function _getFetchBreadcrumbHandler(client) {
+        return AST_CONTAINS_STRING("POST");
+      }
+    bindings: [_getFetchBreadcrumbHandler]
+  - match: |
+      function _getHistoryBreadcrumbHandler(client) {
+        return AST_CONTAINS_STRING("navigation");
+      }
+    bindings: [_getHistoryBreadcrumbHandler]

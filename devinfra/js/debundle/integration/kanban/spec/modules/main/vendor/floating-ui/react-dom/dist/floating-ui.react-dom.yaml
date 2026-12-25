@@ -1,0 +1,117 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-dom/index.es-import }
+  - { module: vendor/floating-ui/dom/dist/floating-ui.dom }
+source_matches:
+  - match: "var index = isClient ? reactExports.useLayoutEffect : noop$floatingUiReactDom;"
+    bindings: [index, isClient, noop$floatingUiReactDom]
+  - match: |
+      function deepEqual(a, b) {
+        STMT_LIST;
+        if (EXPR) {
+          STMT_LIST;
+          for (EXPR; EXPR;) {
+            STMT_LIST;
+            if (AST_CONTAINS_STRING("_owner")) STMT;
+          }
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [deepEqual]
+  - match: |
+      function getDPR(element) {
+        return typeof window > "u"
+          ? 1
+          : (element.ownerDocument.defaultView || window).devicePixelRatio || 1;
+      }
+    bindings: [getDPR]
+  - match: |
+      function roundByDPR(element, value) {
+        const dpr = getDPR(element);
+        return Math.round(value * dpr) / dpr;
+      }
+    bindings: [roundByDPR]
+  - match: |
+      function useLatestRef(value) {
+        const ref = reactExports.useRef(value);
+        return (
+          index(() => {
+            ref.current = value;
+          }),
+          ref
+        );
+      }
+    bindings: [useLatestRef]
+  - match: |
+      function useFloating(options) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          floatingStyles = AST_CONTAINS_STRING("translate(");
+        STMT_LIST;
+      }
+    bindings: [useFloating]
+  - match: 'const arrow$1 = AST_CONTAINS_STRING("current");'
+    bindings: [arrow$1]
+  - match: |
+      const offset$floatingUiReactDom = (options, deps) => ({
+        ...offset$floatingUiDom(options),
+        options: [options, deps],
+      });
+    bindings: [offset$floatingUiReactDom]
+  - match: |
+      const limitShift$floatingUiReactDom = (options, deps) => ({
+        ...limitShift$floatingUiDom(options),
+        options: [options, deps],
+      });
+    bindings: [limitShift$floatingUiReactDom]
+  - match: |
+      const flip$floatingUiReactDom = (options, deps) => ({
+        ...flip$floatingUiDom(options),
+        options: [options, deps],
+      });
+    bindings: [flip$floatingUiReactDom]
+  - match: |
+      const hide$floatingUiReactDom = (options, deps) => ({
+        ...hide$floatingUiDom(options),
+        options: [options, deps],
+      });
+    bindings: [hide$floatingUiReactDom]
+  - match: |
+      const arrow$floatingUiReactDom = (options, deps) => ({
+        ...arrow$1(options),
+        options: [options, deps],
+      });
+    bindings: [arrow$floatingUiReactDom]
+  - match: |
+      var PopperContent = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { ANYTHING } = useFloating({
+            ANYTHING,
+            middleware: [
+              EXPR,
+              avoidCollisions && shift$floatingUiReactDom(ARGS),
+              EXPR,
+              EXPR,
+              EXPR,
+              EXPR,
+              EXPR,
+            ],
+          }),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [shift$floatingUiReactDom]
+  - match: |
+      var PopperContent = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { ANYTHING } = useFloating({
+            ANYTHING,
+            middleware: [EXPR, EXPR, EXPR, size$floatingUiReactDom(ARGS), EXPR, EXPR, EXPR],
+          }),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [size$floatingUiReactDom]

@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$shieldAlert = AST_CONTAINS_STRING("M12 8v4");'
+    bindings: [__iconNode$shieldAlert]
+  - match: 'const ShieldAlert = createLucideIcon("shield-alert", __iconNode$shieldAlert);'
+    bindings: [ShieldAlert]

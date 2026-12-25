@@ -1,0 +1,105 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+source_matches:
+  - match: 'var AUTOFOCUS_ON_MOUNT = "focusScope.autoFocusOnMount";'
+    bindings: [AUTOFOCUS_ON_MOUNT]
+  - match: 'var AUTOFOCUS_ON_UNMOUNT = "focusScope.autoFocusOnUnmount";'
+    bindings: [AUTOFOCUS_ON_UNMOUNT]
+  - match: 'var FOCUS_SCOPE_NAME = "FocusScope";'
+    bindings: [FOCUS_SCOPE_NAME]
+  - match: |
+      var FocusScope = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            if (container) {
+              STMT_LIST;
+              if (EXPR) {
+                const mountEvent = new CustomEvent(AUTOFOCUS_ON_MOUNT, EVENT_OPTIONS);
+                STMT_LIST;
+              }
+              STMT_LIST;
+            }
+          }, ARGS));
+        STMT_LIST;
+      });
+    bindings: [FocusScope, EVENT_OPTIONS]
+  - match: |
+      var DECLARATORS = null,
+        FocusScope = AST_CONTAINS_STRING("focusout");
+      FocusScope.displayName = FOCUS_SCOPE_NAME;
+    claim_statement: true
+  - match: |
+      function focusFirst(candidates, { select = false } = {}) {
+        const previouslyFocusedElement = document.activeElement;
+        for (const candidate of candidates)
+          if ((focus(candidate, { select }), document.activeElement !== previouslyFocusedElement)) return;
+      }
+    bindings: [focusFirst]
+  - match: |
+      function getTabbableEdges(container) {
+        const candidates = getTabbableCandidates(container),
+          first = findVisible(candidates, container),
+          last = findVisible(candidates.reverse(), container);
+        return [first, last];
+      }
+    bindings: [getTabbableEdges]
+  - match: |
+      function getTabbableCandidates(container) {
+        const DECLARATORS = null,
+          walker = AST_CONTAINS_STRING("INPUT");
+        STMT_LIST;
+      }
+    bindings: [getTabbableCandidates]
+  - match: |
+      function findVisible(elements, container) {
+        for (const element of elements) if (!isHidden(element, { upTo: container })) return element;
+      }
+    bindings: [findVisible]
+  - match: |
+      function isHidden(node, { upTo }) {
+        STMT_LIST;
+      }
+    bindings: [isHidden]
+  - match: |
+      function isSelectableInput(element) {
+        return element instanceof HTMLInputElement && "select" in element;
+      }
+    bindings: [isSelectableInput]
+  - match: |
+      function focus(element, { select: ANYTHING } = EXPR) {
+        if (EXPR) {
+          const previouslyFocusedElement = document.activeElement;
+          STMT_LIST;
+        }
+      }
+    bindings: [focus]
+  - match: "var focusScopesStack = createFocusScopesStack();"
+    bindings: [focusScopesStack]
+  - match: |
+      function createFocusScopesStack() {
+        STMT_LIST;
+        return {
+          ANYTHING,
+          remove(focusScope) {
+            STMT_LIST;
+          },
+        };
+      }
+    bindings: [createFocusScopesStack]
+  - match: |
+      function arrayRemove(array, item) {
+        const updatedArray = [...array],
+          index = updatedArray.indexOf(item);
+        return (index !== -1 && updatedArray.splice(index, 1), updatedArray);
+      }
+    bindings: [arrayRemove]
+  - match: |
+      function removeLinks(items) {
+        return items.filter((t) => t.tagName !== "A");
+      }
+    bindings: [removeLinks]

@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+source_matches:
+  - match: |
+      function httpBatchLink(opts) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("mutation");
+      }
+      __toESM(require_objectSpread2());
+    claim_statement: true

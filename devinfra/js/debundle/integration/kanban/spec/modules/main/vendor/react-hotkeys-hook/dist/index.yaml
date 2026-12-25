@@ -1,0 +1,152 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: 'const j$reactHotkeysHook = ["shift", "alt", "meta", "mod", "ctrl", "control"];'
+    bindings: [j$reactHotkeysHook]
+  - match: 'const Q$reactHotkeysHook = AST_CONTAINS_STRING("arrowleft");'
+    bindings: [Q$reactHotkeysHook]
+  - match: |
+      function K$reactHotkeysHook(e) {
+        return (Q$reactHotkeysHook[e.trim()] || e.trim()).toLowerCase().replace(/key|digit|numpad/, "");
+      }
+    bindings: [K$reactHotkeysHook]
+  - match: |
+      function D$reactHotkeysHook(e) {
+        return j$reactHotkeysHook.includes(e);
+      }
+    bindings: [D$reactHotkeysHook]
+  - match: |
+      function H$reactHotkeysHook(e, r = ",") {
+        return e.toLowerCase().split(r);
+      }
+    bindings: [H$reactHotkeysHook]
+  - match: |
+      function P$reactHotkeysHook(e, ANYTHING, ANYTHING, ANYTHING, c, a) {
+        STMT_LIST;
+        const u = AST_CONTAINS_STRING("control"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [P$reactHotkeysHook]
+  - match: 'AST_CONTAINS_STRING("contextmenu");'
+    claim_statement: true
+  - match: |
+      function U$reactHotkeysHook(e, r = ",") {
+        return (R$reactHotkeysHook(e) ? e : e.split(r)).every((n) =>
+          L$reactHotkeysHook.has(n.trim().toLowerCase()),
+        );
+      }
+    bindings: [U$reactHotkeysHook, L$reactHotkeysHook, R$reactHotkeysHook]
+  - match: |
+      function _$reactHotkeysHook(e) {
+        const r = Array.isArray(e) ? e : [e];
+        (L$reactHotkeysHook.has("meta") &&
+          L$reactHotkeysHook.forEach((n) => {
+            D$reactHotkeysHook(n) || L$reactHotkeysHook.delete(n.toLowerCase());
+          }),
+          r.forEach((n) => {
+            L$reactHotkeysHook.add(n.toLowerCase());
+          }));
+      }
+    bindings: [_$reactHotkeysHook]
+  - match: |
+      function I$reactHotkeysHook(e) {
+        const r = Array.isArray(e) ? e : [e];
+        e === "meta"
+          ? L$reactHotkeysHook.clear()
+          : r.forEach((n) => {
+              L$reactHotkeysHook.delete(n.toLowerCase());
+            });
+      }
+    bindings: [I$reactHotkeysHook]
+  - match: |
+      function V$reactHotkeysHook(e, r, o) {
+        ((typeof o == "function" && o(e, r)) || o === true) && e.preventDefault();
+      }
+    bindings: [V$reactHotkeysHook]
+  - match: |
+      function X$reactHotkeysHook(e, r, o) {
+        return typeof o == "function" ? o(e, r) : o === true || o === void 0;
+      }
+    bindings: [X$reactHotkeysHook]
+  - match: |
+      const Y$reactHotkeysHook = [
+        "input",
+        "textarea",
+        "select",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "option",
+        "radio",
+        "textbox",
+      ];
+    bindings: [Y$reactHotkeysHook]
+  - match: |
+      function Z$reactHotkeysHook(e) {
+        return F$reactHotkeysHook(e, Y$reactHotkeysHook);
+      }
+    bindings: [Z$reactHotkeysHook]
+  - match: |
+      function F$reactHotkeysHook(e, ANYTHING) {
+        const { ANYTHING, composed: i } = e;
+        STMT_LIST;
+      }
+    bindings: [F$reactHotkeysHook]
+  - match: |
+      function ee(e) {
+        return !!e.tagName && !e.tagName.startsWith("-") && e.tagName.includes("-");
+      }
+    bindings: [ee]
+  - match: |
+      function te(e, r) {
+        return e.length === 0 && r ? false : r ? e.some((n) => r.includes(n)) || e.includes("*") : true;
+      }
+    bindings: [te]
+  - match: 'const re = AST_CONTAINS_STRING("unknown");'
+    bindings: [re]
+  - match: "const $$reactHotkeysHook = reactExports.createContext(void 0);"
+    bindings: [$$reactHotkeysHook]
+  - match: "const oe = () => reactExports.useContext($$reactHotkeysHook);"
+    bindings: [oe]
+  - match: |
+      function x$reactHotkeysHook(e, r) {
+        return e && r && typeof e == "object" && typeof r == "object"
+          ? Object.keys(e).length === Object.keys(r).length &&
+              Object.keys(e).reduce((o, i) => o && x$reactHotkeysHook(e[i], r[i]), true)
+          : e === r;
+      }
+    bindings: [x$reactHotkeysHook]
+  - match: |
+      const W$reactHotkeysHook = reactExports.createContext({
+        hotkeys: [],
+        activeScopes: [],
+        toggleScope: () => {},
+        enableScope: () => {},
+        disableScope: () => {},
+      });
+    bindings: [W$reactHotkeysHook]
+  - match: "const se = () => reactExports.useContext(W$reactHotkeysHook);"
+    bindings: [se]
+  - match: |
+      function ie(e) {
+        const r = reactExports.useRef(void 0);
+        return (x$reactHotkeysHook(r.current, e) || (r.current = e), r.current);
+      }
+    bindings: [ie]
+  - match: |
+      const N$reactHotkeysHook = (e) => {
+        (e.stopPropagation(), e.preventDefault(), e.stopImmediatePropagation());
+      };
+    bindings: [N$reactHotkeysHook]
+  - match: 'const ce = typeof window < "u" ? reactExports.useLayoutEffect : reactExports.useEffect;'
+    bindings: [ce]
+  - match: |
+      function fe$reactHotkeysHook(e, r, o, i) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("keyup");
+      }
+    bindings: [fe$reactHotkeysHook]

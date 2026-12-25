@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function hardBreak(state, node) {
+        STMT_LIST;
+        return (SEQ_EXPRS, [state.applyData(node, result), EXPR]);
+      }
+    bindings: [hardBreak]

@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/motion/index }
+source_matches:
+  - match: |
+      function createMotionProxy(preloadedFeatures, createVisualElement) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("create");
+      }
+    bindings: [createMotionProxy]

@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/runtime/runtime-config-query }
+source_matches:
+  - match: 'const FEATUREBASE_SDK_ID = "featurebase-sdk";'
+    bindings: [FEATUREBASE_SDK_ID]
+  - match: 'const FEATUREBASE_SDK_SRC = "https://do.featurebase.app/js/sdk.js";'
+    bindings: [FEATUREBASE_SDK_SRC]
+  - match: 'const FEATUREBASE_FEEDBACK_OVERLAY_SELECTOR = ".fb-feedback-widget-overlay";'
+    bindings: [FEATUREBASE_FEEDBACK_OVERLAY_SELECTOR]
+  - match: 'const FEATUREBASE_FEEDBACK_HIDDEN_CLASS = "fb-feedback-widget-overlay-hidden";'
+    bindings: [FEATUREBASE_FEEDBACK_HIDDEN_CLASS]
+  - match: |
+      function ensureFeaturebaseCommand(win) {
+        if (EXPR) return win.Featurebase;
+        STMT_LIST;
+      }
+    bindings: [ensureFeaturebaseCommand]
+  - match: |
+      function ensureFeaturebaseSdkLoaded() {
+        return featurebaseSdkLoadPromise || EXPR;
+      }
+    bindings: [ensureFeaturebaseSdkLoaded, featurebaseSdkLoadPromise]
+  - match: |
+      function closeFeaturebaseFeedbackWidget(win) {
+        postFeaturebaseWidgetAction(win, "closeWidget");
+      }
+    bindings: [closeFeaturebaseFeedbackWidget]
+  - match: |
+      function openFeaturebaseFeedbackWidget(win) {
+        postFeaturebaseWidgetAction(win, "openFeedbackWidget");
+      }
+    bindings: [openFeaturebaseFeedbackWidget]
+  - match: |
+      function postFeaturebaseWidgetAction(win, action) {
+        win.postMessage({ target: "FeaturebaseWidget", data: { action } }, win.location.origin);
+      }
+    bindings: [postFeaturebaseWidgetAction]
+  - match: |
+      function useFeaturebaseFeedbackWidget(input) {
+        STMT_LIST;
+        const ensureFeedbackWidgetInitialized = reactExports.useCallback(async () => {
+          STMT_LIST;
+          (SEQ_EXPRS,
+            await new Promise((S) => {
+              (EXPR(ARGS, { organization: FEATUREBASE_ORGANIZATION, ANYTHING }, ARGS), SEQ_EXPRS);
+            }));
+        }, ARGS);
+        STMT_LIST;
+        const identifyWithRetries = reactExports.useCallback(async (attempt, retryIndex) => {
+            if (EXPR)
+              try {
+                STMT_LIST;
+              } catch (error) {
+                STMT_LIST;
+                const delay = RETRY_DELAYS[retryIndex];
+                STMT_LIST;
+              }
+          }, ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useFeaturebaseFeedbackWidget, FEATUREBASE_ORGANIZATION, RETRY_DELAYS]

@@ -99,6 +99,9 @@ x/llm/instruct_logseq/pages/** filename-conventions-ignored=true
 # Blog posts - filenames are published URLs (date-prefixed kebab-case)
 website/posts/** filename-conventions-ignored=true
 
+# Module files named after upstream sources, often kebab-case
+devinfra/js/debundle/integration/kanban/spec/** filename-conventions-ignored=true
+
 # Dotfiles/dotdirs follow their own naming conventions
 .* filename-conventions-ignored=true
 .*/** filename-conventions-ignored=true

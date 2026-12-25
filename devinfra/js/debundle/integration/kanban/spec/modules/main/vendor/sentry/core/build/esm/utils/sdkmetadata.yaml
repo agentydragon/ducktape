@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/version }
+source_matches:
+  - match: |
+      function applySdkMetadata(options, name, ANYTHING, source = "npm") {
+        const sdk = (EXPR.sdk = EXPR);
+        STMT_LIST;
+      }
+    bindings: [applySdkMetadata]

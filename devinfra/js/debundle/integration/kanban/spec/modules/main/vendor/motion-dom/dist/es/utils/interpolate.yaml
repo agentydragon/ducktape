@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-utils/dist/es/errors }
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-utils/dist/es/pipe }
+  - { module: vendor/motion-utils/dist/es/progress }
+  - { module: vendor/motion-dom/dist/es/utils/mix/index }
+source_matches:
+  - match: |
+      function createMixers(output, ease, customMixer) {
+        const DECLARATORS = null,
+          mixerFactory = customMixer || MotionGlobalConfig.mix || mix,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [createMixers]
+  - match: |
+      function interpolate(input, output, { clamp: ANYTHING, ANYTHING } = EXPR) {
+        STMT_LIST;
+      }
+    bindings: [interpolate]

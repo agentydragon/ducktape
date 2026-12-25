@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/micromark-core-commonmark/lib/label-end }
+source_matches:
+  - match: |
+      const labelStartImage = {
+        name: "labelStartImage",
+        resolveAll: labelEnd.resolveAll,
+        tokenize: tokenizeLabelStartImage,
+      };
+    bindings: [labelStartImage]
+  - match: |
+      function tokenizeLabelStartImage(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("labelImageMarker");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeLabelStartImage]

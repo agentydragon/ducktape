@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/radix-ui/react-tooltip/dist/index }
+source_matches:
+  - match: |
+      function TooltipProvider({ children }) {
+        return jsxRuntimeExports.jsx(Provider, { delayDuration: 400, children });
+      }
+    bindings: [TooltipProvider]
+  - match: |
+      function Tooltip(ANYTHING) {
+        return AST_CONTAINS_STRING("kb-tooltip-show 100ms ease");
+      }
+    bindings: [Tooltip]

@@ -1,0 +1,46 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/maximize-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/message-square }
+  - { module: vendor/lucide-react/dist/esm/icons/minimize-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/utils/platform }
+  - { module: web-ui/src/terminal/use-persistent-terminal-session }
+source_matches:
+  - match: |
+      function describeState(summary) {
+        return AST_CONTAINS_STRING("Running");
+      }
+    bindings: [describeState]
+  - match: |
+      function getStateTagStyle(summary) {
+        return AST_CONTAINS_STRING("neutral");
+      }
+    bindings: [getStateTagStyle]
+  - match: "const statusTagColors = { neutral: EXPR, ANYTHING };"
+    bindings: [statusTagColors]
+  - match: |
+      function AgentTerminalReviewActions(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("...");
+      }
+    bindings: [AgentTerminalReviewActions]
+  - match: |
+      function AgentTerminalPanelLayout(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Stop");
+      }
+    bindings: [AgentTerminalPanelLayout]
+  - match: |
+      function AgentTerminalPanel(props) {
+        STMT_LIST;
+        const sessionControls = AST_CONTAINS_STRING("var(--color-surface-1)");
+        STMT_LIST;
+      }
+    bindings: [AgentTerminalPanel]

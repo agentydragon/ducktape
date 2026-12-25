@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function caseInsensitiveTransform(attributes, property) {
+        return caseSensitiveTransform(attributes, property.toLowerCase());
+      }
+    bindings: [caseSensitiveTransform]

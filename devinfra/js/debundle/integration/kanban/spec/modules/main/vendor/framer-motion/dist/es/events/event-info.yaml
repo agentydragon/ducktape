@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/gestures/utils/is-primary-pointer }
+source_matches:
+  - match: |
+      function extractEventInfo(event) {
+        return { point: { x: event.pageX, y: event.pageY } };
+      }
+    bindings: [extractEventInfo]
+  - match: "const addPointerInfo = (e) => (t) => isPrimaryPointer(t) && e(t, extractEventInfo(t));"
+    bindings: [addPointerInfo]

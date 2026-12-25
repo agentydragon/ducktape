@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+source_matches:
+  - match: |
+      function createMetricContainerEnvelopeItem(items) {
+        return [
+          {
+            type: "trace_metric",
+            item_count: items.length,
+            content_type: "application/vnd.sentry.items.trace-metric+json",
+          },
+          { items },
+        ];
+      }
+    bindings: [createMetricContainerEnvelopeItem]
+  - match: |
+      function createMetricEnvelope(metrics, metadata, tunnel, dsn) {
+        STMT_LIST;
+        return AST_CONTAINS_BINDING(createMetricContainerEnvelopeItem);
+      }
+    bindings: [createMetricEnvelope]

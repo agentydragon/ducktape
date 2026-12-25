@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react-dom/client.es-import }
+  - { module: vendor/sonner/dist/index }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/hooks/use-theme }
+  - { module: web-ui/src/app }
+  - { module: web-ui/src/components/app-error-boundary }
+  - { module: web-ui/src/components/passcode-gate }
+  - { module: web-ui/src/telemetry/posthog-provider }
+  - { module: web-ui/src/telemetry/sentry }
+source_matches:
+  - match: "initializeSentry();"
+    claim_statement: true
+  - match: |
+      try {
+        const _savedTheme = localStorage.getItem("kanban.theme");
+        isThemeId(_savedTheme) &&
+          _savedTheme !== "default" &&
+          document.documentElement.setAttribute("data-theme", _savedTheme);
+      } catch {}
+    claim_statement: true
+  - match: 'const root = document.getElementById("root");'
+    bindings: [root]
+  - match: 'if (!root) throw new Error("Root element was not found.");'
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("13px");'
+    claim_statement: true

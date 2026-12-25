@@ -1,0 +1,56 @@
+imports: []
+source_matches:
+  - match: 'var LocalStorageKey = AST_CONTAINS_STRING("kanban.task-start-in-plan-mode");'
+    bindings: [LocalStorageKey]
+  - match: |
+      const LAYOUT_CUSTOMIZATION_LOCAL_STORAGE_KEYS = [
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        "kb-sidebar-width",
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+      ];
+    bindings: [LAYOUT_CUSTOMIZATION_LOCAL_STORAGE_KEYS]
+  - match: |
+      function getLocalStorage() {
+        return typeof window > "u" ? null : window.localStorage;
+      }
+    bindings: [getLocalStorage]
+  - match: |
+      function readLocalStorageItem(key) {
+        STMT_LIST;
+        try {
+          return storage.getItem(key);
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [readLocalStorageItem]
+  - match: |
+      function writeLocalStorageItem(key, value) {
+        STMT_LIST;
+        if (storage)
+          try {
+            storage.setItem(key, value);
+          } catch {}
+      }
+    bindings: [writeLocalStorageItem]
+  - match: |
+      function removeLocalStorageItem(key) {
+        STMT_LIST;
+        if (storage)
+          try {
+            storage.removeItem(key);
+          } catch {}
+      }
+    bindings: [removeLocalStorageItem]
+  - match: |
+      function resetLayoutCustomizationLocalStorageItems() {
+        for (const key of LAYOUT_CUSTOMIZATION_LOCAL_STORAGE_KEYS) removeLocalStorageItem(key);
+      }
+    bindings: [resetLayoutCustomizationLocalStorageItems]

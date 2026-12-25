@@ -1,0 +1,91 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: 'const THEMES = AST_CONTAINS_STRING("graphite");'
+    bindings: [THEMES]
+  - match: |
+      const THEME_GROUPS = [
+        { key: "dark", label: "Dark" },
+        { key: "light", label: "Light" },
+        { key: "high-contrast", label: "High Contrast" },
+      ];
+    bindings: [THEME_GROUPS]
+  - match: "const THEME_IDS = new Set(THEMES.map((e) => e.id));"
+    bindings: [THEME_IDS]
+  - match: "let currentThemeId = readStoredThemeId();"
+    bindings: [currentThemeId]
+  - match: 'const TERMINAL_COLORS_BY_THEME = AST_CONTAINS_STRING("#E6EDF3");'
+    bindings: [TERMINAL_COLORS_BY_THEME]
+  - match: |
+      function isThemeId(value) {
+        return value !== null && THEME_IDS.has(value);
+      }
+    bindings: [isThemeId]
+  - match: |
+      function readThemeSnapshot() {
+        return currentThemeId;
+      }
+    bindings: [readThemeSnapshot]
+  - match: |
+      function subscribeThemeStore(listener) {
+        return (
+          installStorageSyncListener(),
+          themeStoreListeners.add(listener),
+          () => {
+            themeStoreListeners.delete(listener);
+          }
+        );
+      }
+    bindings: [subscribeThemeStore, themeStoreListeners]
+  - match: |
+      function installStorageSyncListener() {
+        storageSyncInstalled || EXPR || EXPR;
+      }
+    bindings: [installStorageSyncListener, storageSyncInstalled]
+  - match: |
+      function applyThemeChange(themeId) {
+        themeId !== currentThemeId &&
+          ((currentThemeId = themeId), applyThemeToDocument(themeId), notifyThemeStoreListeners());
+      }
+    bindings: [applyThemeChange, notifyThemeStoreListeners]
+  - match: |
+      function readStoredThemeId() {
+        const stored = readLocalStorageItem(LocalStorageKey.Theme);
+        return isThemeId(stored) ? stored : "default";
+      }
+    bindings: [readStoredThemeId]
+  - match: |
+      function applyThemeToDocument(themeId) {
+        AST_CONTAINS_STRING("data-theme");
+      }
+    bindings: [applyThemeToDocument]
+  - match: |
+      function previewThemeId(themeId) {
+        applyThemeChange(themeId);
+      }
+    bindings: [previewThemeId]
+  - match: |
+      function saveThemeId(themeId) {
+        (writeLocalStorageItem(LocalStorageKey.Theme, themeId), applyThemeChange(themeId));
+      }
+    bindings: [saveThemeId]
+  - match: |
+      function getTerminalThemeColors(themeId) {
+        const id = themeId ?? readThemeSnapshot();
+        return TERMINAL_COLORS_BY_THEME[id];
+      }
+    bindings: [getTerminalThemeColors]
+  - match: |
+      function useTheme() {
+        const themeId = reactExports.useSyncExternalStore(
+            subscribeThemeStore,
+            readThemeSnapshot,
+            readThemeSnapshot,
+          ),
+          setThemeId = reactExports.useCallback((n) => {
+            saveThemeId(n);
+          }, []);
+        return { themeId, setThemeId };
+      }
+    bindings: [useTheme]

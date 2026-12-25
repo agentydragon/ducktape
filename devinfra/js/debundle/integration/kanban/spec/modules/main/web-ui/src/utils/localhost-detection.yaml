@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: 'const LOCALHOST_HOSTS = ["localhost", "127.0.0.1", "::1"];'
+    bindings: [LOCALHOST_HOSTS]
+  - match: |
+      function isLocalhostAccess() {
+        return typeof window > "u" ? false : LOCALHOST_HOSTS.includes(window.location.hostname);
+      }
+    bindings: [isLocalhostAccess]

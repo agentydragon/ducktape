@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: web-ui/src/telemetry/posthog-config }
+  - { module: vendor/posthog/react/dist/esm/index }
+source_matches:
+  - match: |
+      function TelemetryProvider({ children }) {
+        return !isTelemetryEnabled() || !posthogApiKey
+          ? jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children })
+          : jsxRuntimeExports.jsx(PostHogProvider, {
+              apiKey: posthogApiKey,
+              options: posthogOptions,
+              children,
+            });
+      }
+    bindings: [TelemetryProvider]

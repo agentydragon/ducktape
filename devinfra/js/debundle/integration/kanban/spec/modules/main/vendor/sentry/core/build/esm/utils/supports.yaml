@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+source_matches:
+  - match: |
+      function supportsHistory() {
+        return "history" in WINDOW$supports && !!WINDOW$supports.history;
+      }
+    bindings: [supportsHistory, WINDOW$supports]
+  - match: |
+      function _isFetchSupported() {
+        if (AST_CONTAINS_STRING("fetch")) STMT;
+        STMT_LIST;
+      }
+    bindings: [_isFetchSupported]
+  - match: |
+      function isNativeFunction(func) {
+        return func && /^function\s+\w+\(\)\s+\{\s+\[native code\]\s+\}$/.test(func.toString());
+      }
+    bindings: [isNativeFunction]
+  - match: |
+      function supportsNativeFetch() {
+        STMT_LIST;
+        const doc = WINDOW$supports.document;
+        STMT_LIST;
+      }
+    bindings: [supportsNativeFetch]

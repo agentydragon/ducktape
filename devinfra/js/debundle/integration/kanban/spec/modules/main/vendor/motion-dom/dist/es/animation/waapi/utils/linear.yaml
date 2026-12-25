@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      const generateLinearEasing = (easing, duration, ANYTHING) => {
+        STMT_LIST;
+        const numPoints = Math.max(Math.round(ARGS), ARGS);
+        STMT_LIST;
+        return `linear(${points.substring(ARGS)})`;
+      };
+    bindings: [generateLinearEasing]

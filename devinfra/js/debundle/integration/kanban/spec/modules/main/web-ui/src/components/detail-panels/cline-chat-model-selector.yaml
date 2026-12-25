@@ -1,0 +1,36 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/radix-ui/react-popover/dist/index }
+  - { module: vendor/fzf/dist/fzf.es }
+  - { module: web-ui/src/components/detail-panels/cline-model-picker-options }
+  - { module: web-ui/src/components/shared/render-fuzzy-highlighted-text }
+source_matches:
+  - match: |
+      function ClineChatModelSelector(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          renderModelOptionButton = (X) => {
+            STMT_LIST;
+            return jsxRuntimeExports.jsxs(
+              ARGS,
+              {
+                ANYTHING,
+                children: [
+                  jsxRuntimeExports.jsx(ARGS, {
+                    ANYTHING,
+                    children: renderFuzzyHighlightedText(ARGS, MATCHED_TEXT_STYLE),
+                  }),
+                  EXPR,
+                ],
+              },
+              ARGS,
+            );
+          };
+        return AST_CONTAINS_STRING("cline-chat-model-picker");
+      }
+    bindings: [ClineChatModelSelector, MATCHED_TEXT_STYLE]

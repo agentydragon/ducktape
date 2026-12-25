@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$wrench = AST_CONTAINS_STRING("1ngwbx");'
+    bindings: [__iconNode$wrench]
+  - match: 'const Wrench = createLucideIcon("wrench", __iconNode$wrench);'
+    bindings: [Wrench]

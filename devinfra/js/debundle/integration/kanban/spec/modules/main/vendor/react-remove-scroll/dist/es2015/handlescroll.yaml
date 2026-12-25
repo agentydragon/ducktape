@@ -1,0 +1,76 @@
+imports: []
+source_matches:
+  - match: |
+      var alwaysContainsScroll = function (node) {
+        return node.tagName === "TEXTAREA";
+      };
+    bindings: [alwaysContainsScroll]
+  - match: |
+      var elementCanBeScrolled = function (node, overflow) {
+        if (!(node instanceof Element)) return false;
+        var styles = window.getComputedStyle(node);
+        return (
+          styles[overflow] !== "hidden" &&
+          !(
+            styles.overflowY === styles.overflowX &&
+            !alwaysContainsScroll(node) &&
+            styles[overflow] === "visible"
+          )
+        );
+      };
+    bindings: [elementCanBeScrolled]
+  - match: |
+      var elementCouldBeVScrolled = function (node) {
+        return elementCanBeScrolled(node, "overflowY");
+      };
+    bindings: [elementCouldBeVScrolled]
+  - match: |
+      var elementCouldBeHScrolled = function (node) {
+        return elementCanBeScrolled(node, "overflowX");
+      };
+    bindings: [elementCouldBeHScrolled]
+  - match: |
+      var locationCouldBeScrolled = function (axis, node) {
+        var ownerDocument = node.ownerDocument,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [locationCouldBeScrolled]
+  - match: |
+      var getVScrollVariables = function (_a) {
+        var scrollTop = _a.scrollTop,
+          scrollHeight = _a.scrollHeight,
+          clientHeight = _a.clientHeight;
+        return [scrollTop, scrollHeight, clientHeight];
+      };
+    bindings: [getVScrollVariables]
+  - match: |
+      var getHScrollVariables = function (_a) {
+        var scrollLeft = _a.scrollLeft,
+          scrollWidth = _a.scrollWidth,
+          clientWidth = _a.clientWidth;
+        return [scrollLeft, scrollWidth, clientWidth];
+      };
+    bindings: [getHScrollVariables]
+  - match: |
+      var elementCouldBeScrolled = function (axis, node) {
+        return axis === "v" ? elementCouldBeVScrolled(node) : elementCouldBeHScrolled(node);
+      };
+    bindings: [elementCouldBeScrolled]
+  - match: |
+      var getScrollVariables = function (axis, node) {
+        return axis === "v" ? getVScrollVariables(node) : getHScrollVariables(node);
+      };
+    bindings: [getScrollVariables]
+  - match: |
+      var getDirectionFactor = function (axis, direction) {
+        return axis === "h" && direction === "rtl" ? -1 : 1;
+      };
+    bindings: [getDirectionFactor]
+  - match: |
+      var handleScroll = function (axis, endTarget, event, sourceDelta, noOverscroll) {
+        var directionFactor = getDirectionFactor(axis, EXPR.direction),
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [handleScroll]

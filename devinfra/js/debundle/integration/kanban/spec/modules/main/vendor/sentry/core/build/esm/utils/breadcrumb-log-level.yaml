@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function getBreadcrumbLogLevelFromHttpStatusCode(statusCode) {
+        if (statusCode !== void 0)
+          return statusCode >= 400 && statusCode < 500 ? "warning" : statusCode >= 500 ? "error" : void 0;
+      }
+    bindings: [getBreadcrumbLogLevelFromHttpStatusCode]

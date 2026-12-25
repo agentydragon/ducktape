@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/micromark-util-sanitize-uri/index }
+  - { module: vendor/mdast-util-to-hast/lib/revert }
+source_matches:
+  - match: |
+      function imageReference(state, node) {
+        STMT_LIST;
+        const properties = { ANYTHING, alt: EXPR };
+        STMT_LIST;
+      }
+    bindings: [imageReference]

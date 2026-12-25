@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: |
+      function factoryDestination(
+        effects,
+        ok,
+        nok,
+        type,
+        literalType,
+        literalMarkerType,
+        rawType,
+        stringType,
+        max,
+      ) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("chunkString");
+        }
+        STMT_LIST;
+      }
+    bindings: [factoryDestination]

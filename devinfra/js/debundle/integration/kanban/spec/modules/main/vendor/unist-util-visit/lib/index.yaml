@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/unist-util-visit-parents/lib/index }
+source_matches:
+  - match: |
+      function visit(tree, testOrVisitor, visitorOrReverse, maybeReverse) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("function");
+        function overload(node, parents) {
+          const DECLARATORS = null,
+            index = parent ? parent.children.indexOf(node) : EXPR;
+          STMT_LIST;
+        }
+      }
+    bindings: [visit]

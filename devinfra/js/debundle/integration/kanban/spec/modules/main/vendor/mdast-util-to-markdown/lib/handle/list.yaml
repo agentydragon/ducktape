@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-bullet }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-bullet-other }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-bullet-ordered }
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-rule }
+source_matches:
+  - match: |
+      function list$list2(node, parent, state, info) {
+        const DECLARATORS = null,
+          bulletCurrent = state.bulletCurrent;
+        STMT_LIST;
+      }
+    bindings: [list$list2]

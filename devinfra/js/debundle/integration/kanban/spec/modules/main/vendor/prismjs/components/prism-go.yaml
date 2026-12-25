@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: 'Prism.languages.go = Prism.languages.extend("clike", ARGS);'
+    claim_statement: true
+  - match: |
+      Prism.languages.insertBefore("go", "string", {
+        char: { pattern: /'(?:\\.|[^'\\\r\n]){0,10}'/, greedy: true },
+      });
+    claim_statement: true
+  - match: 'delete Prism.languages.go["class-name"];'
+    claim_statement: true

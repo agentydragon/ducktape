@@ -1,0 +1,93 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-callback-ref/dist/index }
+  - { module: vendor/radix-ui/react-use-escape-keydown/dist/index }
+source_matches:
+  - match: 'var DISMISSABLE_LAYER_NAME = "DismissableLayer";'
+    bindings: [DISMISSABLE_LAYER_NAME]
+  - match: 'var CONTEXT_UPDATE = "dismissableLayer.update";'
+    bindings: [CONTEXT_UPDATE]
+  - match: 'var POINTER_DOWN_OUTSIDE = "dismissableLayer.pointerDownOutside";'
+    bindings: [POINTER_DOWN_OUTSIDE]
+  - match: 'var FOCUS_OUTSIDE = "dismissableLayer.focusOutside";'
+    bindings: [FOCUS_OUTSIDE]
+  - match: |
+      var DismissableLayerContext = reactExports.createContext({
+        layers: new Set(),
+        layersWithOutsidePointerEventsDisabled: new Set(),
+        branches: new Set(),
+      });
+    bindings: [DismissableLayerContext]
+  - match: |
+      var DismissableLayer = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          layers = Array.from(context.layers),
+          DECLARATORS_2 = null;
+        return (
+          SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            if (node_)
+              return (
+                SEQ_EXPRS,
+                () => {
+                  EXPR && (ownerDocument.body.style.pointerEvents = originalBodyPointerEvents);
+                }
+              );
+          }, ARGS),
+          SEQ_EXPRS
+        );
+      });
+    bindings: [DismissableLayer, originalBodyPointerEvents]
+  - match: |
+      var DECLARATORS = null,
+        DismissableLayer = reactExports.forwardRef((props, forwardedRef) => {
+          const DECLARATORS_2 = null,
+            layers = Array.from(context.layers),
+            DECLARATORS_3 = null;
+          STMT_LIST;
+        });
+      DismissableLayer.displayName = DISMISSABLE_LAYER_NAME;
+    claim_statement: true
+  - match: 'var BRANCH_NAME = "DismissableLayerBranch";'
+    bindings: [BRANCH_NAME]
+  - match: |
+      var DismissableLayerBranch = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return (reactExports.useEffect(ARGS, [context.branches]), SEQ_EXPRS);
+      });
+    bindings: [DismissableLayerBranch]
+  - match: |
+      var DECLARATORS = null,
+        DismissableLayerBranch = reactExports.forwardRef((props, forwardedRef) => {
+          STMT_LIST;
+          return (reactExports.useEffect(ARGS, [context.branches]), SEQ_EXPRS);
+        });
+      DismissableLayerBranch.displayName = BRANCH_NAME;
+    claim_statement: true
+  - match: |
+      function usePointerDownOutside(onPointerDownOutside, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("touch");
+      }
+    bindings: [usePointerDownOutside]
+  - match: |
+      function useFocusOutside(onFocusOutside, ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("focusin");
+      }
+    bindings: [useFocusOutside]
+  - match: |
+      function dispatchUpdate() {
+        const event = new CustomEvent(CONTEXT_UPDATE);
+        document.dispatchEvent(event);
+      }
+    bindings: [dispatchUpdate]
+  - match: |
+      function handleAndDispatchCustomEvent(name, handler, detail, { discrete }) {
+        STMT_LIST;
+      }
+    bindings: [handleAndDispatchCustomEvent]

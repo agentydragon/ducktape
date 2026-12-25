@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/react/jsx-runtime }
+source_matches:
+  - match: "var jsxRuntimeExports = requireJsxRuntime();"
+    bindings: [jsxRuntimeExports]

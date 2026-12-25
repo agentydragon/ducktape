@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/property-information/lib/util/info }
+  - { module: vendor/property-information/lib/util/types.namespace }
+source_matches:
+  - match: "const checks = Object.keys(types);"
+    bindings: [checks]
+  - match: |
+      class DefinedInfo extends Info$info {
+        constructor(property, attribute, mask, space) {
+          STMT_LIST;
+          if ((SEQ_EXPRS, mark(ARGS), SEQ_EXPRS)) STMT;
+        }
+      }
+    bindings: [DefinedInfo, mark]
+  - match: "DefinedInfo.prototype.defined = true;"
+    claim_statement: true

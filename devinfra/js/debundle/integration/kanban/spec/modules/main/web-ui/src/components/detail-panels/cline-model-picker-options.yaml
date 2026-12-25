@@ -1,0 +1,59 @@
+imports: []
+source_matches:
+  - match: |
+      const CLINE_RECOMMENDED_MODEL_IDS = [
+        "anthropic/claude-sonnet-4.6",
+        "anthropic/claude-opus-4.7",
+        "openai/gpt-5.5",
+        "deepseek/deepseek-v4-pro",
+      ];
+    bindings: [CLINE_RECOMMENDED_MODEL_IDS]
+  - match: 'const CLINE_MODEL_NAME_BY_ID = AST_CONTAINS_STRING("Claude Sonnet 4.6");'
+    bindings: [CLINE_MODEL_NAME_BY_ID]
+  - match: 'const CLINE_REASONING_EFFORT_OPTIONS = AST_CONTAINS_STRING("Low");'
+    bindings: [CLINE_REASONING_EFFORT_OPTIONS]
+  - match: |
+      function buildClineAgentModelPickerOptions(providerId, providerModels) {
+        STMT_LIST;
+        if (EXPR !== CLINE_PROVIDER_ID) STMT;
+        STMT_LIST;
+        return { ANYTHING, shouldPinSelectedModelToTop: EXPR };
+      }
+    bindings: [buildClineAgentModelPickerOptions, CLINE_PROVIDER_ID]
+  - match: |
+      function formatClineReasoningEffortLabel(value) {
+        var _a2;
+        return (
+          ((_a2 = CLINE_REASONING_EFFORT_OPTIONS.find((t) => t.value === (value ?? ""))) == null
+            ? void 0
+            : _a2.label) ?? "Default"
+        );
+      }
+    bindings: [formatClineReasoningEffortLabel]
+  - match: |
+      function formatClineSelectedModelButtonText({
+        modelName,
+        reasoningEffort,
+        showReasoningEffort = false,
+      }) {
+        return !showReasoningEffort || !reasoningEffort
+          ? modelName
+          : `${modelName} (${formatClineReasoningEffortLabel(reasoningEffort)})`;
+      }
+    bindings: [formatClineSelectedModelButtonText]
+  - match: |
+      function getClineReasoningEnabledModelIds(providerModels) {
+        return providerModels.filter((t) => t.supportsReasoningEffort).map((t) => t.id);
+      }
+    bindings: [getClineReasoningEnabledModelIds]
+  - match: |
+      function resolveClineModelDisplayName(modelId) {
+        const trimmedModelId = modelId.trim();
+        return trimmedModelId ? (CLINE_MODEL_NAME_BY_ID[trimmedModelId] ?? trimmedModelId) : modelId;
+      }
+    bindings: [resolveClineModelDisplayName]
+  - match: |
+      function buildClineSelectedModelButtonText({ ANYTHING, emptyLabel: ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [buildClineSelectedModelButtonText]

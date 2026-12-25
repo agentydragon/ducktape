@@ -1,0 +1,84 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+  - { module: vendor/sentry/core/build/esm/instrument/globalerror }
+  - { module: vendor/sentry/core/build/esm/instrument/globalunhandledrejection }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/browser }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/exports }
+  - { module: vendor/sentry/core/build/esm/utils/url }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/helpers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/eventbuilder }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/debug-build }
+source_matches:
+  - match: 'const INTEGRATION_NAME$globalhandlers = "GlobalHandlers";'
+    bindings: [INTEGRATION_NAME$globalhandlers]
+  - match: 'const _globalHandlersIntegration = AST_CONTAINS_STRING("onunhandledrejection");'
+    bindings: [_globalHandlersIntegration]
+  - match: "const globalHandlersIntegration = _globalHandlersIntegration;"
+    bindings: [globalHandlersIntegration]
+  - match: |
+      function _installGlobalOnErrorHandler(client) {
+        AST_CONTAINS_STRING("auto.browser.global_handlers.onerror");
+      }
+    bindings: [_installGlobalOnErrorHandler]
+  - match: |
+      function _installGlobalOnUnhandledRejectionHandler(client) {
+        AST_CONTAINS_STRING("auto.browser.global_handlers.onunhandledrejection");
+      }
+    bindings: [_installGlobalOnUnhandledRejectionHandler]
+  - match: |
+      function _getUnhandledRejectionError(error) {
+        STMT_LIST;
+        try {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("detail")) STMT;
+        } catch {}
+        STMT_LIST;
+      }
+    bindings: [_getUnhandledRejectionError]
+  - match: |
+      function _eventFromRejectionWithPrimitive(reason) {
+        return {
+          exception: {
+            values: [
+              {
+                type: "UnhandledRejection",
+                value: `Non-Error promise rejection captured with value: ${String(reason)}`,
+              },
+            ],
+          },
+        };
+      }
+    bindings: [_eventFromRejectionWithPrimitive]
+  - match: |
+      function _enhanceEventWithInitialFrame(event, url, line, column) {
+        const DECLARATORS = null,
+          ev0sf = (ev0s.frames = EXPR),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [_enhanceEventWithInitialFrame]
+  - match: |
+      function globalHandlerLog(type) {
+        DEBUG_BUILD$debugBuild2 && debug.log(`Global Handler attached: ${type}`);
+      }
+    bindings: [globalHandlerLog]
+  - match: |
+      function getOptions$globalhandlers() {
+        var _a2;
+        return (
+          ((_a2 = getClient$currentscopes()) == null ? void 0 : _a2.getOptions()) || {
+            stackParser: () => [],
+            attachStacktrace: false,
+          }
+        );
+      }
+    bindings: [getOptions$globalhandlers]
+  - match: |
+      function getFilenameFromUrl(url) {
+        if (!(!isString(url) || url.length === 0))
+          return url.startsWith("data:") ? `<${stripDataUrlContent(url, false)}>` : url;
+      }
+    bindings: [getFilenameFromUrl]

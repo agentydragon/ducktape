@@ -1,0 +1,95 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-down }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-up }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-alert }
+  - { module: vendor/lucide-react/dist/esm/icons/cloud }
+  - { module: vendor/lucide-react/dist/esm/icons/file-text }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: vendor/lucide-react/dist/esm/icons/info }
+  - { module: vendor/lucide-react/dist/esm/icons/locate }
+  - { module: vendor/lucide-react/dist/esm/icons/search }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: vendor/fzf/dist/fzf.es }
+  - { module: web-ui/src/components/shared/render-fuzzy-highlighted-text }
+source_matches:
+  - match: 'const SELECTED_SUBTLE_TEXT_COLOR = "rgba(255, 255, 255, 0.64)";'
+    bindings: [SELECTED_SUBTLE_TEXT_COLOR]
+  - match: 'const MATCHED_TEXT_STYLE$gitRefsPanel = { color: "var(--color-status-blue)", fontWeight: 600 };'
+    bindings: [MATCHED_TEXT_STYLE$gitRefsPanel]
+  - match: 'const MATCHED_TEXT_STYLE_SELECTED = { color: "rgba(255, 255, 255, 0.92)", fontWeight: 600 };'
+    bindings: [MATCHED_TEXT_STYLE_SELECTED]
+  - match: 'const HEAD_BADGE_BACKGROUND_SELECTED = "color-mix(in srgb, white 18%, transparent)";'
+    bindings: [HEAD_BADGE_BACKGROUND_SELECTED]
+  - match: |
+      function AheadBehindIndicator({ ahead, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [AheadBehindIndicator]
+  - match: |
+      function GitRefsPanel(ANYTHING) {
+        const DECLARATORS = null,
+          closeShortcutLabel = isMacPlatform$gitRefsPanel ? EXPR : EXPR;
+        return jsxRuntimeExports.jsxs(ARGS, {
+          ANYTHING,
+          children: [
+            EXPR,
+            jsxRuntimeExports.jsx(ARGS, {
+              ANYTHING,
+              children: isLoading
+                ? EXPR
+                : errorMessage
+                  ? EXPR
+                  : jsxRuntimeExports.jsxs(ARGS, {
+                      children: [
+                        EXPR,
+                        EXPR,
+                        headBranch
+                          ? jsxRuntimeExports.jsxs(RefRow, {
+                              ANYTHING,
+                              children: [
+                                EXPR,
+                                EXPR,
+                                EXPR,
+                                jsxRuntimeExports.jsx(ARGS, {
+                                  ANYTHING,
+                                  style: {
+                                    ANYTHING,
+                                    backgroundColor: isHeadBranchSelected
+                                      ? HEAD_BADGE_BACKGROUND_SELECTED
+                                      : HEAD_BADGE_BACKGROUND,
+                                    ANYTHING,
+                                  },
+                                  ANYTHING,
+                                }),
+                              ],
+                            })
+                          : EXPR,
+                        EXPR,
+                        EXPR,
+                        EXPR,
+                        EXPR,
+                      ],
+                    }),
+            }),
+          ],
+        });
+      }
+    bindings: [GitRefsPanel, HEAD_BADGE_BACKGROUND, isMacPlatform$gitRefsPanel]
+  - match: |
+      function SectionLabel(ANYTHING) {
+        return AST_CONTAINS_STRING("10px 8px 4px");
+      }
+    bindings: [SectionLabel]
+  - match: |
+      function RefRow(ANYTHING) {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(ARGS, {
+          ANYTHING,
+          style: { ANYTHING, height: ROW_HEIGHT$gitRefsPanel, ANYTHING },
+          ANYTHING,
+        });
+      }
+    bindings: [RefRow, ROW_HEIGHT$gitRefsPanel]

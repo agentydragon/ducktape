@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/color/utils }
+  - { module: vendor/motion-dom/dist/es/value/types/color/rgba }
+source_matches:
+  - match: |
+      function parseHex(v) {
+        STMT_LIST;
+        return (SEQ_EXPRS, { red: EXPR, ANYTHING });
+      }
+    bindings: [parseHex]
+  - match: 'const hex = { test: isColorString("#"), parse: parseHex, transform: rgba.transform };'
+    bindings: [hex]

@@ -1,0 +1,26 @@
+imports:
+  - { module: vendor/esbuild/helpers }
+source_matches:
+  - match: 'let Node$1 = AST_CONTAINS_STRING("value");'
+    bindings: [Node$1]
+  - match: |
+      class Queue {
+        constructor() {
+          __privateAdd(this, _privateHead);
+          __privateAdd(this, _privateTail);
+          __privateAdd(this, _privateSize);
+          STMT_LIST;
+        }
+        ANYTHING;
+        dequeue() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [Queue, _privateHead, _privateTail, _privateSize]
+  - match: "_privateHead = new WeakMap();"
+    claim_statement: true
+  - match: "_privateTail = new WeakMap();"
+    claim_statement: true
+  - match: "_privateSize = new WeakMap();"
+    claim_statement: true

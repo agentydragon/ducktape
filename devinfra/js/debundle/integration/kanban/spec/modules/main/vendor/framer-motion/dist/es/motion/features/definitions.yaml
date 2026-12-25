@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/visualelement }
+source_matches:
+  - match: 'const featureProps = AST_CONTAINS_STRING("dragControls");'
+    bindings: [featureProps]
+  - match: |
+      function requireDefinitions() {
+        if (isInitialized) return;
+        const initialFeatureDefinitions = {};
+        for (const key in featureProps)
+          initialFeatureDefinitions[key] = { isEnabled: (n) => featureProps[key].some((r) => !!n[r]) };
+        (setFeatureDefinitions(initialFeatureDefinitions), (isInitialized = true));
+      }
+    bindings: [requireDefinitions, isInitialized]
+  - match: |
+      function getInitializedFeatureDefinitions() {
+        return (requireDefinitions(), getFeatureDefinitions());
+      }
+    bindings: [getInitializedFeatureDefinitions]

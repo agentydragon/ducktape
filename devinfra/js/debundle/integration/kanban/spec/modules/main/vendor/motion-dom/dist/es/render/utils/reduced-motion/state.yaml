@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: "const prefersReducedMotion = { current: null };"
+    bindings: [prefersReducedMotion]
+  - match: "const hasReducedMotionListener = { current: false };"
+    bindings: [hasReducedMotionListener]

@@ -1,0 +1,31 @@
+imports: []
+source_matches:
+  - match: |
+      const lowercaseSVGElements = [
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        EXPR,
+        "tspan",
+        EXPR,
+        EXPR,
+      ];
+    bindings: [lowercaseSVGElements]

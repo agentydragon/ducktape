@@ -1,0 +1,37 @@
+imports:
+  - { module: vendor/unist-util-stringify-position/lib/index }
+source_matches:
+  - match: |
+      class VFileMessage extends Error {
+        constructor(causeOrReason, optionsOrParentOrPlace, origin) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("1:1");
+        }
+      }
+    bindings: [VFileMessage]
+  - match: 'VFileMessage.prototype.file = "";'
+    claim_statement: true
+  - match: 'VFileMessage.prototype.name = "";'
+    claim_statement: true
+  - match: 'VFileMessage.prototype.reason = "";'
+    claim_statement: true
+  - match: 'VFileMessage.prototype.message = "";'
+    claim_statement: true
+  - match: 'VFileMessage.prototype.stack = "";'
+    claim_statement: true
+  - match: "VFileMessage.prototype.column = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.line = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.ancestors = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.cause = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.fatal = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.place = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.ruleId = void 0;"
+    claim_statement: true
+  - match: "VFileMessage.prototype.source = void 0;"
+    claim_statement: true

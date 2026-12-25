@@ -1,0 +1,49 @@
+imports: []
+source_matches:
+  - match: |
+      function nextGeometryVersion(taskId) {
+        const next = (geometryVersionByTaskId.get(taskId) ?? 0) + 1;
+        return (geometryVersionByTaskId.set(taskId, next), next);
+      }
+    bindings: [nextGeometryVersion, geometryVersionByTaskId]
+  - match: |
+      function reportTerminalGeometry(taskId, geometry) {
+        const previous = geometryByTaskId.get(taskId);
+        (previous && previous.cols === geometry.cols && previous.rows === geometry.rows) ||
+          (geometryByTaskId.set(taskId, geometry), nextGeometryVersion(taskId));
+      }
+    bindings: [reportTerminalGeometry, geometryByTaskId]
+  - match: |
+      function clearTerminalGeometry(taskId) {
+        geometryByTaskId.has(taskId) && (geometryByTaskId.delete(taskId), nextGeometryVersion(taskId));
+      }
+    bindings: [clearTerminalGeometry]
+  - match: |
+      function prepareWaitForTerminalGeometry(taskId, timeoutMs = 300) {
+        const previousVersion = geometryVersionByTaskId.get(taskId) ?? 0;
+        return async () => {
+          typeof window > "u" ||
+            (await new Promise((r) => {
+              const startedAt = Date.now(),
+                poll = () => {
+                  if ((geometryVersionByTaskId.get(taskId) ?? 0) > previousVersion) {
+                    r();
+                    return;
+                  }
+                  if (Date.now() - startedAt >= timeoutMs) {
+                    r();
+                    return;
+                  }
+                  window.setTimeout(poll, 16);
+                };
+              poll();
+            }));
+        };
+      }
+    bindings: [prepareWaitForTerminalGeometry]
+  - match: |
+      async function resolveShellTerminalGeometry(taskId) {
+        const existingGeometry = getTerminalGeometry(taskId);
+        return AST_CONTAINS_BINDING(prepareWaitForTerminalGeometry);
+      }
+    bindings: [getTerminalGeometry]

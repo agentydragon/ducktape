@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: 'const headingAtx = { name: "headingAtx", resolve: resolveHeadingAtx, tokenize: tokenizeHeadingAtx };'
+    bindings: [headingAtx]
+  - match: |
+      function resolveHeadingAtx(events, context) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("atxHeadingSequence");
+      }
+    bindings: [resolveHeadingAtx]
+  - match: |
+      function tokenizeHeadingAtx(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("atxHeading");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeHeadingAtx]

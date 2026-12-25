@@ -1,0 +1,122 @@
+imports:
+  - { module: src/core/task-id }
+  - { module: src/core/task-title }
+source_matches:
+  - match: |
+      function normalizeTaskAutoReviewMode(value) {
+        return value === "pr" ? value : "commit";
+      }
+    bindings: [normalizeTaskAutoReviewMode]
+  - match: |
+      function cloneTaskImages(images) {
+        return images && images.length > 0 ? images.map((t) => ({ ...t })) : void 0;
+      }
+    bindings: [cloneTaskImages]
+  - match: |
+      function cloneTaskClineSettings(settings) {
+        var _a2, _b;
+        if (settings == null) return;
+        const providerId = (_a2 = settings.providerId) == null ? void 0 : _a2.trim(),
+          modelId = (_b = settings.modelId) == null ? void 0 : _b.trim();
+        return {
+          ...(providerId ? { providerId } : {}),
+          ...(modelId ? { modelId } : {}),
+          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
+        };
+      }
+    bindings: [cloneTaskClineSettings]
+  - match: |
+      function createDependencyId() {
+        return crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+      }
+    bindings: [createDependencyId]
+  - match: |
+      function hasDependencyPair(board, backlogTaskId, linkedTaskId) {
+        const pairKey = createDependencyPairKey(backlogTaskId, linkedTaskId);
+        for (const dependency of EXPR) {
+          STMT_LIST;
+          if (AST_CONTAINS_STRING("reason")) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [hasDependencyPair, createDependencyPairKey]
+  - match: |
+      function findTaskLocation(board, taskId) {
+        for (const [columnIndex, column] of EXPR) {
+          STMT_LIST;
+          const task = column.cards[taskIndex];
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [findTaskLocation]
+  - match: |
+      function resolveDependencyEndpoints(board, firstTaskId, secondTaskId) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("non_backlog");
+      }
+    bindings: [resolveDependencyEndpoints]
+  - match: |
+      function getLinkedBacklogTaskIdsReadyAfterTaskTrashed(board, taskId, fromColumnId) {
+        if (AST_CONTAINS_STRING("review")) STMT;
+        STMT_LIST;
+      }
+    bindings: [getLinkedBacklogTaskIdsReadyAfterTaskTrashed]
+  - match: |
+      function updateTaskDependencies(board) {
+        STMT_LIST;
+        const taskIds = collectTaskIds(board),
+          DECLARATORS = null;
+        for (const dependency of board.dependencies) STMT;
+        STMT_LIST;
+      }
+    bindings: [updateTaskDependencies, collectTaskIds]
+  - match: |
+      function addTaskToColumn(board, columnId, input, randomUuid, ANYTHING) {
+        STMT_LIST;
+        const existingIds = collectExistingTaskIds(board),
+          DECLARATORS = null;
+        STMT_LIST;
+        return { ANYTHING, task };
+      }
+    bindings: [addTaskToColumn, collectExistingTaskIds]
+  - match: |
+      function getTaskColumnId(board, taskId) {
+        const normalizedTaskId = taskId.trim();
+        if (!normalizedTaskId) return null;
+        const found = findTaskLocation(board, normalizedTaskId);
+        return found ? found.columnId : null;
+      }
+    bindings: [getTaskColumnId]
+  - match: |
+      function addTaskDependency(board, firstTaskId, secondTaskId) {
+        STMT_LIST;
+        return { ANYTHING, dependency };
+      }
+    bindings: [addTaskDependency]
+  - match: |
+      function canAddTaskDependency(board, firstTaskId, secondTaskId) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("reason");
+      }
+    bindings: [canAddTaskDependency]
+  - match: |
+      function removeTaskDependency(board, dependencyId) {
+        STMT_LIST;
+        return EXPR ? { ANYTHING, removed: EXPR } : EXPR;
+      }
+    bindings: [removeTaskDependency]
+  - match: |
+      function trashTaskAndGetReadyLinkedTaskIds(board, taskId, now = Date.now()) {
+        const fromColumnId = getTaskColumnId(board, taskId),
+          readyTaskIds = getLinkedBacklogTaskIdsReadyAfterTaskTrashed(board, taskId, fromColumnId),
+          movedToTrash = moveTaskToColumn(board, taskId, "trash", now);
+        return { ...movedToTrash, readyTaskIds: movedToTrash.moved ? readyTaskIds : [] };
+      }
+    bindings: [trashTaskAndGetReadyLinkedTaskIds]
+  - match: |
+      function moveTaskToColumn(board, taskId, targetColumnId, ANYTHING) {
+        STMT_LIST;
+        return { ANYTHING, task: movedTask, ANYTHING };
+      }
+    bindings: [moveTaskToColumn]

@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/waapi/easing/cubic-bezier }
+source_matches:
+  - match: 'const supportedWaapiEasing = AST_CONTAINS_STRING("ease-in");'
+    bindings: [supportedWaapiEasing]

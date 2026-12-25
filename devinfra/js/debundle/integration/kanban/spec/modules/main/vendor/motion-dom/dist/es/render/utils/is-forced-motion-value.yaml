@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/projection/styles/scale-correction }
+source_matches:
+  - match: |
+      function isForcedMotionValue(key, { layout, layoutId }) {
+        return (
+          transformProps.has(key) ||
+          key.startsWith("origin") ||
+          ((layout || layoutId !== void 0) && (!!scaleCorrectors[key] || key === "opacity"))
+        );
+      }
+    bindings: [isForcedMotionValue]

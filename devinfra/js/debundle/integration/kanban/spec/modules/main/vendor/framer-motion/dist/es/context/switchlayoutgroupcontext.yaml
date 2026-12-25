@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useVisualElement(
+        Component,
+        visualState,
+        props,
+        createVisualElement,
+        ProjectionNodeConstructor,
+        isSVG,
+      ) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          initialLayoutGroupConfig = reactExports.useContext(SwitchLayoutGroupContext);
+        AST_CONTAINS_BINDING(createProjectionNode$useVisualElement);
+        STMT_LIST;
+      }
+    bindings: [SwitchLayoutGroupContext]

@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry/core/build/esm/utils/envelope }
+source_matches:
+  - match: |
+      function createClientReportEnvelope(discarded_events, dsn, timestamp) {
+        const clientReportItem = [
+          { type: "client_report" },
+          { timestamp: dateTimestampInSeconds(), discarded_events },
+        ];
+        return createEnvelope(dsn ? { dsn } : {}, [clientReportItem]);
+      }
+    bindings: [createClientReportEnvelope]

@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: 'const hardBreakEscape = { name: "hardBreakEscape", tokenize: tokenizeHardBreakEscape };'
+    bindings: [hardBreakEscape]
+  - match: |
+      function tokenizeHardBreakEscape(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("hardBreakEscape");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeHardBreakEscape]

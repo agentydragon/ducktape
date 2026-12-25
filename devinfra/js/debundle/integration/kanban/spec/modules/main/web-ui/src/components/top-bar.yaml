@@ -1,0 +1,65 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-down }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-left }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-up }
+  - { module: vendor/lucide-react/dist/esm/icons/bug }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-arrow-down }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/git-branch }
+  - { module: vendor/lucide-react/dist/esm/icons/menu }
+  - { module: vendor/lucide-react/dist/esm/icons/play }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/settings }
+  - { module: vendor/lucide-react/dist/esm/icons/terminal }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/utils/platform }
+  - { module: vendor/radix-ui/react-popover/dist/index }
+  - { module: web-ui/src/utils/path-display }
+  - { module: web-ui/src/hooks/use-is-mobile }
+  - { module: web-ui/src/components/shared/runtime-shortcut-icons }
+  - { module: web-ui/src/components/open-workspace-button }
+source_matches:
+  - match: 'const MOBILE_TOUCH_TARGET = "min-w-[44px] min-h-[44px]";'
+    bindings: [MOBILE_TOUCH_TARGET]
+  - match: |
+      function getWorkspacePathSegments(path) {
+        return path
+          .replaceAll("\\", "/")
+          .split("/")
+          .filter((t) => t.length > 0);
+      }
+    bindings: [getWorkspacePathSegments]
+  - match: |
+      function FirstShortcutIconPicker(ANYTHING) {
+        const DECLARATORS = null,
+          selectedOption = getRuntimeShortcutPickerOption(value),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [FirstShortcutIconPicker]
+  - match: |
+      function GitBranchStatusControl(ANYTHING) {
+        return AST_CONTAINS_STRING("ring-1 ring-accent");
+      }
+    bindings: [GitBranchStatusControl]
+  - match: |
+      function TopBarGitStatusSection(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("initializing");
+      }
+    bindings: [TopBarGitStatusSection]
+  - match: |
+      function TopBar(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Toggle sidebar");
+      }
+    bindings: [TopBar]

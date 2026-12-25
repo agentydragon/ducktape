@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/html/utils/scrape-motion-values }
+  - { module: vendor/framer-motion/dist/es/render/html/utils/create-render-state }
+  - { module: vendor/framer-motion/dist/es/motion/utils/use-visual-state }
+source_matches:
+  - match: |
+      const useHTMLVisualState = makeUseVisualState({
+        scrapeMotionValuesFromProps,
+        createRenderState: createHtmlRenderState,
+      });
+    bindings: [useHTMLVisualState]

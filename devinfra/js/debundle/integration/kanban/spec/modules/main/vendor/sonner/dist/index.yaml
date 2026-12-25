@@ -1,0 +1,212 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-dom/index.es-import }
+source_matches:
+  - match: |
+      function __insertCSS(code) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("text/css");
+      }
+    bindings: [__insertCSS]
+  - match: 'const getAsset = AST_CONTAINS_STRING("success");'
+    bindings: [getAsset]
+  - match: "const Loader = (ANYTHING) => React.createElement(ARGS, React.createElement(ARGS, bars.map(ARGS)));"
+    bindings: [Loader, bars]
+  - match: |
+      const SuccessIcon = React.createElement(
+        "svg",
+        {
+          xmlns: "http://www.w3.org/2000/svg",
+          viewBox: "0 0 20 20",
+          fill: "currentColor",
+          height: "20",
+          width: "20",
+        },
+        React.createElement("path", {
+          fillRule: "evenodd",
+          d: "M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z",
+          clipRule: "evenodd",
+        }),
+      );
+    bindings: [SuccessIcon]
+  - match: |
+      const WarningIcon = React.createElement(
+        "svg",
+        {
+          xmlns: "http://www.w3.org/2000/svg",
+          viewBox: "0 0 24 24",
+          fill: "currentColor",
+          height: "20",
+          width: "20",
+        },
+        React.createElement("path", {
+          fillRule: "evenodd",
+          d: "M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003zM12 8.25a.75.75 0 01.75.75v3.75a.75.75 0 01-1.5 0V9a.75.75 0 01.75-.75zm0 8.25a.75.75 0 100-1.5.75.75 0 000 1.5z",
+          clipRule: "evenodd",
+        }),
+      );
+    bindings: [WarningIcon]
+  - match: |
+      const InfoIcon = React.createElement(
+        "svg",
+        {
+          xmlns: "http://www.w3.org/2000/svg",
+          viewBox: "0 0 20 20",
+          fill: "currentColor",
+          height: "20",
+          width: "20",
+        },
+        React.createElement("path", {
+          fillRule: "evenodd",
+          d: "M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z",
+          clipRule: "evenodd",
+        }),
+      );
+    bindings: [InfoIcon]
+  - match: |
+      const ErrorIcon = React.createElement(
+        "svg",
+        {
+          xmlns: "http://www.w3.org/2000/svg",
+          viewBox: "0 0 20 20",
+          fill: "currentColor",
+          height: "20",
+          width: "20",
+        },
+        React.createElement("path", {
+          fillRule: "evenodd",
+          d: "M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z",
+          clipRule: "evenodd",
+        }),
+      );
+    bindings: [ErrorIcon]
+  - match: 'const CloseIcon = AST_CONTAINS_STRING("1.5");'
+    bindings: [CloseIcon]
+  - match: |
+      const useIsDocumentHidden = () => {
+        const [isDocumentHidden, setIsDocumentHidden] = React.useState(document.hidden);
+        return (
+          React.useEffect(() => {
+            const callback = () => {
+              setIsDocumentHidden(document.hidden);
+            };
+            return (
+              document.addEventListener("visibilitychange", callback),
+              () => window.removeEventListener("visibilitychange", callback)
+            );
+          }, []),
+          isDocumentHidden
+        );
+      };
+    bindings: [useIsDocumentHidden]
+  - match: |
+      class Observer {
+        constructor() {
+          AST_CONTAINS_STRING("resolve");
+        }
+      }
+    bindings: [Observer]
+  - match: "const ToastState = new Observer();"
+    bindings: [ToastState]
+  - match: |
+      const toastFunction = (message, data) => {
+        const id = (data == null ? void 0 : data.id) || toastsCounter++;
+        return (ToastState.addToast({ title: message, ...data, id }), id);
+      };
+    bindings: [toastFunction, toastsCounter]
+  - match: |
+      const isHttpResponse = (e) =>
+        e &&
+        typeof e == "object" &&
+        "ok" in e &&
+        typeof e.ok == "boolean" &&
+        "status" in e &&
+        typeof e.status == "number";
+    bindings: [isHttpResponse]
+  - match: "const basicToast = toastFunction;"
+    bindings: [basicToast]
+  - match: "const getHistory = () => ToastState.toasts;"
+    bindings: [getHistory]
+  - match: "const getToasts = () => ToastState.getActiveToasts();"
+    bindings: [getToasts]
+  - match: "const toast = Object.assign(ARGS, { ANYTHING, getToasts });"
+    bindings: [toast]
+  - match: "__insertCSS(ARGS);"
+    claim_statement: true
+  - match: 'const VIEWPORT_OFFSET = "24px";'
+    bindings: [VIEWPORT_OFFSET]
+  - match: 'const MOBILE_VIEWPORT_OFFSET = "16px";'
+    bindings: [MOBILE_VIEWPORT_OFFSET]
+  - match: |
+      function getDefaultSwipeDirections(position) {
+        const [y, x] = position.split("-"),
+          directions = [];
+        return (y && directions.push(y), x && directions.push(x), directions);
+      }
+    bindings: [getDefaultSwipeDirections]
+  - match: |
+      const Toast = (e) => {
+        STMT_LIST;
+        const DECLARATORS = null,
+          remainingTime = React.useRef(EXPR || TOAST_LIFETIME),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+        const deleteToast = React.useCallback(() => {
+          (SEQ_EXPRS, setTimeout(ARGS, TIME_BEFORE_UNMOUNT));
+        }, ARGS);
+        STMT_LIST;
+        return React.createElement(
+          ARGS,
+          {
+            ANYTHING,
+            className: cn$sonner(ARGS),
+            ANYTHING,
+            onPointerUp: () => {
+              STMT_LIST;
+              if (EXPR >= SWIPE_THRESHOLD || EXPR) STMT;
+              else STMT;
+              STMT_LIST;
+            },
+            ANYTHING,
+          },
+          ARGS,
+          EXPR ? EXPR : EXPR && isAction(ARGS) ? EXPR : EXPR,
+          ARGS,
+        );
+      };
+    bindings: [Toast, isAction, TOAST_LIFETIME, SWIPE_THRESHOLD, TIME_BEFORE_UNMOUNT, cn$sonner]
+  - match: |
+      function getDocumentDirection() {
+        STMT_LIST;
+        const dirAttribute = document.documentElement.getAttribute(ARGS);
+        STMT_LIST;
+      }
+    bindings: [getDocumentDirection]
+  - match: |
+      function assignOffset(defaultOffset, mobileOffset) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("--mobile-offset");
+      }
+    bindings: [assignOffset]
+  - match: |
+      const Toaster = React.forwardRef(function (props, ref) {
+        const { ANYTHING, visibleToasts = VISIBLE_TOASTS_AMOUNT, ANYTHING, gap = GAP, ANYTHING } = props,
+          DECLARATORS = null;
+        return (
+          SEQ_EXPRS,
+          React.createElement(
+            ARGS,
+            possiblePositions.map((position, index) => {
+              STMT_LIST;
+              return EXPR
+                ? React.createElement(
+                    ARGS,
+                    { ANYTHING, style: { ANYTHING, "--width": `${TOAST_WIDTH}px`, ANYTHING }, ANYTHING },
+                    ARGS,
+                  )
+                : EXPR;
+            }),
+          )
+        );
+      });
+    bindings: [Toaster, VISIBLE_TOASTS_AMOUNT, TOAST_WIDTH, GAP]

@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: |
+      const __iconNode$search = [
+        ["path", { d: "m21 21-4.34-4.34", key: "14j7rj" }],
+        ["circle", { cx: "11", cy: "11", r: "8", key: "4ej97u" }],
+      ];
+    bindings: [__iconNode$search]
+  - match: 'const Search = createLucideIcon("search", __iconNode$search);'
+    bindings: [Search]

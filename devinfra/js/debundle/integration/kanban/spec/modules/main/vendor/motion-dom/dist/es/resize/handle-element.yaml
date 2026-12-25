@@ -1,0 +1,43 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/resolve-elements }
+  - { module: vendor/motion-dom/dist/es/utils/is-svg-element }
+source_matches:
+  - match: |
+      const getSize = (borderBoxAxis, svgAxis, htmlAxis) => (target, borderBoxSize) =>
+        borderBoxSize && borderBoxSize[0]
+          ? borderBoxSize[0][borderBoxAxis + "Size"]
+          : isSVGElement(target) && "getBBox" in target
+            ? target.getBBox()[svgAxis]
+            : target[htmlAxis];
+    bindings: [getSize]
+  - match: 'const getWidth = getSize("inline", "width", "offsetWidth");'
+    bindings: [getWidth]
+  - match: 'const getHeight = getSize("block", "height", "offsetHeight");'
+    bindings: [getHeight]
+  - match: |
+      function notifyTarget({ ANYTHING, borderBoxSize }) {
+        STMT_LIST;
+      }
+    bindings: [notifyTarget]
+  - match: |
+      function notifyAll(entries) {
+        entries.forEach(notifyTarget);
+      }
+    bindings: [notifyAll]
+  - match: |
+      function createResizeObserver() {
+        typeof ResizeObserver > "u" || (observer = new ResizeObserver(notifyAll));
+      }
+    bindings: [createResizeObserver, observer]
+  - match: |
+      function resizeElement(target, handler) {
+        STMT_LIST;
+        return (
+          elements.forEach((r) => {
+            let elementHandlers = resizeHandlers.get(r);
+            (SEQ_EXPRS, elementHandlers.add(handler), SEQ_EXPRS);
+          }),
+          SEQ_EXPRS
+        );
+      }
+    bindings: [resizeElement, resizeHandlers]

@@ -1,0 +1,23 @@
+imports: []
+source_matches:
+  - match: 'const SCOPE_ON_START_SPAN_FIELD = "_sentryScope";'
+    bindings: [SCOPE_ON_START_SPAN_FIELD]
+  - match: 'const ISOLATION_SCOPE_ON_START_SPAN_FIELD = "_sentryIsolationScope";'
+    bindings: [ISOLATION_SCOPE_ON_START_SPAN_FIELD]
+  - match: |
+      function unwrapScopeFromWeakRef(scopeRef) {
+        if (scopeRef) {
+          if (AST_CONTAINS_STRING("deref")) STMT;
+          STMT_LIST;
+        }
+      }
+    bindings: [unwrapScopeFromWeakRef]
+  - match: |
+      function getCapturedScopesOnSpan(span) {
+        const spanWithScopes = span;
+        return {
+          scope: spanWithScopes[SCOPE_ON_START_SPAN_FIELD],
+          isolationScope: unwrapScopeFromWeakRef(spanWithScopes[ISOLATION_SCOPE_ON_START_SPAN_FIELD]),
+        };
+      }
+    bindings: [getCapturedScopesOnSpan]

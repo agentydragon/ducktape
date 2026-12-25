@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/object }
+source_matches:
+  - match: 'const SCOPE_SPAN_FIELD = "_sentrySpan";'
+    bindings: [SCOPE_SPAN_FIELD]
+  - match: |
+      function _setSpanForScope(scope, span) {
+        span ? addNonEnumerableProperty(scope, SCOPE_SPAN_FIELD, span) : delete scope[SCOPE_SPAN_FIELD];
+      }
+    bindings: [_setSpanForScope]
+  - match: |
+      function _getSpanForScope(scope) {
+        return scope[SCOPE_SPAN_FIELD];
+      }
+    bindings: [_getSpanForScope]

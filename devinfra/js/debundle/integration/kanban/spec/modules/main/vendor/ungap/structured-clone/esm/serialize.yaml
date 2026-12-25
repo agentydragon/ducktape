@@ -1,0 +1,44 @@
+imports:
+  - { module: vendor/ungap/structured-clone/esm/types }
+source_matches:
+  - match: |
+      const typeOf = (e) => {
+        STMT_LIST;
+        const asString = toString$serialize.call(e).slice(ARGS);
+        switch (asString) {
+          case EXPR:
+            return [ARRAY, EMPTY];
+          case CASE_REST:
+        }
+        STMT_LIST;
+      };
+    bindings: [typeOf, EMPTY, toString$serialize]
+  - match: |
+      const shouldSkip = ([TYPE, type]) =>
+        TYPE === PRIMITIVE && (type === "function" || type === "symbol");
+    bindings: [shouldSkip]
+  - match: |
+      const serializer = (strict, json, $, _) => {
+        const DECLARATORS = null,
+          pair = (o) => {
+            STMT_LIST;
+            switch (TYPE) {
+              case CASE_REST:
+              case OBJECT: {
+                STMT_LIST;
+                for (const key of keys(o)) STMT;
+                STMT_LIST;
+              }
+              case CASE_REST:
+            }
+            STMT_LIST;
+          };
+        STMT_LIST;
+      };
+    bindings: [serializer, keys]
+  - match: |
+      const serialize = (value, { json, lossy } = {}) => {
+        const _ = [];
+        return (serializer(!(json || lossy), !!json, new Map(), _)(value), _);
+      };
+    bindings: [serialize]

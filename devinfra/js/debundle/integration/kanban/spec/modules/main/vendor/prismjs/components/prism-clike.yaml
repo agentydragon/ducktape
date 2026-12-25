@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      Prism.languages.clike = {
+        ANYTHING,
+        keyword:
+          /\b(?:break|catch|continue|do|else|finally|for|function|if|in|instanceof|new|null|return|throw|try|while)\b/,
+        ANYTHING,
+      };
+    claim_statement: true

@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/linear }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/calc-duration }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/create-generator-easing }
+source_matches:
+  - match: "const springDefaults = { ANYTHING, minDamping: EXPR, ANYTHING };"
+    bindings: [springDefaults]
+  - match: |
+      function calcAngularFreq(undampedFreq, dampingRatio) {
+        return undampedFreq * Math.sqrt(1 - dampingRatio * dampingRatio);
+      }
+    bindings: [calcAngularFreq]
+  - match: |
+      function approximateRoot(envelope, derivative, initialGuess) {
+        let result = initialGuess;
+        for (let i = 1; i < rootIterations; i++) result = result - envelope(result) / derivative(result);
+        return result;
+      }
+    bindings: [approximateRoot, rootIterations]
+  - match: |
+      function findSpring({ ANYTHING, mass: ANYTHING }) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          EXPR
+            ? ((envelope = (u) => {
+                STMT_LIST;
+                return safeMin - EXPR;
+              }),
+              SEQ_EXPRS)
+            : EXPR);
+        STMT_LIST;
+      }
+    bindings: [findSpring, safeMin]
+  - match: 'const durationKeys = ["duration", "bounce"];'
+    bindings: [durationKeys]
+  - match: 'const physicsKeys = ["stiffness", "damping", "mass"];'
+    bindings: [physicsKeys]
+  - match: |
+      function getSpringOptions(options) {
+        let springOptions = { ANYTHING, mass: EXPR, ANYTHING };
+        if (EXPR && isSpringType(options, durationKeys)) STMT;
+        STMT_LIST;
+      }
+    bindings: [getSpringOptions, isSpringType]
+  - match: |
+      function spring(ANYTHING, ANYTHING) {
+        STMT_LIST;
+        const generator = AST_CONTAINS_STRING("ms ");
+        STMT_LIST;
+      }
+    bindings: [spring]
+  - match: |
+      spring.applyToOptions = (e) => {
+        const generatorOptions = createGeneratorEasing(e, 100, spring);
+        return (
+          (e.ease = generatorOptions.ease),
+          (e.duration = secondsToMilliseconds(generatorOptions.duration)),
+          (e.type = "keyframes"),
+          e
+        );
+      };
+    claim_statement: true

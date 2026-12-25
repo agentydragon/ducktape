@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/scrape-motion-values }
+  - { module: vendor/framer-motion/dist/es/render/svg/utils/create-render-state }
+  - { module: vendor/framer-motion/dist/es/motion/utils/use-visual-state }
+source_matches:
+  - match: |
+      const useSVGVisualState = makeUseVisualState({
+        scrapeMotionValuesFromProps: scrapeMotionValuesFromProps$scrapeMotionValues,
+        createRenderState: createSvgRenderState,
+      });
+    bindings: [useSVGVisualState]

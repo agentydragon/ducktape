@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/framer-motion/dist/es/render/dom/viewport/index }
+source_matches:
+  - match: |
+      function useInView(ref, { ANYTHING, amount, ANYTHING } = EXPR) {
+        STMT_LIST;
+      }
+    bindings: [useInView]

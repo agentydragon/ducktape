@@ -1,0 +1,19 @@
+imports: []
+source_matches:
+  - match: |
+      class EditMap {
+        ANYTHING;
+        consume(events) {
+          STMT_LIST;
+        }
+      }
+    bindings: [EditMap]
+  - match: |
+      function addImplementation(editMap, at, remove, add) {
+        STMT_LIST;
+        if (EXPR) {
+          STMT_LIST;
+          editMap.map.push(ARGS);
+        }
+      }
+    bindings: [addImplementation]

@@ -1,0 +1,68 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: "const TASK_START_IN_PLAN_MODE_STORAGE_KEY = LocalStorageKey.TaskStartInPlanMode;"
+    bindings: [TASK_START_IN_PLAN_MODE_STORAGE_KEY]
+  - match: "const TASK_AUTO_REVIEW_ENABLED_STORAGE_KEY = LocalStorageKey.TaskAutoReviewEnabled;"
+    bindings: [TASK_AUTO_REVIEW_ENABLED_STORAGE_KEY]
+  - match: "const TASK_AUTO_REVIEW_MODE_STORAGE_KEY = LocalStorageKey.TaskAutoReviewMode;"
+    bindings: [TASK_AUTO_REVIEW_MODE_STORAGE_KEY]
+  - match: |
+      function normalizeStoredTaskAutoReviewMode(value) {
+        return value === "commit" || value === "pr" ? value : null;
+      }
+    bindings: [normalizeStoredTaskAutoReviewMode]
+  - match: |
+      function countTasksByColumn(board) {
+        const counts = { ANYTHING, review: EXPR, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [countTasksByColumn]
+  - match: |
+      function parseProjectIdFromPathname(pathname) {
+        const segments = pathname.split("/").filter((r) => r.length > 0);
+        if (segments.length === 0) return null;
+        const firstSegment = segments[0];
+        if (!firstSegment) return null;
+        try {
+          return decodeURIComponent(firstSegment);
+        } catch {
+          return null;
+        }
+      }
+    bindings: [parseProjectIdFromPathname]
+  - match: |
+      function parseDetailTaskIdFromSearch(search) {
+        var _a2;
+        const taskId =
+          (_a2 = new URLSearchParams(search).get(DETAIL_TASK_QUERY_PARAM)) == null ? void 0 : _a2.trim();
+        return taskId || null;
+      }
+    bindings: [parseDetailTaskIdFromSearch, DETAIL_TASK_QUERY_PARAM]
+  - match: |
+      function buildDetailTaskUrl(input) {
+        STMT_LIST;
+        return `${EXPR}${EXPR}${input.hash}`;
+      }
+    bindings: [buildDetailTaskUrl]
+  - match: |
+      function createIdleTaskSession(taskId) {
+        return { ANYTHING, pid: EXPR, ANYTHING };
+      }
+    bindings: [createIdleTaskSession]
+  - match: |
+      function useProjectNavigation(ANYTHING) {
+        const DECLARATORS = null,
+          { ANYTHING } = useRuntimeStateStream(requestedProjectId),
+          DECLARATORS_2 = null;
+        (SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            const DECLARATORS_3 = null,
+              nextPathname = buildProjectPathname(currentProjectId);
+            STMT_LIST;
+          }, ARGS),
+          SEQ_EXPRS);
+        STMT_LIST;
+      }
+    bindings: [buildProjectPathname]

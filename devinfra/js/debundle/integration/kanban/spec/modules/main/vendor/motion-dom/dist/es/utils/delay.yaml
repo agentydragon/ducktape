@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+source_matches:
+  - match: |
+      function delay(callback, timeout) {
+        STMT_LIST;
+        return (frame.setup(ARGS), SEQ_EXPRS);
+      }
+    bindings: [delay]

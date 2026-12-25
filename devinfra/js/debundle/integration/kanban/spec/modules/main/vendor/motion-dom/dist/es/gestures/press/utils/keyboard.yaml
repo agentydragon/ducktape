@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/gestures/press/utils/state }
+source_matches:
+  - match: |
+      function filterEvents(callback) {
+        return (t) => {
+          t.key === "Enter" && callback(t);
+        };
+      }
+    bindings: [filterEvents]
+  - match: |
+      function firePointerEvent(target, type) {
+        target.dispatchEvent(new PointerEvent("pointer" + type, { isPrimary: true, bubbles: true }));
+      }
+    bindings: [firePointerEvent]
+  - match: 'const enableKeyboardPress = AST_CONTAINS_STRING("cancel");'
+    bindings: [enableKeyboardPress]

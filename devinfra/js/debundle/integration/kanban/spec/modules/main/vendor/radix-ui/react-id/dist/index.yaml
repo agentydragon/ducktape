@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+source_matches:
+  - match: 'var useReactId = ReactNamespace[" useId ".trim().toString()] || (() => {});'
+    bindings: [useReactId]
+  - match: |
+      function useId(deterministicId) {
+        const [id, setId] = reactExports.useState(useReactId());
+        return (
+          useLayoutEffect2(() => {
+            setId((r) => r ?? String(count++));
+          }, [deterministicId]),
+          deterministicId || (id ? `radix-${id}` : "")
+        );
+      }
+    bindings: [useId, count]

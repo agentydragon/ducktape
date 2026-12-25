@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/misc/util }
+  - { module: vendor/react-use/esm/useisomorphiclayouteffect }
+source_matches:
+  - match: "var defaultState = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 };"
+    bindings: [defaultState]
+  - match: |
+      function useMeasure$usemeasure() {
+        var DECLARATORS = null,
+          observer = reactExports.useMemo(function () {
+            return new window.ResizeObserver(ARGS);
+          }, ARGS);
+        STMT_LIST;
+      }
+    bindings: [useMeasure$usemeasure]
+  - match: |
+      const useReactUseMeasure =
+        isBrowser && typeof window.ResizeObserver < "u"
+          ? useMeasure$usemeasure
+          : function () {
+              return [noop$util, defaultState];
+            };
+    bindings: [useReactUseMeasure]

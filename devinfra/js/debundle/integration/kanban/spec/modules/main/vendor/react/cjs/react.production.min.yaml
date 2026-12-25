@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/index }
+source_matches:
+  - match: |
+      function requireReactProductionMin() {
+        STMT_LIST;
+        hasRequiredReactProductionMin = EXPR;
+        STMT_LIST;
+        var P = /\/+/g;
+        STMT_LIST;
+        return (SEQ_EXPRS, reactProductionMinCjs);
+      }
+    bindings: [requireReactProductionMin, reactProductionMinCjs, hasRequiredReactProductionMin]

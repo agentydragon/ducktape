@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/data/board-data }
+  - { module: web-ui/src/state/board-state }
+  - { module: web-ui/src/hooks/home-sidebar-agent-panel-session-summary }
+  - { module: web-ui/src/runtime/workspace-state-query }
+source_matches:
+  - match: |
+      function mergeTaskSessionSummaries$useWorkspaceSync(currentSessions, nextSessions) {
+        const mergedSessions = { ...currentSessions };
+        for (const [taskId, summary] of Object.entries(nextSessions)) {
+          const newestSummary = selectNewestTaskSessionSummary(mergedSessions[taskId] ?? null, summary);
+          newestSummary && (mergedSessions[taskId] = newestSummary);
+        }
+        return mergedSessions;
+      }
+    bindings: [mergeTaskSessionSummaries$useWorkspaceSync]
+  - match: |
+      function useWorkspaceSync({ ANYTHING, streamedWorkspaceState, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [useWorkspaceSync]

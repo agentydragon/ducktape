@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/ui/cn }
+source_matches:
+  - match: "const variantStyles = { ANYTHING, ghost: EXPR };"
+    bindings: [variantStyles]
+  - match: 'const sizeStyles = { sm: "h-7 px-2 text-xs gap-1.5", md: "h-8 px-3 text-[13px] gap-2" };'
+    bindings: [sizeStyles]
+  - match: 'const Button = AST_CONTAINS_STRING("disabled:opacity-40 disabled:pointer-events-none");'
+    bindings: [Button]

@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: |
+      function gfmTableAlign(events, index) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (inDelimiterRow) STMT;
+          else AST_CONTAINS_STRING("tableDelimiterRow");
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [gfmTableAlign]

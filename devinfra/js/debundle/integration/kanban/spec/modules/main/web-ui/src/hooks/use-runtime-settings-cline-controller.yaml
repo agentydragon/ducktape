@@ -1,0 +1,68 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/utils/localhost-detection }
+source_matches:
+  - match: |
+      function toManagedClineOauthProvider(value) {
+        const normalized = value.trim().toLowerCase();
+        return normalized === "cline" || normalized === "oca" || normalized === "openai-codex"
+          ? normalized
+          : null;
+      }
+    bindings: [toManagedClineOauthProvider]
+  - match: |
+      function normalizeBaseUrlForProvider(providerId, baseUrl) {
+        return toManagedClineOauthProvider(providerId) ? "" : (baseUrl ?? "");
+      }
+    bindings: [normalizeBaseUrlForProvider]
+  - match: |
+      function getDefaultBaseUrlForProvider(providers, providerId) {
+        var _a2, _b;
+        const normalizedProviderId = providerId.trim().toLowerCase();
+        return normalizedProviderId
+          ? (((_b =
+              (_a2 = providers.find((r) => r.id.trim().toLowerCase() === normalizedProviderId)) == null
+                ? void 0
+                : _a2.baseUrl) == null
+              ? void 0
+              : _b.trim()) ?? "")
+          : "";
+      }
+    bindings: [getDefaultBaseUrlForProvider]
+  - match: |
+      function resolveBaseUrlForProvider(providers, providerId, baseUrl) {
+        const normalizedBaseUrl = normalizeBaseUrlForProvider(providerId, baseUrl).trim();
+        return normalizedBaseUrl.length > 0
+          ? normalizedBaseUrl
+          : normalizeBaseUrlForProvider(providerId, getDefaultBaseUrlForProvider(providers, providerId));
+      }
+    bindings: [resolveBaseUrlForProvider]
+  - match: |
+      function getEffectiveProviderSettings(config, override) {
+        return override ?? getRuntimeClineProviderSettings(config);
+      }
+    bindings: [getEffectiveProviderSettings]
+  - match: |
+      function getDefaultModelIdForProvider(providers, providerId) {
+        var _a2, _b;
+        const normalizedProviderId = providerId.trim().toLowerCase();
+        return normalizedProviderId
+          ? (((_b =
+              (_a2 = providers.find((r) => r.id.trim().toLowerCase() === normalizedProviderId)) == null
+                ? void 0
+                : _a2.defaultModelId) == null
+              ? void 0
+              : _b.trim()) ?? "")
+          : "";
+      }
+    bindings: [getDefaultModelIdForProvider]
+  - match: |
+      function useRuntimeSettingsClineController(options) {
+        STMT_LIST;
+        const saveProviderSettingsDraft = AST_CONTAINS_STRING("baseUrl"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useRuntimeSettingsClineController]

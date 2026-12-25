@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+source_matches:
+  - match: |
+      function ClearTrashDialog(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Clear done items permanently?");
+      }
+    bindings: [ClearTrashDialog]

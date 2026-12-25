@@ -1,0 +1,31 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/react-use-layout-effect/dist/index }
+source_matches:
+  - match: |
+      function useStateMachine(initialState, machine) {
+        return reactExports.useReducer((state, event) => machine[state][event] ?? state, initialState);
+      }
+    bindings: [useStateMachine]
+  - match: |
+      var Presence = (e) => {
+        const { present, ANYTHING } = e,
+          DECLARATORS = null,
+          ref = useComposedRefs(ARGS, getElementRef$reactPresence(child));
+        STMT_LIST;
+      };
+    bindings: [Presence, getElementRef$reactPresence]
+  - match: 'Presence.displayName = "Presence";'
+    claim_statement: true
+  - match: |
+      function usePresence(present) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("mounted");
+      }
+    bindings: [usePresence]
+  - match: |
+      function getAnimationName(styles) {
+        return (styles == null ? void 0 : styles.animationName) || "none";
+      }
+    bindings: [getAnimationName]

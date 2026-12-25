@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/runtime-config-query }
+source_matches:
+  - match: 'const LINEAR_MCP_SERVER_NAME = "linear";'
+    bindings: [LINEAR_MCP_SERVER_NAME]
+  - match: 'const LINEAR_MCP_SERVER_URL = "https://mcp.linear.app/mcp";'
+    bindings: [LINEAR_MCP_SERVER_URL]
+  - match: |
+      function normalizeRecord(record) {
+        STMT_LIST;
+        if (EXPR) return Object.fromEntries(entries);
+      }
+    bindings: [normalizeRecord]
+  - match: |
+      function normalizeMcpServer(server) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("stdio");
+      }
+    bindings: [normalizeMcpServer]
+  - match: |
+      function normalizeMcpServers(servers) {
+        return servers.map(normalizeMcpServer).sort((left, right) => left.name.localeCompare(right.name));
+      }
+    bindings: [normalizeMcpServers]
+  - match: |
+      function buildLinearMcpServer() {
+        return {
+          name: LINEAR_MCP_SERVER_NAME,
+          disabled: false,
+          type: "streamableHttp",
+          url: LINEAR_MCP_SERVER_URL,
+        };
+      }
+    bindings: [buildLinearMcpServer]
+  - match: |
+      function upsertServerByName(servers, nextServer) {
+        const normalizedName = nextServer.name.trim().toLowerCase();
+        STMT_LIST;
+        const nextServers = servers.map(ARGS);
+        STMT_LIST;
+      }
+    bindings: [upsertServerByName]
+  - match: |
+      function areMcpServersEqual(left, right) {
+        return left.length !== right.length
+          ? false
+          : JSON.stringify(normalizeMcpServers(left)) === JSON.stringify(normalizeMcpServers(right));
+      }
+    bindings: [areMcpServersEqual]
+  - match: |
+      function toSaveError(error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    bindings: [toSaveError]
+  - match: |
+      function useRuntimeSettingsClineMcpController(options) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          runMcpServerOauth = AST_CONTAINS_STRING("MCP server name cannot be empty."),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useRuntimeSettingsClineMcpController]

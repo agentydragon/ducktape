@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/runtime/task-session-geometry }
+  - { module: web-ui/src/terminal/terminal-geometry-registry }
+  - { module: web-ui/src/terminal/terminal-controller-registry }
+  - { module: web-ui/src/telemetry/events }
+  - { module: web-ui/src/hooks/home-sidebar-agent-panel-session-summary }
+  - { module: web-ui/src/hooks/use-cline-chat-runtime-actions }
+source_matches:
+  - match: |
+      function useTaskSessions(ANYTHING) {
+        const DECLARATORS = null,
+          ensureTaskWorkspace = AST_CONTAINS_STRING("Worktree setup failed."),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useTaskSessions]

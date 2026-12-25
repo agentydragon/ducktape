@@ -1,0 +1,63 @@
+imports:
+  - { module: vendor/unist-util-stringify-position/lib/index }
+  - { module: vendor/mdast-util-to-string/lib/index }
+  - { module: vendor/decode-named-character-reference/index.dom }
+  - { module: vendor/micromark-util-decode-numeric-character-reference/index }
+  - { module: vendor/micromark-util-normalize-identifier/index }
+  - { module: vendor/micromark/lib/parse }
+  - { module: vendor/micromark/lib/postprocess }
+  - { module: vendor/micromark/lib/preprocess }
+  - { module: vendor/micromark-util-decode-string/index }
+source_matches:
+  - match: |
+      function fromMarkdown(value, encoding, options) {
+        return (
+          typeof encoding != "string" && ((options = encoding), (encoding = void 0)),
+          compiler(options)(
+            postprocess(
+              parse$parse(options)
+                .document()
+                .write(preprocess()(value, encoding, true)),
+            ),
+          )
+        );
+      }
+    bindings: [fromMarkdown]
+  - match: |
+      function compiler(options) {
+        const config = AST_CONTAINS_STRING("fragment");
+        STMT_LIST;
+      }
+    bindings: [compiler]
+  - match: |
+      function point$mdastUtilFromMarkdown(d) {
+        return { line: d.line, column: d.column, offset: d.offset };
+      }
+    bindings: [point$mdastUtilFromMarkdown]
+  - match: |
+      function configure(combined, extensions) {
+        let index = -1;
+        for (; ++index < extensions.length;) {
+          const value = extensions[index];
+          Array.isArray(value) ? configure(combined, value) : extension(combined, value);
+        }
+      }
+    bindings: [configure]
+  - match: |
+      function extension(combined, extension_) {
+        STMT_LIST;
+        for (key in extension_)
+          if (own$mdastUtilFromMarkdown.call(extension_, key))
+            switch (key) {
+              case CASE_REST:
+              case "transforms":
+                STMT_LIST;
+              case CASE_REST:
+            }
+      }
+    bindings: [extension, own$mdastUtilFromMarkdown]
+  - match: |
+      function defaultOnError(left, right) {
+        throw AST_CONTAINS_STRING("): a different token (`");
+      }
+    bindings: [defaultOnError]

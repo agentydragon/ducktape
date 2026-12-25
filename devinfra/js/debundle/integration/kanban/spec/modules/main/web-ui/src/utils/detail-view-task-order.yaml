@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: |
+      function isDetailViewColumnId(columnId) {
+        return columnId === "in_progress" || columnId === "review";
+      }
+    bindings: [isDetailViewColumnId]
+  - match: |
+      function getNextDetailTaskIdAfterTrashMove(board, taskId) {
+        STMT_LIST;
+        for (const column of board.columns) STMT;
+        const currentIndex = detailTaskIds.indexOf(taskId);
+        STMT_LIST;
+      }
+    bindings: [getNextDetailTaskIdAfterTrashMove]

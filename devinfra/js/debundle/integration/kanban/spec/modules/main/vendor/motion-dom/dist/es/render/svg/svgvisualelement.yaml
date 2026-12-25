@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/render/dom/utils/camel-to-dash }
+  - { module: vendor/motion-dom/dist/es/value/types/maps/defaults }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/models }
+  - { module: vendor/motion-dom/dist/es/render/dom/domvisualelement }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/build-attrs }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/camel-case-attrs }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/is-svg-tag }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/render }
+  - { module: vendor/motion-dom/dist/es/render/svg/utils/scrape-motion-values }
+source_matches:
+  - match: |
+      class SVGVisualElement extends DOMVisualElement {
+        ANYTHING;
+        renderInstance(instance, renderState, styleProp, projection) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [SVGVisualElement]

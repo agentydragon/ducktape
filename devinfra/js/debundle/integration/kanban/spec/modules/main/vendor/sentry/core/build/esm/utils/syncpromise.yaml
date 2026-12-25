@@ -1,0 +1,39 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: |
+      function resolvedSyncPromise(value) {
+        return new SyncPromise((t) => {
+          t(value);
+        });
+      }
+    bindings: [resolvedSyncPromise]
+  - match: |
+      function rejectedSyncPromise(reason) {
+        return new SyncPromise((_, reject) => {
+          reject(reason);
+        });
+      }
+    bindings: [rejectedSyncPromise]
+  - match: |
+      class SyncPromise {
+        constructor(executor) {
+          ((this._state = STATE_PENDING), SEQ_EXPRS);
+        }
+        ANYTHING;
+        _executeHandlers() {
+          STMT_LIST;
+          (SEQ_EXPRS,
+            cachedHandlers.forEach((n) => {
+              EXPR || (EXPR === STATE_RESOLVED && EXPR, SEQ_EXPRS);
+            }));
+        }
+        _runExecutor(executor) {
+          const DECLARATORS = null,
+            reject = (i) => {
+              setResult(STATE_REJECTED, i);
+            };
+          STMT_LIST;
+        }
+      }
+    bindings: [SyncPromise, STATE_PENDING, STATE_RESOLVED, STATE_REJECTED]

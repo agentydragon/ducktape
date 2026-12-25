@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function buildFileTree(paths) {
+        STMT_LIST;
+        function sortNodes(nodes) {
+          return AST_CONTAINS_STRING("directory");
+        }
+        STMT_LIST;
+      }
+    bindings: [buildFileTree]

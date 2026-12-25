@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$locate = AST_CONTAINS_STRING("bvdh0s");'
+    bindings: [__iconNode$locate]
+  - match: 'const Locate = createLucideIcon("locate", __iconNode$locate);'
+    bindings: [Locate]

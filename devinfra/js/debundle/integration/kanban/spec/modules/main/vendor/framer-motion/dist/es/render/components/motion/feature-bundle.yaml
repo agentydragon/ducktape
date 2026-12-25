@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/framer-motion/dist/es/motion/features/animations }
+  - { module: vendor/framer-motion/dist/es/motion/features/drag }
+  - { module: vendor/framer-motion/dist/es/motion/features/gestures }
+  - { module: vendor/framer-motion/dist/es/motion/features/layout }
+source_matches:
+  - match: "const featureBundle = { ...animations, ...gestureAnimations, ...drag, ...layout };"
+    bindings: [featureBundle]

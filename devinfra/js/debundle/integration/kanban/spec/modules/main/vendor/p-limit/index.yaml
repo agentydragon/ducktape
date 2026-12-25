@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/yocto-queue/index }
+source_matches:
+  - match: |
+      function pLimit(concurrency) {
+        STMT_LIST;
+        return (Object.defineProperties(generator, { ANYTHING, clearQueue: EXPR, ANYTHING }), SEQ_EXPRS);
+      }
+    bindings: [pLimit]
+  - match: |
+      function validateConcurrency(concurrency) {
+        if (!(
+          (Number.isInteger(concurrency) || concurrency === Number.POSITIVE_INFINITY) &&
+          concurrency > 0
+        ))
+          throw new TypeError("Expected `concurrency` to be a number from 1 and up");
+      }
+    bindings: [validateConcurrency]

@@ -1,0 +1,67 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+source_matches:
+  - match: |
+      function normalize$normalize(input, ANYTHING, ANYTHING) {
+        try {
+          STMT_LIST;
+        } catch (err) {
+          return { ERROR: EXPR };
+        }
+      }
+    bindings: [normalize$normalize]
+  - match: |
+      function normalizeToSize(object, depth = 3, maxSize = 100 * 1024) {
+        const normalized = normalize$normalize(object, depth);
+        return jsonSize(normalized) > maxSize ? normalizeToSize(object, depth - 1, maxSize) : normalized;
+      }
+    bindings: [normalizeToSize]
+  - match: |
+      function visit$normalize(key, value, ANYTHING, ANYTHING, ANYTHING) {
+        STMT_LIST;
+        if (EXPR) return "[Circular ~]";
+        STMT_LIST;
+      }
+    bindings: [visit$normalize]
+  - match: |
+      function stringifyValue(key, value) {
+        try {
+          if (EXPR) return "[Domain]";
+          STMT_LIST;
+        } catch (err) {
+          STMT_LIST;
+        }
+      }
+    bindings: [stringifyValue]
+  - match: |
+      function getConstructorName(value) {
+        const prototype = Object.getPrototypeOf(value);
+        return (prototype == null ? void 0 : prototype.constructor)
+          ? prototype.constructor.name
+          : "null prototype";
+      }
+    bindings: [getConstructorName]
+  - match: |
+      function utf8Length(value) {
+        return ~-encodeURI(value).split(/%..|./).length;
+      }
+    bindings: [utf8Length]
+  - match: |
+      function jsonSize(value) {
+        return utf8Length(JSON.stringify(value));
+      }
+    bindings: [jsonSize]
+  - match: |
+      function memoBuilder() {
+        STMT_LIST;
+        function memoize(obj) {
+          return inner.has(obj) ? EXPR : (inner.add(obj), SEQ_EXPRS);
+        }
+        function unmemoize(obj) {
+          inner.delete(obj);
+        }
+        STMT_LIST;
+      }
+    bindings: [memoBuilder]

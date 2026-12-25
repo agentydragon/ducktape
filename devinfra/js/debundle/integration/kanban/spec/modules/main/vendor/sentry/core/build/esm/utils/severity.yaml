@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function severityLevelFromString(level) {
+        return level === "warn"
+          ? "warning"
+          : ["fatal", "error", "warning", "log", "info", "debug"].includes(level)
+            ? level
+            : "log";
+      }
+    bindings: [severityLevelFromString]

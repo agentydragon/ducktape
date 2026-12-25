@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useTrpcQuery(options) {
+        STMT_LIST;
+        const runQuery = reactExports.useCallback(async () => {
+          STMT_LIST;
+          try {
+            STMT_LIST;
+          } catch (queryError) {
+            return (EXPR || (SEQ_EXPRS, setError(toError(queryError))), SEQ_EXPRS);
+          }
+        }, ARGS);
+        STMT_LIST;
+        return { ANYTHING, isError: isError_, ANYTHING };
+      }
+    bindings: [useTrpcQuery, toError]

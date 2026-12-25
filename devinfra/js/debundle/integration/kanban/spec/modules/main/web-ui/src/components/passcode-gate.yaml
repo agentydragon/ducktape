@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/key-round }
+  - { module: vendor/lucide-react/dist/esm/icons/loader-circle }
+  - { module: vendor/lucide-react/dist/esm/icons/shield-check }
+  - { module: web-ui/src/components/ui/button }
+source_matches:
+  - match: |
+      function PasscodeGateProvider(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("/api/passcode/status");
+      }
+    bindings: [PasscodeGateProvider]
+  - match: |
+      function PasscodeGate(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          handleSubmit = reactExports.useCallback(async (e) => {
+            STMT_LIST;
+            try {
+              STMT_LIST;
+              const DECLARATORS_2 = null,
+                remaining = MIN_ERROR_DISPLAY_MS - elapsed;
+              STMT_LIST;
+            } catch {
+              STMT_LIST;
+            }
+          }, ARGS),
+          DECLARATORS_3 = null;
+        return AST_CONTAINS_STRING("Remote Access");
+      }
+    bindings: [PasscodeGate, MIN_ERROR_DISPLAY_MS]

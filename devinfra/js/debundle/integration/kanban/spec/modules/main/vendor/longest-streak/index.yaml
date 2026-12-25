@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function longestStreak(value, substring) {
+        STMT_LIST;
+        if (EXPR) throw new TypeError("Expected substring");
+        STMT_LIST;
+      }
+    bindings: [longestStreak]

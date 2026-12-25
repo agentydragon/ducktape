@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/animation/utils/resolve-transition }
+  - { module: vendor/motion-dom/dist/es/animation/utils/get-value-transition }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/motion-value }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-position }
+  - { module: vendor/motion-dom/dist/es/render/utils/setters }
+  - { module: vendor/motion-dom/dist/es/value/will-change/add-will-change }
+  - { module: vendor/motion-dom/dist/es/animation/optimized-appear/get-appear-id }
+source_matches:
+  - match: |
+      function shouldBlockAnimation({ protectedKeys, needsAnimating }, key) {
+        const shouldBlock = protectedKeys.hasOwnProperty(key) && needsAnimating[key] !== true;
+        return ((needsAnimating[key] = false), shouldBlock);
+      }
+    bindings: [shouldBlockAnimation]
+  - match: |
+      function animateTarget(
+        visualElement,
+        targetAndTransition,
+        { ANYTHING, transitionOverride, ANYTHING } = EXPR,
+      ) {
+        STMT_LIST;
+      }
+    bindings: [animateTarget]

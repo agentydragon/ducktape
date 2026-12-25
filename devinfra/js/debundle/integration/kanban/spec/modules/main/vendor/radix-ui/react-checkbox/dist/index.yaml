@@ -1,0 +1,94 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+  - { module: vendor/radix-ui/react-use-size/dist/index }
+  - { module: vendor/radix-ui/react-use-previous/dist/index }
+source_matches:
+  - match: 'var CHECKBOX_NAME = "Checkbox";'
+    bindings: [CHECKBOX_NAME]
+  - match: "var [createCheckboxContext] = createContextScope(CHECKBOX_NAME);"
+    bindings: [createCheckboxContext]
+  - match: "var [CheckboxProviderImpl, useCheckboxContext] = createCheckboxContext(CHECKBOX_NAME);"
+    bindings: [CheckboxProviderImpl, useCheckboxContext]
+  - match: |
+      function CheckboxProvider(props) {
+        const DECLARATORS = null,
+          context = {
+            ANYTHING,
+            setChecked,
+            ANYTHING,
+            defaultChecked: isIndeterminate$reactCheckbox(defaultChecked) ? EXPR : defaultChecked,
+            ANYTHING,
+          };
+        return jsxRuntimeExports.jsx(CheckboxProviderImpl, {
+          ANYTHING,
+          children: isFunction$reactCheckbox(internal_do_not_use_render) ? EXPR : children,
+        });
+      }
+    bindings: [CheckboxProvider, isFunction$reactCheckbox, isIndeterminate$reactCheckbox]
+  - match: 'var TRIGGER_NAME$reactCheckbox = "CheckboxTrigger";'
+    bindings: [TRIGGER_NAME$reactCheckbox]
+  - match: |
+      var CheckboxTrigger = reactExports.forwardRef((ANYTHING, forwardedRef) => {
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          jsxRuntimeExports.jsx(ARGS, {
+            ANYTHING,
+            "data-state": getState$reactCheckbox(checked),
+            ANYTHING,
+          })
+        );
+      });
+    bindings: [CheckboxTrigger, getState$reactCheckbox]
+  - match: |
+      var DECLARATORS = null,
+        CheckboxTrigger = AST_CONTAINS_STRING("reset");
+      CheckboxTrigger.displayName = TRIGGER_NAME$reactCheckbox;
+    claim_statement: true
+  - match: |
+      var Checkbox = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, form, ANYTHING } = props;
+        STMT_LIST;
+      });
+    bindings: [Checkbox]
+  - match: |
+      var Checkbox = reactExports.forwardRef((props, forwardedRef) => {
+        const { ANYTHING, form, ANYTHING } = props;
+        STMT_LIST;
+      });
+      Checkbox.displayName = CHECKBOX_NAME;
+    claim_statement: true
+  - match: 'var INDICATOR_NAME$reactCheckbox = "CheckboxIndicator";'
+    bindings: [INDICATOR_NAME$reactCheckbox]
+  - match: |
+      var CheckboxIndicator = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeCheckbox, forceMount, ANYTHING } = props,
+          DECLARATORS = null;
+        STMT_LIST;
+      });
+    bindings: [CheckboxIndicator]
+  - match: |
+      var DECLARATORS = null,
+        CheckboxIndicator = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeCheckbox, forceMount, ANYTHING } = props,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        });
+      CheckboxIndicator.displayName = INDICATOR_NAME$reactCheckbox;
+    claim_statement: true
+  - match: 'var BUBBLE_INPUT_NAME = "CheckboxBubbleInput";'
+    bindings: [BUBBLE_INPUT_NAME]
+  - match: "var CheckboxBubbleInput = AST_CONTAINS_BINDING(BUBBLE_INPUT_NAME);"
+    bindings: [CheckboxBubbleInput]
+  - match: |
+      var DECLARATORS = null,
+        CheckboxBubbleInput = AST_CONTAINS_BINDING(BUBBLE_INPUT_NAME);
+      CheckboxBubbleInput.displayName = BUBBLE_INPUT_NAME;
+    claim_statement: true

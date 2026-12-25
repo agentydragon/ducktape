@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: "inlineCode$inlineCode.peek = inlineCodePeek;"
+    claim_statement: true
+  - match: "inlineCode$inlineCode.peek = inlineCodePeek;"
+    bindings: [inlineCodePeek]
+  - match: |
+      function inlineCode$inlineCode(node, _, state) {
+        STMT_LIST;
+        for (; AST_CONTAINS_STRING("(^|[^`])");) STMT;
+        STMT_LIST;
+      }
+    bindings: [inlineCode$inlineCode]

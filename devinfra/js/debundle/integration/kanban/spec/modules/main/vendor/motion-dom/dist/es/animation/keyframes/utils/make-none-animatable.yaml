@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/value/types/utils/animatable-none }
+source_matches:
+  - match: 'const invalidTemplates = new Set(["auto", "none", "0"]);'
+    bindings: [invalidTemplates]
+  - match: |
+      function makeNoneKeyframesAnimatable(unresolvedKeyframes, noneKeyframeIndexes, name) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("string");
+        }
+        STMT_LIST;
+      }
+    bindings: [makeNoneKeyframesAnimatable]

@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/micromark-util-normalize-identifier/index }
+source_matches:
+  - match: "footnoteReference$mdastUtilGfmFootnote.peek = footnoteReferencePeek;"
+    claim_statement: true
+  - match: "footnoteReference$mdastUtilGfmFootnote.peek = footnoteReferencePeek;"
+    bindings: [footnoteReferencePeek]
+  - match: |
+      function enterFootnoteCall(token) {
+        this.enter({ type: "footnoteReference", identifier: "", label: "" }, token);
+      }
+    bindings: [enterFootnoteCall]
+  - match: |
+      function enterFootnoteDefinition(token) {
+        this.enter({ type: "footnoteDefinition", identifier: "", label: "", children: [] }, token);
+      }
+    bindings: [enterFootnoteDefinition]
+  - match: |
+      function footnoteReference$mdastUtilGfmFootnote(node, _, state, info) {
+        STMT_LIST;
+        const exit = state.enter("footnoteReference"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [footnoteReference$mdastUtilGfmFootnote]
+  - match: |
+      function gfmFootnoteFromMarkdown() {
+        return {
+          enter: {
+            gfmFootnoteCallString: enterFootnoteCallString,
+            gfmFootnoteCall: enterFootnoteCall,
+            gfmFootnoteDefinitionLabelString: enterFootnoteDefinitionLabelString,
+            ANYTHING,
+          },
+          exit: {
+            gfmFootnoteCallString: exitFootnoteCallString,
+            gfmFootnoteCall: exitFootnoteCall,
+            gfmFootnoteDefinitionLabelString: exitFootnoteDefinitionLabelString,
+            gfmFootnoteDefinition: exitFootnoteDefinition,
+          },
+        };
+      }
+    bindings:
+      [
+        gfmFootnoteFromMarkdown,
+        enterFootnoteCallString,
+        enterFootnoteDefinitionLabelString,
+        exitFootnoteCallString,
+        exitFootnoteCall,
+        exitFootnoteDefinitionLabelString,
+        exitFootnoteDefinition,
+      ]
+  - match: |
+      function gfmFootnoteToMarkdown(options) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("phrasing");
+        STMT_LIST;
+      }
+    bindings: [gfmFootnoteToMarkdown]
+  - match: |
+      function mapExceptFirst(line, index, blank) {
+        return index === 0 ? line : mapAll(line, index, blank);
+      }
+    bindings: [mapExceptFirst, mapAll]

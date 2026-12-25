@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/mdast-util-from-markdown/lib/index }
+source_matches:
+  - match: |
+      function remarkParse(options) {
+        STMT_LIST;
+        function parser(doc) {
+          return AST_CONTAINS_STRING("micromarkExtensions");
+        }
+      }
+    bindings: [remarkParse]

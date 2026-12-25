@@ -1,0 +1,198 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+  - { module: vendor/radix-ui/react-dialog/dist/index }
+source_matches:
+  - match: 'var ROOT_NAME = "AlertDialog";'
+    bindings: [ROOT_NAME]
+  - match: "var [createAlertDialogContext] = createContextScope(ROOT_NAME, [createDialogScope]);"
+    bindings: [createAlertDialogContext]
+  - match: "var useDialogScope = createDialogScope();"
+    bindings: [useDialogScope]
+  - match: |
+      var AlertDialog$reactAlertDialog = (e) => {
+        const { __scopeAlertDialog, ...alertDialogProps } = e,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Root, { ...dialogScope, ...alertDialogProps, modal: true });
+      };
+    bindings: [AlertDialog$reactAlertDialog]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialog$reactAlertDialog = (e) => {
+          const { __scopeAlertDialog, ...alertDialogProps } = e,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Root, { ...dialogScope, ...alertDialogProps, modal: true });
+        };
+      AlertDialog$reactAlertDialog.displayName = ROOT_NAME;
+    claim_statement: true
+  - match: 'var TRIGGER_NAME$reactAlertDialog = "AlertDialogTrigger";'
+    bindings: [TRIGGER_NAME$reactAlertDialog]
+  - match: |
+      var AlertDialogTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeAlertDialog, ...triggerProps } = props,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Trigger, { ...dialogScope, ...triggerProps, ref: forwardedRef });
+      });
+    bindings: [AlertDialogTrigger]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogTrigger = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeAlertDialog, ...triggerProps } = props,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Trigger, { ...dialogScope, ...triggerProps, ref: forwardedRef });
+        });
+      AlertDialogTrigger.displayName = TRIGGER_NAME$reactAlertDialog;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactAlertDialog = "AlertDialogPortal";'
+    bindings: [PORTAL_NAME$reactAlertDialog]
+  - match: |
+      var AlertDialogPortal = (e) => {
+        const { __scopeAlertDialog, ...portalProps } = e,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Portal$reactDialog, { ...dialogScope, ...portalProps });
+      };
+    bindings: [AlertDialogPortal]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogPortal = (e) => {
+          const { __scopeAlertDialog, ...portalProps } = e,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Portal$reactDialog, { ...dialogScope, ...portalProps });
+        };
+      AlertDialogPortal.displayName = PORTAL_NAME$reactAlertDialog;
+    claim_statement: true
+  - match: 'var OVERLAY_NAME$reactAlertDialog = "AlertDialogOverlay";'
+    bindings: [OVERLAY_NAME$reactAlertDialog]
+  - match: |
+      var AlertDialogOverlay = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeAlertDialog, ...overlayProps } = props,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Overlay, { ...dialogScope, ...overlayProps, ref: forwardedRef });
+      });
+    bindings: [AlertDialogOverlay]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogOverlay = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeAlertDialog, ...overlayProps } = props,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Overlay, { ...dialogScope, ...overlayProps, ref: forwardedRef });
+        });
+      AlertDialogOverlay.displayName = OVERLAY_NAME$reactAlertDialog;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactAlertDialog = "AlertDialogContent";'
+    bindings: [CONTENT_NAME$reactAlertDialog]
+  - match: |
+      var [AlertDialogContentProvider, useAlertDialogContentContext] = createAlertDialogContext(
+        CONTENT_NAME$reactAlertDialog,
+      );
+    bindings: [AlertDialogContentProvider, useAlertDialogContentContext]
+  - match: 'var Slottable = createSlottable("AlertDialogContent");'
+    bindings: [Slottable]
+  - match: 'var AlertDialogContent = AST_CONTAINS_STRING("alert-dialog");'
+    bindings: [AlertDialogContent]
+  - match: "AST_CONTAINS_BINDING(AlertDialogContent);"
+    claim_statement: true
+  - match: 'var TITLE_NAME$reactAlertDialog = "AlertDialogTitle";'
+    bindings: [TITLE_NAME$reactAlertDialog]
+  - match: |
+      var AlertDialogTitle$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeAlertDialog, ...titleProps } = props,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Title, { ...dialogScope, ...titleProps, ref: forwardedRef });
+      });
+    bindings: [AlertDialogTitle$reactAlertDialog]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogTitle$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeAlertDialog, ...titleProps } = props,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Title, { ...dialogScope, ...titleProps, ref: forwardedRef });
+        });
+      AlertDialogTitle$reactAlertDialog.displayName = TITLE_NAME$reactAlertDialog;
+    claim_statement: true
+  - match: 'var DESCRIPTION_NAME$reactAlertDialog = "AlertDialogDescription";'
+    bindings: [DESCRIPTION_NAME$reactAlertDialog]
+  - match: |
+      var AlertDialogDescription$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeAlertDialog, ...descriptionProps } = props,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Description, {
+          ...dialogScope,
+          ...descriptionProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [AlertDialogDescription$reactAlertDialog]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogDescription$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeAlertDialog, ...descriptionProps } = props,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Description, {
+            ...dialogScope,
+            ...descriptionProps,
+            ref: forwardedRef,
+          });
+        });
+      AlertDialogDescription$reactAlertDialog.displayName = DESCRIPTION_NAME$reactAlertDialog;
+    claim_statement: true
+  - match: 'var ACTION_NAME = "AlertDialogAction";'
+    bindings: [ACTION_NAME]
+  - match: |
+      var AlertDialogAction$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeAlertDialog, ...actionProps } = props,
+          dialogScope = useDialogScope(__scopeAlertDialog);
+        return jsxRuntimeExports.jsx(Close, { ...dialogScope, ...actionProps, ref: forwardedRef });
+      });
+    bindings: [AlertDialogAction$reactAlertDialog]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogAction$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeAlertDialog, ...actionProps } = props,
+            dialogScope = useDialogScope(__scopeAlertDialog);
+          return jsxRuntimeExports.jsx(Close, { ...dialogScope, ...actionProps, ref: forwardedRef });
+        });
+      AlertDialogAction$reactAlertDialog.displayName = ACTION_NAME;
+    claim_statement: true
+  - match: 'var CANCEL_NAME = "AlertDialogCancel";'
+    bindings: [CANCEL_NAME]
+  - match: |
+      var AlertDialogCancel$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          { cancelRef } = EXPR,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [AlertDialogCancel$reactAlertDialog]
+  - match: |
+      var DECLARATORS = null,
+        AlertDialogCancel$reactAlertDialog = reactExports.forwardRef((props, forwardedRef) => {
+          const DECLARATORS_2 = null,
+            { cancelRef } = EXPR,
+            DECLARATORS_3 = null;
+          STMT_LIST;
+        });
+      AlertDialogCancel$reactAlertDialog.displayName = CANCEL_NAME;
+    claim_statement: true
+  - match: "var DescriptionWarning$reactAlertDialog = AST_CONTAINS_BINDING(DESCRIPTION_NAME$reactAlertDialog);"
+    bindings: [DescriptionWarning$reactAlertDialog]
+  - match: "var Root2 = AlertDialog$reactAlertDialog;"
+    bindings: [Root2]
+  - match: "var Portal2 = AlertDialogPortal;"
+    bindings: [Portal2]
+  - match: "var Overlay2 = AlertDialogOverlay;"
+    bindings: [Overlay2]
+  - match: "var Content2 = AlertDialogContent;"
+    bindings: [Content2]
+  - match: "var Action = AlertDialogAction$reactAlertDialog;"
+    bindings: [Action]
+  - match: "var Cancel = AlertDialogCancel$reactAlertDialog;"
+    bindings: [Cancel]
+  - match: "var Title2 = AlertDialogTitle$reactAlertDialog;"
+    bindings: [Title2]
+  - match: "var Description2 = AlertDialogDescription$reactAlertDialog;"
+    bindings: [Description2]

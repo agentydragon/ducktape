@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: 'const lineEnding = { name: "lineEnding", tokenize: tokenizeLineEnding };'
+    bindings: [lineEnding]
+  - match: |
+      function tokenizeLineEnding(effects, ok) {
+        return start;
+        function start(code) {
+          return (
+            effects.enter("lineEnding"),
+            effects.consume(code),
+            effects.exit("lineEnding"),
+            factorySpace(effects, ok, "linePrefix")
+          );
+        }
+      }
+    bindings: [tokenizeLineEnding]

@@ -1,0 +1,19 @@
+imports: []
+source_matches:
+  - match: |
+      function trimLines(value) {
+        const DECLARATORS = null,
+          search = /\r?\n|\r/g;
+        STMT_LIST;
+      }
+    bindings: [trimLines]
+  - match: |
+      function trimLine(value, start, end) {
+        STMT_LIST;
+        if (start) {
+          let code = value.codePointAt(startIndex);
+          for (; code === tab || code === space;) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [trimLine, tab, space]

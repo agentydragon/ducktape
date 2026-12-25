@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function tableCell(state, node) {
+        const result = { type: "element", tagName: "td", properties: {}, children: state.all(node) };
+        return (state.patch(node, result), state.applyData(node, result));
+      }
+    bindings: [tableCell]

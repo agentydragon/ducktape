@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: 'AST_CONTAINS_STRING(")\\2");'
+    claim_statement: true
+  - match: |
+      Prism.languages.swift["string-literal"].forEach(function (rule) {
+        rule.inside.interpolation.inside = Prism.languages.swift;
+      });
+    claim_statement: true
+  - match: 'AST_CONTAINS_STRING("literal-property");'
+    claim_statement: true

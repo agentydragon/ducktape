@@ -1,0 +1,89 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/string }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/utils/time }
+  - { module: vendor/sentry/core/build/esm/scope }
+  - { module: vendor/sentry/core/build/esm/constants }
+  - { module: vendor/sentry/core/build/esm/utils/normalize }
+  - { module: vendor/sentry/core/build/esm/utils/syncpromise }
+  - { module: vendor/sentry/core/build/esm/eventprocessors }
+  - { module: vendor/sentry/core/build/esm/utils/debug-ids }
+  - { module: vendor/sentry/core/build/esm/utils/scopedata }
+source_matches:
+  - match: |
+      function prepareEvent(options, event, hint, scope, client, isolationScope) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("applyFrameMetadata");
+        STMT_LIST;
+      }
+    bindings: [prepareEvent]
+  - match: |
+      function applyClientOptions(event, options) {
+        STMT_LIST;
+        const { ANYTHING, dist, ANYTHING } = options;
+        STMT_LIST;
+      }
+    bindings: [applyClientOptions]
+  - match: |
+      function applyDebugIds(event, stackParser) {
+        STMT_LIST;
+        (_b = EXPR ? EXPR : event_.values) == EXPR ? EXPR : _b.forEach(ARGS);
+      }
+    bindings: [applyDebugIds]
+  - match: |
+      function applyDebugMeta(event) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("sourcemap");
+      }
+    bindings: [applyDebugMeta]
+  - match: |
+      function applyIntegrationsMetadata(event, integrationNames) {
+        integrationNames.length > 0 &&
+          ((event.sdk = event.sdk || {}),
+          (event.sdk.integrations = [...(event.sdk.integrations || []), ...integrationNames]));
+      }
+    bindings: [applyIntegrationsMetadata]
+  - match: |
+      function normalizeEvent(event, depth, maxBreadth) {
+        STMT_LIST;
+        return (SEQ_EXPRS, event.spans && EXPR, SEQ_EXPRS);
+      }
+    bindings: [normalizeEvent]
+  - match: |
+      function getFinalScope(scope, captureContext) {
+        if (!captureContext) return scope;
+        const finalScope = scope ? scope.clone() : new Scope();
+        return (finalScope.update(captureContext), finalScope);
+      }
+    bindings: [getFinalScope]
+  - match: |
+      function parseEventHintOrCaptureContext(hint) {
+        if (hint)
+          return hintIsScopeOrFunction(hint)
+            ? { captureContext: hint }
+            : hintIsScopeContext(hint)
+              ? { captureContext: hint }
+              : hint;
+      }
+    bindings: [parseEventHintOrCaptureContext]
+  - match: |
+      function hintIsScopeOrFunction(hint) {
+        return hint instanceof Scope || typeof hint == "function";
+      }
+    bindings: [hintIsScopeOrFunction]
+  - match: |
+      const captureContextKeys = [
+        "user",
+        "level",
+        "extra",
+        "contexts",
+        "tags",
+        "fingerprint",
+        "propagationContext",
+      ];
+    bindings: [captureContextKeys]
+  - match: |
+      function hintIsScopeContext(hint) {
+        return Object.keys(hint).some((t) => captureContextKeys.includes(t));
+      }
+    bindings: [hintIsScopeContext]

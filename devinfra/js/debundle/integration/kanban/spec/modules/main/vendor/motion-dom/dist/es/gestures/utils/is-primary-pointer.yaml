@@ -1,0 +1,6 @@
+imports: []
+source_matches:
+  - match: |
+      const isPrimaryPointer = (e) =>
+        e.pointerType === "mouse" ? typeof e.button != "number" || e.button <= 0 : e.isPrimary !== false;
+    bindings: [isPrimaryPointer]

@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/usetimeoutfn }
+source_matches:
+  - match: |
+      function useDebounce(fn, ms, deps) {
+        (ms === void 0 && (ms = 0), deps === void 0 && (deps = []));
+        var _a = useTimeoutFn(fn, ms),
+          isReady = _a[0],
+          cancel = _a[1],
+          reset = _a[2];
+        return (reactExports.useEffect(reset, deps), [isReady, cancel]);
+      }
+    bindings: [useDebounce]

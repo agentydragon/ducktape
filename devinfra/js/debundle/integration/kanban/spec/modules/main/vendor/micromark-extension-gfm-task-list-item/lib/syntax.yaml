@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+source_matches:
+  - match: 'const tasklistCheck = { name: "tasklistCheck", tokenize: tokenizeTasklistCheck };'
+    bindings: [tasklistCheck]
+  - match: |
+      function gfmTaskListItem() {
+        return { text: { 91: tasklistCheck } };
+      }
+    bindings: [gfmTaskListItem]
+  - match: |
+      function tokenizeTasklistCheck(effects, ok, nok) {
+        STMT_LIST;
+        function open(code) {
+          return AST_CONTAINS_STRING("taskListCheck");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeTasklistCheck]
+  - match: |
+      function spaceThenNonSpace(effects, ok, nok) {
+        return factorySpace(effects, after, "whitespace");
+        function after(code) {
+          return code === null ? nok(code) : ok(code);
+        }
+      }
+    bindings: [spaceThenNonSpace]

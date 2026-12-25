@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+source_matches:
+  - match: 'var NAME = "Arrow";'
+    bindings: [NAME]
+  - match: 'var Arrow = AST_CONTAINS_STRING("0 0 30 10");'
+    bindings: [Arrow]
+  - match: |
+      var DECLARATORS = null,
+        Arrow = AST_CONTAINS_STRING("0 0 30 10");
+      Arrow.displayName = NAME;
+    claim_statement: true
+  - match: "var Root$reactArrow = Arrow;"
+    bindings: [Root$reactArrow]

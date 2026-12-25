@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/encode-character-reference }
+  - { module: vendor/mdast-util-to-markdown/lib/util/format-heading-as-setext }
+source_matches:
+  - match: |
+      function heading$heading(node, _, state, info) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          exit = state.enter("headingAtx"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [heading$heading]

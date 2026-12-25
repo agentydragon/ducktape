@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/utils/is-bezier-definition }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/linear }
+  - { module: vendor/motion-dom/dist/es/utils/supports/linear-easing }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/easing/cubic-bezier }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/easing/supported }
+source_matches:
+  - match: |
+      function mapEasingToNativeEasing(easing, duration) {
+        if (easing) return AST_CONTAINS_STRING("ease-out");
+      }
+    bindings: [mapEasingToNativeEasing]

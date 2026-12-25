@@ -1,0 +1,24 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-css-variable }
+  - { module: vendor/motion-dom/dist/es/render/dom/parse-transform }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/render/dom/domvisualelement }
+  - { module: vendor/motion-dom/dist/es/projection/utils/measure }
+  - { module: vendor/motion-dom/dist/es/render/html/utils/build-styles }
+  - { module: vendor/motion-dom/dist/es/render/html/utils/render }
+  - { module: vendor/motion-dom/dist/es/render/html/utils/scrape-motion-values }
+source_matches:
+  - match: |
+      function getComputedStyle$htmlvisualelement(element) {
+        return window.getComputedStyle(element);
+      }
+    bindings: [getComputedStyle$htmlvisualelement]
+  - match: |
+      class HTMLVisualElement extends DOMVisualElement {
+        ANYTHING;
+        measureInstanceViewportBox(instance, ANYTHING) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [HTMLVisualElement]

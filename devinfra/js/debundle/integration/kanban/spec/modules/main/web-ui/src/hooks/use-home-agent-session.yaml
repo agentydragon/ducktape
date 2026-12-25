@@ -1,0 +1,68 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/runtime/task-session-geometry }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: src/core/home-agent-session }
+source_matches:
+  - match: |
+      function buildClineDescriptor(config) {
+        STMT_LIST;
+        return JSON.stringify({ ANYTHING, baseUrl: EXPR, ANYTHING });
+      }
+    bindings: [buildClineDescriptor]
+  - match: |
+      function buildTerminalDescriptor(config) {
+        return JSON.stringify({
+          agentId: config.selectedAgentId,
+          command: config.effectiveCommand ?? "",
+        });
+      }
+    bindings: [buildTerminalDescriptor]
+  - match: |
+      function resolveHomeAgentBaseRef(workspaceGit) {
+        return (
+          (workspaceGit == null ? void 0 : workspaceGit.currentBranch) ??
+          (workspaceGit == null ? void 0 : workspaceGit.defaultBranch) ??
+          "HEAD"
+        );
+      }
+    bindings: [resolveHomeAgentBaseRef]
+  - match: |
+      function pruneWorkspaceHomeAgentSessions(setSessionSummaries, workspaceId, keepTaskId) {
+        setSessionSummaries((r) => {
+          let didChange = false;
+          const nextSessions = {};
+          for (const [taskId, summary] of Object.entries(r)) {
+            if (isHomeAgentSessionIdForWorkspace(taskId, workspaceId) && taskId !== keepTaskId) {
+              didChange = true;
+              continue;
+            }
+            nextSessions[taskId] = summary;
+          }
+          return didChange ? nextSessions : r;
+        });
+      }
+    bindings: [pruneWorkspaceHomeAgentSessions]
+  - match: |
+      function buildHomeAgentSessionKey(session) {
+        return `${session.workspaceId}:${session.taskId}`;
+      }
+    bindings: [buildHomeAgentSessionKey]
+  - match: |
+      async function stopHomeAgentSession(session) {
+        if (session)
+          try {
+            await getRuntimeTrpcClient(session.workspaceId).runtime.stopTaskSession.mutate({
+              taskId: session.taskId,
+            });
+          } catch {}
+      }
+    bindings: [stopHomeAgentSession]
+  - match: |
+      function useHomeAgentSession(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Could not reload home agent session.");
+      }
+    bindings: [useHomeAgentSession]

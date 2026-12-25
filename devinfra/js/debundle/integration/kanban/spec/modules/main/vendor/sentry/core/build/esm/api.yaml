@@ -1,0 +1,33 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/dsn }
+source_matches:
+  - match: |
+      function getBaseApiEndpoint(dsn) {
+        const protocol = dsn.protocol ? `${dsn.protocol}:` : "",
+          port = dsn.port ? `:${dsn.port}` : "";
+        return `${protocol}//${dsn.host}${port}${dsn.path ? `/${dsn.path}` : ""}/api/`;
+      }
+    bindings: [getBaseApiEndpoint]
+  - match: |
+      function _getIngestEndpoint(dsn) {
+        return `${getBaseApiEndpoint(dsn)}${dsn.projectId}/envelope/`;
+      }
+    bindings: [_getIngestEndpoint]
+  - match: |
+      function _encodedAuth(dsn, sdkInfo) {
+        const params = { sentry_version: SENTRY_API_VERSION };
+        STMT_LIST;
+      }
+    bindings: [_encodedAuth, SENTRY_API_VERSION]
+  - match: |
+      function getEnvelopeEndpointWithUrlEncodedAuth(dsn, tunnel, sdkInfo) {
+        return tunnel || `${_getIngestEndpoint(dsn)}?${_encodedAuth(dsn, sdkInfo)}`;
+      }
+    bindings: [getEnvelopeEndpointWithUrlEncodedAuth]
+  - match: |
+      function getReportDialogEndpoint(dsnLike, dialogOptions) {
+        STMT_LIST;
+        for (const key in dialogOptions) if (AST_CONTAINS_STRING("onClose")) STMT;
+        STMT_LIST;
+      }
+    bindings: [getReportDialogEndpoint]

@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const compareByDepth = (a, b) => a.depth - b.depth;"
+    bindings: [compareByDepth]

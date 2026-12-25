@@ -1,0 +1,22 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/file-text }
+  - { module: vendor/lucide-react/dist/esm/icons/folder-open }
+  - { module: vendor/lucide-react/dist/esm/icons/folder }
+  - { module: web-ui/src/utils/file-tree }
+source_matches:
+  - match: |
+      function FileTreeRow(ANYTHING) {
+        const DECLARATORS = null,
+          rowClassName = AST_CONTAINS_STRING(" kb-file-tree-row-directory"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [FileTreeRow]
+  - match: |
+      function FileTreePanel(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("0.6 1 0");
+      }
+    bindings: [FileTreePanel]

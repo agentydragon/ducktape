@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: "const createAxisDelta = () => ({ translate: 0, scale: 1, origin: 0, originPoint: 0 });"
+    bindings: [createAxisDelta]
+  - match: "const createDelta = () => ({ x: createAxisDelta(), y: createAxisDelta() });"
+    bindings: [createDelta]
+  - match: "const createAxis = () => ({ min: 0, max: 0 });"
+    bindings: [createAxis]
+  - match: "const createBox = () => ({ x: createAxis(), y: createAxis() });"
+    bindings: [createBox]

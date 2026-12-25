@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: |
+      function code(state, node) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("language-");
+        STMT_LIST;
+      }
+    bindings: [code]

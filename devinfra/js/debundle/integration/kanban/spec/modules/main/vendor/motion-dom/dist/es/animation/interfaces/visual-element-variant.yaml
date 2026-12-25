@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/calc-child-stagger }
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-dynamic-variants }
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/visual-element-target }
+source_matches:
+  - match: |
+      function animateVariant(visualElement, variant, ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { when } = transition;
+        STMT_LIST;
+      }
+    bindings: [animateVariant]
+  - match: |
+      function animateChildren(visualElement, variant, ANYTHING, ANYTHING, ANYTHING, ANYTHING, options) {
+        STMT_LIST;
+        for (const child of EXPR) AST_CONTAINS_STRING("AnimationComplete");
+        STMT_LIST;
+      }
+    bindings: [animateChildren]

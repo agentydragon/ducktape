@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/supports/linear-easing }
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/is-generator }
+source_matches:
+  - match: |
+      function applyGeneratorOptions({ type, ...options }) {
+        return isGenerator(type) && supportsLinearEasing()
+          ? type.applyToOptions(options)
+          : (options.duration ?? (options.duration = 300),
+            options.ease ?? (options.ease = "easeOut"),
+            options);
+      }
+    bindings: [applyGeneratorOptions]

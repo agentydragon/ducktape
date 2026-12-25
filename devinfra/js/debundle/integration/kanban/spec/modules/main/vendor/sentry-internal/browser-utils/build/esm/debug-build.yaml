@@ -1,0 +1,16 @@
+imports: []
+source_matches:
+  - match: |
+      function getNativeImplementation(name) {
+        STMT_LIST;
+        if (isNativeFunction(impl)) STMT;
+        STMT_LIST;
+        if (EXPR)
+          try {
+            STMT_LIST;
+          } catch (e) {
+            DEBUG_BUILD$debugBuild && EXPR;
+          }
+        STMT_LIST;
+      }
+    bindings: [DEBUG_BUILD$debugBuild]

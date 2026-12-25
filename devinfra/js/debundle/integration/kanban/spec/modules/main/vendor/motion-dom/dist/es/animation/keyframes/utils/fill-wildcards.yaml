@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: |
+      class KeyframeResolver {
+        ANYTHING;
+        readKeyframes() {
+          STMT_LIST;
+          fillWildcards(unresolvedKeyframes);
+        }
+        ANYTHING;
+        renderEndStyles() {}
+        ANYTHING;
+      }
+    bindings: [fillWildcards]

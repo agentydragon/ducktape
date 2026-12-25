@@ -1,0 +1,35 @@
+imports:
+  - { module: vendor/micromark-util-chunked/index }
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-util-resolve-all/index }
+source_matches:
+  - match: |
+      function createTokenizer(parser, initialize, from) {
+        STMT_LIST;
+        function store() {
+          STMT_LIST;
+          return { ANYTHING, restore };
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [createTokenizer]
+  - match: |
+      function sliceChunks(chunks, token) {
+        const startIndex = token.start._index,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [sliceChunks]
+  - match: |
+      function serializeChunks(chunks, expandTabs) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (EXPR == "string") STMT;
+          else STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [serializeChunks]

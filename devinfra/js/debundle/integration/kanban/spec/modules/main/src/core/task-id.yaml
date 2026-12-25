@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function createShortTaskId(randomUuid) {
+        return randomUuid().replaceAll("-", "").slice(0, TASK_ID_LENGTH);
+      }
+    bindings: [createShortTaskId, TASK_ID_LENGTH]
+  - match: |
+      function createUniqueTaskId(existingIds, randomUuid) {
+        STMT_LIST;
+        return Math.random().toString(ARGS).slice(ARGS);
+      }
+    bindings: [createUniqueTaskId]

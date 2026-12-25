@@ -1,0 +1,6 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/units }
+source_matches:
+  - match: "const transformValueTypes = { ANYTHING, scaleZ: scale, ANYTHING };"
+    bindings: [transformValueTypes]

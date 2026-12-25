@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function requireExtend() {
+        STMT_LIST;
+        hasRequiredExtend = EXPR;
+        var DECLARATORS = null,
+          isPlainObject = AST_CONTAINS_STRING("constructor"),
+          DECLARATORS_2 = null;
+        return (SEQ_EXPRS, extendResult);
+      }
+    bindings: [requireExtend, extendResult, hasRequiredExtend]

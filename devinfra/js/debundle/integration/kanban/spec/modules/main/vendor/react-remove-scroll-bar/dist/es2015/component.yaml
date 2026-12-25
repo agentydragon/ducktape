@@ -1,0 +1,27 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-remove-scroll-bar/dist/es2015/constants }
+  - { module: vendor/react-style-singleton/dist/es2015/component }
+  - { module: vendor/react-remove-scroll-bar/dist/es2015/utils }
+source_matches:
+  - match: "var Style = styleSingleton();"
+    bindings: [Style]
+  - match: 'var lockAttribute = "data-scroll-locked";'
+    bindings: [lockAttribute]
+  - match: 'var getStyles = AST_CONTAINS_STRING("position: relative ");'
+    bindings: [getStyles]
+  - match: |
+      var getCurrentUseCounter = function () {
+        var counter = parseInt(document.body.getAttribute(lockAttribute) || "0", 10);
+        return isFinite(counter) ? counter : 0;
+      };
+    bindings: [getCurrentUseCounter]
+  - match: |
+      var useLockAttribute = function () {
+        reactExports.useEffect(function () {
+          return (document.body.setAttribute(ARGS), SEQ_EXPRS);
+        }, ARGS);
+      };
+    bindings: [useLockAttribute]
+  - match: 'var RemoveScrollBar = AST_CONTAINS_STRING("!important");'
+    bindings: [RemoveScrollBar]

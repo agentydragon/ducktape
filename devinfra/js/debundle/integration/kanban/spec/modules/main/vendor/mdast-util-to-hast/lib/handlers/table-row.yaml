@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function tableRow(state, node, parent) {
+        const DECLARATORS = null,
+          align = AST_CONTAINS_STRING("table"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [tableRow]

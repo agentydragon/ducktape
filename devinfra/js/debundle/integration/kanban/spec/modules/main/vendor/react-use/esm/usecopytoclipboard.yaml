@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-use/esm/usemountedstate }
+  - { module: vendor/react-use/esm/usesetstate }
+  - { module: vendor/copy-to-clipboard/index.es-import }
+source_matches:
+  - match: 'var useCopyToClipboard$usecopytoclipboard = AST_CONTAINS_STRING("Cannot copy typeof ");'
+    bindings: [useCopyToClipboard$usecopytoclipboard]

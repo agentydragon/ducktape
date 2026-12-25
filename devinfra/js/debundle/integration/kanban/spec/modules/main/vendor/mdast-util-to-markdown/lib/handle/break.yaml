@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/pattern-in-scope }
+source_matches:
+  - match: |
+      function hardBreak$break(_, _1, state, info) {
+        STMT_LIST;
+        for (; EXPR < state.unsafe.length;) STMT;
+        STMT_LIST;
+      }
+    bindings: [hardBreak$break]

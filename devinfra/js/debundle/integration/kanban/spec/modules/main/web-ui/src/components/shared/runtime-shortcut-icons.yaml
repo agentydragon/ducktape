@@ -1,0 +1,65 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/icons/bug }
+  - { module: vendor/lucide-react/dist/esm/icons/code }
+  - { module: vendor/lucide-react/dist/esm/icons/download }
+  - { module: vendor/lucide-react/dist/esm/icons/play }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/rocket }
+  - { module: vendor/lucide-react/dist/esm/icons/settings }
+  - { module: vendor/lucide-react/dist/esm/icons/terminal }
+  - { module: vendor/lucide-react/dist/esm/icons/upload }
+  - { module: vendor/lucide-react/dist/esm/icons/wrench }
+source_matches:
+  - match: 'const SHORTCUT_ICON_DEFINITIONS = AST_CONTAINS_STRING("Play");'
+    bindings: [SHORTCUT_ICON_DEFINITIONS]
+  - match: 'const SHORTCUT_ICON_ALIASES = { terminal: "console", cog: "settings" };'
+    bindings: [SHORTCUT_ICON_ALIASES]
+  - match: 'const DEFAULT_SHORTCUT_ICON_ID = "console";'
+    bindings: [DEFAULT_SHORTCUT_ICON_ID]
+  - match: |
+      const SHORTCUT_PICKER_ICON_IDS = [
+        "play",
+        "console",
+        "bug",
+        "download",
+        "upload",
+        "build",
+        "code",
+        "rocket",
+      ];
+    bindings: [SHORTCUT_PICKER_ICON_IDS]
+  - match: |
+      const RUNTIME_SHORTCUT_ICON_OPTIONS = SHORTCUT_PICKER_ICON_IDS.map((e) => ({
+        value: e,
+        label: SHORTCUT_ICON_DEFINITIONS[e].label,
+      }));
+    bindings: [RUNTIME_SHORTCUT_ICON_OPTIONS]
+  - match: |
+      const DEFAULT_SHORTCUT_PICKER_ICON_OPTION = RUNTIME_SHORTCUT_ICON_OPTIONS.find(
+        (e) => e.value === DEFAULT_SHORTCUT_ICON_ID,
+      ) ?? { value: "console", label: "Terminal" };
+    bindings: [DEFAULT_SHORTCUT_PICKER_ICON_OPTION]
+  - match: |
+      function resolveShortcutIconId(icon) {
+        const normalized = icon == null ? void 0 : icon.trim().toLowerCase();
+        return normalized
+          ? normalized in SHORTCUT_ICON_DEFINITIONS
+            ? normalized
+            : (SHORTCUT_ICON_ALIASES[normalized] ?? DEFAULT_SHORTCUT_ICON_ID)
+          : DEFAULT_SHORTCUT_ICON_ID;
+      }
+    bindings: [resolveShortcutIconId]
+  - match: |
+      function getRuntimeShortcutIconComponent(icon) {
+        return SHORTCUT_ICON_DEFINITIONS[resolveShortcutIconId(icon)].component;
+      }
+    bindings: [getRuntimeShortcutIconComponent]
+  - match: |
+      function getRuntimeShortcutPickerOption(icon) {
+        const resolved = resolveShortcutIconId(icon);
+        return resolved === "settings" || resolved === "plus"
+          ? DEFAULT_SHORTCUT_PICKER_ICON_OPTION
+          : (RUNTIME_SHORTCUT_ICON_OPTIONS.find((r) => r.value === resolved) ??
+              DEFAULT_SHORTCUT_PICKER_ICON_OPTION);
+      }
+    bindings: [getRuntimeShortcutPickerOption]

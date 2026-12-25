@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: "const clampRgbUnit = (e) => clamp$clamp(0, 255, e);"
+    bindings: [clamp$clamp]

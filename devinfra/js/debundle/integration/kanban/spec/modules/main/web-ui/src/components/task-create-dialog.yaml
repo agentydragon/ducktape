@@ -1,0 +1,85 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-big-up }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-left }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/corner-down-left }
+  - { module: vendor/lucide-react/dist/esm/icons/list }
+  - { module: vendor/lucide-react/dist/esm/icons/option }
+  - { module: vendor/lucide-react/dist/esm/icons/pencil-line }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: vendor/react-hotkeys-hook/dist/index }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/utils/platform }
+  - { module: vendor/radix-ui/react-dropdown-menu/dist/index }
+  - { module: vendor/radix-ui/react-checkbox/dist/index }
+  - { module: vendor/radix-ui/react-switch/dist/index }
+  - { module: web-ui/src/components/ui/native-select }
+  - { module: web-ui/src/components/branch-select-dropdown }
+  - { module: web-ui/src/components/task-agent-model-picker }
+  - { module: web-ui/src/components/task-prompt-composer }
+source_matches:
+  - match: 'const DEFAULT_PRIMARY_START_ACTION = "start";'
+    bindings: [DEFAULT_PRIMARY_START_ACTION]
+  - match: |
+      function normalizeStoredTaskCreateStartAction(value) {
+        return value === "start" || value === "start_and_open" ? value : null;
+      }
+    bindings: [normalizeStoredTaskCreateStartAction]
+  - match: |
+      function ButtonShortcut({ ANYTHING, modifier: ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [ButtonShortcut]
+  - match: |
+      function parseListItems(text) {
+        STMT_LIST;
+        const numberedRegex = /^\s*\d+[.)]\s+(.+)$/,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [parseListItems]
+  - match: |
+      function TaskCreateDialog(ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("single");
+        STMT_LIST;
+        return jsxRuntimeExports.jsxs(Dialog, {
+          ANYTHING,
+          children: [
+            EXPR,
+            jsxRuntimeExports.jsxs(DialogBody, {
+              children: [
+                EXPR,
+                jsxRuntimeExports.jsxs(ARGS, {
+                  ANYTHING,
+                  children: [
+                    EXPR,
+                    EXPR,
+                    jsxRuntimeExports.jsxs(ARGS, {
+                      ANYTHING,
+                      children: [
+                        EXPR,
+                        jsxRuntimeExports.jsx(NativeSelect, {
+                          ANYTHING,
+                          children: AUTO_REVIEW_MODE_OPTIONS.map(ARGS),
+                        }),
+                      ],
+                    }),
+                    EXPR,
+                  ],
+                }),
+              ],
+            }),
+            EXPR,
+          ],
+        });
+      }
+    bindings: [TaskCreateDialog, AUTO_REVIEW_MODE_OPTIONS]

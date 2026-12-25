@@ -1,0 +1,45 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+  - { module: vendor/trpc/server/dist/observable-umo3vua_ }
+  - { module: vendor/trpc/server/dist/tracked-bjtgv3wj }
+  - { module: vendor/trpc/client/dist/trpcclienterror-apv8gw59 }
+  - { module: vendor/trpc/client/dist/httputils-dv57hbod }
+source_matches:
+  - match: |
+      const throwFatalError = () => {
+        throw new Error(
+          "Something went wrong. Please submit an issue at https://github.com/trpc/trpc/issues/new",
+        );
+      };
+    bindings: [throwFatalError]
+  - match: |
+      function dataLoader(batchLoader) {
+        STMT_LIST;
+        return { load };
+      }
+    bindings: [dataLoader]
+  - match: |
+      function allAbortSignals(ANYTHING) {
+        STMT_LIST;
+        return ac.signal;
+      }
+    bindings: [allAbortSignals]
+  - match: |
+      function httpBatchLink(opts) {
+        STMT_LIST;
+        return () => {
+          const batchLoader = (f) => ({
+              ANYTHING,
+              async fetch(batchOps) {
+                const DECLARATORS = null,
+                  res = await jsonHttpRequester(
+                    (0, import_objectSpread2$httpbatchlinkFq1naiE.default)(ARGS),
+                  );
+                STMT_LIST;
+              },
+            }),
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
+      }
+    bindings: [httpBatchLink, import_objectSpread2$httpbatchlinkFq1naiE]

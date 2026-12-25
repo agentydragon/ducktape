@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+source_matches:
+  - match: |
+      function hasSpansEnabled(maybeOptions) {
+        STMT_LIST;
+        return EXPR && (options.tracesSampleRate != EXPR || EXPR);
+      }
+    bindings: [hasSpansEnabled]

@@ -1,0 +1,66 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/resize/layout-customizations }
+  - { module: web-ui/src/resize/resize-persistence }
+  - { module: web-ui/src/resize/resize-preferences }
+source_matches:
+  - match: |
+      const DECLARATORS = null,
+        BOARD_SURFACE_HORIZONTAL_PADDING_PX = 16,
+        BOARD_SURFACE_COLUMN_GAPS_PX = 24,
+        DECLARATORS_2 = null;
+    bindings: [BOARD_SURFACE_COLUMN_GAPS_PX]
+  - match: |
+      function getDefaultExpandedSidebarWidth() {
+        if (EXPR) return SIDEBAR_DEFAULT_EXPANDED_WIDTH_FALLBACK;
+        const proportionalWidth = Math.round(
+          (window.innerWidth - BOARD_SURFACE_HORIZONTAL_CHROME_PX) / EXPR,
+        );
+        STMT_LIST;
+      }
+    bindings:
+      [getDefaultExpandedSidebarWidth, SIDEBAR_DEFAULT_EXPANDED_WIDTH_FALLBACK, BOARD_SURFACE_HORIZONTAL_CHROME_PX]
+  - match: |
+      const DECLARATORS = null,
+        BOARD_SURFACE_HORIZONTAL_PADDING_PX = 16,
+        BOARD_SURFACE_COLUMN_GAPS_PX = 24,
+        BOARD_SURFACE_HORIZONTAL_CHROME_PX =
+          BOARD_SURFACE_HORIZONTAL_PADDING_PX + BOARD_SURFACE_COLUMN_GAPS_PX;
+      function getDefaultExpandedSidebarWidth() {
+        STMT_LIST;
+        const proportionalWidth = Math.round(
+          (window.innerWidth - BOARD_SURFACE_HORIZONTAL_CHROME_PX) / EXPR,
+        );
+        STMT_LIST;
+      }
+    bindings: [BOARD_SURFACE_HORIZONTAL_PADDING_PX]
+  - match: |
+      const SIDEBAR_WIDTH_PREFERENCE = {
+        key: LocalStorageKey.ProjectNavigationPanelWidth,
+        defaultValue: getDefaultExpandedSidebarWidth,
+        normalize: (e) =>
+          clampBetween(
+            e,
+            SIDEBAR_MIN_EXPANDED_WIDTH$useProjectNavigationLayout,
+            SIDEBAR_MAX_EXPANDED_WIDTH$useProjectNavigationLayout,
+          ),
+      };
+    bindings:
+      [
+        SIDEBAR_WIDTH_PREFERENCE,
+        SIDEBAR_MIN_EXPANDED_WIDTH$useProjectNavigationLayout,
+        SIDEBAR_MAX_EXPANDED_WIDTH$useProjectNavigationLayout,
+      ]
+  - match: |
+      const SIDEBAR_COLLAPSED_PREFERENCE = {
+        key: LocalStorageKey.ProjectNavigationPanelCollapsed,
+        defaultValue: false,
+      };
+    bindings: [SIDEBAR_COLLAPSED_PREFERENCE]
+  - match: |
+      function useProjectNavigationLayout() {
+        STMT_LIST;
+        return (SEQ_EXPRS, { ANYTHING, isCollapsed, ANYTHING });
+      }
+    bindings: [useProjectNavigationLayout]

@@ -1,0 +1,30 @@
+imports: []
+source_matches:
+  - match: |
+      const TASK_GIT_BASE_REF_PROMPT_VARIABLE = {
+        key: "base_ref",
+        token: "{{base_ref}}",
+        description: "the branch this task worktree was created from",
+      };
+    bindings: [TASK_GIT_BASE_REF_PROMPT_VARIABLE]
+  - match: |
+      function resolveTemplate(action, templates) {
+        STMT_LIST;
+        return defaultTemplate || "Handle this pull request action using the provided git context.";
+      }
+    bindings: [resolveTemplate]
+  - match: |
+      function interpolateTemplate(template, variables) {
+        let result = template;
+        for (const [key, value] of Object.entries(variables))
+          result = result.replaceAll(`{{${key}}}`, value);
+        return result;
+      }
+    bindings: [interpolateTemplate]
+  - match: |
+      function buildTaskGitActionPrompt(input) {
+        const variables = { [TASK_GIT_BASE_REF_PROMPT_VARIABLE.key]: input.workspaceInfo.baseRef },
+          template = resolveTemplate(input.action, input.templates);
+        return interpolateTemplate(template, variables);
+      }
+    bindings: [buildTaskGitActionPrompt]

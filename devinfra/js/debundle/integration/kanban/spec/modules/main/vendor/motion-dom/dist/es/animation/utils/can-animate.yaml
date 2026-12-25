@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/generators/utils/is-generator }
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-animatable }
+source_matches:
+  - match: |
+      function canAnimate(keyframes, name, type, velocity) {
+        STMT_LIST;
+        return EXPR ? EXPR : hasKeyframesChanged(keyframes) || EXPR;
+      }
+    bindings: [canAnimate, hasKeyframesChanged]

@@ -1,0 +1,59 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/worldwide }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/randomsafecontext }
+source_matches:
+  - match: |
+      function getCrypto() {
+        const gbl = GLOBAL_OBJ;
+        return gbl.crypto || gbl.msCrypto;
+      }
+    bindings: [getCrypto]
+  - match: |
+      function getRandomByte() {
+        return safeMathRandom() * 16;
+      }
+    bindings: [getRandomByte]
+  - match: |
+      function uuid4(ANYTHING) {
+        STMT_LIST;
+        return (SEQ_EXPRS, emptyUuid.replace(/[018]/g, ARGS));
+      }
+    bindings: [uuid4, emptyUuid]
+  - match: |
+      function getEventDescription(event) {
+        STMT_LIST;
+        const firstException = getFirstException(event);
+        return AST_CONTAINS_STRING("<unknown>");
+      }
+    bindings: [getEventDescription, getFirstException]
+  - match: |
+      function addExceptionTypeValue(event, value, type) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("Error");
+      }
+    bindings: [addExceptionTypeValue]
+  - match: |
+      function addExceptionMechanism(event, newMechanism) {
+        STMT_LIST;
+        const defaultMechanism = AST_CONTAINS_STRING("generic"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [addExceptionMechanism]
+  - match: |
+      function checkOrSetAlreadyCaught(exception) {
+        STMT_LIST;
+        try {
+          addNonEnumerableProperty(ARGS, "__sentry_captured__", ARGS);
+        } catch {}
+        STMT_LIST;
+      }
+    bindings: [checkOrSetAlreadyCaught]
+  - match: |
+      function isAlreadyCaptured(exception) {
+        try {
+          return exception.__sentry_captured__;
+        } catch {}
+      }
+    bindings: [isAlreadyCaptured]

@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/mdast-util-to-markdown/lib/util/check-quote }
+  - { module: vendor/mdast-util-to-markdown/lib/util/format-link-as-autolink }
+source_matches:
+  - match: "link$link.peek = linkPeek;"
+    claim_statement: true
+  - match: |
+      function link$link(node, _, state, info) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("label");
+        STMT_LIST;
+      }
+    bindings: [link$link]
+  - match: |
+      function linkPeek(node, _, state) {
+        return formatLinkAsAutolink(node, state) ? "<" : "[";
+      }
+    bindings: [linkPeek]

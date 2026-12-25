@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/utils/react-use }
+source_matches:
+  - match: |
+      function getPointerPosition(axis, event) {
+        return axis === "x" ? event.clientX : event.clientY;
+      }
+    bindings: [getPointerPosition]
+  - match: |
+      function useResizeDrag() {
+        STMT_LIST;
+        AST_CONTAINS_STRING("mousemove");
+        STMT_LIST;
+      }
+    bindings: [useResizeDrag]

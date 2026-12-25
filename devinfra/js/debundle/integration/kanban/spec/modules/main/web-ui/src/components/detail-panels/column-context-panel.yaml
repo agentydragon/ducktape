@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-right }
+  - { module: vendor/lucide-react/dist/esm/icons/play }
+  - { module: vendor/lucide-react/dist/esm/icons/trash-2 }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/hello-pangea/dnd/dist/dnd.esm }
+  - { module: web-ui/src/components/board-card }
+  - { module: web-ui/src/components/ui/column-indicator }
+  - { module: web-ui/src/state/drag-rules }
+source_matches:
+  - match: |
+      function ColumnSection(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("0 4px");
+      }
+    bindings: [ColumnSection]
+  - match: |
+      function ColumnContextPanel(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("20%");
+      }
+    bindings: [ColumnContextPanel]

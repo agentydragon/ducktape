@@ -1,0 +1,30 @@
+imports: []
+source_matches:
+  - match: |
+      function stringifyPosition(value) {
+        return AST_CONTAINS_STRING("position");
+      }
+    bindings: [stringifyPosition]
+  - match: |
+      function point$unistUtilStringifyPosition(point) {
+        return (
+          index$unistUtilStringifyPosition(point && point.line) +
+          ":" +
+          index$unistUtilStringifyPosition(point && point.column)
+        );
+      }
+    bindings: [point$unistUtilStringifyPosition]
+  - match: |
+      function position$unistUtilStringifyPosition(pos) {
+        return (
+          point$unistUtilStringifyPosition(pos && pos.start) +
+          "-" +
+          point$unistUtilStringifyPosition(pos && pos.end)
+        );
+      }
+    bindings: [position$unistUtilStringifyPosition]
+  - match: |
+      function index$unistUtilStringifyPosition(value) {
+        return value && typeof value == "number" ? value : 1;
+      }
+    bindings: [index$unistUtilStringifyPosition]

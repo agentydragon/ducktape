@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+source_matches:
+  - match: |
+      const positionalKeys = new Set([
+        "width",
+        "height",
+        "top",
+        "left",
+        "right",
+        "bottom",
+        ...transformPropOrder,
+      ]);
+    bindings: [positionalKeys]

@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: |
+      function setupIntegration(client, integration, integrationIndex) {
+        STMT_LIST;
+        if (EXPR) {
+          STMT_LIST;
+          client.on("preprocessEvent", ARGS);
+        }
+        STMT_LIST;
+        DEBUG_BUILD && EXPR;
+      }
+    bindings: [DEBUG_BUILD]

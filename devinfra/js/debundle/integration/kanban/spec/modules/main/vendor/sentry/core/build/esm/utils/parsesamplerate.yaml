@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function parseSampleRate(sampleRate) {
+        if (EXPR == "boolean") STMT;
+        STMT_LIST;
+      }
+    bindings: [parseSampleRate]

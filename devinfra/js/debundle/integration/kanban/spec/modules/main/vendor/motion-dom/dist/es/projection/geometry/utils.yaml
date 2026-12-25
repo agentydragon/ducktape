@@ -1,0 +1,43 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-calc }
+source_matches:
+  - match: |
+      function isAxisDeltaZero(delta) {
+        return delta.translate === 0 && delta.scale === 1;
+      }
+    bindings: [isAxisDeltaZero]
+  - match: |
+      function isDeltaZero(delta) {
+        return isAxisDeltaZero(delta.x) && isAxisDeltaZero(delta.y);
+      }
+    bindings: [isDeltaZero]
+  - match: |
+      function axisEquals(a, b) {
+        return a.min === b.min && a.max === b.max;
+      }
+    bindings: [axisEquals]
+  - match: |
+      function boxEquals(a, b) {
+        return axisEquals(a.x, b.x) && axisEquals(a.y, b.y);
+      }
+    bindings: [boxEquals]
+  - match: |
+      function axisEqualsRounded(a, b) {
+        return Math.round(a.min) === Math.round(b.min) && Math.round(a.max) === Math.round(b.max);
+      }
+    bindings: [axisEqualsRounded]
+  - match: |
+      function boxEqualsRounded(a, b) {
+        return axisEqualsRounded(a.x, b.x) && axisEqualsRounded(a.y, b.y);
+      }
+    bindings: [boxEqualsRounded]
+  - match: |
+      function aspectRatio(box) {
+        return calcLength(box.x) / calcLength(box.y);
+      }
+    bindings: [aspectRatio]
+  - match: |
+      function axisDeltaEquals(a, b) {
+        return a.translate === b.translate && a.scale === b.scale && a.originPoint === b.originPoint;
+      }
+    bindings: [axisDeltaEquals]

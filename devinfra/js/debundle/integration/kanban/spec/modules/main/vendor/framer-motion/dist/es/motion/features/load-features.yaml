@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/visualelement }
+  - { module: vendor/framer-motion/dist/es/motion/features/definitions }
+source_matches:
+  - match: |
+      function loadFeatures(features) {
+        const featureDefinitions = getInitializedFeatureDefinitions();
+        for (const key in features)
+          featureDefinitions[key] = { ...featureDefinitions[key], ...features[key] };
+        setFeatureDefinitions(featureDefinitions);
+      }
+    bindings: [loadFeatures]

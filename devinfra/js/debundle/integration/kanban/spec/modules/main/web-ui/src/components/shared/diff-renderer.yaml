@@ -1,0 +1,145 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-up }
+  - { module: vendor/lucide-react/dist/esm/icons/chevrons-up-down }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/prismjs/prism.es-import }
+  - { module: vendor/diff/libesm/diff/word }
+  - { module: vendor/diff/libesm/diff/line }
+source_matches:
+  - match: "const PRISM_LANGUAGE_BY_EXTENSION = { ANYTHING, cjs: EXPR, ANYTHING };"
+    bindings: [PRISM_LANGUAGE_BY_EXTENSION]
+  - match: |
+      function getPathBasename(path) {
+        const separatorIndex = path.lastIndexOf("/");
+        return separatorIndex >= 0 ? path.slice(separatorIndex + 1) : path;
+      }
+    bindings: [getPathBasename]
+  - match: |
+      function resolvePrismLanguage(path) {
+        STMT_LIST;
+        if (basename_ === "dockerfile") STMT;
+        STMT_LIST;
+      }
+    bindings: [resolvePrismLanguage]
+  - match: |
+      function resolvePrismGrammar(language) {
+        return language ? (Prism$prismEsImport.languages[language] ?? null) : null;
+      }
+    bindings: [resolvePrismGrammar]
+  - match: |
+      function toLines(text) {
+        const rawLines = text.split(`
+      `);
+        return text.endsWith(`
+      `)
+          ? rawLines.slice(0, -1)
+          : rawLines;
+      }
+    bindings: [toLines]
+  - match: |
+      function getHighlightedLineHtml(line, grammar, language) {
+        return !grammar || !language
+          ? null
+          : Prism$prismEsImport.highlight(line.length > 0 ? line : " ", grammar, language);
+      }
+    bindings: [getHighlightedLineHtml]
+  - match: |
+      function buildHighlightedLineMap(text, grammar, language) {
+        const lines = toLines(text ?? ""),
+          highlightedByLine = new Map();
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index] ?? "",
+            highlighted = getHighlightedLineHtml(line, grammar, language);
+          highlighted != null && highlightedByLine.set(index + 1, highlighted);
+        }
+        return highlightedByLine;
+      }
+    bindings: [buildHighlightedLineMap]
+  - match: |
+      function buildModifiedSegments(oldText, newText) {
+        STMT_LIST;
+        return { oldSegments, ANYTHING };
+      }
+    bindings: [buildModifiedSegments]
+  - match: |
+      function buildUnifiedDiffRows(oldText, newText) {
+        STMT_LIST;
+        const changes = diffLines(ARGS, { ANYTHING, stripTrailingCr: EXPR, ANYTHING });
+        STMT_LIST;
+      }
+    bindings: [buildUnifiedDiffRows]
+  - match: |
+      function parsePatchToRows(patch) {
+        STMT_LIST;
+        for (const raw of rawLines) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("added");
+        }
+        STMT_LIST;
+      }
+    bindings: [parsePatchToRows]
+  - match: |
+      function enrichRowsWithInlineSegments(rows) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          for (; AST_CONTAINS_STRING("removed");) STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [enrichRowsWithInlineSegments]
+  - match: |
+      function buildDisplayItems(rows, expandedBlocks) {
+        STMT_LIST;
+        for (const changedIndex of changedIndices) {
+          const start = Math.max(ARGS, changedIndex - CONTEXT_RADIUS),
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (EXPR < MIN_COLLAPSE_LINES) STMT;
+          STMT_LIST;
+          AST_CONTAINS_STRING("collapsed");
+        }
+        STMT_LIST;
+      }
+    bindings: [buildDisplayItems, CONTEXT_RADIUS, MIN_COLLAPSE_LINES]
+  - match: |
+      function truncatePathMiddle(path, ANYTHING) {
+        STMT_LIST;
+        const separator = "...",
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [truncatePathMiddle]
+  - match: |
+      function DiffRowText(ANYTHING) {
+        return AST_CONTAINS_STRING("font-mono kb-diff-text");
+      }
+    bindings: [DiffRowText]
+  - match: |
+      function CollapsedBlockControls({ ANYTHING, onExpandTop, ANYTHING }) {
+        STMT_LIST;
+        if (count_ < INCREMENTAL_EXPAND_THRESHOLD) STMT;
+        const step = INCREMENTAL_EXPAND_STEP;
+        STMT_LIST;
+      }
+    bindings: [CollapsedBlockControls, INCREMENTAL_EXPAND_STEP, INCREMENTAL_EXPAND_THRESHOLD]
+  - match: |
+      function useIncrementalExpand() {
+        STMT_LIST;
+        return { ANYTHING, expandTop, ANYTHING };
+      }
+    bindings: [useIncrementalExpand]
+  - match: |
+      function ReadOnlyUnifiedDiff(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-diff-readonly");
+      }
+    bindings: [ReadOnlyUnifiedDiff]

@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$gitCommitHorizontal = AST_CONTAINS_STRING("1dyftd");'
+    bindings: [__iconNode$gitCommitHorizontal]
+  - match: |
+      const GitCommitHorizontal = createLucideIcon(
+        "git-commit-horizontal",
+        __iconNode$gitCommitHorizontal,
+      );
+    bindings: [GitCommitHorizontal]

@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/noop }
+source_matches:
+  - match: |
+      function binarySubdivide(x, lowerBound, upperBound, mX1, mX2) {
+        STMT_LIST;
+        do STMT;
+        while (Math.abs(currentX) > subdivisionPrecision && EXPR < subdivisionMaxIterations);
+        STMT_LIST;
+      }
+    bindings: [binarySubdivide, subdivisionPrecision, subdivisionMaxIterations]
+  - match: |
+      function cubicBezier(mX1, mY1, mX2, mY2) {
+        if (mX1 === mY1 && mX2 === mY2) return noop$noop;
+        const getTForX = (i) => binarySubdivide(i, 0, 1, mX1, mX2);
+        return (i) => (i === 0 || i === 1 ? i : calcBezier(getTForX(i), mY1, mY2));
+      }
+    bindings: [cubicBezier, calcBezier]

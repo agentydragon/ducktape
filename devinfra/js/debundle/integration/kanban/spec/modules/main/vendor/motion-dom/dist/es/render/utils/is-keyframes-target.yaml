@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function resolveFinalValueInKeyframes(v) {
+        return isKeyframesTarget(v) ? v[v.length - 1] || 0 : v;
+      }
+    bindings: [isKeyframesTarget]

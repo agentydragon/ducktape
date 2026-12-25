@@ -1,0 +1,205 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-dismissable-layer/dist/index }
+  - { module: vendor/radix-ui/react-portal/dist/index }
+  - { module: vendor/radix-ui/react-presence/dist/index }
+  - { module: vendor/radix-ui/react-popper/dist/index }
+  - { module: vendor/radix-ui/react-visually-hidden/dist/index }
+source_matches:
+  - match: 'var [createTooltipContext] = createContextScope("Tooltip", [createPopperScope]);'
+    bindings: [createTooltipContext]
+  - match: 'var PROVIDER_NAME = "TooltipProvider";'
+    bindings: [PROVIDER_NAME]
+  - match: 'var TOOLTIP_OPEN = "tooltip.open";'
+    bindings: [TOOLTIP_OPEN]
+  - match: |
+      var [TooltipProviderContextProvider, useTooltipProviderContext] =
+        createTooltipContext(PROVIDER_NAME);
+    bindings: [TooltipProviderContextProvider, useTooltipProviderContext]
+  - match: |
+      var TooltipProvider$reactTooltip = (e) => {
+        const {
+            ANYTHING,
+            delayDuration = DEFAULT_DELAY_DURATION,
+            skipDelayDuration: ANYTHING,
+            ANYTHING,
+          } = e,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [TooltipProvider$reactTooltip, DEFAULT_DELAY_DURATION]
+  - match: |
+      var DECLARATORS = null,
+        TooltipProvider$reactTooltip = (e) => {
+          const { ANYTHING, skipDelayDuration: ANYTHING, ANYTHING } = e,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
+      TooltipProvider$reactTooltip.displayName = PROVIDER_NAME;
+    claim_statement: true
+  - match: 'var TOOLTIP_NAME = "Tooltip";'
+    bindings: [TOOLTIP_NAME]
+  - match: "var [TooltipContextProvider, useTooltipContext] = createTooltipContext(TOOLTIP_NAME);"
+    bindings: [TooltipContextProvider, useTooltipContext]
+  - match: 'var Tooltip$reactTooltip = AST_CONTAINS_STRING("delayed-open");'
+    bindings: [Tooltip$reactTooltip]
+  - match: "AST_CONTAINS_BINDING(Tooltip$reactTooltip);"
+    claim_statement: true
+  - match: 'var TRIGGER_NAME$reactTooltip = "TooltipTrigger";'
+    bindings: [TRIGGER_NAME$reactTooltip]
+  - match: "var TooltipTrigger = AST_CONTAINS_BINDING(TRIGGER_NAME$reactTooltip);"
+    bindings: [TooltipTrigger]
+  - match: |
+      var DECLARATORS = null,
+        TooltipTrigger = AST_CONTAINS_BINDING(TRIGGER_NAME$reactTooltip);
+      TooltipTrigger.displayName = TRIGGER_NAME$reactTooltip;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactTooltip = "TooltipPortal";'
+    bindings: [PORTAL_NAME$reactTooltip]
+  - match: |
+      var [PortalProvider$reactTooltip, usePortalContext$reactTooltip] = createTooltipContext(
+        PORTAL_NAME$reactTooltip,
+        { forceMount: void 0 },
+      );
+    bindings: [PortalProvider$reactTooltip, usePortalContext$reactTooltip]
+  - match: |
+      var TooltipPortal = (e) => {
+        const { __scopeTooltip, ANYTHING, container } = e,
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [TooltipPortal]
+  - match: |
+      var DECLARATORS = null,
+        TooltipPortal = (e) => {
+          const { __scopeTooltip, ANYTHING, container } = e,
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        };
+      TooltipPortal.displayName = PORTAL_NAME$reactTooltip;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactTooltip = "TooltipContent";'
+    bindings: [CONTENT_NAME$reactTooltip]
+  - match: |
+      var TooltipContent = reactExports.forwardRef((props, forwardedRef) => {
+        const DECLARATORS = null,
+          context = useTooltipContext(CONTENT_NAME$reactTooltip, props.__scopeTooltip);
+        STMT_LIST;
+      });
+    bindings: [TooltipContent]
+  - match: |
+      var TooltipContentHoverable = reactExports.forwardRef((props, forwardedRef) => {
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          reactExports.useEffect(() => {
+            if (pointerGraceArea) {
+              const handleTrackPointerGrace = (b) => {
+                const DECLARATORS = null,
+                  isPointerOutsideGraceArea = !isPointInPolygon(pointerPosition, pointerGraceArea);
+                STMT_LIST;
+              };
+              STMT_LIST;
+            }
+          }, ARGS),
+          SEQ_EXPRS
+        );
+      });
+    bindings: [TooltipContentHoverable, isPointInPolygon]
+  - match: |
+      var [VisuallyHiddenContentContextProvider, useVisuallyHiddenContentContext] = createTooltipContext(
+        TOOLTIP_NAME,
+        { isInside: false },
+      );
+    bindings: [VisuallyHiddenContentContextProvider, useVisuallyHiddenContentContext]
+  - match: 'var Slottable$reactTooltip = createSlottable("TooltipContent");'
+    bindings: [Slottable$reactTooltip]
+  - match: 'var TooltipContentImpl = AST_CONTAINS_STRING("tooltip");'
+    bindings: [TooltipContentImpl]
+  - match: "AST_CONTAINS_BINDING(TooltipContent);"
+    claim_statement: true
+  - match: 'var ARROW_NAME$reactTooltip = "TooltipArrow";'
+    bindings: [ARROW_NAME$reactTooltip]
+  - match: |
+      var TooltipArrow = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeTooltip, ...arrowProps } = props,
+          popperScope = usePopperScope(__scopeTooltip);
+        return useVisuallyHiddenContentContext(ARROW_NAME$reactTooltip, __scopeTooltip).isInside
+          ? null
+          : jsxRuntimeExports.jsx(Arrow$reactPopper, {
+              ...popperScope,
+              ...arrowProps,
+              ref: forwardedRef,
+            });
+      });
+    bindings: [TooltipArrow, usePopperScope]
+  - match: "AST_CONTAINS_BINDING(TooltipArrow);"
+    claim_statement: true
+  - match: |
+      function getExitSideFromRect(point, rect) {
+        const top = Math.abs(ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getExitSideFromRect]
+  - match: |
+      function getPaddedExitPoints(exitPoint, exitSide, ANYTHING) {
+        STMT_LIST;
+        switch (exitSide) {
+          case CASE_REST:
+          case "right":
+            STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [getPaddedExitPoints]
+  - match: |
+      function getPointsFromRect(rect) {
+        const { top, right, bottom, left } = rect;
+        return [
+          { x: left, y: top },
+          { x: right, y: top },
+          { x: right, y: bottom },
+          { x: left, y: bottom },
+        ];
+      }
+    bindings: [getPointsFromRect]
+  - match: |
+      function getHull(points) {
+        const newPoints = points.slice();
+        return (
+          newPoints.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : a.y < b.y ? -1 : a.y > b.y ? 1 : 0)),
+          getHullPresorted(newPoints)
+        );
+      }
+    bindings: [getHull]
+  - match: |
+      function getHullPresorted(points) {
+        if (EXPR) return points.slice();
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          upperHull.push(p);
+        }
+        upperHull.pop();
+        STMT_LIST;
+      }
+    bindings: [getHullPresorted]
+  - match: "var Provider = TooltipProvider$reactTooltip;"
+    bindings: [Provider]
+  - match: "var Root3 = Tooltip$reactTooltip;"
+    bindings: [Root3]
+  - match: "var Trigger$reactTooltip = TooltipTrigger;"
+    bindings: [Trigger$reactTooltip]
+  - match: "var Portal$reactTooltip = TooltipPortal;"
+    bindings: [Portal$reactTooltip]
+  - match: "var Content2$reactTooltip = TooltipContent;"
+    bindings: [Content2$reactTooltip]

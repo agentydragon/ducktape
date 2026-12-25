@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/interfaces/motion-value }
+  - { module: vendor/motion-dom/dist/es/value/index }
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+source_matches:
+  - match: |
+      function animateSingleValue(value, keyframes, options) {
+        const motionValue$1 = isMotionValue(value) ? value : motionValue(value);
+        return (
+          motionValue$1.start(animateMotionValue("", motionValue$1, keyframes, options)),
+          motionValue$1.animation
+        );
+      }
+    bindings: [animateSingleValue]

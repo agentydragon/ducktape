@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/runtime/onboarding }
+source_matches:
+  - match: |
+      function useStartupOnboarding(options) {
+        STMT_LIST;
+        return { ANYTHING, handleSelectOnboardingAgent, ANYTHING };
+      }
+    bindings: [useStartupOnboarding]

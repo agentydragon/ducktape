@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/utils/fill-wildcards }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/utils/unit-conversion }
+source_matches:
+  - match: |
+      function measureAllKeyframes() {
+        STMT_LIST;
+        (SEQ_EXPRS, (isScheduled = EXPR), toResolve.forEach((e) => e.complete(isForced)), SEQ_EXPRS);
+      }
+    bindings: [measureAllKeyframes, toResolve, isScheduled, isForced]
+  - match: |
+      function readAllKeyframes() {
+        toResolve.forEach((e) => {
+          (e.readKeyframes(), e.needsMeasurement && (anyNeedsMeasurement = true));
+        });
+      }
+    bindings: [readAllKeyframes, anyNeedsMeasurement]
+  - match: |
+      function flushKeyframeResolvers() {
+        ((isForced = true), readAllKeyframes(), measureAllKeyframes(), (isForced = false));
+      }
+    bindings: [flushKeyframeResolvers]
+  - match: |
+      class KeyframeResolver {
+        ANYTHING;
+        renderEndStyles() {}
+        ANYTHING;
+      }
+    bindings: [KeyframeResolver]

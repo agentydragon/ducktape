@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/shared/src/utils/mergeclasses }
+  - { module: vendor/lucide-react/dist/esm/defaultattributes }
+  - { module: vendor/lucide-react/dist/esm/shared/src/utils/hasa11yprop }
+source_matches:
+  - match: 'const Icon = AST_CONTAINS_STRING("lucide");'
+    bindings: [Icon]

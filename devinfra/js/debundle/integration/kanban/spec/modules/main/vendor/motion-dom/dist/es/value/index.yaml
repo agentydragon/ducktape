@@ -1,0 +1,30 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/subscription-manager }
+  - { module: vendor/motion-utils/dist/es/velocity-per-second }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+source_matches:
+  - match: |
+      class MotionValue {
+        ANYTHING;
+        setCurrent(current) {
+          (SEQ_EXPRS, EXPR && (this.canTrackVelocity = isFloat(ARGS)));
+        }
+        ANYTHING;
+        dirty() {
+          STMT_LIST;
+        }
+        ANYTHING;
+        getVelocity() {
+          STMT_LIST;
+          const delta = Math.min(ARGS, MAX_VELOCITY_DELTA);
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [MotionValue, MAX_VELOCITY_DELTA, isFloat]
+  - match: |
+      function motionValue(init, options) {
+        return new MotionValue(init, options);
+      }
+    bindings: [motionValue]

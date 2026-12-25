@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/property-information/lib/util/create }
+source_matches:
+  - match: 'const xlink = AST_CONTAINS_STRING("xlink");'
+    bindings: [xlink]

@@ -1,0 +1,15 @@
+imports: []
+source_matches:
+  - match: |
+      function splice(list, start, remove, items) {
+        STMT_LIST;
+        if (EXPR)
+          ((parameters = Array.from(items)), parameters.unshift(start, remove), list.splice(ARGS));
+        else STMT;
+      }
+    bindings: [splice]
+  - match: |
+      function push(list, items) {
+        return list.length > 0 ? (splice(list, list.length, 0, items), list) : items;
+      }
+    bindings: [push]

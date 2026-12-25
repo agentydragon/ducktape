@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+source_matches:
+  - match: |
+      const frameloopDriver = (e) => {
+        STMT_LIST;
+        return { ANYTHING, stop: EXPR, ANYTHING };
+      };
+    bindings: [frameloopDriver]

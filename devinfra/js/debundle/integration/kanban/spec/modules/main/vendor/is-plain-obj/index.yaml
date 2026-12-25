@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function isPlainObject(value) {
+        STMT_LIST;
+        return EXPR && !(Symbol.iterator in value);
+      }
+    bindings: [isPlainObject]

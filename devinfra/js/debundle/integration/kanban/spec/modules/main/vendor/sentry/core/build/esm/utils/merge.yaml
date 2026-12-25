@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function merge$merge(initialObj, mergeObj, ANYTHING) {
+        if (AST_CONTAINS_STRING("object")) STMT;
+        STMT_LIST;
+      }
+    bindings: [merge$merge]

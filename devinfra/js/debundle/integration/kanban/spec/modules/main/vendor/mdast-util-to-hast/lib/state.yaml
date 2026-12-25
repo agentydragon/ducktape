@@ -1,0 +1,57 @@
+imports:
+  - { module: vendor/unist-util-position/lib/index }
+  - { module: vendor/mdast-util-to-hast/lib/handlers/index }
+  - { module: vendor/ungap/structured-clone/esm/index }
+  - { module: vendor/unist-util-visit/lib/index }
+source_matches:
+  - match: |
+      function createState(tree, options) {
+        const settings = options || emptyOptions$state,
+          DECLARATORS = null;
+        return AST_CONTAINS_STRING("footnoteDefinition");
+        function one(node, parent) {
+          STMT_LIST;
+          if (own$state.call(ARGS) && handle_) STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [createState, own$state, emptyOptions$state]
+  - match: |
+      function patch(from, to) {
+        from.position && (to.position = position(from));
+      }
+    bindings: [patch]
+  - match: |
+      function applyData(from, to) {
+        STMT_LIST;
+        if (EXPR) {
+          const hName = from.data.hName,
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [applyData]
+  - match: |
+      function defaultUnknownHandler(state, node) {
+        const DECLARATORS = null,
+          result = AST_CONTAINS_STRING("hProperties");
+        STMT_LIST;
+      }
+    bindings: [defaultUnknownHandler]
+  - match: |
+      function wrap(nodes, loose) {
+        STMT_LIST;
+        for (AST_CONTAINS_STRING("text"); EXPR;) (SEQ_EXPRS, result.push(ARGS));
+        return (EXPR && result.push({ type: EXPR, ANYTHING }), SEQ_EXPRS);
+      }
+    bindings: [wrap]
+  - match: |
+      function trimMarkdownSpaceStart(value) {
+        let index = 0,
+          code = value.charCodeAt(index);
+        for (; code === 9 || code === 32;) (index++, (code = value.charCodeAt(index)));
+        return value.slice(index);
+      }
+    bindings: [trimMarkdownSpaceStart]

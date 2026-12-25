@@ -1,0 +1,69 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+source_matches:
+  - match: 'const INTEGRATION_NAME$dedupe = "Dedupe";'
+    bindings: [INTEGRATION_NAME$dedupe]
+  - match: |
+      const _dedupeIntegration = AST_CONTAINS_STRING(
+        "Event dropped due to being a duplicate of previously captured event.",
+      );
+    bindings: [_dedupeIntegration]
+  - match: "const dedupeIntegration = _dedupeIntegration;"
+    bindings: [dedupeIntegration]
+  - match: |
+      function _shouldDropEvent$dedupe(currentEvent, previousEvent) {
+        return previousEvent
+          ? !!(
+              _isSameMessageEvent(currentEvent, previousEvent) ||
+              _isSameExceptionEvent(currentEvent, previousEvent)
+            )
+          : false;
+      }
+    bindings: [_shouldDropEvent$dedupe]
+  - match: |
+      function _isSameMessageEvent(currentEvent, previousEvent) {
+        const currentMessage = currentEvent.message,
+          previousMessage = previousEvent.message;
+        return !(
+          (!currentMessage && !previousMessage) ||
+          (currentMessage && !previousMessage) ||
+          (!currentMessage && previousMessage) ||
+          currentMessage !== previousMessage ||
+          !_isSameFingerprint(currentEvent, previousEvent) ||
+          !_isSameStacktrace(currentEvent, previousEvent)
+        );
+      }
+    bindings: [_isSameMessageEvent]
+  - match: |
+      function _isSameExceptionEvent(currentEvent, previousEvent) {
+        const previousException = _getExceptionFromEvent(previousEvent),
+          currentException = _getExceptionFromEvent(currentEvent);
+        return !(
+          !previousException ||
+          !currentException ||
+          previousException.type !== currentException.type ||
+          previousException.value !== currentException.value ||
+          !_isSameFingerprint(currentEvent, previousEvent) ||
+          !_isSameStacktrace(currentEvent, previousEvent)
+        );
+      }
+    bindings: [_isSameExceptionEvent, _getExceptionFromEvent]
+  - match: |
+      function _isSameStacktrace(currentEvent, previousEvent) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          if (EXPR || frameA.function !== EXPR) STMT;
+        }
+        STMT_LIST;
+      }
+    bindings: [_isSameStacktrace]
+  - match: |
+      function _isSameFingerprint(currentEvent, previousEvent) {
+        let currentFingerprint = currentEvent.fingerprint,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [_isSameFingerprint]

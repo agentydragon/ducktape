@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/motion-dom/dist/es/render/html/htmlvisualelement }
+  - { module: vendor/motion-dom/dist/es/render/svg/svgvisualelement }
+  - { module: vendor/framer-motion/dist/es/render/dom/utils/is-svg-component }
+source_matches:
+  - match: |
+      const createDomVisualElement = (Component, options) =>
+        (options.isSVG ?? isSVGComponent(Component))
+          ? new SVGVisualElement(options)
+          : new HTMLVisualElement(options, { allowProjection: Component !== reactExports.Fragment });
+    bindings: [createDomVisualElement]

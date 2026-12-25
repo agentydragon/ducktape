@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-dom/dist/es/frameloop/order }
+  - { module: vendor/motion-dom/dist/es/frameloop/render-step }
+source_matches:
+  - match: |
+      function createRenderBatcher(scheduleNextBatch, allowKeepAlive) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { ANYTHING, preUpdate, ANYTHING } = steps,
+          processBatch = () => {
+            STMT_LIST;
+            (SEQ_EXPRS,
+              useManualTiming ||
+                (state.delta = useDefaultElapsed ? EXPR : Math.max(Math.min(ARGS, maxElapsed), ARGS)),
+              SEQ_EXPRS);
+          },
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [createRenderBatcher, maxElapsed]

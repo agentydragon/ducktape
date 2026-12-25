@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/errors }
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/get-final }
+  - { module: vendor/motion-dom/dist/es/animation/utils/withpromise }
+  - { module: vendor/motion-dom/dist/es/render/dom/style-set }
+  - { module: vendor/motion-dom/dist/es/utils/supports/scroll-timeline }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/start-waapi-animation }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/apply-generator }
+source_matches:
+  - match: |
+      class NativeAnimation extends WithPromise {
+        ANYTHING;
+        commitStyles() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [NativeAnimation]

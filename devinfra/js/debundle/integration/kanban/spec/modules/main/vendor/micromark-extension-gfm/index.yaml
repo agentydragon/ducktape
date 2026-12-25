@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/micromark-util-combine-extensions/index }
+  - { module: vendor/micromark-extension-gfm-autolink-literal/lib/syntax }
+  - { module: vendor/micromark-extension-gfm-footnote/lib/syntax }
+  - { module: vendor/micromark-extension-gfm-strikethrough/lib/syntax }
+  - { module: vendor/micromark-extension-gfm-table/lib/syntax }
+  - { module: vendor/micromark-extension-gfm-task-list-item/lib/syntax }
+source_matches:
+  - match: |
+      function gfm(options) {
+        return combineExtensions([
+          gfmAutolinkLiteral(),
+          gfmFootnote(),
+          gfmStrikethrough(options),
+          gfmTable(),
+          gfmTaskListItem(),
+        ]);
+      }
+    bindings: [gfm]

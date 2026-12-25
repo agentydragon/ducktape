@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: |
+      function hasSentryFetchUrlHost(error) {
+        return (
+          isError(error) &&
+          "__sentry_fetch_url_host__" in error &&
+          typeof error.__sentry_fetch_url_host__ == "string"
+        );
+      }
+    bindings: [hasSentryFetchUrlHost]
+  - match: |
+      function _enhanceErrorWithSentryInfo(error) {
+        return hasSentryFetchUrlHost(error)
+          ? `${error.message} (${error.__sentry_fetch_url_host__})`
+          : error.message;
+      }
+    bindings: [_enhanceErrorWithSentryInfo]

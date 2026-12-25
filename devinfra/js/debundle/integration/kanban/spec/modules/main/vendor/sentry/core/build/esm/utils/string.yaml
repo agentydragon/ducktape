@@ -1,0 +1,41 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+source_matches:
+  - match: |
+      function truncate(str, max = 0) {
+        return typeof str != "string" || max === 0 || str.length <= max ? str : `${str.slice(0, max)}...`;
+      }
+    bindings: [truncate]
+  - match: |
+      function safeJoin(input, delimiter) {
+        STMT_LIST;
+        for (let i = EXPR; EXPR; EXPR) {
+          STMT_LIST;
+          try {
+            STMT_LIST;
+          } catch {
+            output.push("[value cannot be serialized]");
+          }
+        }
+        STMT_LIST;
+      }
+    bindings: [safeJoin]
+  - match: |
+      function isMatchingPattern(value, pattern, requireExactStringMatch = false) {
+        return isString(value)
+          ? isRegExp(pattern)
+            ? pattern.test(value)
+            : isString(pattern)
+              ? requireExactStringMatch
+                ? value === pattern
+                : value.includes(pattern)
+              : false
+          : false;
+      }
+    bindings: [isMatchingPattern]
+  - match: |
+      function stringMatchesSomePattern(testString, patterns = [], requireExactStringMatch = false) {
+        return patterns.some((r) => isMatchingPattern(testString, r, requireExactStringMatch));
+      }
+    bindings: [stringMatchesSomePattern]

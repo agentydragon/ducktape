@@ -1,0 +1,17 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: "var DEFAULT_USE_TITLE_OPTIONS = { restoreOnUnmount: false };"
+    bindings: [DEFAULT_USE_TITLE_OPTIONS]
+  - match: |
+      function useTitle(title, options) {
+        STMT_LIST;
+        var prevTitleRef = reactExports.useRef(document.title);
+        (SEQ_EXPRS,
+          reactExports.useEffect(function () {
+            if (options && options.restoreOnUnmount) STMT;
+          }, ARGS));
+      }
+    bindings: [useTitle]
+  - match: 'const useReactUseTitle = typeof document < "u" ? useTitle : function (_title) {};'
+    bindings: [useReactUseTitle]

@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function keyframes(ANYTHING) {
+        const DECLARATORS = null,
+          absoluteTimes = convertOffsetToTimes(ARGS),
+          mapTimeToKeyframe = interpolate(ARGS);
+        STMT_LIST;
+      }
+    bindings: [convertOffsetToTimes]

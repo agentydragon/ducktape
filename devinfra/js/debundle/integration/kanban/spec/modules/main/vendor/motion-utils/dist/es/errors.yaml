@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function interpolate(input, output, ANYTHING) {
+        STMT_LIST;
+        if ((invariant(ARGS), SEQ_EXPRS)) STMT;
+        STMT_LIST;
+        const mixers = createMixers(output, ease_, mixer),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [invariant]

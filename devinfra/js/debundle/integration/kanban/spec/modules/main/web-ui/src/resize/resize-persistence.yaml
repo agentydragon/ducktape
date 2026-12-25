@@ -1,0 +1,46 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: |
+      function clampBetween(value, min, max, round = false) {
+        const normalizedValue = round ? Math.round(value) : value;
+        return Math.max(min, Math.min(max, normalizedValue));
+      }
+    bindings: [clampBetween]
+  - match: |
+      function clampAtLeast(value, min, round = false) {
+        const normalizedValue = round ? Math.round(value) : value;
+        return Math.max(min, normalizedValue);
+      }
+    bindings: [clampAtLeast]
+  - match: |
+      function clampWidthToContainer({ width, minWidth, containerWidth, reservedWidth }) {
+        return clampBetween(width, minWidth, containerWidth - reservedWidth, true);
+      }
+    bindings: [clampWidthToContainer]
+  - match: |
+      function readPersistedResizeNumber({ key, fallback, normalize }) {
+        const storedValue = readLocalStorageItem(key);
+        if (!storedValue) return fallback;
+        const parsedValue = Number(storedValue);
+        return Number.isFinite(parsedValue)
+          ? normalize
+            ? normalize(parsedValue)
+            : parsedValue
+          : fallback;
+      }
+    bindings: [readPersistedResizeNumber]
+  - match: |
+      function readOptionalPersistedResizeNumber({ key, normalize }) {
+        const storedValue = readLocalStorageItem(key);
+        if (!storedValue) return;
+        const parsedValue = Number(storedValue);
+        if (Number.isFinite(parsedValue)) return normalize ? normalize(parsedValue) : parsedValue;
+      }
+    bindings: [readOptionalPersistedResizeNumber]
+  - match: |
+      function writePersistedResizeNumber({ key, value, normalize }) {
+        const normalizedValue = normalize ? normalize(value) : value;
+        return (writeLocalStorageItem(key, String(normalizedValue)), normalizedValue);
+      }
+    bindings: [writePersistedResizeNumber]

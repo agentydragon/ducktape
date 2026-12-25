@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function getStatusMessage(status) {
+        if (!(EXPR || EXPR === SPAN_STATUS_UNSET)) return AST_CONTAINS_STRING("internal_error");
+      }
+    bindings: [SPAN_STATUS_UNSET]
+  - match: |
+      function getStatusMessage(status) {
+        if (AST_CONTAINS_BINDING(SPAN_STATUS_UNSET)) return EXPR === SPAN_STATUS_OK ? EXPR : EXPR;
+      }
+    bindings: [SPAN_STATUS_OK]

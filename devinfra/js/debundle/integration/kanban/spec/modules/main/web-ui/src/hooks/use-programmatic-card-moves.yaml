@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function useProgrammaticCardMoves() {
+        const DECLARATORS = null,
+          tryProgrammaticCardMove = AST_CONTAINS_STRING("unavailable"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useProgrammaticCardMoves]

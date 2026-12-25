@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-alert }
+source_matches:
+  - match: |
+      function RuntimeDisconnectedFallback() {
+        return AST_CONTAINS_STRING("Disconnected from Cline");
+      }
+    bindings: [RuntimeDisconnectedFallback]

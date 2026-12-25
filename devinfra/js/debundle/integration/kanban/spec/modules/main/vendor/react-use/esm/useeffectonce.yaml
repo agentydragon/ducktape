@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      var useEffectOnce = function (effect) {
+        reactExports.useEffect(effect, []);
+      };
+    bindings: [useEffectOnce]

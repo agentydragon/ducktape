@@ -1,0 +1,33 @@
+imports: []
+source_matches:
+  - match: |
+      function toString(value, options) {
+        const settings = emptyOptions$mdastUtilToString,
+          includeImageAlt = AST_CONTAINS_STRING("boolean"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [toString, emptyOptions$mdastUtilToString]
+  - match: |
+      function one$mdastUtilToString(value, includeImageAlt, includeHtml) {
+        if (EXPR) {
+          if ("value" in value) STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [one$mdastUtilToString]
+  - match: |
+      function all(values, includeImageAlt, includeHtml) {
+        const result = [];
+        let index = -1;
+        for (; ++index < values.length;)
+          result[index] = one$mdastUtilToString(values[index], includeImageAlt, includeHtml);
+        return result.join("");
+      }
+    bindings: [all]
+  - match: |
+      function node(value) {
+        return !!(value && typeof value == "object");
+      }
+    bindings: [node]

@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: |
+      const __iconNode$circleCheck = [
+        ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+        ["path", { d: "m9 12 2 2 4-4", key: "dzmm74" }],
+      ];
+    bindings: [__iconNode$circleCheck]
+  - match: 'const CircleCheck = createLucideIcon("circle-check", __iconNode$circleCheck);'
+    bindings: [CircleCheck]

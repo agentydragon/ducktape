@@ -1,0 +1,319 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/radix-ui/react-context/dist/index }
+  - { module: vendor/radix-ui/react-compose-refs/dist/index }
+  - { module: vendor/radix-ui/primitive/dist/index }
+  - { module: vendor/radix-ui/react-id/dist/index }
+  - { module: vendor/radix-ui/react-use-controllable-state/dist/index }
+  - { module: vendor/radix-ui/react-primitive/dist/index }
+  - { module: vendor/radix-ui/react-menu/dist/index }
+source_matches:
+  - match: 'var DROPDOWN_MENU_NAME = "DropdownMenu";'
+    bindings: [DROPDOWN_MENU_NAME]
+  - match: "var [createDropdownMenuContext] = createContextScope(DROPDOWN_MENU_NAME, [createMenuScope]);"
+    bindings: [createDropdownMenuContext]
+  - match: "var useMenuScope = createMenuScope();"
+    bindings: [useMenuScope]
+  - match: "var [DropdownMenuProvider, useDropdownMenuContext] = createDropdownMenuContext(DROPDOWN_MENU_NAME);"
+    bindings: [DropdownMenuProvider, useDropdownMenuContext]
+  - match: |
+      var DropdownMenu = (e) => {
+        STMT_LIST;
+        return jsxRuntimeExports.jsx(DropdownMenuProvider, { ANYTHING, triggerId: EXPR, ANYTHING });
+      };
+    bindings: [DropdownMenu]
+  - match: "AST_CONTAINS_BINDING(DropdownMenu);"
+    claim_statement: true
+  - match: 'var TRIGGER_NAME$reactDropdownMenu = "DropdownMenuTrigger";'
+    bindings: [TRIGGER_NAME$reactDropdownMenu]
+  - match: "var DropdownMenuTrigger = AST_CONTAINS_BINDING(TRIGGER_NAME$reactDropdownMenu);"
+    bindings: [DropdownMenuTrigger]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuTrigger = AST_CONTAINS_BINDING(TRIGGER_NAME$reactDropdownMenu);
+      DropdownMenuTrigger.displayName = TRIGGER_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var PORTAL_NAME$reactDropdownMenu = "DropdownMenuPortal";'
+    bindings: [PORTAL_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuPortal = (e) => {
+        const { __scopeDropdownMenu, ...portalProps } = e,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Portal$reactMenu, { ...menuScope, ...portalProps });
+      };
+    bindings: [DropdownMenuPortal]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuPortal = (e) => {
+          const { __scopeDropdownMenu, ...portalProps } = e,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Portal$reactMenu, { ...menuScope, ...portalProps });
+        };
+      DropdownMenuPortal.displayName = PORTAL_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var CONTENT_NAME$reactDropdownMenu = "DropdownMenuContent";'
+    bindings: [CONTENT_NAME$reactDropdownMenu]
+  - match: "var DropdownMenuContent = AST_CONTAINS_BINDING(CONTENT_NAME$reactDropdownMenu);"
+    bindings: [DropdownMenuContent]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuContent = AST_CONTAINS_BINDING(CONTENT_NAME$reactDropdownMenu);
+      DropdownMenuContent.displayName = CONTENT_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var GROUP_NAME$reactDropdownMenu = "DropdownMenuGroup";'
+    bindings: [GROUP_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuGroup = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...groupProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Group, { ...menuScope, ...groupProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuGroup]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuGroup = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...groupProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Group, { ...menuScope, ...groupProps, ref: forwardedRef });
+        });
+      DropdownMenuGroup.displayName = GROUP_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var LABEL_NAME$reactDropdownMenu = "DropdownMenuLabel";'
+    bindings: [LABEL_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuLabel = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...labelProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Label, { ...menuScope, ...labelProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuLabel]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuLabel = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...labelProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Label, { ...menuScope, ...labelProps, ref: forwardedRef });
+        });
+      DropdownMenuLabel.displayName = LABEL_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var ITEM_NAME$reactDropdownMenu = "DropdownMenuItem";'
+    bindings: [ITEM_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuItem = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...itemProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Item2, { ...menuScope, ...itemProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuItem]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuItem = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...itemProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Item2, { ...menuScope, ...itemProps, ref: forwardedRef });
+        });
+      DropdownMenuItem.displayName = ITEM_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var CHECKBOX_ITEM_NAME$reactDropdownMenu = "DropdownMenuCheckboxItem";'
+    bindings: [CHECKBOX_ITEM_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuCheckboxItem = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...checkboxItemProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(CheckboxItem, {
+          ...menuScope,
+          ...checkboxItemProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [DropdownMenuCheckboxItem]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuCheckboxItem = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...checkboxItemProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(CheckboxItem, {
+            ...menuScope,
+            ...checkboxItemProps,
+            ref: forwardedRef,
+          });
+        });
+      DropdownMenuCheckboxItem.displayName = CHECKBOX_ITEM_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var RADIO_GROUP_NAME$reactDropdownMenu = "DropdownMenuRadioGroup";'
+    bindings: [RADIO_GROUP_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuRadioGroup = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...radioGroupProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(RadioGroup, { ...menuScope, ...radioGroupProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuRadioGroup]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuRadioGroup = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...radioGroupProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(RadioGroup, {
+            ...menuScope,
+            ...radioGroupProps,
+            ref: forwardedRef,
+          });
+        });
+      DropdownMenuRadioGroup.displayName = RADIO_GROUP_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var RADIO_ITEM_NAME$reactDropdownMenu = "DropdownMenuRadioItem";'
+    bindings: [RADIO_ITEM_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuRadioItem = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...radioItemProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(RadioItem, { ...menuScope, ...radioItemProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuRadioItem]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuRadioItem = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...radioItemProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(RadioItem, { ...menuScope, ...radioItemProps, ref: forwardedRef });
+        });
+      DropdownMenuRadioItem.displayName = RADIO_ITEM_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var INDICATOR_NAME = "DropdownMenuItemIndicator";'
+    bindings: [INDICATOR_NAME]
+  - match: |
+      var DropdownMenuItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...itemIndicatorProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(ItemIndicator, {
+          ...menuScope,
+          ...itemIndicatorProps,
+          ref: forwardedRef,
+        });
+      });
+    bindings: [DropdownMenuItemIndicator]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuItemIndicator = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...itemIndicatorProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(ItemIndicator, {
+            ...menuScope,
+            ...itemIndicatorProps,
+            ref: forwardedRef,
+          });
+        });
+      DropdownMenuItemIndicator.displayName = INDICATOR_NAME;
+    claim_statement: true
+  - match: 'var SEPARATOR_NAME$reactDropdownMenu = "DropdownMenuSeparator";'
+    bindings: [SEPARATOR_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuSeparator = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...separatorProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Separator, { ...menuScope, ...separatorProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuSeparator]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuSeparator = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...separatorProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Separator, { ...menuScope, ...separatorProps, ref: forwardedRef });
+        });
+      DropdownMenuSeparator.displayName = SEPARATOR_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var ARROW_NAME$reactDropdownMenu = "DropdownMenuArrow";'
+    bindings: [ARROW_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuArrow = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...arrowProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(Arrow2, { ...menuScope, ...arrowProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuArrow]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuArrow = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...arrowProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(Arrow2, { ...menuScope, ...arrowProps, ref: forwardedRef });
+        });
+      DropdownMenuArrow.displayName = ARROW_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var SUB_TRIGGER_NAME$reactDropdownMenu = "DropdownMenuSubTrigger";'
+    bindings: [SUB_TRIGGER_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuSubTrigger = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...subTriggerProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(SubTrigger, { ...menuScope, ...subTriggerProps, ref: forwardedRef });
+      });
+    bindings: [DropdownMenuSubTrigger]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuSubTrigger = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...subTriggerProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(SubTrigger, {
+            ...menuScope,
+            ...subTriggerProps,
+            ref: forwardedRef,
+          });
+        });
+      DropdownMenuSubTrigger.displayName = SUB_TRIGGER_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: 'var SUB_CONTENT_NAME$reactDropdownMenu = "DropdownMenuSubContent";'
+    bindings: [SUB_CONTENT_NAME$reactDropdownMenu]
+  - match: |
+      var DropdownMenuSubContent = reactExports.forwardRef((props, forwardedRef) => {
+        const { __scopeDropdownMenu, ...subContentProps } = props,
+          menuScope = useMenuScope(__scopeDropdownMenu);
+        return jsxRuntimeExports.jsx(SubContent, {
+          ...menuScope,
+          ...subContentProps,
+          ref: forwardedRef,
+          style: {
+            ...props.style,
+            "--radix-dropdown-menu-content-transform-origin": "var(--radix-popper-transform-origin)",
+            "--radix-dropdown-menu-content-available-width": "var(--radix-popper-available-width)",
+            "--radix-dropdown-menu-content-available-height": "var(--radix-popper-available-height)",
+            "--radix-dropdown-menu-trigger-width": "var(--radix-popper-anchor-width)",
+            "--radix-dropdown-menu-trigger-height": "var(--radix-popper-anchor-height)",
+          },
+        });
+      });
+    bindings: [DropdownMenuSubContent]
+  - match: |
+      var DECLARATORS = null,
+        DropdownMenuSubContent = reactExports.forwardRef((props, forwardedRef) => {
+          const { __scopeDropdownMenu, ...subContentProps } = props,
+            menuScope = useMenuScope(__scopeDropdownMenu);
+          return jsxRuntimeExports.jsx(SubContent, {
+            ...menuScope,
+            ...subContentProps,
+            ref: forwardedRef,
+            style: {
+              ...props.style,
+              "--radix-dropdown-menu-content-transform-origin": "var(--radix-popper-transform-origin)",
+              "--radix-dropdown-menu-content-available-width": "var(--radix-popper-available-width)",
+              "--radix-dropdown-menu-content-available-height": "var(--radix-popper-available-height)",
+              "--radix-dropdown-menu-trigger-width": "var(--radix-popper-anchor-width)",
+              "--radix-dropdown-menu-trigger-height": "var(--radix-popper-anchor-height)",
+            },
+          });
+        });
+      DropdownMenuSubContent.displayName = SUB_CONTENT_NAME$reactDropdownMenu;
+    claim_statement: true
+  - match: "var Root2$reactDropdownMenu = DropdownMenu;"
+    bindings: [Root2$reactDropdownMenu]
+  - match: "var Trigger$reactDropdownMenu = DropdownMenuTrigger;"
+    bindings: [Trigger$reactDropdownMenu]
+  - match: "var Portal2$reactDropdownMenu = DropdownMenuPortal;"
+    bindings: [Portal2$reactDropdownMenu]
+  - match: "var Content2$reactDropdownMenu = DropdownMenuContent;"
+    bindings: [Content2$reactDropdownMenu]
+  - match: "var Item2$reactDropdownMenu = DropdownMenuItem;"
+    bindings: [Item2$reactDropdownMenu]

@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+  - { module: vendor/prismjs/prism }
+source_matches:
+  - match: "var prismExports = requirePrismjsPrism();"
+    bindings: [prismExports]
+  - match: "const Prism$prismEsImport = getDefaultExportFromCjs(prismExports);"
+    bindings: [Prism$prismEsImport]

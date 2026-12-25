@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/domkeyframesresolver }
+  - { module: vendor/motion-dom/dist/es/render/visualelement }
+source_matches:
+  - match: |
+      class DOMVisualElement extends VisualElement {
+        ANYTHING;
+        handleChildMotionValue() {
+          STMT_LIST;
+        }
+      }
+    bindings: [DOMVisualElement]

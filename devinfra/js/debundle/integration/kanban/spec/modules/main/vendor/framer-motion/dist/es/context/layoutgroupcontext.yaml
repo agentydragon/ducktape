@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function MeasureLayout(props) {
+        const DECLARATORS = null,
+          layoutGroup = reactExports.useContext(LayoutGroupContext);
+        return jsxRuntimeExports.jsx(MeasureLayoutWithContext, ARGS);
+      }
+    bindings: [LayoutGroupContext]

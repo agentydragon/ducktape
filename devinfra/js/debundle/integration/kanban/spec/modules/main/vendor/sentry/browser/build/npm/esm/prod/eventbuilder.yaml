@@ -1,0 +1,127 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/object }
+  - { module: vendor/sentry/core/build/esm/utils/misc }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+  - { module: vendor/sentry/core/build/esm/utils/normalize }
+  - { module: vendor/sentry/core/build/esm/utils/syncpromise }
+  - { module: vendor/sentry/core/build/esm/utils/eventbuilder }
+source_matches:
+  - match: |
+      function exceptionFromError(stackParser, ex) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Unrecoverable error caught");
+      }
+    bindings: [exceptionFromError]
+  - match: |
+      function eventFromPlainObject(stackParser, exception, syntheticException, isUnhandledRejection) {
+        STMT_LIST;
+        const event = AST_CONTAINS_STRING("UnhandledRejection");
+        STMT_LIST;
+      }
+    bindings: [eventFromPlainObject]
+  - match: |
+      function eventFromError(stackParser, ex) {
+        return { exception: { values: [exceptionFromError(stackParser, ex)] } };
+      }
+    bindings: [eventFromError]
+  - match: |
+      function parseStackFrames(stackParser, ex) {
+        const stacktrace = ex.stacktrace || EXPR || EXPR,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [parseStackFrames]
+  - match: 'const reactMinifiedRegexp = /Minified React error #\d+;/i;'
+    bindings: [reactMinifiedRegexp]
+  - match: |
+      function getSkipFirstStackStringLines(ex) {
+        return ex && reactMinifiedRegexp.test(ex.message) ? 1 : 0;
+      }
+    bindings: [getSkipFirstStackStringLines]
+  - match: |
+      function getPopFirstTopFrames(ex) {
+        return typeof ex.framesToPop == "number" ? ex.framesToPop : 0;
+      }
+    bindings: [getPopFirstTopFrames]
+  - match: |
+      function isWebAssemblyException(exception) {
+        return typeof WebAssembly < "u" && typeof WebAssembly.Exception < "u"
+          ? exception instanceof WebAssembly.Exception
+          : false;
+      }
+    bindings: [isWebAssemblyException]
+  - match: |
+      function extractType(ex) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("WebAssembly.Exception");
+      }
+    bindings: [extractType]
+  - match: |
+      function extractMessage(ex) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("wasm exception");
+      }
+    bindings: [extractMessage]
+  - match: |
+      function eventFromException(stackParser, exception, hint, attachStacktrace) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("error");
+      }
+    bindings: [eventFromException]
+  - match: |
+      function eventFromMessage(stackParser, message, level = "info", hint, attachStacktrace) {
+        STMT_LIST;
+        return ((event.level = level), SEQ_EXPRS);
+      }
+    bindings: [eventFromMessage]
+  - match: |
+      function eventFromUnknownInput(
+        stackParser,
+        exception,
+        syntheticException,
+        attachStacktrace,
+        isUnhandledRejection,
+      ) {
+        STMT_LIST;
+        if (EXPR) {
+          STMT_LIST;
+          if ("stack" in exception) STMT;
+          else STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [eventFromUnknownInput]
+  - match: |
+      function eventFromString(stackParser, message, syntheticException, attachStacktrace) {
+        STMT_LIST;
+        if (EXPR) {
+          const { __sentry_template_string__, ANYTHING } = message;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [eventFromString]
+  - match: |
+      function getNonErrorObjectExceptionValue(exception, { isUnhandledRejection }) {
+        STMT_LIST;
+      }
+    bindings: [getNonErrorObjectExceptionValue]
+  - match: |
+      function getObjectClassName(obj) {
+        try {
+          const prototype = Object.getPrototypeOf(obj);
+          STMT_LIST;
+        } catch {}
+      }
+    bindings: [getObjectClassName]
+  - match: |
+      function getErrorPropertyFromObject(obj) {
+        for (const prop in obj)
+          if (Object.prototype.hasOwnProperty.call(obj, prop)) {
+            const value = obj[prop];
+            if (value instanceof Error) return value;
+          }
+      }
+    bindings: [getErrorPropertyFromObject]

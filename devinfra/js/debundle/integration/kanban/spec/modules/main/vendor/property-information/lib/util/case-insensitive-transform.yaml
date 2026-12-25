@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/property-information/lib/util/case-sensitive-transform }
+source_matches:
+  - match: |
+      function caseInsensitiveTransform(attributes, property) {
+        return caseSensitiveTransform(attributes, property.toLowerCase());
+      }
+    bindings: [caseInsensitiveTransform]

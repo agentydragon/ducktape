@@ -1,0 +1,28 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-utils/dist/es/noop }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/get-final }
+  - { module: vendor/motion-dom/dist/es/animation/utils/withpromise }
+  - { module: vendor/motion-dom/dist/es/animation/jsanimation }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/keyframesresolver }
+  - { module: vendor/motion-dom/dist/es/animation/nativeanimationextended }
+  - { module: vendor/motion-dom/dist/es/animation/utils/can-animate }
+  - { module: vendor/motion-dom/dist/es/animation/utils/make-animation-instant }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/supports/waapi }
+source_matches:
+  - match: |
+      class AsyncMotionValueAnimation extends WithPromise {
+        ANYTHING;
+        onKeyframesResolved(keyframes, finalKeyframe, options, sync) {
+          STMT_LIST;
+          const resolvedOptions = {
+              startTime: sync ? (EXPR ? (EXPR > MAX_RESOLVE_DELAY ? EXPR : EXPR) : EXPR) : EXPR,
+              ANYTHING,
+            },
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [AsyncMotionValueAnimation, MAX_RESOLVE_DELAY]

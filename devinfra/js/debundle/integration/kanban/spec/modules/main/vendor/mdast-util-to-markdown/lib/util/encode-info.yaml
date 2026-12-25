@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/micromark-util-classify-character/index }
+source_matches:
+  - match: |
+      function encodeInfo(outside, inside, marker) {
+        STMT_LIST;
+        return EXPR ? (EXPR ? (EXPR ? { ANYTHING, outside: EXPR } : EXPR) : EXPR) : EXPR;
+      }
+    bindings: [encodeInfo]

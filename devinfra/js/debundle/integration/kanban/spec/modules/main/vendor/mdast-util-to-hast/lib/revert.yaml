@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function revert(state, node) {
+        const subtype = node.referenceType;
+        STMT_LIST;
+      }
+    bindings: [revert]

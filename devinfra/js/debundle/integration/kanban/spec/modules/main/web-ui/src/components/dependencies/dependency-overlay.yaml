@@ -1,0 +1,116 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+source_matches:
+  - match: |
+      const SIDE_NORMALS = {
+        left: { x: -1, y: 0 },
+        right: { x: 1, y: 0 },
+        top: { x: 0, y: -1 },
+        bottom: { x: 0, y: 1 },
+      };
+    bindings: [SIDE_NORMALS]
+  - match: |
+      function getColumnOrder(columnId) {
+        if (!columnId) return null;
+        const index = COLUMN_ORDER.indexOf(columnId);
+        return index === -1 ? null : index;
+      }
+    bindings: [getColumnOrder, COLUMN_ORDER]
+  - match: |
+      function cubicPoint(t, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y) {
+        STMT_LIST;
+        return { x: EXPR, y: EXPR };
+      }
+    bindings: [cubicPoint]
+  - match: |
+      function buildPathFromGeometry(geometry) {
+        return `M ${geometry.startX} ${geometry.startY} C ${geometry.controlPoint1X} ${geometry.controlPoint1Y} ${geometry.controlPoint2X} ${geometry.controlPoint2Y} ${geometry.endX} ${geometry.endY}`;
+      }
+    bindings: [buildPathFromGeometry]
+  - match: |
+      function interpolateDependencyGeometry(from, to, progress) {
+        STMT_LIST;
+        return { ANYTHING, endX, ANYTHING };
+      }
+    bindings: [interpolateDependencyGeometry]
+  - match: |
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+    bindings: [clamp]
+  - match: |
+      function dot(a, b) {
+        return a.x * b.x + a.y * b.y;
+      }
+    bindings: [dot]
+  - match: |
+      function getAnchorPoint(anchor, side, laneOffset, padding) {
+        return AST_CONTAINS_STRING("right");
+      }
+    bindings: [getAnchorPoint]
+  - match: |
+      function chooseConnection(
+        firstAnchor,
+        secondAnchor,
+        firstLaneOffset,
+        secondLaneOffset,
+        firstPadding,
+        secondPadding,
+      ) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("right");
+      }
+    bindings: [chooseConnection]
+  - match: |
+      function computePath(firstAnchor, secondAnchor, firstLaneOffset, secondLaneOffset, bounds) {
+        const connection = chooseConnection(
+            firstAnchor,
+            secondAnchor,
+            firstLaneOffset,
+            secondLaneOffset,
+            SOURCE_CONNECTOR_PADDING,
+            TARGET_CONNECTOR_PADDING,
+          ),
+          DECLARATORS = null;
+        return { geometry, ANYTHING };
+      }
+    bindings: [computePath, SOURCE_CONNECTOR_PADDING, TARGET_CONNECTOR_PADDING]
+  - match: |
+      function hasComparableValueDifference(a, b) {
+        return Math.abs(a - b) > 0.5;
+      }
+    bindings: [hasComparableValueDifference]
+  - match: |
+      function areLayoutsEqual(a, b) {
+        STMT_LIST;
+        const aKeys = Object.keys(a.anchors),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [areLayoutsEqual]
+  - match: |
+      function createEmptyLayout() {
+        return { width: 0, height: 0, anchors: {} };
+      }
+    bindings: [createEmptyLayout]
+  - match: |
+      function DependencyOverlay(ANYTHING) {
+        const DECLARATORS = null,
+          refreshLayout = reactExports.useCallback(() => {
+            STMT_LIST;
+            const DECLARATORS_2 = null,
+              setAnchorFromElement = (z) => {
+                STMT_LIST;
+                anchors[taskId] = {
+                  ANYTHING,
+                  columnId: EXPR ? activeTaskEffectiveColumnId : normalizeColumnId(ARGS),
+                };
+              };
+            STMT_LIST;
+          }, ARGS);
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-dependency-overlay");
+      }
+    bindings: [DependencyOverlay, normalizeColumnId]

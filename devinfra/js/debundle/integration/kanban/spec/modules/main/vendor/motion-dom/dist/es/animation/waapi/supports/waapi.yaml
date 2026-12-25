@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/memo }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/accelerated-values }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/is-browser-color }
+source_matches:
+  - match: 'const colorProperties = AST_CONTAINS_STRING("backgroundColor");'
+    bindings: [colorProperties]
+  - match: 'const supportsWaapi = memo(() => Object.hasOwnProperty.call(Element.prototype, "animate"));'
+    bindings: [supportsWaapi]
+  - match: |
+      function supportsBrowserAnimation(options) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("mirror");
+      }
+    bindings: [supportsBrowserAnimation]

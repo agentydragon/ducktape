@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-transform }
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+  - { module: vendor/motion-dom/dist/es/render/html/utils/scrape-motion-values }
+source_matches:
+  - match: |
+      function scrapeMotionValuesFromProps$scrapeMotionValues(props, prevProps, visualElement) {
+        const newValues = scrapeMotionValuesFromProps(props, prevProps, visualElement);
+        for (const key in props)
+          if (isMotionValue(props[key]) || isMotionValue(prevProps[key])) {
+            const targetKey =
+              transformPropOrder.indexOf(key) !== -1
+                ? "attr" + key.charAt(0).toUpperCase() + key.substring(1)
+                : key;
+            newValues[targetKey] = props[key];
+          }
+        return newValues;
+      }
+    bindings: [scrapeMotionValuesFromProps$scrapeMotionValues]

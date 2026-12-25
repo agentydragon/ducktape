@@ -1,0 +1,47 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/pipe }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/gestures/utils/is-primary-pointer }
+  - { module: vendor/framer-motion/dist/es/events/event-info }
+  - { module: vendor/framer-motion/dist/es/events/add-pointer-event }
+  - { module: vendor/framer-motion/dist/es/utils/distance }
+source_matches:
+  - match: 'const overflowStyles = new Set(["auto", "scroll"]);'
+    bindings: [overflowStyles]
+  - match: |
+      class PanSession {
+        ANYTHING;
+        handleScroll(target) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [PanSession]
+  - match: |
+      function transformPoint(info, transformPagePoint) {
+        return transformPagePoint ? { point: transformPagePoint(info.point) } : info;
+      }
+    bindings: [transformPoint]
+  - match: |
+      function subtractPoint(a, b) {
+        return { x: a.x - b.x, y: a.y - b.y };
+      }
+    bindings: [subtractPoint]
+  - match: |
+      function getPanInfo({ point }, history) {
+        return {
+          point,
+          delta: subtractPoint(point, lastDevicePoint(history)),
+          offset: subtractPoint(point, startDevicePoint(history)),
+          velocity: getVelocity(history, 0.1),
+        };
+      }
+    bindings: [getPanInfo, startDevicePoint, lastDevicePoint]
+  - match: |
+      function getVelocity(history, timeDelta) {
+        STMT_LIST;
+        const time = millisecondsToSeconds(lastPoint.timestamp - EXPR);
+        STMT_LIST;
+      }
+    bindings: [getVelocity]

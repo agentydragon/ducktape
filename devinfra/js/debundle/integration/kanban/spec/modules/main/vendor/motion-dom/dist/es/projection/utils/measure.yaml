@@ -1,0 +1,23 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/projection/geometry/conversion }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-apply }
+source_matches:
+  - match: |
+      function measureViewportBox(instance, transformPoint) {
+        return convertBoundingBoxToBox(
+          transformBoxPoints(instance.getBoundingClientRect(), transformPoint),
+        );
+      }
+    bindings: [measureViewportBox]
+  - match: |
+      function measurePageBox(element, rootProjectionNode, transformPagePoint) {
+        const viewportBox = measureViewportBox(element, transformPagePoint),
+          { scroll } = rootProjectionNode;
+        return (
+          scroll &&
+            (translateAxis(viewportBox.x, scroll.offset.x),
+            translateAxis(viewportBox.y, scroll.offset.y)),
+          viewportBox
+        );
+      }
+    bindings: [measurePageBox]

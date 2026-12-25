@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/trpc-client }
+source_matches:
+  - match: |
+      function useClineChatRuntimeActions(ANYTHING) {
+        const sendTaskChatMessage = reactExports.useCallback(async (taskId, text, options) => {
+            STMT_LIST;
+            try {
+              STMT_LIST;
+            } catch (error) {
+              return { ANYTHING, message: toErrorMessage(error) };
+            }
+          }, ARGS),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [useClineChatRuntimeActions, toErrorMessage]

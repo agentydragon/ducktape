@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/resize/handle-element }
+  - { module: vendor/motion-dom/dist/es/resize/handle-window }
+source_matches:
+  - match: |
+      function resize(a, b) {
+        return typeof a == "function" ? resizeWindow(a) : resizeElement(a, b);
+      }
+    bindings: [resize]

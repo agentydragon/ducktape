@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: web-ui/src/components/update-available-dialog }
+  - { module: web-ui/src/hooks/use-update-notification }
+source_matches:
+  - match: |
+      function UpdateNotificationController() {
+        const { availableUpdate, ANYTHING } = EXPR;
+        STMT_LIST;
+      }
+    bindings: [UpdateNotificationController]

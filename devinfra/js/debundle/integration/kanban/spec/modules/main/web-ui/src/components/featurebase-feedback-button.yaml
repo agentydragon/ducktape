@@ -1,0 +1,14 @@
+imports:
+  - { module: web-ui/src/runtime/native-agent }
+source_matches:
+  - match: |
+      function canShowFeaturebaseFeedbackButton({
+        selectedAgentId,
+        clineProviderSettings,
+        featurebaseFeedbackState,
+      }) {
+        const isClineAgent = isNativeClineAgentSelected(selectedAgentId),
+          isAuthenticated = isClineOauthAuthenticated(clineProviderSettings);
+        return isClineAgent && isAuthenticated && featurebaseFeedbackState !== void 0;
+      }
+    bindings: [canShowFeaturebaseFeedbackButton]

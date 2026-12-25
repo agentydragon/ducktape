@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: 'const search = /[\0\t\n\r]/g;'
+    bindings: [search]
+  - match: |
+      function preprocess() {
+        STMT_LIST;
+        function preprocessor(value, encoding, end) {
+          STMT_LIST;
+          for (AST_CONTAINS_STRING("string"); EXPR;) STMT;
+          STMT_LIST;
+        }
+      }
+    bindings: [preprocess]

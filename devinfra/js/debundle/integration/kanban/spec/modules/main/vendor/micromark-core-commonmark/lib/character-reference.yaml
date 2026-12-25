@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/decode-named-character-reference/index.dom }
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: 'const characterReference = { name: "characterReference", tokenize: tokenizeCharacterReference };'
+    bindings: [characterReference]
+  - match: |
+      function tokenizeCharacterReference(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("characterReferenceMarker");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeCharacterReference]

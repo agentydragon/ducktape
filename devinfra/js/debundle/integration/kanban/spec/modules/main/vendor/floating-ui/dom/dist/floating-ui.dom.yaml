@@ -1,0 +1,261 @@
+imports:
+  - { module: vendor/floating-ui/utils/dist/floating-ui.utils }
+  - { module: vendor/floating-ui/core/dist/floating-ui.core }
+  - { module: vendor/floating-ui/utils/dist/floating-ui.utils.dom }
+source_matches:
+  - match: |
+      function getCssDimensions(element) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          offsetWidth = hasOffset ? element.offsetWidth : width,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [getCssDimensions]
+  - match: |
+      function unwrapElement(element) {
+        return isElement(element) ? element : element.contextElement;
+      }
+    bindings: [unwrapElement]
+  - match: |
+      function getScale(element) {
+        STMT_LIST;
+        const rect = domElement.getBoundingClientRect(),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getScale]
+  - match: "const noOffsets = createCoords(0);"
+    bindings: [noOffsets]
+  - match: |
+      function getVisualOffsets(element) {
+        const win = getWindow(element);
+        return !isWebKit() || !win.visualViewport
+          ? noOffsets
+          : { x: win.visualViewport.offsetLeft, y: win.visualViewport.offsetTop };
+      }
+    bindings: [getVisualOffsets]
+  - match: |
+      function shouldAddVisualOffsets(element, isFixed, floatingOffsetParent) {
+        return (
+          isFixed === void 0 && (isFixed = false),
+          !floatingOffsetParent || (isFixed && floatingOffsetParent !== getWindow(element))
+            ? false
+            : isFixed
+        );
+      }
+    bindings: [shouldAddVisualOffsets]
+  - match: |
+      function getBoundingClientRect(element, includeScale, isFixedStrategy, offsetParent) {
+        STMT_LIST;
+        const clientRect = element.getBoundingClientRect(),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getBoundingClientRect]
+  - match: |
+      function getWindowScrollBarX(element, rect) {
+        const leftScroll = getNodeScroll(element).scrollLeft;
+        return rect
+          ? rect.left + leftScroll
+          : getBoundingClientRect(getDocumentElement(element)).left + leftScroll;
+      }
+    bindings: [getWindowScrollBarX]
+  - match: |
+      function getHTMLOffset(documentElement, scroll) {
+        const htmlRect = documentElement.getBoundingClientRect(),
+          x = htmlRect.left + scroll.scrollLeft - getWindowScrollBarX(documentElement, htmlRect),
+          y = htmlRect.top + scroll.scrollTop;
+        return { x, y };
+      }
+    bindings: [getHTMLOffset]
+  - match: |
+      function convertOffsetParentRelativeRectToViewportRelativeRect(_ref) {
+        let { ANYTHING, rect, ANYTHING } = _ref;
+        STMT_LIST;
+      }
+    bindings: [convertOffsetParentRelativeRectToViewportRelativeRect]
+  - match: |
+      function getClientRects(element) {
+        return Array.from(element.getClientRects());
+      }
+    bindings: [getClientRects]
+  - match: |
+      function getDocumentRect(element) {
+        const DECLARATORS = null,
+          body = element.ownerDocument.body,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [getDocumentRect]
+  - match: |
+      function getViewportRect(element, strategy) {
+        const DECLARATORS = null,
+          visualViewport = win.visualViewport;
+        STMT_LIST;
+        if (EXPR) {
+          STMT_LIST;
+          clippingStableScrollbarWidth <= SCROLLBAR_MAX && EXPR;
+        } else STMT;
+        STMT_LIST;
+      }
+    bindings: [getViewportRect, SCROLLBAR_MAX]
+  - match: 'const absoluteOrFixed = new Set(["absolute", "fixed"]);'
+    bindings: [absoluteOrFixed]
+  - match: |
+      function getInnerBoundingClientRect(element, strategy) {
+        const clientRect = AST_CONTAINS_STRING("fixed"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getInnerBoundingClientRect]
+  - match: |
+      function getClientRectFromClippingAncestor(element, clippingAncestor, strategy) {
+        STMT_LIST;
+        if (clippingAncestor === "viewport") STMT;
+        else STMT;
+        STMT_LIST;
+      }
+    bindings: [getClientRectFromClippingAncestor]
+  - match: |
+      function hasFixedPositionAncestor(element, stopNode) {
+        const parentNode = getParentNode(element);
+        return parentNode === stopNode || !isElement(parentNode) || isLastTraversableNode(parentNode)
+          ? false
+          : getComputedStyle$floatingUiUtilsDom(parentNode).position === "fixed" ||
+              hasFixedPositionAncestor(parentNode, stopNode);
+      }
+    bindings: [hasFixedPositionAncestor]
+  - match: |
+      function getClippingElementAncestors(element, cache) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("static");
+        }
+        STMT_LIST;
+      }
+    bindings: [getClippingElementAncestors]
+  - match: |
+      function getClippingRect(_ref) {
+        STMT_LIST;
+        const clippingAncestors = AST_CONTAINS_STRING("clippingAncestors"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [getClippingRect]
+  - match: |
+      function getDimensions(element) {
+        const { width, height } = getCssDimensions(element);
+        return { width, height };
+      }
+    bindings: [getDimensions]
+  - match: |
+      function getRectRelativeToOffsetParent(element, offsetParent, strategy) {
+        const DECLARATORS = null,
+          isFixed = strategy === "fixed",
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [getRectRelativeToOffsetParent]
+  - match: |
+      function isStaticPositioned(element) {
+        return getComputedStyle$floatingUiUtilsDom(element).position === "static";
+      }
+    bindings: [isStaticPositioned]
+  - match: |
+      function getTrueOffsetParent(element, polyfill) {
+        STMT_LIST;
+        let rawOffsetParent = element.offsetParent;
+        STMT_LIST;
+      }
+    bindings: [getTrueOffsetParent]
+  - match: |
+      function getOffsetParent(element, polyfill) {
+        const win = getWindow(element);
+        if (isTopLayer(element)) return win;
+        if (!isHTMLElement(element)) {
+          let svgOffsetParent = getParentNode(element);
+          for (; svgOffsetParent && !isLastTraversableNode(svgOffsetParent);) {
+            if (isElement(svgOffsetParent) && !isStaticPositioned(svgOffsetParent))
+              return svgOffsetParent;
+            svgOffsetParent = getParentNode(svgOffsetParent);
+          }
+          return win;
+        }
+        let offsetParent = getTrueOffsetParent(element, polyfill);
+        for (; offsetParent && isTableElement(offsetParent) && isStaticPositioned(offsetParent);)
+          offsetParent = getTrueOffsetParent(offsetParent, polyfill);
+        return offsetParent &&
+          isLastTraversableNode(offsetParent) &&
+          isStaticPositioned(offsetParent) &&
+          !isContainingBlock(offsetParent)
+          ? win
+          : offsetParent || getContainingBlock(element) || win;
+      }
+    bindings: [getOffsetParent]
+  - match: |
+      const getElementRects = async function (data) {
+        const DECLARATORS = null,
+          getDimensionsFn = this.getDimensions,
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      };
+    bindings: [getElementRects]
+  - match: |
+      function isRTL(element) {
+        return getComputedStyle$floatingUiUtilsDom(element).direction === "rtl";
+      }
+    bindings: [isRTL]
+  - match: "const platform = { ANYTHING, getScale, ANYTHING };"
+    bindings: [platform]
+  - match: |
+      function rectsAreEqual(a, b) {
+        return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+      }
+    bindings: [rectsAreEqual]
+  - match: |
+      function observeMove(element, onMove) {
+        STMT_LIST;
+        function refresh(skip, threshold) {
+          STMT_LIST;
+          const DECLARATORS = null,
+            options = AST_CONTAINS_STRING("px ");
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [observeMove]
+  - match: |
+      function autoUpdate(reference, floating, update, options) {
+        STMT_LIST;
+        const { ANYTHING, layoutShift: ANYTHING, ANYTHING } = options,
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [autoUpdate]
+  - match: "const offset$floatingUiDom = offset;"
+    bindings: [offset$floatingUiDom]
+  - match: |
+      const offset$floatingUiDom = offset,
+        shift$floatingUiDom = shift,
+        DECLARATORS = null;
+    bindings: [shift$floatingUiDom]
+  - match: "const flip$floatingUiDom = flip;"
+    bindings: [flip$floatingUiDom]
+  - match: "const size$floatingUiDom = size;"
+    bindings: [size$floatingUiDom]
+  - match: "const hide$floatingUiDom = hide;"
+    bindings: [hide$floatingUiDom]
+  - match: "const arrow$floatingUiDom = arrow;"
+    bindings: [arrow$floatingUiDom]
+  - match: "const limitShift$floatingUiDom = limitShift;"
+    bindings: [limitShift$floatingUiDom]
+  - match: |
+      const computePosition$floatingUiDom = (reference, floating, options) => {
+        const cache = new Map(),
+          mergedOptions = { platform, ...options },
+          platformWithCache = { ...mergedOptions.platform, _c: cache };
+        return computePosition(reference, floating, { ...mergedOptions, platform: platformWithCache });
+      };
+    bindings: [computePosition$floatingUiDom]

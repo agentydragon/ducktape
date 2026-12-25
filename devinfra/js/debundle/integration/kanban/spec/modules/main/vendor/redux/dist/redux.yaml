@@ -1,0 +1,64 @@
+imports: []
+source_matches:
+  - match: |
+      function formatProdErrorMessage(code) {
+        return `Minified Redux error #${code}; visit https://redux.js.org/Errors?code=${code} for the full message or use the non-minified dev environment for full errors. `;
+      }
+    bindings: [formatProdErrorMessage]
+  - match: 'var $$observable = (typeof Symbol == "function" && Symbol.observable) || "@@observable";'
+    bindings: [$$observable]
+  - match: "var symbol_observable_default = $$observable;"
+    bindings: [symbol_observable_default]
+  - match: 'var randomString = () => Math.random().toString(36).substring(7).split("").join(".");'
+    bindings: [randomString]
+  - match: |
+      var ActionTypes = {
+        INIT: `@@redux/INIT${randomString()}`,
+        REPLACE: `@@redux/REPLACE${randomString()}`,
+      };
+    bindings: [ActionTypes]
+  - match: "var actionTypes_default = ActionTypes;"
+    bindings: [actionTypes_default]
+  - match: |
+      function isPlainObject$redux(obj) {
+        STMT_LIST;
+        for (; Object.getPrototypeOf(proto) !== EXPR;) STMT;
+        STMT_LIST;
+      }
+    bindings: [isPlainObject$redux]
+  - match: |
+      function createStore(reducer, preloadedState, enhancer) {
+        STMT_LIST;
+        return (SEQ_EXPRS, { ANYTHING, replaceReducer, ANYTHING });
+      }
+    bindings: [createStore]
+  - match: |
+      function bindActionCreators(actionCreators, dispatch) {
+        if (EXPR) return bindActionCreator(actionCreators, dispatch);
+        if (EXPR != "object" || EXPR) STMT;
+        STMT_LIST;
+      }
+    bindings: [bindActionCreators, bindActionCreator]
+  - match: |
+      function compose(...funcs) {
+        return funcs.length === 0
+          ? (t) => t
+          : funcs.length === 1
+            ? funcs[0]
+            : funcs.reduce(
+                (a, b) =>
+                  (...args) =>
+                    a(b(...args)),
+              );
+      }
+    bindings: [compose]
+  - match: |
+      function applyMiddleware(ANYTHING) {
+        return (t) => (reducer, preloadedState) => {
+          STMT_LIST;
+          const middlewareAPI = { ANYTHING, dispatch: EXPR },
+            DECLARATORS = null;
+          STMT_LIST;
+        };
+      }
+    bindings: [applyMiddleware]

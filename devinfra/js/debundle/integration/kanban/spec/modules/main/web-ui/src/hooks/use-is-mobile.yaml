@@ -1,0 +1,10 @@
+imports:
+  - { module: web-ui/src/utils/react-use }
+source_matches:
+  - match: 'const MOBILE_BREAKPOINT = "(max-width: 768px)";'
+    bindings: [MOBILE_BREAKPOINT]
+  - match: |
+      function useIsMobile() {
+        return useMedia(MOBILE_BREAKPOINT, false);
+      }
+    bindings: [useIsMobile]

@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function encodeCharacterReference(code) {
+        return "&#x" + code.toString(16).toUpperCase() + ";";
+      }
+    bindings: [encodeCharacterReference]

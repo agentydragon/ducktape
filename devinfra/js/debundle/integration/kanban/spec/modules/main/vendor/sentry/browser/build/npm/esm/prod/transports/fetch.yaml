@@ -1,0 +1,20 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/promisebuffer }
+  - { module: vendor/sentry/core/build/esm/transports/base }
+  - { module: vendor/sentry-internal/browser-utils/build/esm/getnativeimplementation }
+source_matches:
+  - match: |
+      function makeFetchTransport(options, ANYTHING) {
+        STMT_LIST;
+        async function makeRequest(request) {
+          STMT_LIST;
+          const requestOptions = AST_CONTAINS_STRING("strict-origin");
+          STMT_LIST;
+        }
+        return createTransport(
+          options,
+          makeRequest,
+          makePromiseBuffer(EXPR || DEFAULT_BROWSER_TRANSPORT_BUFFER_SIZE),
+        );
+      }
+    bindings: [makeFetchTransport, DEFAULT_BROWSER_TRANSPORT_BUFFER_SIZE]

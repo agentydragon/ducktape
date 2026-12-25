@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: |
+      const TERMINAL_WORD_SEPARATOR = " ()[]{}',\"`";
+    bindings: [TERMINAL_WORD_SEPARATOR]
+  - match: |
+      const TERMINAL_FONT_FAMILY =
+        "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'SF Mono', Menlo, Monaco, 'Courier New', monospace";
+    bindings: [TERMINAL_FONT_FAMILY]
+  - match: |
+      function createKanbanTerminalOptions(ANYTHING) {
+        return AST_CONTAINS_STRING("outline");
+      }
+    bindings: [createKanbanTerminalOptions]

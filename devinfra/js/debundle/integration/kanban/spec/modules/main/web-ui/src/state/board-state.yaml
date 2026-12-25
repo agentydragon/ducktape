@@ -1,0 +1,192 @@
+imports:
+  - { module: web-ui/src/types/board }
+  - { module: web-ui/src/state/drag-rules }
+  - { module: src/core/task-id }
+  - { module: src/core/task-board-mutations }
+  - { module: web-ui/src/data/board-data }
+source_matches:
+  - match: |
+      function reorder(list, startIndex, endIndex) {
+        const result = Array.from(list),
+          [removed] = result.splice(startIndex, 1);
+        return (removed !== void 0 && result.splice(endIndex, 0, removed), result);
+      }
+    bindings: [reorder]
+  - match: |
+      function updateTaskTimestamp(task) {
+        return { ...task, updatedAt: Date.now() };
+      }
+    bindings: [updateTaskTimestamp]
+  - match: |
+      function withUpdatedColumns(board, columns) {
+        return { ...board, columns };
+      }
+    bindings: [withUpdatedColumns]
+  - match: |
+      function createBrowserUuid() {
+        return typeof crypto < "u" && typeof crypto.randomUUID == "function"
+          ? crypto.randomUUID()
+          : Math.random().toString(36).slice(2, 12);
+      }
+    bindings: [createBrowserUuid]
+  - match: |
+      function normalizeTaskImages(rawImages) {
+        STMT_LIST;
+        for (const rawImage of rawImages) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("string");
+        }
+        STMT_LIST;
+      }
+    bindings: [normalizeTaskImages]
+  - match: |
+      function normalizeTaskClineReasoningEffort(rawReasoningEffort) {
+        if (
+          rawReasoningEffort === "low" ||
+          rawReasoningEffort === "medium" ||
+          rawReasoningEffort === "high" ||
+          rawReasoningEffort === "xhigh"
+        )
+          return rawReasoningEffort;
+      }
+    bindings: [normalizeTaskClineReasoningEffort]
+  - match: |
+      function normalizeTaskClineSettings(input) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          reasoningEffort = normalizeTaskClineReasoningEffort(input.legacyReasoningEffort);
+        STMT_LIST;
+      }
+    bindings: [normalizeTaskClineSettings]
+  - match: |
+      function normalizeCard(rawCard) {
+        STMT_LIST;
+        return { ANYTHING, createdAt: EXPR, ANYTHING };
+      }
+    bindings: [normalizeCard]
+  - match: |
+      function createDependencyId$boardState() {
+        return createBrowserUuid().replaceAll("-", "").slice(0, 8);
+      }
+    bindings: [createDependencyId$boardState]
+  - match: |
+      function collectTaskIds$boardState(columns) {
+        const taskIds = new Set();
+        for (const column of columns) for (const card of column.cards) taskIds.add(card.id);
+        return taskIds;
+      }
+    bindings: [collectTaskIds$boardState]
+  - match: |
+      function normalizeDependency(rawDependency, taskIds) {
+        if (AST_CONTAINS_STRING("object")) STMT;
+        STMT_LIST;
+      }
+    bindings: [normalizeDependency]
+  - match: |
+      function removeDependenciesByTaskIds(board, taskIds) {
+        STMT_LIST;
+        return EXPR ? board : { ANYTHING, dependencies };
+      }
+    bindings: [removeDependenciesByTaskIds]
+  - match: |
+      function normalizeBoardData(rawBoard) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          candidateDependencies = rawBoard.dependencies;
+        STMT_LIST;
+        for (const rawColumn of candidateColumns) {
+          STMT_LIST;
+          const normalizedId = normalizeColumnId$boardState(ARGS);
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [normalizeBoardData, normalizeColumnId$boardState]
+  - match: |
+      function addTaskToColumnWithResult(board, columnId, draft) {
+        STMT_LIST;
+        return { ANYTHING, task: EXPR };
+      }
+    bindings: [addTaskToColumnWithResult]
+  - match: |
+      function addTaskDependency$boardState(board, fromTaskId, toTaskId) {
+        return addTaskDependency(board, fromTaskId, toTaskId);
+      }
+    bindings: [addTaskDependency$boardState]
+  - match: |
+      function canCreateTaskDependency(board, fromTaskId, toTaskId) {
+        return canAddTaskDependency(board, fromTaskId, toTaskId);
+      }
+    bindings: [canCreateTaskDependency]
+  - match: |
+      function removeTaskDependency$boardState(board, dependencyId) {
+        return removeTaskDependency(board, dependencyId);
+      }
+    bindings: [removeTaskDependency$boardState]
+  - match: |
+      function trashTaskAndGetReadyLinkedTaskIds$boardState(board, taskId) {
+        return trashTaskAndGetReadyLinkedTaskIds(board, taskId);
+      }
+    bindings: [trashTaskAndGetReadyLinkedTaskIds$boardState]
+  - match: |
+      function applyDragResult(board, result, options) {
+        STMT_LIST;
+        if (type === "COLUMN") STMT;
+        STMT_LIST;
+      }
+    bindings: [applyDragResult]
+  - match: |
+      function moveTaskToColumn$boardState(board, taskId, targetColumnId, options) {
+        STMT_LIST;
+        return (SEQ_EXPRS, { ANYTHING, moved: EXPR });
+      }
+    bindings: [moveTaskToColumn$boardState]
+  - match: |
+      function updateTask(board, taskId, draft) {
+        STMT_LIST;
+        const title = AST_CONTAINS_STRING("string"),
+          DECLARATORS = null;
+        STMT_LIST;
+      }
+    bindings: [updateTask]
+  - match: |
+      function updateTaskTitle(board, taskId, title) {
+        STMT_LIST;
+        return selection ? updateTask(board, taskId, { ANYTHING, prompt: EXPR, ANYTHING }) : EXPR;
+      }
+    bindings: [updateTaskTitle]
+  - match: |
+      function applyTaskDetailClineSettingsSelection(board, taskId, settings) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("cline");
+      }
+    bindings: [applyTaskDetailClineSettingsSelection]
+  - match: |
+      function applyTaskDetailClineSettingsChange(board, taskId, change, defaults) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("cline");
+      }
+    bindings: [applyTaskDetailClineSettingsChange]
+  - match: |
+      function disableTaskAutoReview(board, taskId) {
+        STMT_LIST;
+        return selection ? EXPR : { ANYTHING, updated: EXPR };
+      }
+    bindings: [disableTaskAutoReview]
+  - match: |
+      function clearColumnTasks(board, columnId) {
+        STMT_LIST;
+        return { ANYTHING, clearedTaskIds };
+      }
+    bindings: [clearColumnTasks]
+  - match: |
+      function findCardSelection(board, taskId) {
+        for (const column of board.columns) STMT;
+        STMT_LIST;
+      }
+    bindings: [findCardSelection]
+  - match: |
+      function getTaskColumnId$boardState(board, taskId) {
+        return getTaskColumnId(board, taskId);
+      }
+    bindings: [getTaskColumnId$boardState]

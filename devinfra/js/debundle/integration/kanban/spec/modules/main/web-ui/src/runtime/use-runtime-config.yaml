@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/runtime-config-query }
+  - { module: web-ui/src/runtime/use-trpc-query }
+source_matches:
+  - match: |
+      function useRuntimeConfig(open, workspaceId, ANYTHING) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("global");
+        STMT_LIST;
+      }
+    bindings: [useRuntimeConfig]

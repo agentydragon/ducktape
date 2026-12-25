@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/utils/resolve-elements }
+source_matches:
+  - match: |
+      function inView(elementOrSelector, onStart, { ANYTHING, amount: ANYTHING } = EXPR) {
+        const DECLARATORS = null,
+          observer = new IntersectionObserver(onIntersectionChange, {
+            ANYTHING,
+            threshold: EXPR ? amount : thresholds[amount],
+          });
+        STMT_LIST;
+      }
+    bindings: [inView, thresholds]

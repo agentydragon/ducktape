@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function checkFence(state) {
+        const marker = state.options.fence || EXPR;
+        STMT_LIST;
+      }
+    bindings: [checkFence]

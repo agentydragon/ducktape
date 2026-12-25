@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/types/numbers/index }
+source_matches:
+  - match: "const int = { ...number$motionDom, transform: Math.round };"
+    bindings: [int]

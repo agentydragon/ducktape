@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/shield-alert }
+source_matches:
+  - match: |
+      function KanbanAccessBlockedFallback() {
+        return AST_CONTAINS_STRING("Kanban is not enabled for your organization");
+      }
+    bindings: [KanbanAccessBlockedFallback]

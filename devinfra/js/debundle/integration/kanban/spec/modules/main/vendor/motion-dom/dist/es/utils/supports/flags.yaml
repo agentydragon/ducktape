@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function memoSupports(callback, supportsFlag) {
+        const memoized = memo(callback);
+        return () => supportsFlags[supportsFlag] ?? EXPR;
+      }
+    bindings: [supportsFlags]

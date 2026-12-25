@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function root$root(state, node) {
+        const result = { type: "root", children: state.wrap(state.all(node)) };
+        return (state.patch(node, result), state.applyData(node, result));
+      }
+    bindings: [root$root]

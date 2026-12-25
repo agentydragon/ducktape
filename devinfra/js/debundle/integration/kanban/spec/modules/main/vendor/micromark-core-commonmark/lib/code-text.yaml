@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+source_matches:
+  - match: |
+      const codeText = {
+        name: "codeText",
+        previous,
+        resolve: resolveCodeText,
+        tokenize: tokenizeCodeText,
+      };
+    bindings: [codeText]
+  - match: |
+      function resolveCodeText(events) {
+        STMT_LIST;
+        for (EXPR; EXPR;) AST_CONTAINS_STRING("codeTextData");
+        STMT_LIST;
+      }
+    bindings: [resolveCodeText]
+  - match: |
+      function previous(code) {
+        return code !== 96 || this.events[this.events.length - 1][1].type === "characterEscape";
+      }
+    bindings: [previous]
+  - match: |
+      function tokenizeCodeText(effects, ok, nok) {
+        STMT_LIST;
+        function start(code) {
+          return AST_CONTAINS_STRING("codeTextSequence");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeCodeText]

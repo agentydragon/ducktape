@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/react-dom/index }
+source_matches:
+  - match: |
+      function requireReactDomClient() {
+        if (hasRequiredReactDomClient) return reactDomClientCjs;
+        hasRequiredReactDomClient = 1;
+        var m = requireReactDom();
+        return (
+          (reactDomClientCjs.createRoot = m.createRoot),
+          (reactDomClientCjs.hydrateRoot = m.hydrateRoot),
+          reactDomClientCjs
+        );
+      }
+    bindings: [requireReactDomClient, reactDomClientCjs, hasRequiredReactDomClient]

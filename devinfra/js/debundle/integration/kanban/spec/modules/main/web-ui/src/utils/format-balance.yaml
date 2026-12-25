@@ -1,0 +1,17 @@
+imports: []
+source_matches:
+  - match: |
+      const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    bindings: [USD_FORMATTER]
+  - match: |
+      function formatBalance(microUnits) {
+        if (microUnits == null) return "-";
+        const credits = microUnits / MICRO_UNITS_PER_CREDIT;
+        return USD_FORMATTER.format(credits);
+      }
+    bindings: [formatBalance, MICRO_UNITS_PER_CREDIT]

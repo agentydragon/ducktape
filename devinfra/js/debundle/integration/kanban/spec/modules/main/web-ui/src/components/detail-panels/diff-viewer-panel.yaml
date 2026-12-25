@@ -1,0 +1,93 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-right }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/corner-down-left }
+  - { module: vendor/lucide-react/dist/esm/icons/message-square }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/react-hotkeys-hook/dist/index }
+  - { module: web-ui/src/utils/platform }
+  - { module: web-ui/src/components/shared/diff-renderer }
+  - { module: web-ui/src/utils/file-tree }
+  - { module: web-ui/src/utils/is-binary-file-path }
+source_matches:
+  - match: |
+      function formatCommentsForTerminal(comments) {
+        STMT_LIST;
+        return EXPR.trimEnd();
+      }
+    bindings: [formatCommentsForTerminal]
+  - match: |
+      function flattenFilePathsForDisplay(paths) {
+        STMT_LIST;
+        function walk(nodes) {
+          for (const node of nodes) {
+            if (EXPR) {
+              ordered.push(node.path);
+              STMT_LIST;
+            }
+            STMT_LIST;
+          }
+        }
+        STMT_LIST;
+      }
+    bindings: [flattenFilePathsForDisplay]
+  - match: |
+      function InlineComment(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-diff-inline-comment");
+      }
+    bindings: [InlineComment]
+  - match: |
+      function UnifiedDiff(ANYTHING) {
+        const DECLARATORS = null,
+          renderRow = AST_CONTAINS_STRING("kb-diff-comment-gutter");
+        STMT_LIST;
+      }
+    bindings: [UnifiedDiff]
+  - match: |
+      function pairRowsForSplit(rows) {
+        STMT_LIST;
+        for (; EXPR;) {
+          STMT_LIST;
+          if (EXPR === "added") STMT;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [pairRowsForSplit]
+  - match: |
+      function isCommentableOnSplitSide(row, side) {
+        return row.variant === "removed" ? side === "left" : (row.variant === "added", side === "right");
+      }
+    bindings: [isCommentableOnSplitSide]
+  - match: |
+      function SplitDiff(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("kb-diff-split-grid-shell");
+      }
+    bindings: [SplitDiff]
+  - match: |
+      function DiffViewerPanel(ANYTHING) {
+        const DECLARATORS = null,
+          scrollToPath = reactExports.useCallback((B) => {
+            STMT_LIST;
+            const DECLARATORS_2 = null,
+              targetScrollTop = Math.max(
+                ARGS,
+                getSectionTopWithinScrollContainer(container, section) - marginTop,
+              );
+            STMT_LIST;
+          }, ARGS);
+        STMT_LIST;
+        const handleAddComment = reactExports.useCallback((filePath, lineNumber, lineText, variant) => {
+            const key = commentKey(filePath, lineNumber, variant);
+            STMT_LIST;
+          }, ARGS),
+          DECLARATORS_3 = null;
+        return AST_CONTAINS_STRING("meta+enter,ctrl+enter");
+      }
+    bindings: [DiffViewerPanel, commentKey, getSectionTopWithinScrollContainer]

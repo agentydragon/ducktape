@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$bug = AST_CONTAINS_STRING("M12 20v-9");'
+    bindings: [__iconNode$bug]
+  - match: 'const Bug = createLucideIcon("bug", __iconNode$bug);'
+    bindings: [Bug]

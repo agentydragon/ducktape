@@ -1,0 +1,11 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+source_matches:
+  - match: |
+      function requirePrismjsPrism() {
+        return (
+          hasRequiredPrismjsPrism || (SEQ_EXPRS, EXPR(prismjsPrismModule)),
+          prismjsPrismModule.exports
+        );
+      }
+    bindings: [requirePrismjsPrism, prismjsPrismModule, hasRequiredPrismjsPrism]

@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function text$text3(node, _, state, info) {
+        return state.safe(node.value, info);
+      }
+    bindings: [text$text3]

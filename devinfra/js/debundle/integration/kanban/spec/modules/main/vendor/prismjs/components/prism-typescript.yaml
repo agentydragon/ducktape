@@ -1,0 +1,21 @@
+imports: []
+source_matches:
+  - match: |
+      function requirePrismTypescript() {
+        return AST_CONTAINS_STRING("typescript");
+      }
+    bindings: [requirePrismTypescript]
+  - match: |
+      var prismTypescriptCjs = {},
+        hasRequiredPrismTypescript;
+      function requirePrismTypescript() {
+        return AST_CONTAINS_STRING("typescript");
+      }
+    bindings: [prismTypescriptCjs]
+  - match: |
+      var DECLARATORS = null,
+        hasRequiredPrismTypescript;
+      function requirePrismTypescript() {
+        return AST_CONTAINS_STRING("typescript");
+      }
+    bindings: [hasRequiredPrismTypescript]

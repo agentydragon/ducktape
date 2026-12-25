@@ -1,0 +1,59 @@
+imports:
+  - { module: vendor/micromark-util-character/index }
+  - { module: vendor/micromark-factory-space/index }
+  - { module: vendor/micromark-core-commonmark/lib/blank-line }
+  - { module: vendor/micromark-core-commonmark/lib/thematic-break }
+source_matches:
+  - match: |
+      const list = {
+        continuation: { tokenize: tokenizeListContinuation },
+        exit: tokenizeListEnd,
+        name: "list",
+        tokenize: tokenizeListStart,
+      };
+    bindings: [list]
+  - match: |
+      const listItemPrefixWhitespaceConstruct = {
+        partial: true,
+        tokenize: tokenizeListItemPrefixWhitespace,
+      };
+    bindings: [listItemPrefixWhitespaceConstruct]
+  - match: "const indentConstruct = { partial: true, tokenize: tokenizeIndent };"
+    bindings: [indentConstruct]
+  - match: |
+      function tokenizeListStart(effects, ok, nok) {
+        STMT_LIST;
+        function inside(code) {
+          return AST_CONTAINS_STRING("listItemValue");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeListStart]
+  - match: |
+      function tokenizeListContinuation(effects, ok, nok) {
+        STMT_LIST;
+        function onBlank(code) {
+          return AST_CONTAINS_STRING("listItemIndent");
+        }
+        STMT_LIST;
+      }
+    bindings: [tokenizeListContinuation]
+  - match: |
+      function tokenizeIndent(effects, ok, nok) {
+        STMT_LIST;
+        return factorySpace(ARGS, "listItemIndent", ARGS);
+        STMT_LIST;
+      }
+    bindings: [tokenizeIndent]
+  - match: |
+      function tokenizeListEnd(effects) {
+        effects.exit(this.containerState.type);
+      }
+    bindings: [tokenizeListEnd]
+  - match: |
+      function tokenizeListItemPrefixWhitespace(effects, ok, nok) {
+        STMT_LIST;
+        return factorySpace(ARGS, "listItemPrefixWhitespace", ARGS);
+        STMT_LIST;
+      }
+    bindings: [tokenizeListItemPrefixWhitespace]

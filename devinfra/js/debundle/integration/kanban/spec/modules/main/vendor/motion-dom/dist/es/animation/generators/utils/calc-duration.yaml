@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function calcGeneratorDuration(generator) {
+        STMT_LIST;
+        let state = generator.next(duration);
+        for (; !state.done && duration < maxGeneratorDuration;) STMT;
+        STMT_LIST;
+      }
+    bindings: [calcGeneratorDuration, maxGeneratorDuration]

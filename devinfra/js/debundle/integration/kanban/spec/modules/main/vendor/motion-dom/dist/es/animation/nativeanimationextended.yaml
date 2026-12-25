@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-dom/dist/es/frameloop/sync-time }
+  - { module: vendor/motion-dom/dist/es/animation/utils/replace-transition-type }
+  - { module: vendor/motion-dom/dist/es/animation/jsanimation }
+  - { module: vendor/motion-dom/dist/es/render/dom/style-set }
+  - { module: vendor/motion-dom/dist/es/animation/nativeanimation }
+  - { module: vendor/motion-dom/dist/es/animation/waapi/utils/unsupported-easing }
+source_matches:
+  - match: |
+      class NativeAnimationExtended extends NativeAnimation {
+        ANYTHING;
+        updateMotionValue(value) {
+          STMT_LIST;
+          const DECLARATORS = null,
+            sampleTime = Math.max(sampleDelta, ARGS),
+            DECLARATORS_2 = null;
+          STMT_LIST;
+        }
+      }
+    bindings: [NativeAnimationExtended, sampleDelta]

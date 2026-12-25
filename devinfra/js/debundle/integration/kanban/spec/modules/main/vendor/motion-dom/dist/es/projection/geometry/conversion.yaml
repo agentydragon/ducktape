@@ -1,0 +1,18 @@
+imports: []
+source_matches:
+  - match: |
+      function convertBoundingBoxToBox({ top, left, right, bottom }) {
+        return { x: { min: left, max: right }, y: { min: top, max: bottom } };
+      }
+    bindings: [convertBoundingBoxToBox]
+  - match: |
+      function convertBoxToBoundingBox({ x, y }) {
+        return { top: y.min, right: x.max, bottom: y.max, left: x.min };
+      }
+    bindings: [convertBoxToBoundingBox]
+  - match: |
+      function transformBoxPoints(point, transformPoint) {
+        STMT_LIST;
+        return { ANYTHING, left: EXPR, bottom: EXPR, right: EXPR };
+      }
+    bindings: [transformBoxPoints]

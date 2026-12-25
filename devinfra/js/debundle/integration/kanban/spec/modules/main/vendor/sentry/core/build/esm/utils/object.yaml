@@ -1,0 +1,64 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/is }
+  - { module: vendor/sentry/core/build/esm/utils/browser }
+source_matches:
+  - match: |
+      function fill(source, name, replacementFactory) {
+        STMT_LIST;
+        EXPR == "function" && EXPR;
+        STMT_LIST;
+      }
+    bindings: [fill]
+  - match: |
+      function addNonEnumerableProperty(obj, name, value) {
+        try {
+          Object.defineProperty(obj, name, { ANYTHING, writable: EXPR, ANYTHING });
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [addNonEnumerableProperty]
+  - match: |
+      function markFunctionWrapped(wrapped, original) {
+        try {
+          STMT_LIST;
+          AST_CONTAINS_STRING("__sentry_original__");
+        } catch {}
+      }
+    bindings: [markFunctionWrapped]
+  - match: |
+      function getOriginalFunction(func) {
+        return func.__sentry_original__;
+      }
+    bindings: [getOriginalFunction]
+  - match: |
+      function convertToPlainObject(value) {
+        STMT_LIST;
+        if (EXPR) {
+          const newObj = { ANYTHING, currentTarget: EXPR, ANYTHING };
+          STMT_LIST;
+        } else STMT;
+      }
+    bindings: [convertToPlainObject]
+  - match: |
+      function serializeEventTarget(target) {
+        try {
+          STMT_LIST;
+        } catch {
+          return "<unknown>";
+        }
+      }
+    bindings: [serializeEventTarget]
+  - match: |
+      function getOwnProperties(obj) {
+        return typeof obj == "object" && obj !== null ? Object.fromEntries(Object.entries(obj)) : {};
+      }
+    bindings: [getOwnProperties]
+  - match: |
+      function extractExceptionKeysForMessage(exception) {
+        const keys = Object.keys(convertToPlainObject(exception));
+        return (keys.sort(), keys[0] ? keys.join(", ") : "[object has no keys]");
+      }
+    bindings: [extractExceptionKeysForMessage]

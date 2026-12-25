@@ -1,0 +1,123 @@
+imports:
+  - { module: web-ui/src/runtime/trpc-client }
+source_matches:
+  - match: |
+      async function fetchRuntimeConfig(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getConfig.query();
+      }
+    bindings: [fetchRuntimeConfig]
+  - match: |
+      async function saveRuntimeConfig(workspaceId, nextConfig) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.saveConfig.mutate(nextConfig);
+      }
+    bindings: [saveRuntimeConfig]
+  - match: |
+      async function saveClineProviderSettings(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.saveClineProviderSettings.mutate(input);
+      }
+    bindings: [saveClineProviderSettings]
+  - match: |
+      async function addClineProvider(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.addClineProvider.mutate(input);
+      }
+    bindings: [addClineProvider]
+  - match: |
+      async function updateClineProvider(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.updateClineProvider.mutate(input);
+      }
+    bindings: [updateClineProvider]
+  - match: |
+      async function fetchClineProviderCatalog(workspaceId) {
+        return (await getRuntimeTrpcClient(workspaceId).runtime.getClineProviderCatalog.query())
+          .providers;
+      }
+    bindings: [fetchClineProviderCatalog]
+  - match: |
+      async function fetchClineKanbanAccess(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getClineKanbanAccess.query();
+      }
+    bindings: [fetchClineKanbanAccess]
+  - match: |
+      async function fetchFeaturebaseToken(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getFeaturebaseToken.query();
+      }
+    bindings: [fetchFeaturebaseToken]
+  - match: |
+      async function fetchClineProviderModels(workspaceId, providerId) {
+        return (
+          await getRuntimeTrpcClient(workspaceId).runtime.getClineProviderModels.query({ providerId })
+        ).models;
+      }
+    bindings: [fetchClineProviderModels]
+  - match: |
+      async function runClineProviderOauthLogin(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.runClineProviderOAuthLogin.mutate(input);
+      }
+    bindings: [runClineProviderOauthLogin]
+  - match: |
+      async function startClineDeviceAuth(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.startClineDeviceAuth.mutate();
+      }
+    bindings: [startClineDeviceAuth]
+  - match: |
+      async function completeClineDeviceAuth(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.completeClineDeviceAuth.mutate(input);
+      }
+    bindings: [completeClineDeviceAuth]
+  - match: |
+      async function fetchClineMcpSettings(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getClineMcpSettings.query();
+      }
+    bindings: [fetchClineMcpSettings]
+  - match: |
+      async function fetchClineMcpAuthStatuses(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getClineMcpAuthStatuses.query();
+      }
+    bindings: [fetchClineMcpAuthStatuses]
+  - match: |
+      async function saveClineMcpSettings(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.saveClineMcpSettings.mutate(input);
+      }
+    bindings: [saveClineMcpSettings]
+  - match: |
+      async function runClineMcpServerOAuth(workspaceId, input) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.runClineMcpServerOAuth.mutate(input);
+      }
+    bindings: [runClineMcpServerOAuth]
+  - match: |
+      async function resetRuntimeDebugState(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.resetAllState.mutate();
+      }
+    bindings: [resetRuntimeDebugState]
+  - match: |
+      async function openFileOnHost(workspaceId, filePath) {
+        await getRuntimeTrpcClient(workspaceId).runtime.openFile.mutate({ filePath });
+      }
+    bindings: [openFileOnHost]
+  - match: |
+      async function fetchClineAccountBalance(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getClineAccountBalance.query();
+      }
+    bindings: [fetchClineAccountBalance]
+  - match: |
+      async function fetchClineAccountOrganizations(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getClineAccountOrganizations.query();
+      }
+    bindings: [fetchClineAccountOrganizations]
+  - match: |
+      async function switchClineAccount(workspaceId, organizationId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.switchClineAccount.mutate({
+          organizationId,
+        });
+      }
+    bindings: [switchClineAccount]
+  - match: |
+      async function fetchRuntimeUpdateStatus(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.getUpdateStatus.query();
+      }
+    bindings: [fetchRuntimeUpdateStatus]
+  - match: |
+      async function runRuntimeUpdateNow(workspaceId) {
+        return await getRuntimeTrpcClient(workspaceId).runtime.runUpdateNow.mutate();
+      }
+    bindings: [runRuntimeUpdateNow]

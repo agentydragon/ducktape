@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/runtime/runtime-config-query }
+source_matches:
+  - match: |
+      function useUpdateNotification() {
+        STMT_LIST;
+        return (
+          reactExports.useEffect(() => {
+            STMT_LIST;
+            const DECLARATORS = null,
+              interval = setInterval(ARGS, UPDATE_POLL_INTERVAL_MS);
+            STMT_LIST;
+          }, ARGS),
+          { availableUpdate, ANYTHING }
+        );
+      }
+    bindings: [useUpdateNotification, UPDATE_POLL_INTERVAL_MS]

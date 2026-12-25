@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/easing/modifiers/mirror }
+  - { module: vendor/motion-utils/dist/es/easing/modifiers/reverse }
+source_matches:
+  - match: "const circIn = (e) => 1 - Math.sin(Math.acos(e));"
+    bindings: [circIn]
+  - match: "const easingLookup = { ANYTHING, easeIn, ANYTHING, circInOut, ANYTHING };"
+    bindings: [circInOut]
+  - match: "const easeCrossfadeIn = compress(0, 0.5, circOut);"
+    bindings: [circOut]

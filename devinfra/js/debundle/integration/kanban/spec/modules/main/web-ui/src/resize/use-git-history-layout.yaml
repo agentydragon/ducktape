@@ -1,0 +1,46 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/storage/local-storage-store }
+  - { module: web-ui/src/resize/layout-customizations }
+  - { module: web-ui/src/resize/resize-persistence }
+  - { module: web-ui/src/resize/resize-preferences }
+source_matches:
+  - match: |
+      const REFS_PANEL_WIDTH_PREFERENCE = {
+        key: LocalStorageKey.GitHistoryRefsPanelWidth,
+        defaultValue: 220,
+        normalize: (e) => clampAtLeast(e, MIN_GIT_REFS_PANEL_WIDTH, true),
+      };
+    bindings: [REFS_PANEL_WIDTH_PREFERENCE, MIN_GIT_REFS_PANEL_WIDTH]
+  - match: |
+      const COMMITS_PANEL_WIDTH_PREFERENCE = {
+        key: LocalStorageKey.GitHistoryCommitsPanelWidth,
+        defaultValue: 360,
+        normalize: (e) => clampAtLeast(e, MIN_GIT_COMMITS_PANEL_WIDTH, true),
+      };
+    bindings: [COMMITS_PANEL_WIDTH_PREFERENCE, MIN_GIT_COMMITS_PANEL_WIDTH]
+  - match: |
+      function clampGitRefsPanelWidth(width, containerWidth, commitsPanelWidth) {
+        return clampWidthToContainer({
+          ANYTHING,
+          minWidth: MIN_GIT_REFS_PANEL_WIDTH,
+          ANYTHING,
+          reservedWidth: commitsPanelWidth + MIN_GIT_DIFF_PANEL_WIDTH + GIT_HISTORY_SEPARATOR_COUNT,
+        });
+      }
+    bindings: [clampGitRefsPanelWidth, MIN_GIT_DIFF_PANEL_WIDTH, GIT_HISTORY_SEPARATOR_COUNT]
+  - match: |
+      function useGitHistoryLayout(ANYTHING) {
+        STMT_LIST;
+        const { ANYTHING } = reactExports.useMemo(() => {
+          STMT_LIST;
+          const clampedCommitsPanelWidth = clampGitCommitsPanelWidth(
+            commitsPanelWidth,
+            containerWidth,
+            refsPanelWidth,
+          );
+          STMT_LIST;
+        }, ARGS);
+        return { refsPanelWidth, ANYTHING };
+      }
+    bindings: [useGitHistoryLayout, clampGitCommitsPanelWidth]

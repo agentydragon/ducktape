@@ -1,0 +1,18 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/resolve-dynamic-variants }
+  - { module: vendor/motion-dom/dist/es/render/feature }
+source_matches:
+  - match: |
+      class ExitAnimationFeature extends Feature {
+        constructor() {
+          (SEQ_EXPRS, (this.id = id$exit++), SEQ_EXPRS);
+        }
+        update() {
+          STMT_LIST;
+          const { ANYTHING } = EXPR.presenceContext,
+            DECLARATORS = null;
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [ExitAnimationFeature, id$exit]

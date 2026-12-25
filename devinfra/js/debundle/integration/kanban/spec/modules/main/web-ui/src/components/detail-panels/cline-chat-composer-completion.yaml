@@ -1,0 +1,46 @@
+imports: []
+source_matches:
+  - match: |
+      function isTokenBoundaryCharacter(value) {
+        return !value || /\s/.test(value);
+      }
+    bindings: [isTokenBoundaryCharacter]
+  - match: |
+      function detectActiveClineComposerToken(value, cursorIndex) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("slash");
+      }
+    bindings: [detectActiveClineComposerToken]
+  - match: |
+      function buildMentionInsertText(filePath) {
+        const normalizedPath = filePath.startsWith("/") ? filePath : `/${filePath}`;
+        return normalizedPath.includes(" ") ? `@"${normalizedPath}"` : `@${normalizedPath}`;
+      }
+    bindings: [buildMentionInsertText]
+  - match: |
+      function applyClineComposerCompletion(value, token, replacement) {
+        STMT_LIST;
+        return { ANYTHING, cursor: EXPR };
+      }
+    bindings: [applyClineComposerCompletion]
+  - match: |
+      function ClineChatComposer(ANYTHING) {
+        STMT_LIST;
+        (SEQ_EXPRS,
+          useDebouncedEffect(() => {
+            STMT_LIST;
+            const DECLARATORS = null,
+              applyCommands = (ve) => {
+                const DECLARATORS_2 = null,
+                  filteredCommands = EXPR((ft) => ({
+                    ANYTHING,
+                    insertText: buildSlashCommandInsertText(ARGS),
+                  }));
+                STMT_LIST;
+              };
+            STMT_LIST;
+          }, ARGS));
+        STMT_LIST;
+        return AST_CONTAINS_STRING("Toggle");
+      }
+    bindings: [buildSlashCommandInsertText]

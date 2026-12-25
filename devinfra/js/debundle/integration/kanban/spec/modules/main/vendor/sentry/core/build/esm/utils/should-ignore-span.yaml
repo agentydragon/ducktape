@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/utils/string }
+source_matches:
+  - match: |
+      function logIgnoredSpan(droppedSpan) {
+        debug.log(
+          `Ignoring span ${droppedSpan.op} - ${droppedSpan.description} because it matches \`ignoreSpans\`.`,
+        );
+      }
+    bindings: [logIgnoredSpan]
+  - match: |
+      function shouldIgnoreSpan(span, ignoreSpans) {
+        if (EXPR || !span.description) STMT;
+        STMT_LIST;
+      }
+    bindings: [shouldIgnoreSpan]
+  - match: |
+      function reparentChildSpans(spans, dropSpan) {
+        const droppedSpanParentId = dropSpan.parent_span_id,
+          droppedSpanId = dropSpan.span_id;
+        if (droppedSpanParentId)
+          for (const span of spans)
+            span.parent_span_id === droppedSpanId && (span.parent_span_id = droppedSpanParentId);
+      }
+    bindings: [reparentChildSpans]
+  - match: |
+      function isStringOrRegExp(value) {
+        return typeof value == "string" || value instanceof RegExp;
+      }
+    bindings: [isStringOrRegExp]

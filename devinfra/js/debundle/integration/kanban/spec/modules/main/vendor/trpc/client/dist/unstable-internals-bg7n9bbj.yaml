@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function getTransformer(transformer) {
+        STMT_LIST;
+        return _transformer ? EXPR : { ANYTHING, output: EXPR };
+      }
+    bindings: [getTransformer]

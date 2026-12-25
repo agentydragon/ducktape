@@ -1,0 +1,21 @@
+imports:
+  - { module: vendor/binary-extensions/binary-extensions }
+source_matches:
+  - match: "const binaryExtensionSet = new Set(binaryExtensions.map((e) => e.toLowerCase()));"
+    bindings: [binaryExtensionSet]
+  - match: |
+      function getPathBasename$isBinaryFilePath(filePath) {
+        const normalizedPath = filePath.replaceAll("\\", "/"),
+          separatorIndex = normalizedPath.lastIndexOf("/");
+        return separatorIndex >= 0 ? normalizedPath.slice(separatorIndex + 1) : normalizedPath;
+      }
+    bindings: [getPathBasename$isBinaryFilePath]
+  - match: |
+      function isBinaryFilePath(filePath) {
+        const basename = getPathBasename$isBinaryFilePath(filePath),
+          dotIndex = basename.lastIndexOf(".");
+        return dotIndex < 0 || dotIndex === basename.length - 1
+          ? false
+          : binaryExtensionSet.has(basename.slice(dotIndex + 1).toLowerCase());
+      }
+    bindings: [isBinaryFilePath]

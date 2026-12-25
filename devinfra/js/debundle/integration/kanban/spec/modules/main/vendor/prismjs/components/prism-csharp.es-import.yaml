@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/prismjs/components/prism-csharp }
+source_matches:
+  - match: "requirePrismCsharp();"
+    claim_statement: true

@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/tslib/tslib.es6 }
+  - { module: vendor/react-remove-scroll-bar/dist/es2015/constants }
+  - { module: vendor/use-callback-ref/dist/es2015/usemergeref }
+  - { module: vendor/react-remove-scroll/dist/es2015/medium }
+source_matches:
+  - match: |
+      var RemoveScroll = reactExports.forwardRef(function (props, parentRef) {
+        var DECLARATORS = null,
+          _a = reactExports.useState({ onScrollCapture: nothing, ANYTHING }),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      });
+    bindings: [RemoveScroll, nothing]
+  - match: "RemoveScroll.defaultProps = { enabled: true, removeScrollBar: true, inert: false };"
+    claim_statement: true
+  - match: "RemoveScroll.classNames = { fullWidth: fullWidthClassName, zeroRight: zeroRightClassName };"
+    claim_statement: true

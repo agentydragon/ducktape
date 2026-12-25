@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/mdast-util-gfm/lib/index }
+  - { module: vendor/micromark-extension-gfm/index }
+source_matches:
+  - match: |
+      function remarkGfm(options) {
+        const DECLARATORS = null,
+          settings = options || emptyOptions$remarkGfm,
+          DECLARATORS_2 = null,
+          micromarkExtensions = data.micromarkExtensions || EXPR,
+          DECLARATORS_3 = null;
+        STMT_LIST;
+      }
+    bindings: [remarkGfm, emptyOptions$remarkGfm]

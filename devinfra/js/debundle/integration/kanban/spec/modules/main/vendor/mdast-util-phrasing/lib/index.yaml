@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/unist-util-is/lib/index }
+source_matches:
+  - match: 'const phrasing = AST_CONTAINS_STRING("footnote");'
+    bindings: [phrasing]

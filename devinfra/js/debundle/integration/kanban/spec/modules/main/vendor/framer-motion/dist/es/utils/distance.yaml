@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: "const distance = (a, b) => Math.abs(a - b);"
+    bindings: [distance]
+  - match: |
+      function distance2D(a, b) {
+        const xDelta = distance(a.x, b.x),
+          yDelta = distance(a.y, b.y);
+        return Math.sqrt(xDelta ** 2 + yDelta ** 2);
+      }
+    bindings: [distance2D]

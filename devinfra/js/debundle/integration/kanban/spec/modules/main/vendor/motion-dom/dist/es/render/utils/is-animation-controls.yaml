@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function isAnimationControls(v) {
+        return v !== null && typeof v == "object" && typeof v.start == "function";
+      }
+    bindings: [isAnimationControls]

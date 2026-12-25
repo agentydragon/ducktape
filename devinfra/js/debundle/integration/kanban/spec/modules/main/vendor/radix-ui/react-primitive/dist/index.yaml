@@ -1,0 +1,34 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/react-dom/index.es-import }
+  - { module: vendor/radix-ui/react-slot/dist/index }
+source_matches:
+  - match: |
+      var NODES = [
+        "a",
+        "button",
+        "div",
+        "form",
+        "h2",
+        "h3",
+        "img",
+        "input",
+        "label",
+        "li",
+        "nav",
+        "ol",
+        "p",
+        "select",
+        "span",
+        "svg",
+        "ul",
+      ];
+    bindings: [NODES]
+  - match: 'var Primitive = AST_CONTAINS_STRING("radix-ui");'
+    bindings: [Primitive]
+  - match: |
+      function dispatchDiscreteCustomEvent(target, event) {
+        target && reactDomExports.flushSync(() => target.dispatchEvent(event));
+      }
+    bindings: [dispatchDiscreteCustomEvent]

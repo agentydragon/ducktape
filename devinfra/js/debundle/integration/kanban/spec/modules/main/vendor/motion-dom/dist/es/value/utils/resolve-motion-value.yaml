@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/value/utils/is-motion-value }
+source_matches:
+  - match: |
+      function resolveMotionValue(value) {
+        return isMotionValue(value) ? value.get() : value;
+      }
+    bindings: [resolveMotionValue]

@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/property-information/lib/util/types }
+  - { module: vendor/property-information/lib/util/create }
+  - { module: vendor/property-information/lib/util/case-sensitive-transform }
+source_matches:
+  - match: 'const svg = AST_CONTAINS_STRING("accent-height");'
+    bindings: [svg]

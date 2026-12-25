@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/style-to-object/cjs/index }
+source_matches:
+  - match: |
+      function requireInlineStyleParser() {
+        STMT_LIST;
+        hasRequiredInlineStyleParser = EXPR;
+        var COMMENT_REGEX = /\/\*[^*]*\*+([^/*][^*]*\*+)*\//g,
+          DECLARATORS = null;
+        STMT_LIST;
+        return (SEQ_EXPRS, inlineStyleParserResult);
+      }
+    bindings: [requireInlineStyleParser, inlineStyleParserResult, hasRequiredInlineStyleParser]

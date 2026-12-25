@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function resolveTransition(transition, parentTransition) {
+        if (EXPR) {
+          const { inherit: _, ANYTHING } = transition;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [resolveTransition]

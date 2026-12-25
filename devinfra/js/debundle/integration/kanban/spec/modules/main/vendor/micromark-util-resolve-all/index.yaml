@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function resolveAll(constructs, events, context) {
+        STMT_LIST;
+        for (; EXPR;) {
+          const resolve = EXPR.resolveAll;
+          STMT_LIST;
+        }
+        STMT_LIST;
+      }
+    bindings: [resolveAll]

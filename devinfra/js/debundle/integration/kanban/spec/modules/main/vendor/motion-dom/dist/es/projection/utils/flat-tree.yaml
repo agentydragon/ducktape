@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/array }
+  - { module: vendor/motion-dom/dist/es/projection/utils/compare-by-depth }
+source_matches:
+  - match: |
+      class FlatTree {
+        constructor() {
+          (SEQ_EXPRS, (this.isDirty = EXPR));
+        }
+        ANYTHING;
+        remove(child) {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [FlatTree]

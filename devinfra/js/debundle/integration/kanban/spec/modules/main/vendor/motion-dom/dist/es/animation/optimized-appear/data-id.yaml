@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/dom/utils/camel-to-dash }
+source_matches:
+  - match: 'const optimizedAppearDataId = "framerAppearId";'
+    bindings: [optimizedAppearDataId]
+  - match: 'const optimizedAppearDataAttribute = "data-" + camelToDash(optimizedAppearDataId);'
+    bindings: [optimizedAppearDataAttribute]

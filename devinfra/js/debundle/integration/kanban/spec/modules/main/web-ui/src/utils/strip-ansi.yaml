@@ -1,0 +1,12 @@
+imports: []
+source_matches:
+  - match: |
+      function stripAnsi(input) {
+        STMT_LIST;
+        for (const char of input) {
+          STMT_LIST;
+          AST_CONTAINS_STRING("osc_escape");
+        }
+        STMT_LIST;
+      }
+    bindings: [stripAnsi]

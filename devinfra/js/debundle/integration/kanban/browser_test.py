@@ -91,7 +91,7 @@ async def test_split_renders_the_same_page(playwright_driver: Playwright, runfil
     published, _ = await render(playwright_driver, client(web_ui))
     emitted, scripts = await render(playwright_driver, client(web_ui, split))
     assert emitted == published
-    assert {file["target"] for file in result["files"]} <= scripts
+    assert {str(file.relative_to(split)) for file in split.rglob("*.mjs")} <= scripts
 
 
 if __name__ == "__main__":

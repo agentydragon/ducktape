@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: vendor/framer-motion/dist/es/render/components/motion/proxy }
+  - { module: vendor/framer-motion/dist/es/utils/use-in-view }
+source_matches:
+  - match: |
+      function ShimmeringText(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("[--base-color:#6E7681] [--shimmer-color:#C9D1D9]");
+      }
+    bindings: [ShimmeringText]

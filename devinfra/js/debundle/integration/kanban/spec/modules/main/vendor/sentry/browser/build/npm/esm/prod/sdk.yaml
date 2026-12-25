@@ -1,0 +1,44 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/utils/stacktrace }
+  - { module: vendor/sentry/core/build/esm/integration }
+  - { module: vendor/sentry/core/build/esm/sdk }
+  - { module: vendor/sentry/core/build/esm/integrations/functiontostring }
+  - { module: vendor/sentry/core/build/esm/integrations/eventfilters }
+  - { module: vendor/sentry/core/build/esm/integrations/dedupe }
+  - { module: vendor/sentry/core/build/esm/integrations/conversationid }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/client }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/transports/fetch }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/stack-parsers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/breadcrumbs }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/browserapierrors }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/browsersession }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/culturecontext }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/globalhandlers }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/httpcontext }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/integrations/linkederrors }
+  - { module: vendor/sentry/browser/build/npm/esm/prod/utils/detectbrowserextension }
+source_matches:
+  - match: |
+      function getDefaultIntegrations(_options) {
+        return [
+          inboundFiltersIntegration(),
+          functionToStringIntegration(),
+          conversationIdIntegration(),
+          browserApiErrorsIntegration(),
+          breadcrumbsIntegration(),
+          globalHandlersIntegration(),
+          linkedErrorsIntegration(),
+          dedupeIntegration(),
+          httpContextIntegration(),
+          cultureContextIntegration(),
+          browserSessionIntegration(),
+        ];
+      }
+    bindings: [getDefaultIntegrations]
+  - match: |
+      function init(ANYTHING) {
+        STMT_LIST;
+        const clientOptions = { ANYTHING, transport: EXPR };
+        STMT_LIST;
+      }
+    bindings: [init]

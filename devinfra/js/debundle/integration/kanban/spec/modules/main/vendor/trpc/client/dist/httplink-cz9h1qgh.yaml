@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+source_matches:
+  - match: |
+      async function httpRequest(opts) {
+        const meta = {},
+          res = await fetchHTTPResponse(opts);
+        meta.response = res;
+        const json = await res.json();
+        return ((meta.responseJSON = json), { json, meta });
+      }
+      __toESM(require_objectSpread2());
+    claim_statement: true

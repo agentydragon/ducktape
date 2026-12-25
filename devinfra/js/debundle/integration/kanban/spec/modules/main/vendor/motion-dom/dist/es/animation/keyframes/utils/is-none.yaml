@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/is-zero-value-string }
+source_matches:
+  - match: |
+      function isNone(value) {
+        return typeof value == "number"
+          ? value === 0
+          : value !== null
+            ? value === "none" || value === "0" || isZeroValueString(value)
+            : true;
+      }
+    bindings: [isNone]

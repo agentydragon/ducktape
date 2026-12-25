@@ -1,0 +1,71 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/arrow-big-up }
+  - { module: vendor/lucide-react/dist/esm/icons/command }
+  - { module: vendor/lucide-react/dist/esm/icons/pause }
+  - { module: vendor/lucide-react/dist/esm/icons/send-horizontal }
+  - { module: vendor/lucide-react/dist/esm/icons/triangle-alert }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/components/ui/tooltip }
+  - { module: web-ui/src/utils/platform }
+  - { module: web-ui/src/components/detail-panels/cline-chat-composer-completion }
+  - { module: web-ui/src/components/detail-panels/cline-chat-model-selector }
+  - { module: web-ui/src/components/inline-completion-picker }
+  - { module: web-ui/src/components/task-image-input-utils }
+  - { module: web-ui/src/components/task-image-strip }
+source_matches:
+  - match: |
+      function ClineChatComposer(ANYTHING) {
+        STMT_LIST;
+        (reactExports.useLayoutEffect(() => {
+          STMT_LIST;
+          textarea &&
+            (SEQ_EXPRS,
+            (textarea.style.height = `${Math.min(ARGS, CLINE_CHAT_COMPOSER_MAX_HEIGHT)}px`),
+            SEQ_EXPRS);
+        }, ARGS),
+          SEQ_EXPRS);
+        STMT_LIST;
+        (useDebouncedEffect(
+          () => {
+            STMT_LIST;
+            (SEQ_EXPRS,
+              (async () => {
+                try {
+                  const payload = await EXPR({ ANYTHING, limit: CLINE_CHAT_COMPOSER_FILE_LIMIT });
+                  STMT_LIST;
+                } catch {
+                  STMT_LIST;
+                } finally {
+                  STMT_LIST;
+                }
+              })());
+          },
+          CLINE_CHAT_COMPOSER_COMPLETION_DEBOUNCE_MS,
+          ARGS,
+        ),
+          useDebouncedEffect(() => {
+            STMT_LIST;
+            const DECLARATORS = null,
+              applyCommands = (ve) => {
+                const DECLARATORS_2 = null,
+                  filteredCommands = EXPR(ARGS, CLINE_CHAT_COMPOSER_COMMAND_LIMIT).map(ARGS);
+                STMT_LIST;
+              };
+            STMT_LIST;
+          }, ARGS));
+        STMT_LIST;
+      }
+    bindings:
+      [
+        ClineChatComposer,
+        CLINE_CHAT_COMPOSER_MAX_HEIGHT,
+        CLINE_CHAT_COMPOSER_COMPLETION_DEBOUNCE_MS,
+        CLINE_CHAT_COMPOSER_FILE_LIMIT,
+        CLINE_CHAT_COMPOSER_COMMAND_LIMIT,
+      ]

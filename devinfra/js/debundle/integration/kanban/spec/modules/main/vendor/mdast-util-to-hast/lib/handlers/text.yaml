@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/trim-lines/index }
+source_matches:
+  - match: |
+      function text$text2(state, node) {
+        const result = { type: "text", value: trimLines(String(node.value)) };
+        return (state.patch(node, result), state.applyData(node, result));
+      }
+    bindings: [text$text2]

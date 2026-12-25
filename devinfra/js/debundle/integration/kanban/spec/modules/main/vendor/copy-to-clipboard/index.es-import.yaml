@@ -1,0 +1,8 @@
+imports:
+  - { module: vendor/rollup/commonjs-helpers }
+  - { module: vendor/copy-to-clipboard/index }
+source_matches:
+  - match: "var copyToClipboardExports = requireCopyToClipboard();"
+    bindings: [copyToClipboardExports]
+  - match: "const copyToClipboard = getDefaultExportFromCjs(copyToClipboardExports);"
+    bindings: [copyToClipboard]

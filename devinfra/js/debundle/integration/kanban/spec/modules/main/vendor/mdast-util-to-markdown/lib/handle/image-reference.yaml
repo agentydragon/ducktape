@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: "imageReference$imageReference.peek = imageReferencePeek;"
+    claim_statement: true
+  - match: "imageReference$imageReference.peek = imageReferencePeek;"
+    bindings: [imageReferencePeek]
+  - match: |
+      function imageReference$imageReference(node, _, state, info) {
+        const DECLARATORS = null,
+          exit = state.enter("imageReference");
+        STMT_LIST;
+      }
+    bindings: [imageReference$imageReference]

@@ -1,0 +1,41 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/chevron-down }
+  - { module: vendor/lucide-react/dist/esm/icons/plus }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/radix-ui/react-popover/dist/index }
+  - { module: vendor/fzf/dist/fzf.es }
+  - { module: web-ui/src/components/shared/render-fuzzy-highlighted-text }
+source_matches:
+  - match: 'const DEFAULT_CUSTOM_VALUE_LABEL = (e) => `Use "${e}" as custom ID`;'
+    bindings: [DEFAULT_CUSTOM_VALUE_LABEL]
+  - match: |
+      function SearchSelectDropdown(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          renderOptionButton = (he) => {
+            STMT_LIST;
+            return jsxRuntimeExports.jsxs(
+              ARGS,
+              {
+                ANYTHING,
+                children: [
+                  EXPR,
+                  jsxRuntimeExports.jsx(ARGS, {
+                    ANYTHING,
+                    children: isCustomValue
+                      ? EXPR
+                      : renderFuzzyHighlightedText(ARGS, MATCHED_TEXT_STYLE$searchSelectDropdown),
+                  }),
+                  EXPR,
+                ],
+              },
+              ARGS,
+            );
+          };
+        return AST_CONTAINS_STRING("var(--radix-popover-trigger-width)");
+      }
+    bindings: [SearchSelectDropdown, MATCHED_TEXT_STYLE$searchSelectDropdown]

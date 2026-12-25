@@ -1,0 +1,111 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/files }
+  - { module: vendor/lucide-react/dist/esm/icons/git-compare-arrows }
+  - { module: vendor/lucide-react/dist/esm/icons/maximize-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/message-square }
+  - { module: vendor/lucide-react/dist/esm/icons/minimize-2 }
+  - { module: vendor/lucide-react/dist/esm/icons/x }
+  - { module: web-ui/src/components/ui/cn }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/components/ui/button }
+  - { module: vendor/react-hotkeys-hook/dist/index }
+  - { module: web-ui/src/stores/workspace-metadata-store }
+  - { module: web-ui/src/components/detail-panels/agent-terminal-panel }
+  - { module: web-ui/src/runtime/native-agent }
+  - { module: web-ui/src/components/detail-panels/cline-agent-chat-panel }
+  - { module: web-ui/src/types/board }
+  - { module: web-ui/src/components/detail-panels/column-context-panel }
+  - { module: web-ui/src/components/detail-panels/diff-viewer-panel }
+  - { module: web-ui/src/components/detail-panels/file-tree-panel }
+  - { module: web-ui/src/hooks/use-is-mobile }
+  - { module: web-ui/src/resize/resizable-bottom-pane }
+  - { module: web-ui/src/resize/resize-handle }
+  - { module: web-ui/src/resize/use-card-detail-layout }
+  - { module: web-ui/src/resize/use-resize-drag }
+  - { module: web-ui/src/runtime/use-runtime-workspace-changes }
+  - { module: web-ui/src/terminal/theme-colors }
+source_matches:
+  - match: |
+      const DIFF_MODE_ACTIVE_BACKGROUND =
+        "color-mix(in srgb, var(--color-surface-3) 80%, var(--color-text-primary))";
+    bindings: [DIFF_MODE_ACTIVE_BACKGROUND]
+  - match: |
+      function isTypingTarget(target) {
+        return target instanceof HTMLElement
+          ? target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable
+          : false;
+      }
+    bindings: [isTypingTarget]
+  - match: |
+      function useResizeHandler(containerRef, ratio, setRatio, startDrag, ANYTHING) {
+        return AST_CONTAINS_STRING("ew-resize");
+      }
+    bindings: [useResizeHandler]
+  - match: |
+      function SkeletonLine({ width, mb }) {
+        return jsxRuntimeExports.jsx("div", {
+          className: cn$cn("kb-skeleton h-[13px] rounded-sm", mb && "mb-[7px]"),
+          style: { width },
+        });
+      }
+    bindings: [SkeletonLine]
+  - match: |
+      function SkeletonFileRow(ANYTHING) {
+        return AST_CONTAINS_STRING("mb-0.5 flex items-center gap-2 px-2 py-1.5");
+      }
+    bindings: [SkeletonFileRow]
+  - match: |
+      function WorkspaceChangesLoadingPanel(ANYTHING) {
+        return AST_CONTAINS_STRING("62%");
+      }
+    bindings: [WorkspaceChangesLoadingPanel]
+  - match: |
+      function BottomTerminalSection({ ANYTHING, subtitle, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [BottomTerminalSection]
+  - match: |
+      function WorkspaceChangesEmptyPanel({ title }) {
+        return AST_CONTAINS_STRING("1.6 1 0");
+      }
+    bindings: [WorkspaceChangesEmptyPanel]
+  - match: 'const MOBILE_TABS = AST_CONTAINS_STRING("Chat");'
+    bindings: [MOBILE_TABS]
+  - match: |
+      function MobileDetailTabBar({ activeTab, ANYTHING }) {
+        STMT_LIST;
+      }
+    bindings: [MobileDetailTabBar]
+  - match: |
+      function DiffModeButton(ANYTHING) {
+        return jsxRuntimeExports.jsx(Button, { ANYTHING, "aria-pressed": active, ANYTHING });
+      }
+    bindings: [DiffModeButton]
+  - match: |
+      function DiffToolbar(ANYTHING) {
+        return AST_CONTAINS_STRING("Collapse expanded diff view");
+      }
+    bindings: [DiffToolbar]
+  - match: |
+      function CardDetailView(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          { ANYTHING } = useRuntimeWorkspaceChanges(
+            ARGS,
+            EXPR ? DETAIL_DIFF_POLL_INTERVAL_MS : EXPR,
+            ARGS,
+          ),
+          DECLARATORS_2 = null;
+        (SEQ_EXPRS,
+          useWindowEvent(
+            ARGS,
+            reactExports.useCallback((an) => {
+              if (!(EXPR || isEventInsideDialog(ARGS))) STMT;
+            }, ARGS),
+          ),
+          SEQ_EXPRS);
+        STMT_LIST;
+      }
+    bindings: [CardDetailView, DETAIL_DIFF_POLL_INTERVAL_MS, isEventInsideDialog]

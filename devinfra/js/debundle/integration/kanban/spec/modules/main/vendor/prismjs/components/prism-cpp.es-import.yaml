@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/prismjs/components/prism-cpp }
+source_matches:
+  - match: "requirePrismCpp();"
+    claim_statement: true

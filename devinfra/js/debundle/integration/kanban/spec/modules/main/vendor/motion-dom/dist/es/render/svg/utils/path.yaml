@@ -1,0 +1,13 @@
+imports: []
+source_matches:
+  - match: 'const dashKeys = { offset: "stroke-dashoffset", array: "stroke-dasharray" };'
+    bindings: [dashKeys]
+  - match: 'const camelKeys = { offset: "strokeDashoffset", array: "strokeDasharray" };'
+    bindings: [camelKeys]
+  - match: |
+      function buildSVGPath(attrs, length, spacing = 1, offset = 0, useDashCase = true) {
+        attrs.pathLength = 1;
+        const keys = useDashCase ? dashKeys : camelKeys;
+        ((attrs[keys.offset] = `${-offset}`), (attrs[keys.array] = `${length} ${spacing}`));
+      }
+    bindings: [buildSVGPath]

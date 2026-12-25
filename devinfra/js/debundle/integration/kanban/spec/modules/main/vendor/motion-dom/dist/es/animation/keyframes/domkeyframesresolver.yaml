@@ -1,0 +1,19 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-css-variable }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/utils/unit-conversion }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/keyframesresolver }
+  - { module: vendor/motion-dom/dist/es/animation/utils/css-variables-conversion }
+  - { module: vendor/motion-dom/dist/es/render/utils/keys-position }
+  - { module: vendor/motion-dom/dist/es/value/types/dimensions }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/utils/is-none }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/utils/make-none-animatable }
+source_matches:
+  - match: |
+      class DOMKeyframesResolver extends KeyframeResolver {
+        ANYTHING;
+        resolveNoneKeyframes() {
+          STMT_LIST;
+        }
+        ANYTHING;
+      }
+    bindings: [DOMKeyframesResolver]

@@ -1,0 +1,42 @@
+imports:
+  - { module: vendor/trpc/client/dist/objectspread2-bvkfp-_y }
+  - { module: vendor/trpc/server/dist/codes-dagpwzlc }
+source_matches:
+  - match: |
+      function isTRPCClientError(cause) {
+        return cause instanceof TRPCClientError;
+      }
+    bindings: [isTRPCClientError]
+  - match: |
+      function isTRPCErrorResponse(obj) {
+        return (
+          isObject(obj) &&
+          isObject(obj.error) &&
+          typeof obj.error.code == "number" &&
+          typeof obj.error.message == "string"
+        );
+      }
+    bindings: [isTRPCErrorResponse]
+  - match: |
+      function getMessageFromUnknownError(err, fallback) {
+        return typeof err == "string"
+          ? err
+          : isObject(err) && typeof err.message == "string"
+            ? err.message
+            : fallback;
+      }
+    bindings: [getMessageFromUnknownError]
+  - match: |
+      var TRPCClientError = class TRPCClientError_ extends Error {
+        constructor(message, opts) {
+          STMT_LIST;
+          (SEQ_EXPRS, (0, import_defineProperty.default)(ARGS), SEQ_EXPRS);
+        }
+        static from(_cause, ANYTHING) {
+          STMT_LIST;
+          return EXPR
+            ? (EXPR && (cause.meta = (0, import_objectSpread2.default)(ARGS)), SEQ_EXPRS)
+            : EXPR;
+        }
+      };
+    bindings: [TRPCClientError, import_defineProperty, import_objectSpread2]

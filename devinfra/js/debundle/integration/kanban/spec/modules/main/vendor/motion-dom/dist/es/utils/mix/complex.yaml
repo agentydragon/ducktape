@@ -1,0 +1,57 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/pipe }
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-css-variable }
+  - { module: vendor/motion-dom/dist/es/value/types/color/index }
+  - { module: vendor/motion-dom/dist/es/value/types/complex/index }
+  - { module: vendor/motion-dom/dist/es/utils/mix/immediate }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/utils/mix/color }
+  - { module: vendor/motion-dom/dist/es/utils/mix/visibility }
+source_matches:
+  - match: |
+      function mixNumber$complex(a, b) {
+        return (n) => mixNumber(a, b, n);
+      }
+    bindings: [mixNumber$complex]
+  - match: |
+      function getMixer(a) {
+        return EXPR == "number" ? mixNumber$complex : EXPR;
+      }
+    bindings: [getMixer]
+  - match: |
+      function mixArray(a, b) {
+        const output = [...a],
+          numValues = output.length,
+          blendValue = a.map((v, i) => getMixer(v)(v, b[i]));
+        return (i) => {
+          for (let i_ = 0; i_ < numValues; i_++) output[i_] = blendValue[i_](i);
+          return output;
+        };
+      }
+    bindings: [mixArray]
+  - match: |
+      function mixObject(a, b) {
+        const output = { ...a, ...b },
+          blendValue = {};
+        for (const key in output)
+          a[key] !== void 0 && b[key] !== void 0 && (blendValue[key] = getMixer(a[key])(a[key], b[key]));
+        return (s) => {
+          for (const key in blendValue) output[key] = blendValue[key](s);
+          return output;
+        };
+      }
+    bindings: [mixObject]
+  - match: |
+      function matchOrder(origin, target) {
+        const DECLARATORS = null,
+          pointers = { ANYTHING, var: EXPR, ANYTHING };
+        STMT_LIST;
+      }
+    bindings: [matchOrder]
+  - match: |
+      const mixComplex = (origin, target) => {
+        const template = complex.createTransformer(target),
+          DECLARATORS = null;
+        STMT_LIST;
+      };
+    bindings: [mixComplex]

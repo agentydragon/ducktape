@@ -1,0 +1,7 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: 'const __iconNode$eyeOff = AST_CONTAINS_STRING("ct8e1f");'
+    bindings: [__iconNode$eyeOff]
+  - match: 'const EyeOff = createLucideIcon("eye-off", __iconNode$eyeOff);'
+    bindings: [EyeOff]

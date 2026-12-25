@@ -1,0 +1,4 @@
+imports: []
+source_matches:
+  - match: 'const isZeroValueString = (e) => /^0[^.\s]+$/u.test(e);'
+    bindings: [isZeroValueString]

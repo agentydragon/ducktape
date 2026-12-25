@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/memo }
+  - { module: vendor/motion-dom/dist/es/utils/supports/flags }
+source_matches:
+  - match: |
+      function memoSupports(callback, supportsFlag) {
+        const memoized = memo(callback);
+        return () => supportsFlags[supportsFlag] ?? memoized();
+      }
+    bindings: [memoSupports]

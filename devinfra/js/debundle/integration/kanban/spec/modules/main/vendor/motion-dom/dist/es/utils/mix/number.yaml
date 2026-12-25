@@ -1,0 +1,8 @@
+imports: []
+source_matches:
+  - match: |
+      function transformAxis(axis, axisTranslate, axisScale, boxScale, ANYTHING) {
+        const originPoint = mixNumber(ARGS);
+        applyAxisDelta(axis, axisTranslate, axisScale, originPoint, boxScale);
+      }
+    bindings: [mixNumber]

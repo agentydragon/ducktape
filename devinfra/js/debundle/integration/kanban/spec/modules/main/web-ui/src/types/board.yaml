@@ -1,0 +1,14 @@
+imports: []
+source_matches:
+  - match: 'const DEFAULT_TASK_AUTO_REVIEW_MODE = "commit";'
+    bindings: [DEFAULT_TASK_AUTO_REVIEW_MODE]
+  - match: |
+      function resolveTaskAutoReviewMode(mode) {
+        return mode === "pr" ? mode : DEFAULT_TASK_AUTO_REVIEW_MODE;
+      }
+    bindings: [resolveTaskAutoReviewMode]
+  - match: |
+      function getTaskAutoReviewCancelButtonLabel(mode) {
+        return resolveTaskAutoReviewMode(mode) === "pr" ? "Cancel Auto-PR" : "Cancel Auto-commit";
+      }
+    bindings: [getTaskAutoReviewCancelButtonLabel]

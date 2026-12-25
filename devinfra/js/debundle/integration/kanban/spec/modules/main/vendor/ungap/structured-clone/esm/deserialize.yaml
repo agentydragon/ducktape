@@ -1,0 +1,9 @@
+imports:
+  - { module: vendor/ungap/structured-clone/esm/types }
+source_matches:
+  - match: 'const env = typeof self == "object" ? self : globalThis;'
+    bindings: [env]
+  - match: "const deserializer = AST_CONTAINS_BINDING(env);"
+    bindings: [deserializer]
+  - match: "const deserialize = (e) => deserializer(new Map(), e)(0);"
+    bindings: [deserialize]

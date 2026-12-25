@@ -1,0 +1,10 @@
+imports: []
+source_matches:
+  - match: |
+      function paragraph$paragraph(node, _, state, info) {
+        const exit = state.enter("paragraph"),
+          subexit = state.enter("phrasing"),
+          value = state.containerPhrasing(node, info);
+        return (subexit(), exit(), value);
+      }
+    bindings: [paragraph$paragraph]

@@ -1,0 +1,114 @@
+imports: []
+source_matches:
+  - match: |
+      function isRecord(value) {
+        return typeof value == "object" && value !== null && !Array.isArray(value);
+      }
+    bindings: [isRecord]
+  - match: |
+      function formatArraySummary(values) {
+        STMT_LIST;
+        const first = (_a = EXPR.split(ARGS)[EXPR]) == EXPR ? EXPR : _a.trim();
+        STMT_LIST;
+      }
+    bindings: [formatArraySummary]
+  - match: |
+      function formatArrayList(values) {
+        const items = values.map(ARGS).filter(ARGS);
+        return EXPR ? EXPR : items.join(ARGS);
+      }
+    bindings: [formatArrayList]
+  - match: |
+      function normalizeToolName(toolName) {
+        return toolName.toLowerCase().replace(/[^a-z]/g, "");
+      }
+    bindings: [normalizeToolName]
+  - match: |
+      function normalizeDisplayToolName(toolName) {
+        if (typeof toolName != "string") return "unknown";
+        const trimmed = toolName.trim();
+        return trimmed.length > 0 ? trimmed : "unknown";
+      }
+    bindings: [normalizeDisplayToolName]
+  - match: |
+      function summarizeStringInput(input) {
+        const firstLine = input
+          .split(
+            `
+      `,
+          )
+          .find((n) => n.trim().length > 0);
+        return firstLine ? firstLine.trim().slice(0, 120) : null;
+      }
+    bindings: [summarizeStringInput]
+  - match: |
+      function appendReadFileSummary(summaries, value) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          end = endLine ?? "EOF";
+        STMT_LIST;
+      }
+    bindings: [appendReadFileSummary]
+  - match: |
+      function extractReadFileSummaries(input) {
+        STMT_LIST;
+        const filePaths = input.file_paths;
+        STMT_LIST;
+      }
+    bindings: [extractReadFileSummaries]
+  - match: |
+      function parseToolInput(input) {
+        STMT_LIST;
+        try {
+          return JSON.parse(input);
+        } catch {
+          STMT_LIST;
+        }
+      }
+    bindings: [parseToolInput]
+  - match: 'const KANBAN_SUBCOMMAND_LABELS = AST_CONTAINS_STRING("Creating task");'
+    bindings: [KANBAN_SUBCOMMAND_LABELS]
+  - match: |
+      function resolveKanbanCommandDisplay(command) {
+        STMT_LIST;
+        const taskSubcommandMatch = command.match(
+          /\btask\s+(create|link|unlink|trash|done|delete|start|update|list)\b/,
+        );
+        STMT_LIST;
+      }
+    bindings: [resolveKanbanCommandDisplay]
+  - match: |
+      function shortId(id) {
+        const trimmed = id.trim();
+        return trimmed.length > 6 ? trimmed.slice(0, 6) : trimmed;
+      }
+    bindings: [shortId]
+  - match: |
+      function summarizeParsedToolInput(toolName, input) {
+        STMT_LIST;
+        if (normalizedToolName === "readfiles") STMT;
+        STMT_LIST;
+      }
+    bindings: [summarizeParsedToolInput]
+  - match: |
+      function resolveKanbanRunCommandDisplay(input) {
+        STMT_LIST;
+        const commands = input.commands;
+        STMT_LIST;
+      }
+    bindings: [resolveKanbanRunCommandDisplay]
+  - match: |
+      function getClineToolCallDisplay(toolName, input) {
+        STMT_LIST;
+        return { ANYTHING, inputSummary: EXPR };
+      }
+    bindings: [getClineToolCallDisplay]
+  - match: |
+      function formatClineToolCallLabel(toolName, inputSummary) {
+        const normalizedToolName = normalizeDisplayToolName(toolName),
+          normalizedInputSummary = typeof inputSummary == "string" ? inputSummary.trim() : "";
+        return normalizedInputSummary
+          ? `${normalizedToolName}(${normalizedInputSummary})`
+          : normalizedToolName;
+      }
+    bindings: [formatClineToolCallLabel]

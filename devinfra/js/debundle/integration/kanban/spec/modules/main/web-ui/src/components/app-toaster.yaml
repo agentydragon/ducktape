@@ -1,0 +1,15 @@
+imports:
+  - { module: vendor/sonner/dist/index }
+source_matches:
+  - match: |
+      function showAppToast(props, key) {
+        STMT_LIST;
+        AST_CONTAINS_STRING("success");
+      }
+    bindings: [showAppToast]
+  - match: |
+      function notifyError(message, options) {
+        const normalized = EXPR ? EXPR : message.trim();
+        AST_CONTAINS_STRING("danger");
+      }
+    bindings: [notifyError]

@@ -1,0 +1,29 @@
+imports:
+  - { module: vendor/react/index.es-import }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/runtime/trpc-client }
+  - { module: web-ui/src/utils/react-use }
+  - { module: web-ui/src/utils/open-targets }
+source_matches:
+  - match: |
+      function getFirstOutputLine(output) {
+        return (
+          output
+            .split(
+              `
+      `,
+            )
+            .map((t) => t.trim())
+            .find(Boolean) ?? null
+        );
+      }
+    bindings: [getFirstOutputLine]
+  - match: |
+      function useOpenWorkspace(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS = null,
+          showOpenFailureToast = AST_CONTAINS_STRING("open-workspace-failed"),
+          DECLARATORS_2 = null;
+        STMT_LIST;
+      }
+    bindings: [useOpenWorkspace]

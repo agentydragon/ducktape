@@ -1,0 +1,11 @@
+imports: []
+source_matches:
+  - match: |
+      function normalizeIdentifier(value) {
+        return value
+          .replace(/[\t\n\r ]+/g, " ")
+          .replace(/^ | $/g, "")
+          .toLowerCase()
+          .toUpperCase();
+      }
+    bindings: [normalizeIdentifier]

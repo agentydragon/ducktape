@@ -1,0 +1,25 @@
+imports:
+  - { module: vendor/react/jsx-runtime.es-import }
+  - { module: vendor/react/index.es-import }
+  - { module: vendor/lucide-react/dist/esm/icons/check }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-arrow-up }
+  - { module: vendor/lucide-react/dist/esm/icons/circle-check }
+  - { module: vendor/lucide-react/dist/esm/icons/copy }
+  - { module: vendor/lucide-react/dist/esm/icons/triangle-alert }
+  - { module: web-ui/src/components/app-toaster }
+  - { module: web-ui/src/components/ui/button }
+  - { module: web-ui/src/components/ui/dialog }
+  - { module: web-ui/src/components/ui/spinner }
+  - { module: web-ui/src/runtime/runtime-config-query }
+source_matches:
+  - match: |
+      function isSuccessStatus(status) {
+        return status === "updated" || status === "already_up_to_date" || status === "cache_refreshed";
+      }
+    bindings: [isSuccessStatus]
+  - match: |
+      function UpdateAvailableDialog(ANYTHING) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("New version available");
+      }
+    bindings: [UpdateAvailableDialog]

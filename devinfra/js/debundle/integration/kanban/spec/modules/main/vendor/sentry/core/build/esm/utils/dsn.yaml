@@ -1,0 +1,63 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+source_matches:
+  - match: 'const ORG_ID_REGEX = /^o(\d+)\./;'
+    bindings: [ORG_ID_REGEX]
+  - match: |
+      const DSN_REGEX =
+        /^(?:(\w+):)\/\/(?:(\w+)(?::(\w+)?)?@)((?:\[[:.%\w]+\]|[\w.-]+))(?::(\d+))?\/(.+)/;
+    bindings: [DSN_REGEX]
+  - match: |
+      function isValidProtocol(protocol) {
+        return protocol === "http" || protocol === "https";
+      }
+    bindings: [isValidProtocol]
+  - match: |
+      function dsnToString(dsn, ANYTHING) {
+        const { ANYTHING, pass, ANYTHING } = dsn;
+        STMT_LIST;
+      }
+    bindings: [dsnToString]
+  - match: |
+      function dsnFromString(str) {
+        STMT_LIST;
+        return dsnFromComponents({ ANYTHING, pass, ANYTHING });
+      }
+    bindings: [dsnFromString]
+  - match: |
+      function dsnFromComponents(components) {
+        return { ANYTHING, pass: EXPR, ANYTHING };
+      }
+    bindings: [dsnFromComponents]
+  - match: |
+      function validateDsn(dsn) {
+        STMT_LIST;
+        return AST_CONTAINS_STRING("publicKey");
+      }
+    bindings: [validateDsn]
+  - match: |
+      function extractOrgIdFromDsnHost(host) {
+        var _a2;
+        return (_a2 = host.match(ORG_ID_REGEX)) == null ? void 0 : _a2[1];
+      }
+    bindings: [extractOrgIdFromDsnHost]
+  - match: |
+      function extractOrgIdFromClient(client) {
+        const options = client.getOptions(),
+          { host } = client.getDsn() || {};
+        let org_id;
+        return (
+          options.orgId
+            ? (org_id = String(options.orgId))
+            : host && (org_id = extractOrgIdFromDsnHost(host)),
+          org_id
+        );
+      }
+    bindings: [extractOrgIdFromClient]
+  - match: |
+      function makeDsn(from) {
+        const components = typeof from == "string" ? dsnFromString(from) : dsnFromComponents(from);
+        if (!(!components || !validateDsn(components))) return components;
+      }
+    bindings: [makeDsn]

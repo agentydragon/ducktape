@@ -1,0 +1,10 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/animation/waapi/easing/map-easing }
+source_matches:
+  - match: |
+      function startWaapiAnimation(element, valueName, keyframes, ANYTHING, ANYTHING) {
+        STMT_LIST;
+        const options = AST_CONTAINS_STRING("alternate");
+        STMT_LIST;
+      }
+    bindings: [startWaapiAnimation]

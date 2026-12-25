@@ -1,0 +1,5 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/frameloop/batcher }
+source_matches:
+  - match: "const { schedule: microtask } = createRenderBatcher(queueMicrotask, false);"
+    bindings: [microtask]

@@ -1,0 +1,32 @@
+imports:
+  - { module: vendor/react/index.es-import }
+source_matches:
+  - match: |
+      function setRef(ref, value) {
+        if (typeof ref == "function") return ref(value);
+        ref != null && (ref.current = value);
+      }
+    bindings: [setRef]
+  - match: |
+      function composeRefs(...refs) {
+        return (t) => {
+          let hasCleanup = false;
+          const cleanups = refs.map((s) => {
+            const cleanup = setRef(s, t);
+            return (!hasCleanup && typeof cleanup == "function" && (hasCleanup = true), cleanup);
+          });
+          if (hasCleanup)
+            return () => {
+              for (let i = 0; i < cleanups.length; i++) {
+                const cleanup = cleanups[i];
+                typeof cleanup == "function" ? cleanup() : setRef(refs[i], null);
+              }
+            };
+        };
+      }
+    bindings: [composeRefs]
+  - match: |
+      function useComposedRefs(...refs) {
+        return reactExports.useCallback(composeRefs(...refs), refs);
+      }
+    bindings: [useComposedRefs]

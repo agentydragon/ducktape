@@ -1,0 +1,91 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/clamp }
+  - { module: vendor/motion-utils/dist/es/progress }
+  - { module: vendor/motion-dom/dist/es/utils/mix/number }
+  - { module: vendor/motion-dom/dist/es/projection/geometry/delta-calc }
+source_matches:
+  - match: |
+      function applyConstraints(point, { min, max }, elastic) {
+        STMT_LIST;
+      }
+    bindings: [applyConstraints]
+  - match: |
+      function calcRelativeAxisConstraints(axis, min, max) {
+        return {
+          min: min !== void 0 ? axis.min + min : void 0,
+          max: max !== void 0 ? axis.max + max - (axis.max - axis.min) : void 0,
+        };
+      }
+    bindings: [calcRelativeAxisConstraints]
+  - match: |
+      function calcRelativeConstraints(layoutBox, { top, left, bottom, right }) {
+        return {
+          x: calcRelativeAxisConstraints(layoutBox.x, left, right),
+          y: calcRelativeAxisConstraints(layoutBox.y, top, bottom),
+        };
+      }
+    bindings: [calcRelativeConstraints]
+  - match: |
+      function calcViewportAxisConstraints(layoutAxis, constraintsAxis) {
+        let min = constraintsAxis.min - layoutAxis.min,
+          max = constraintsAxis.max - layoutAxis.max;
+        return (
+          constraintsAxis.max - constraintsAxis.min < layoutAxis.max - layoutAxis.min &&
+            ([min, max] = [max, min]),
+          { min, max }
+        );
+      }
+    bindings: [calcViewportAxisConstraints]
+  - match: |
+      function calcViewportConstraints(layoutBox, constraintsBox) {
+        return {
+          x: calcViewportAxisConstraints(layoutBox.x, constraintsBox.x),
+          y: calcViewportAxisConstraints(layoutBox.y, constraintsBox.y),
+        };
+      }
+    bindings: [calcViewportConstraints]
+  - match: |
+      function calcOrigin(source, target) {
+        STMT_LIST;
+        return (
+          EXPR ? (origin_ = progress(target.min, target.max - sourceLength, ARGS)) : EXPR,
+          SEQ_EXPRS
+        );
+      }
+    bindings: [calcOrigin]
+  - match: |
+      function rebaseAxisConstraints(layout, constraints) {
+        const relativeConstraints = {};
+        return (
+          constraints.min !== void 0 && (relativeConstraints.min = constraints.min - layout.min),
+          constraints.max !== void 0 && (relativeConstraints.max = constraints.max - layout.min),
+          relativeConstraints
+        );
+      }
+    bindings: [rebaseAxisConstraints]
+  - match: |
+      function resolveDragElastic(dragElastic = defaultElastic) {
+        return (
+          dragElastic === false
+            ? (dragElastic = 0)
+            : dragElastic === true && (dragElastic = defaultElastic),
+          {
+            x: resolveAxisElastic(dragElastic, "left", "right"),
+            y: resolveAxisElastic(dragElastic, "top", "bottom"),
+          }
+        );
+      }
+    bindings: [resolveDragElastic, defaultElastic]
+  - match: |
+      function resolveAxisElastic(dragElastic, minLabel, maxLabel) {
+        return {
+          min: resolvePointElastic(dragElastic, minLabel),
+          max: resolvePointElastic(dragElastic, maxLabel),
+        };
+      }
+    bindings: [resolveAxisElastic]
+  - match: |
+      function resolvePointElastic(dragElastic, label) {
+        return typeof dragElastic == "number" ? dragElastic : dragElastic[label] || 0;
+      }
+    bindings: [resolvePointElastic]

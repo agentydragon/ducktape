@@ -1,0 +1,9 @@
+imports: []
+source_matches:
+  - match: 'const validMotionProps = AST_CONTAINS_STRING("transition");'
+    bindings: [validMotionProps]
+  - match: |
+      function isValidMotionProp(key) {
+        return AST_CONTAINS_STRING("while");
+      }
+    bindings: [isValidMotionProp]

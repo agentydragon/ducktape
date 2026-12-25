@@ -1,0 +1,20 @@
+imports: []
+source_matches:
+  - match: |
+      var __assign = function () {
+        return ((__assign = Object.assign || EXPR), __assign.apply(this, arguments));
+      };
+    bindings: [__assign]
+  - match: |
+      function __rest(s, e) {
+        STMT_LIST;
+        if (EXPR && EXPR == "function") STMT;
+        STMT_LIST;
+      }
+    bindings: [__rest]
+  - match: |
+      function __spreadArray(to, from, pack) {
+        STMT_LIST;
+        return to.concat(ar_ || Array.prototype.slice.call(from));
+      }
+    bindings: [__spreadArray]

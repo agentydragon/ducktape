@@ -1,0 +1,7 @@
+imports: []
+source_matches:
+  - match: |
+      function eachAxis(callback) {
+        return [callback("x"), callback("y")];
+      }
+    bindings: [eachAxis]

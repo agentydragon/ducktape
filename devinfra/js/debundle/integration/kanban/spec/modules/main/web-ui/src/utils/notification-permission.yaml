@@ -1,0 +1,36 @@
+imports:
+  - { module: web-ui/src/storage/local-storage-store }
+source_matches:
+  - match: |
+      function getBrowserNotificationPermission() {
+        return typeof Notification > "u" ? "unsupported" : Notification.permission;
+      }
+    bindings: [getBrowserNotificationPermission]
+  - match: |
+      function readPromptedFlag() {
+        return readLocalStorageItem(LocalStorageKey.NotificationPermissionPrompted) === "true";
+      }
+    bindings: [readPromptedFlag]
+  - match: |
+      function writePromptedFlag(value) {
+        writeLocalStorageItem(LocalStorageKey.NotificationPermissionPrompted, String(value));
+      }
+    bindings: [writePromptedFlag]
+  - match: |
+      function hasPromptedForBrowserNotificationPermission() {
+        const permission = getBrowserNotificationPermission();
+        return permission === "granted" || permission === "denied" ? true : readPromptedFlag();
+      }
+    bindings: [hasPromptedForBrowserNotificationPermission]
+  - match: |
+      function markBrowserNotificationPermissionPrompted() {
+        writePromptedFlag(true);
+      }
+    bindings: [markBrowserNotificationPermissionPrompted]
+  - match: |
+      async function requestBrowserNotificationPermission() {
+        STMT_LIST;
+        if (permission === "unsupported") STMT;
+        STMT_LIST;
+      }
+    bindings: [requestBrowserNotificationPermission]

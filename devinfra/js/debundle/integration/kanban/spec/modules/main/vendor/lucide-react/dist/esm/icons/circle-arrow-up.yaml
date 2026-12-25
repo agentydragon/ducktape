@@ -1,0 +1,12 @@
+imports:
+  - { module: vendor/lucide-react/dist/esm/createlucideicon }
+source_matches:
+  - match: |
+      const __iconNode$circleArrowUp = [
+        ["circle", { cx: "12", cy: "12", r: "10", key: "1mglay" }],
+        ["path", { d: "m16 12-4-4-4 4", key: "177agl" }],
+        ["path", { d: "M12 16V8", key: "1sbj14" }],
+      ];
+    bindings: [__iconNode$circleArrowUp]
+  - match: 'const CircleArrowUp = createLucideIcon("circle-arrow-up", __iconNode$circleArrowUp);'
+    bindings: [CircleArrowUp]

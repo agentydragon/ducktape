@@ -1,0 +1,13 @@
+imports:
+  - { module: vendor/motion-dom/dist/es/render/utils/is-variant-label }
+  - { module: vendor/motion-dom/dist/es/render/utils/variant-props }
+source_matches:
+  - match: "const numVariantProps = variantProps.length;"
+    bindings: [numVariantProps]
+  - match: |
+      function getVariantContext(visualElement) {
+        STMT_LIST;
+        if (!visualElement.isControllingVariants) STMT;
+        STMT_LIST;
+      }
+    bindings: [getVariantContext]

@@ -1,0 +1,16 @@
+imports:
+  - { module: vendor/sentry/core/build/esm/debug-build }
+  - { module: vendor/sentry/core/build/esm/utils/debug-logger }
+  - { module: vendor/sentry/core/build/esm/currentscopes }
+source_matches:
+  - match: |
+      function initAndBind(clientClass, options) {
+        (SEQ_EXPRS, EXPR(options.initialScope));
+        STMT_LIST;
+      }
+    bindings: [initAndBind]
+  - match: |
+      function setCurrentClient(client) {
+        getCurrentScope().setClient(client);
+      }
+    bindings: [setCurrentClient]

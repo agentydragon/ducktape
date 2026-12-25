@@ -1,0 +1,14 @@
+imports:
+  - { module: vendor/motion-utils/dist/es/global-config }
+  - { module: vendor/motion-utils/dist/es/time-conversion }
+  - { module: vendor/motion-dom/dist/es/frameloop/frame }
+  - { module: vendor/motion-dom/dist/es/animation/keyframes/get-final }
+  - { module: vendor/motion-dom/dist/es/animation/jsanimation }
+  - { module: vendor/motion-dom/dist/es/animation/utils/make-animation-instant }
+  - { module: vendor/motion-dom/dist/es/animation/asyncmotionvalueanimation }
+  - { module: vendor/motion-dom/dist/es/animation/utils/default-transitions }
+  - { module: vendor/motion-dom/dist/es/animation/utils/get-value-transition }
+  - { module: vendor/motion-dom/dist/es/animation/utils/is-transition-defined }
+source_matches:
+  - match: 'const animateMotionValue = AST_CONTAINS_STRING("easeOut");'
+    bindings: [animateMotionValue]

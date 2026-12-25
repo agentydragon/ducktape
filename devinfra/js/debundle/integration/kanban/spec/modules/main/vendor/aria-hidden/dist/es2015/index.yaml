@@ -1,0 +1,37 @@
+imports: []
+source_matches:
+  - match: |
+      var getDefaultParent = function (originalTarget) {
+        if (typeof document > "u") return null;
+        var sampleTarget = Array.isArray(originalTarget) ? originalTarget[0] : originalTarget;
+        return sampleTarget.ownerDocument.body;
+      };
+    bindings: [getDefaultParent]
+  - match: |
+      var unwrapHost = function (node) {
+        return node && (node.host || unwrapHost(node.parentNode));
+      };
+    bindings: [unwrapHost]
+  - match: 'var correctTargets = AST_CONTAINS_STRING("in not contained inside");'
+    bindings: [correctTargets]
+  - match: |
+      var applyAttributeToOthers = function (originalTarget, parentNode, markerName, controlAttribute) {
+        STMT_LIST;
+        var markerCounter = markerMap[markerName],
+          DECLARATORS = null;
+        STMT_LIST;
+        return (
+          SEQ_EXPRS,
+          function () {
+            (hiddenNodes.forEach(function (node) {
+              STMT_LIST;
+              (SEQ_EXPRS, counterValue || (SEQ_EXPRS, uncontrolledNodes.delete(node)), SEQ_EXPRS);
+            }),
+              SEQ_EXPRS,
+              lockCount || ((counterMap = EXPR), SEQ_EXPRS));
+          }
+        );
+      };
+    bindings: [applyAttributeToOthers, counterMap, uncontrolledNodes, markerMap, lockCount]
+  - match: 'var hideOthers = AST_CONTAINS_STRING("data-aria-hidden");'
+    bindings: [hideOthers]
