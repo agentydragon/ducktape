@@ -1,79 +1,29 @@
-# Agentplane JSON persistence inventory
+# Preserve caller-controlled input
 
-Source migrations declare **10 persisted JSONB columns across two stores**: nine in Notifications
-and one in App. Dispatcher (migration 45) and MCP Edge (migration 8) retired theirs; their
-rollback floors are in the [Dispatcher](../controlplane/session_dispatcher/README.md#service-attribution-rollout)
-and [MCP Edge](../mcp_edge/README.md#identity-storage-rollout) READMEs. This count covers persisted
-columns, not temporary JSONB expressions. Status is tracked in
-[`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
+[`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json) · [Storage rules](../AGENTS.md) · [Sampler failure and regression tests](../sampler/docs/effect_json_rollout.md)
 
-## Staging type inventory
+## Check the text boundaries
 
-A read-only `pg_catalog` check at 2026-12-18 06:52 UTC found 25 `json` columns, the intended
-type for opaque payloads, and the 10 `jsonb` columns below across all ten staging Agentplane
-databases. It read column metadata only, no rows. It excludes JSON stored as `text` or `bytea`
-and temporary query expressions such as `jsonb_to_recordset`. A Sampler-only recheck at
-23:04 UTC after migration 0065 found seven `json` columns and no `jsonb` columns. The
-typed recipe route adds four text columns.
+Trace each field from admission through storage, retry and readback. Test literal NUL separately from the six characters `\u0000`. Valid UTF-8 can contain NUL. For opaque JSON also test escaped NUL and lone surrogate escapes. Protobuf strings can carry NUL but cannot represent a lone surrogate.
 
-### PostgreSQL `jsonb` columns (10)
+| Path                                                                                                                                  | Check                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Action request and decision](../action_service/migrations/actions/00025_baseline.sql)                                                | Title, description, decision note and idempotency keys independently of the execution profile. |
+| [Policy receipts](../policy/internal/identitystore/policies.go) and [Identity create](../policy/internal/identitystore/identities.go) | Receipt keys and Identity description. Confirm keyed retry returns the original object.        |
+| [Sandbox template lookup](../controlplane/environments/internal/recordstore/templates.go)                                             | Follow the reference from Sandbox create through the controller's SQL lookup.                  |
+| [MCP enrollment](../mcp_edge/internal/authserver/authorize.go) and [Connection rename](../mcp_edge/internal/connections/service.go)   | Client name, OAuth state and trimmed display name independently of stored client metadata.     |
+| [Dispatcher mailbox](../controlplane/session_dispatcher/internal/store/mailbox.go)                                                    | Message body and sender receipt key separately from binary provider events.                    |
 
-| Database      | Table                                   | Column    |
-| ------------- | --------------------------------------- | --------- |
-| App           | `operator_browser_session`              | `payload` |
-| Notifications | `github_commit_current`                 | `payload` |
-| Notifications | `github_commit_event`                   | `payload` |
-| Notifications | `github_commit_subscription_snapshot`   | `payload` |
-| Notifications | `github_delivery`                       | `fact`    |
-| Notifications | `github_delivery`                       | `payload` |
-| Notifications | `github_mergeability_event`             | `payload` |
-| Notifications | `github_pr_state_current`               | `payload` |
-| Notifications | `github_pr_state_event`                 | `payload` |
-| Notifications | `github_pr_state_subscription_snapshot` | `payload` |
+Require deterministic coverage of exact readback or explicit rejection at the typed boundary before persistence. For schema changes use new migrations, compatible overlapping writers and bounded backfills. Compare missing or divergent values by count only. Verify rollback and old-reader retirement before removing a representation.
 
-## GitHub notifications — remaining payload work
+## GitHub deliveries
 
-Typed commit and PR observations ([migration 41](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00041_github_commit_observations.sql),
-[migration 42](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00042_github_pr_observations.sql))
-now carry comparisons and filters; staging has both.
+Verify the path from [fact projection](../github_observer/internal/sources/github/facts/project.go) to [fanout](../github_observer/internal/sqlcdb/fanout_deliveries.sql) after raw-body expiry. Exercise escapes in externally authored fields, including titles and bodies. Check retained event, current state and subscription-time snapshot independently. Keep [typed projections](../github_observer/docs/architecture.md#shared-github-state) separate from exact replay.
 
-- [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
-      `github_delivery.fact` with SQL NULL for no fact. Change both partial indexes and
-      fanout predicates together. Keep the signed `github_delivery.payload` as opaque bytes
-      if exact replay is needed. Existing JSONB cannot recover original bytes. Keep derived
-      facts as JSON where needed and test escaped NUL, lone surrogates, redelivery and
-      fanout after body expiry. Measure rewrite cost before touching retained bodies.
-- Keep display and replay data in the two event payloads, `github_mergeability_event.payload`,
-  `github_commit_subscription_snapshot.payload` and `github_pr_state_subscription_snapshot.payload`.
-  Preserve immutable event and subscription-time values. Once predicates use typed columns,
-  test plain JSON for externally authored content through every copy.
+Reuse coverage for [signed bytes, redelivery and expiry](../github_observer/internal/sources/github/publication/fanout/github_ingest_integration_test.go) and [check names through polling and late snapshots](../github_observer/internal/sources/github/publication/fanout/github_commit_integration_test.go).
 
-[Schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/github_observer/migrations/notifications/00036_baseline.sql) ·
-[Commit comparison](../github_observer/internal/sources/github/state/commit.go) ·
-[PR comparison](../github_observer/internal/sources/github/state/pr.go) ·
-[Lifecycle reads](../github_observer/internal/sources/github/state/mergeability.go) ·
-[Filters](../github_observer/internal/sources/github/filters/filters.go) ·
-[Snapshots](../github_observer/internal/sources/github/publication/subscription.go) ·
-[Retention](../github_observer/internal/sources/github/publication/fanout/retention.go) ·
-[Delivery fanout](../github_observer/internal/sources/github/publication/fanout/deliveries.go)
+**Deferred.** Replace the [legacy JSON null marker](../github_observer/README.md#github-event-retention) with SQL NULL for no fact. Coordinate `github_delivery.fact_json` nullability, [both partial indexes](../github_observer/migrations/notifications/00063_baseline.sql) (`ix_delivery_json_event`, `ix_delivery_json_match`), fanout predicates and rollback readers. Preserve receipt deduplication and skip marker-only receipts. Measure rewrite cost before changing retained rows.
 
-## App — keep pending logins together
+## Browser login
 
-[Browser sessions](../app/internal/auth/session/store.go) read and merge
-`operator_browser_session.payload` as a map keyed by generated OAuth state. Each attempt
-contains a nonce, PKCE verifier and expiry. There is no per-attempt SQL lookup. Revisit a
-child table keyed by session ID and state if independent expiry or consumption becomes
-necessary. Preserve concurrent login attempts and one-time completion.
-
-## Rollout and scope
-
-For each change, add a new migration, support overlapping writers, backfill in bounded
-batches and compare old and new reads before switching. Count missing and divergent values
-without logging credentials or payloads. Retire old columns once no staging row or live reader
-needs them. Add indexes for demonstrated query patterns.
-
-The [storage inventory](../sampler/docs/effect_json_rollout.md#related-storage-cutovers)
-tracks plain JSON, bytes and remaining text input risks separately. Policy Controller derives
-binding expiry in Go. Goose 32 removed the JSONB fallback trigger and Goose 33 removes
-its flag column. Notification publication uses `jsonb_to_recordset` on a query argument,
-not a stored column.
+Revisit a child table keyed by session ID and state only if login attempts need independent expiry or consumption. Preserve concurrent [pending attempts](../app/internal/auth/session/store.go) and one-time completion.
