@@ -27,9 +27,13 @@ compaction policy. The 1M window is per request. Keep a model loaded
 between turns to reuse the prompt cache. At [one million tokens](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#one-million-tokens-on-muse-and-nano),
 Muse took 666 s to first output and 621 ms on a cached follow-up.
 Nano took 138 s and 90 ms. For faster cold reads, try [abliterated Qwen4](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#smaller-abliterated-option)
-at 21.6 s for 985,758 tokens. These times exclude checkpoint loading. Only
-**stock** Qwen4 demonstrated four warm million-token histories. We
-have no comparable concurrency or refusal results for the abliterated pack.
+at 21.6 s for 985,758 tokens. These times exclude checkpoint loading.
+
+For independent agents with long histories, [abliterated Qwen4](../../docs/inference/runs/2026-12-25_wyrm2_models/round4/README.md#four-million-token-histories-on-abliterated-qwen4)
+kept four 1M prompts warm. Replacing one made another wait 45 s for
+its first delta. [Nano](../../docs/inference/runs/2026-12-25_wyrm2_models/round4/README.md#nano-can-resume-two-1m-conversations-with-host-memory)
+resumed two 1M histories with host restores. These checks test capacity.
+We did not measure how ablation affected coding or refusal rates.
 
 For short lookups in a long log, try **Muse at low effort**. In a
 [250K-token proxy check](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#live-muse-through-litellm),

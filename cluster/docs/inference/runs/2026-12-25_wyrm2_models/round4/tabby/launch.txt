@@ -1,0 +1,3 @@
+Fri Dec 25 17:51:27 UTC 2026
+CUDA_VISIBLE_DEVICES=1 ghcr.io/theroyallab/tabbyapi@sha256:d26432e283235b2dac30454444f085a79bedd9cc017873d93cdc845a78dcb91a main.py
+ready after 59 s

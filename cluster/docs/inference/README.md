@@ -71,9 +71,11 @@ See [Agentplane's picker and budgets](../../cdk8s/agentplane/wyrm2.md).
 
 The [December 25 Wyrm2 measurements](runs/2026-12-25_wyrm2_models/README.md)
 cover tool round trips, decode speed, retrieval and GPU residency. On two 5090s,
-one **stock** Qwen4 instance split 20/20 sustained four cached million-token histories.
-See [concurrent decode and cache turnover](runs/2026-12-25_wyrm2_models/README.md#qwen-placement-and-turnover)
-and [other models and runtimes](runs/2026-12-25_wyrm2_models/candidates.md).
+both [stock](runs/2026-12-25_wyrm2_models/README.md#qwen-placement-and-turnover)
+and [abliterated Qwen4](runs/2026-12-25_wyrm2_models/round4/README.md#four-million-token-histories-on-abliterated-qwen4)
+sustained four cached million-token histories with a 20/20 layer split.
+Replacing one history can force another to reload. See the [updated model
+and runtime survey](runs/2026-12-25_wyrm2_models/round4/survey.md).
 The [earlier pool setup](runs/2026-12-15_basalt_pool/README.md) had higher burst
 throughput but [lost throughput after long sessions](runs/2026-12-15_basalt_long_agents/README.md).
 See the [engine comparison](runs/2026-12-15_qwen4_engines/README.md) for the QEngine streaming issue.

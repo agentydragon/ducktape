@@ -129,3 +129,49 @@ Consider a second worker with stable routing if two large Muse sessions
 are common. For faster cold reads prioritize Qwen4 or Nano.
 
     python3 ../probe.py --effort low --ports 18080 18081 --trial 403 --sessions 2 --session-words 962000 --concurrent 2 --timeout 1050
+
+## Muse runtimes on GPU 1
+
+Each test uses an empty server on the non-display 5090, NVMe weights,
+52 GiB cgroup, low effort and temperature 0.6. First check a lookup
+and the reply using its result. Then stream 512 tokens on one request
+and four concurrent requests. Finally read three labels and ask for the
+middle one again. Prompt counts vary with the template. Use total time
+for short replies where a server may emit all buffered tokens together.
+For example, TabbyAPI's 17-token tool answer took 1.66 s even though
+the interval between first and last delta was under 1 ms.
+
+    python3 ../probe.py --effort low --tools
+    python3 ../probe.py --effort low --speed 1 4
+    python3 ../probe.py --effort low --trial 131 --read 107500 --read-output 4096 --append-output 2048
+
+[TabbyAPI](tabby/launch.txt) with [ExLlamaV3 1.7.6](survey.md#new-runtime-builds)
+and [Q8 cache](tabby/settings.txt) passed [the tool exchange](tabby/tools.jsonl).
+The server accepted 386 of 1,008 draft tokens on the single coding
+stream. The pack uses 4 bpw for both models and a 131,072-token limit.
+It left [14,064 MiB](tabby/memory.csv) free at the low point on GPU 1.
+A longer configured window would need a separate test.
+
+| Server                                | Ready |            One stream tok/s | Four total tok/s | Read tokens |               Cold first delta | Follow-up first delta |
+| ------------------------------------- | ----: | --------------------------: | ---------------: | ----------: | -----------------------------: | --------------------: |
+| [Basalt INT8 KV](sampling/launch.txt) |  29 s | [408](sampling/short.jsonl) |              775 |     105,278 | [13.07 s](sampling/read.jsonl) |                100 ms |
+| [TabbyAPI Q8](tabby/launch.txt)       |  59 s |    [195](tabby/short.jsonl) |              318 |     105,278 |    [24.22 s](tabby/read.jsonl) |                237 ms |
+
+[Basalt tools](sampling/tools.jsonl) and both retrieval exchanges
+passed. TabbyAPI saved GPU memory at its shorter window. Basalt had the
+faster prefill and decode. Both the runtime and weight format changed.
+
+### Does changing Muse sampling fix short lookups?
+
+At 250,539 input tokens (trial 330, read target 256000), [high effort
+at temperature 0.6](sampling/probe.jsonl) returned the exact labels in
+450 tokens. With [Meta's recommended settings](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/blob/10be8b0abc62ea899ac715f7d9ad29517b203604/README.md#best-practices)
+(temperature 1.0, top_p 0.95 and top_k 64), a [high-effort retry](sampling/recommended.jsonl)
+reused 250,537 tokens and exhausted the 4,096-token cap with no visible
+answer. [Low effort with the same sampling](sampling/low.jsonl) read the
+prompt cold, answered in 110 tokens and passed the cached follow-up.
+
+This reproduces the [proxy symptom](../README.md#live-muse-through-litellm)
+directly on Basalt. One draw per setting and different cache states
+cannot isolate the cause. Prefer low effort for short lookups. There is
+no evidence here for changing the coding default.

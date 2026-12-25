@@ -1,0 +1,30 @@
+network:
+  host: 127.0.0.1
+  port: 18080
+  disable_auth: true
+  disable_fetch_requests: true
+  allowed_origins: []
+  send_tracebacks: false
+logging:
+  log_job_text: false
+  log_auth_keys: false
+model:
+  model_dir: /models
+  model_name: Muse-Glimmer-1.5-30B-exl3-4.0bpw
+  served_model_name: trial
+  backend: exllamav3
+  max_seq_len: 131072
+  cache_size: 139264
+  cache_mode: Q8
+  max_batch_size: 4
+  tensor_parallel: false
+  vision: false
+  chunk_size: 2048
+  warmup: true
+  muse_glimmer: true
+draft_model:
+  draft_mode: model
+  draft_model_dir: /models
+  draft_model_name: Muse-Glimmer-1.5-30B-assistant-exl3-4.0bpw
+  draft_cache_mode: Q8
+  draft_num_tokens: 8
