@@ -1,0 +1,11 @@
+{"case": "chain0", "port": null, "start": 1798225164.723, "prompt": 685, "cached": 640, "out": 99, "finish": "tool_calls", "seconds": 0.204, "ttft": 0.047, "tps": 621.7, "ok": true}
+{"case": "chain1", "port": null, "start": 1798225164.928, "prompt": 816, "cached": 640, "out": 72, "finish": "tool_calls", "seconds": 0.177, "ttft": 0.06, "tps": 607.7, "ok": true}
+{"case": "chain2", "port": null, "start": 1798225165.105, "prompt": 915, "cached": 768, "out": 20, "finish": "stop", "seconds": 0.076, "ttft": 0.061, "tps": 1271.7, "ok": true}
+{"case": "128000.0", "port": null, "start": 1798225165.186, "prompt": 128132, "cached": 0, "out": 29, "finish": "stop", "seconds": 15.021, "ttft": 14.89, "tps": 213.6, "words": 123077, "ok": true}
+{"case": "128000.1", "port": null, "start": 1798225180.207, "prompt": 130311, "cached": 128128, "out": 35, "finish": "stop", "seconds": 0.474, "ttft": 0.396, "tps": 436.7, "words": 2048, "ok": true}
+{"case": "128000.2", "port": null, "start": 1798225180.682, "prompt": 138900, "cached": 130304, "out": 34, "finish": "stop", "seconds": 1.535, "ttft": 1.383, "tps": 217.7, "words": 8192, "ok": true}
+{"case": "128000.3", "port": null, "start": 1798225182.218, "prompt": 156040, "cached": 138880, "out": 26, "finish": "stop", "seconds": 2.956, "ttft": 2.801, "tps": 161.7, "words": 16384, "ok": true}
+{"case": "512000.0", "port": null, "start": 1798225185.197, "prompt": 512037, "cached": 0, "out": 54, "finish": "stop", "seconds": 110.149, "ttft": 109.822, "tps": 162.3, "words": 492308, "ok": true}
+{"case": "512000.1", "port": null, "start": 1798225295.347, "prompt": 514266, "cached": 512000, "out": 34, "finish": "stop", "seconds": 1.147, "ttft": 1.062, "tps": 388.5, "words": 2048, "ok": true}
+{"case": "512000.2", "port": null, "start": 1798225296.496, "prompt": 522836, "cached": 514240, "out": 20, "finish": "stop", "seconds": 3.317, "ttft": 3.199, "tps": 161.2, "words": 8192, "ok": true}
+{"case": "512000.3", "port": null, "start": 1798225299.82, "prompt": 539945, "cached": 522816, "out": 20, "finish": "stop", "seconds": 6.434, "ttft": 6.32, "tps": 165.8, "words": 16384, "ok": true}

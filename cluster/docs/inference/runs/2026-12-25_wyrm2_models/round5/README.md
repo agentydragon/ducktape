@@ -134,3 +134,33 @@ The 128,132-token read took 17.66 s to first delta. Adding 2K, 8K and
 16K took 0.49, 1.95 and 4.15 s. The largest verified input for this
 edit was 156,033 tokens. A 1M launch flag alone gives no evidence of
 recall at that length.
+
+## Persistent caches for Muse on vLLM
+
+Same [patched vLLM recipe](../round4/README.md), Meta NVFP4 target and
+DFlash2 assistant on NVMe, GPU 1. Start with an empty Docker volume,
+mount it at `/root/.cache` and start the second container from the same
+image with the volume intact. Both were limited to 52 GiB host memory
+and 8 GiB shared memory. Poll for the served alias every four seconds.
+
+| Observation                                | [Empty volume](cold/launch.txt) | [Reused volume](warm/launch.txt) |
+| ------------------------------------------ | ------------------------------: | -------------------------------: |
+| Start to ready                             |                           260 s |                             79 s |
+| Target + draft weight loading              |                         10.29 s |                           2.98 s |
+| Engine initialization                      |                        182.68 s |                          35.41 s |
+| Reported compilation within initialization |                         39.25 s |                           0.29 s |
+| CUDA graph capture                         |                            74 s |                              2 s |
+| Cache after first tool exchange, KiB       |                         263,988 |                          416,452 |
+| Reported token capacity                    |                       1,884,815 |                        1,886,177 |
+
+The warm engine logged direct loads of compiled code for both the backbone
+and DFlash head. The OS file cache warmed too. Count the 181 s difference
+as a repeated-start result. The table includes nested phases, so the
+times cannot be summed. Both [cold](cold/tools.jsonl) and
+[warm](warm/tools.jsonl) workers completed the tool round trip. The
+[warm worker](warm/append.jsonl) also made two dependent calls and used
+the second result correctly. It measured 250 / 706 tok/s at high effort.
+
+At 512,037 tokens the first delta took 109.82 s. The next three took
+1.06 / 3.20 / 6.32 s with cached prefixes of 512,000 / 514,240 / 522,816
+tokens. All four labels matched.
