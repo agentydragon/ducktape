@@ -34,12 +34,18 @@ def _router_config() -> str:
     return json.dumps(
         {
             "version": 2,
-            "server": {"max-loaded-models": 1},
+            # LLM ingress supplies this verified ID via LiteLLM. Basalt still recognizes
+            # OpenCode's own session header when the ingress header is absent.
+            "server": {"max-loaded-models": 1, "session-headers": "x-litellm-session-id"},
             "models": [
                 {
                     "alias": BASALT_MUSE.model.id,
                     "model": f"/models/{_MUSE}/Muse-Glimmer-1.5-30B-NVFP4.basalt",
-                    "gpu": "1",
+                    "gpu": "1,0",
+                    "gpu-mode": "pool",
+                    # Pool limits apply per worker. A CLI limit would override every model.
+                    "max-running": 2,
+                    "vram-reserve-mib": 1792,
                     "max-context": BASALT_CONTEXT_TOKENS,
                     "kv": "int8",
                     # Keep the low-effort fallback for clients that omit effort. Agentplane requests high.
@@ -48,6 +54,7 @@ def _router_config() -> str:
                 {
                     "gpu": "1,0",
                     "gpu-mode": "peer",
+                    "max-running": 4,
                     "peer-reserve-mib": 2048,
                     "kv": "fp8",
                     "alias": BASALT_NANO.model.id,
@@ -61,6 +68,7 @@ def _router_config() -> str:
                     # The planner counts fixed overhead. These shares give 20 layers on each GPU.
                     "gpu": "1,0",
                     "gpu-mode": "split",
+                    "max-running": 4,
                     "gpu-share": "54,46",
                     "max-context": BASALT_CONTEXT_TOKENS,
                     "kv": "nvfp4",
@@ -114,8 +122,6 @@ def add_basalt(scope: Construct) -> None:
             SERVICE.host,
             "--allowed-host",
             SERVICE.fqdn,
-            "--max-running",
-            "4",
             "--answer-room",
             "0",
         ],
