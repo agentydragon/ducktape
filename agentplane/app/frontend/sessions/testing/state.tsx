@@ -279,12 +279,15 @@ export function viewState({
 export function threadState({
   rows = [viewState()],
   caughtUp = true,
+  catchingUpFor = 0,
   reconnectingFor = null,
   windowError = null,
   error = null,
 }: {
   rows?: ThreadEntity[];
   caughtUp?: boolean;
+  /** How long a window that has not caught up has been catching up, when its reads are not failing. */
+  catchingUpFor?: number;
   /** How long the thread's reads have been failing, if they are. */
   reconnectingFor?: number | null;
   windowError?: string | null;
@@ -298,9 +301,11 @@ export function threadState({
       loadingOlder: false,
       loadOlder: () => {},
       connection:
-        reconnectingFor === null
-          ? { phase: "live", since: Date.now() }
-          : { phase: "reconnecting", since: Date.now() - reconnectingFor, attempt: 1, lastError: "HTTP 503" },
+        reconnectingFor !== null
+          ? { phase: "reconnecting", since: Date.now() - reconnectingFor, attempt: 1, lastError: "HTTP 503" }
+          : caughtUp
+            ? { phase: "live", since: Date.now() }
+            : { phase: "connecting", since: Date.now() - catchingUpFor },
       error: windowError,
       retry: () => {},
     },

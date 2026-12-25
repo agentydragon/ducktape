@@ -6,7 +6,6 @@ import {
 import {
   ActionIcon,
   Anchor,
-  Box,
   Button,
   Group,
   Menu,
@@ -522,18 +521,10 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp &&
-        !history.error &&
-        history.connection.phase !== "reconnecting" &&
-        (entities.length > 0 ? (
-          <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
-            Showing saved messages. Checking for updates…
-          </Text>
-        ) : (
-          <Box data-thread-catchup="true">
-            <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
-          </Box>
-        ))}
+      {/* A window catching up with nothing saved waits under its skeleton; saved rows show under Last seen. */}
+      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && entities.length === 0 && (
+        <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
+      )}
       <Stack className="agentplane-thread-tail-activity" gap={0}>
         <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
         <ModelActivityHint
@@ -562,11 +553,17 @@ function ConversationBody({
 
   return (
     <RetainedDisclosureProvider>
-      <Stack style={{ flex: 1, minHeight: 0 }} data-projection-cursor={view?.revisionCursor.toString()}>
-        {stream === null ? (
+      <Stack
+        style={{ flex: 1, minHeight: 0 }}
+        data-projection-cursor={view?.revisionCursor.toString()}
+        data-thread-catchup={history.caughtUp || history.error ? undefined : "true"}
+      >
+        {/* With no rows yet, the history is its placeholder, and nothing in it was seen. */}
+        {stream === null || entities.length === 0 ? (
           historyView
         ) : (
-          <LastSeen status={stream} fill>
+          // Rows shown before the window caught up were read from the cache or before it was suspended.
+          <LastSeen status={stream} fill undated={!history.caughtUp}>
             {historyView}
           </LastSeen>
         )}

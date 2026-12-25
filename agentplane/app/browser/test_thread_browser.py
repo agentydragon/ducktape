@@ -470,13 +470,13 @@ async def test_reload_shows_the_saved_thread_and_follows_on_from_it(page: Page, 
         await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
         # The saved thread shows while History has sent nothing of it.
         await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-        await expect(page.get_by_text("Showing saved messages. Checking for updates…", exact=True)).to_be_visible()
+        await expect(page.locator("[data-thread-catchup]")).to_be_attached()
         (following,) = follows(requests)
         assert following.after_cursor == int(saved["through"])
         assert side_reads(requests) == []
     finally:
         release.set()
-    await expect(page.get_by_text("Showing saved messages. Checking for updates…", exact=True)).to_have_count(0)
+    await expect(page.locator("[data-thread-catchup]")).to_have_count(0)
 
 
 async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_thread: CachedThread) -> None:
@@ -551,9 +551,9 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
 
     await route_once(page, HISTORY + "FollowSession", hold_follow)
     await open_thread(0)
-    catchup = page.get_by_text("Showing saved messages. Checking for updates…", exact=True)
+    catchup = page.locator("[data-thread-catchup]")
     try:
-        await expect(catchup).to_be_visible()
+        await expect(catchup).to_be_attached()
         await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
         await page.screenshot(path=undeclared_outputs_dir() / "thread-return-catching-up.png")
     finally:
@@ -1826,7 +1826,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(threa
         await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
         await expect(pending.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
         await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
-        await expect(page.locator("[data-thread-catchup]")).to_be_visible()
+        await expect(page.locator("[data-thread-catchup]")).to_be_attached()
         assert source.runner.commands.empty(), "reload must not manufacture a second command"
 
         app.release_replay()

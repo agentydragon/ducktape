@@ -302,6 +302,7 @@ type Flag =
   | "threadSyncReconnecting"
   | "threadWindowWaiting"
   | "threadCatchingUp"
+  | "threadSavedCatchingUp"
   | "threadSyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
@@ -398,7 +399,9 @@ const threadSync = fixtureThreadSync({
           ? "waiting"
           : flags.has("threadCatchingUp")
             ? "catchingUp"
-            : "live",
+            : flags.has("threadSavedCatchingUp")
+              ? "savedCatchingUp"
+              : "live",
 });
 let migrationWatchOpened = 0;
 
