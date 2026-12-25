@@ -164,3 +164,41 @@ the second result correctly. It measured 250 / 706 tok/s at high effort.
 At 512,037 tokens the first delta took 109.82 s. The next three took
 1.06 / 3.20 / 6.32 s with cached prefixes of 512,000 / 514,240 / 522,816
 tokens. All four labels matched.
+
+## Muse on one 5090
+
+Both [Basalt](muse/append.jsonl) and [vLLM](warm/append.jsonl) passed the
+dependent tool calls and all 12 label checks. Same low effort, log seed,
+one GPU and request settings. Compare the complete configurations.
+Basalt used the served pack and INT8 KV. The vLLM variant used Meta's
+published target and assistant and NVFP4 KV with the sliding-window
+exception. The table gives time to first output in seconds, with
+elapsed time through the final event in parentheses.
+
+| Backend | Initial tokens |    Initial read |      Add 2K |        Add 8K |       Add 16K |
+| ------- | -------------: | --------------: | ----------: | ------------: | ------------: |
+| Basalt  |        128,132 |   17.71 (18.03) | 0.49 (0.53) |   1.94 (1.98) |   4.16 (4.20) |
+| vLLM    |        128,132 |   14.89 (15.02) | 0.40 (0.47) |   1.38 (1.54) |   2.80 (2.96) |
+| Basalt  |        512,037 | 190.08 (190.74) | 1.50 (1.64) |   5.83 (5.98) | 12.01 (12.25) |
+| vLLM    |        512,037 | 109.82 (110.15) | 1.06 (1.15) |   3.20 (3.32) |   6.32 (6.43) |
+| Basalt  |      1,000,101 | 661.30 (661.80) | 2.80 (4.10) | 11.02 (11.44) | 22.25 (26.97) |
+| vLLM    |      1,000,101 | 339.70 (339.95) | 1.66 (1.84) |   5.36 (5.59) | 10.66 (13.33) |
+
+At 1M the four sequential requests took 704.31 s on Basalt and
+360.71 s on vLLM. Basalt preserved all but the last token on each
+follow-up. The smallest vLLM cache hit on those three follow-ups was
+1,000,064 tokens. Partial cache blocks explain the tens of extra tokens
+to read. Both servers kept working beyond one million input tokens.
+For the final 16K addition the models generated 290 and 219 tokens
+respectively, so part of the full-response difference comes from length.
+The initial 1M read on vLLM reused 128 tokens.
+
+With [two 512K histories](warm/pair.jsonl) on vLLM, first output came
+after 111 and 222 s on simultaneous arrivals. Two concurrent bursts on
+the same histories generated 256 tokens per caller each. The four warm
+requests started responding in 219–301 ms with over 99.9% prefix reuse,
+at 163 then 208 tok/s combined. Both initial labels and the oldest
+replay were correct. The bursts measure throughput only. The reported
+cache capacity falls short of two full 1M windows. Use
+`--effort low --timeout 1050 --trial 571 --sessions 2 --session-words 492000 --concurrent 2`
+to repeat this check.

@@ -54,3 +54,31 @@ parallelism. They do not transfer to Wyrm2.
   supports switching Nano's attention cache between FP8 and INT8 at the
   [same size](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/models/mistral5.md).
   These are cache formats. Both runs keep Mistral's MXFP4 experts.
+
+## What those output lengths would cost on Wyrm2
+
+Apply the [short high-effort medians](README.md#reproduce) to the OpenCode
+counts above. As a sensitivity check, add a single fresh 128K or 1M
+read from the measured runs. This deliberately holds decode speed fixed
+and counts the initial time to first output once. The long Muse prompts
+used low effort. No external task was replayed on Wyrm2.
+
+| Length scenario and server                          | Short single tok/s | Generation | With 128K read | With 1M read |
+| --------------------------------------------------- | -----------------: | ---------: | -------------: | -----------: |
+| Muse 27K on Basalt                                  |                317 |       85 s |          103 s |        747 s |
+| Muse 27K on vLLM                                    |                250 |      108 s |          123 s |        448 s |
+| Nano 39K on Basalt                                  |                398 |       98 s |          115 s |        240 s |
+| Stock Qwen4's 108K at the abliterated route's speed |                458 |      236 s |          239 s |        259 s |
+
+For this output mix on an already loaded server, Basalt Muse's generation
+advantage over Nano is about 13 s. A single 128K read consumes only about
+1 s of it. A single 512K read costs Muse about 129 s more than Nano.
+In contrast, the 1M cold read costs Qwen4 about 119 s less than Nano.
+At 458 tok/s Qwen4 could spend roughly 99K output tokens before reaching
+Nano's 240 s total. Treat this as a break-even calculation. We lack a
+matching published output count for the deployed Qwen4 edit.
+
+These scenarios omit tool latency, time spent reading further additions,
+queueing and model switches. Generation also slows in long sessions.
+Use the measured per-turn times when those effects dominate. For a
+short coding task the harness can change the result as much as the server.
