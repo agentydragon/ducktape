@@ -78,10 +78,18 @@ def _exercise_provider(client: httpx.Client, context: BrowserContext, desktop: P
     assert not errors, errors
     desktop.locator('input[name="token"]').fill(_TOKEN, timeout=5000)
     desktop.get_by_role("button", name="Connect", exact=True).click()
+    desktop.get_by_role("button", name="Open desktop").first.click()
+    viewer = desktop.get_by_role("region", name="primary desktop")
+    viewer.get_by_text("primary · Desktop connected").wait_for(timeout=12000)
+    controls = viewer.get_by_role("group", name="Browser controls")
+    assert controls.get_by_role("combobox", name="Provider").input_value() == "example"
+    with context.expect_page() as window:
+        controls.get_by_role("button", name="New window").click()
+    window.value.close()
+    controls.get_by_role("button", name="Focus tab").click()
     with context.expect_page() as login:
-        desktop.get_by_role("button", name="Sign in").click()
+        controls.get_by_role("button", name="Open login page").click()
     login.value.wait_for_url(origin + "/signin")
-    desktop.get_by_text("primary · Desktop connected").wait_for(timeout=12000)
     # A real input event travels through noVNC and X11 to the owner window.
     desktop.locator("canvas").click()
     login.value.wait_for_url(origin + "/login", timeout=8000)
@@ -128,6 +136,7 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     table.get_by_role("button", name="Manual sign-in").click()
     desktop.get_by_role("button", name="Restart for sign-in").click()
     desktop.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
+    assert desktop.get_by_role("group", name="Browser controls").count() == 0
     assert client.get("/healthz").is_success
     _state(client, "manual_login")
     _denied(url, _HEADERS, 409)

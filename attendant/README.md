@@ -65,7 +65,9 @@ wait for outstanding work to finish and configure the new ID before restarting.
 A provider without an account ID cannot detect account switches.
 
 Visit `/` and enter the owner token or sign in with Authentik when configured.
-**Sign in** opens a separate Chrome window on that profile's desktop.
+Choose **Open desktop**, select a provider in the toolbar above the browser and
+use **Open login page** to open its sign-in URL in a separate window.
+**New window** opens a blank browser window.
 Use **Retry** if the managed tab needs to reload to see the new session.
 **Focus tab** brings the managed page forward. Exiting the desktop leaves the
 browser, CDP and requests running. Each viewer uses a single-use WebSocket

@@ -76,7 +76,7 @@ requests and failures.
 | CDP                     | Profile    | Show the WebSocket URL and attached debugger. Let the owner disconnect it independently.                             |
 | Pause / Resume requests | Profile    | Stop or resume admission of external API calls. Leave observation, desktop and CDP running.                          |
 | Provider on / off       | Connection | Persist whether Attendant should maintain the managed tab and its installation.                                      |
-| Sign in                 | Connection | Open the desktop and an unmanaged window at the configured login URL. Allow redirects and popups.                    |
+| Open login page         | Connection | Open an unmanaged window at the selected provider’s login URL from the desktop toolbar. Allow redirects and popups.  |
 | Focus tab               | Connection | Bring an existing managed tab into view for inspection.                                                              |
 
 Keep controls outside the remote display so the owner can use them during a browser
