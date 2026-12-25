@@ -2,12 +2,10 @@
 
 import asyncio
 import json
-import os
 import sys
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
 import typer
 from dbus_fast.aio import MessageBus
 from rich.console import Console
@@ -15,7 +13,6 @@ from rich.text import Text
 
 from dashboard.cli import quota, spend
 from dashboard.cli.quota_text import render_view
-from dashboard.client import require_desktop
 from dashboard.dbus.session import BUS_ERRORS, SESSION, SessionStatus, Snapshot, StreamState
 
 
@@ -28,7 +25,6 @@ def _shared_notice(states: list[StreamState]) -> tuple[str, str]:
 
 
 async def _session(command: str, json_output: bool) -> None:
-    require_desktop()
     bus = await MessageBus().connect()
     try:
         if command != "GetStatus":
@@ -103,27 +99,19 @@ async def _snapshot() -> Snapshot:
 async def _overview(*, details: bool, json_output: bool) -> None:
     snapshot = None
     error = ""
-    direct = "DASHBOARD_BEARER_TOKEN" in os.environ
-    if not direct:
-        try:
-            snapshot = await _snapshot()
-        except (*BUS_ERRORS, ValueError) as exc:
-            error = str(exc)
+    try:
+        snapshot = await _snapshot()
+    except (*BUS_ERRORS, ValueError) as exc:
+        error = str(exc)
     sections = []
     try:
-        if direct:
-            quotas, state = await quota.read_snapshot()
-        else:
-            quotas, state = quota.parse(snapshot) if snapshot else quota.offline(error)
+        quotas, state = quota.parse(snapshot) if snapshot else quota.offline(error)
         body = render_view(quotas, details=details) if quotas and not json_output else Text()
         sections.append(Section("AI quotas", state, quotas.model_dump(mode="json") if quotas else None, body))
-    except (*BUS_ERRORS, ValueError, TypeError, OverflowError, httpx.HTTPError) as exc:
+    except (*BUS_ERRORS, ValueError, TypeError, OverflowError) as exc:
         sections.append(Section("AI quotas", StreamState(status="offline", error=str(exc)), None, Text()))
     try:
-        if direct:
-            reading = await spend.read_snapshot()
-        else:
-            reading = spend.parse(snapshot) if snapshot else spend.offline(error)[0]
+        reading = spend.parse(snapshot) if snapshot else spend.offline(error)[0]
         spending = reading.view
         lines = ""
         if spending and not json_output:
@@ -132,7 +120,7 @@ async def _overview(*, details: bool, json_output: bool) -> None:
             else:
                 lines = "\n".join(spend.summary_lines(spending, "7d", None, live=reading.state.loaded))
         sections.append(Section("Spending", reading.state, reading.raw if spending else None, Text(lines)))
-    except (*BUS_ERRORS, ValueError, TypeError, OverflowError, httpx.HTTPError) as exc:
+    except (*BUS_ERRORS, ValueError, TypeError, OverflowError) as exc:
         sections.append(Section("Spending", StreamState(status="offline", error=str(exc)), None, Text()))
 
     if json_output:

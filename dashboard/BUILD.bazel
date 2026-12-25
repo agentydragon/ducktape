@@ -1,5 +1,5 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 py_library(
     name = "health",
@@ -52,36 +52,7 @@ py_wheel(
     version = "0.1.0",
     visibility = ["//visibility:public"],
     deps = [
-        ":client",
         ":dashboard_desktop_pkg",
         ":health",
-    ],
-)
-
-py_library(
-    name = "client",
-    srcs = ["client.py"],
-    visibility = [
-        "//dashboard/cli:__pkg__",
-        "//dashboard/daemon:__pkg__",
-    ],
-    deps = [
-        "//dashboard/aiquota/render:view_model_lib",
-        "@pypi//httpx",
-    ],
-)
-
-py_test(
-    name = "test_client",
-    srcs = ["test_client.py"],
-    deps = [
-        ":client",
-        "//:conftest",
-        "//dashboard/aiquota/render:view_model_lib",
-        "//util:net",
-        "@pypi//httpx",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//respx",
     ],
 )

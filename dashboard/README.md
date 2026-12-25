@@ -11,13 +11,12 @@ or [Spending](https://dashboard.allegedly.works/spending) for the full finance d
 | [Cluster server](server/) | Authenticates requests and serves the web bundle and both APIs.                                       |
 | [Web frontend](frontend/) | Owns browser navigation, session checks and the two subscriptions.                                    |
 | [User daemon](daemon/)    | Runs as `dashboard.service` on each machine. Connects to the cluster, writes caches and serves D-Bus. |
-| [CLI](cli/)               | Reads D-Bus or the caches. With a machine token, reads the permitted API directly.                    |
+| [CLI](cli/)               | Reads the desktop session over D-Bus and falls back to cached snapshots.                              |
 | [GNOME extension](gnome/) | Renders the two panel buttons and menus from the same D-Bus session.                                  |
 
 The server and daemon share the [source health contract](health.py). The
-[session interfaces](dbus/) connect the daemon to the CLI and GNOME. Both
-desktop programs read the [snapshot caches](cache/). Machine credentials
-use the [HTTP client](client.py) and bypass local user data.
+[session interfaces](dbus/) connect the daemon to the CLI and GNOME. The daemon
+writes the [snapshot caches](cache/) that the CLI reads when D-Bus is unavailable.
 The browser and GNOME share [quota formatting](shared/presentation.ts).
 
 The `dashboard-desktop` wheel packages both Python programs and the
@@ -115,10 +114,9 @@ API reads and its existing ClickHouse history access. The separate, opt-in
 `dashboard-spend-read` grant allows the spending view, events and pace history.
 It grants no ledger, portfolio or direct database access. No preset includes it.
 
-Outside a graphical session, supply the appropriate `DASHBOARD_BEARER_TOKEN` to
-`dashboard aiquota` or `dashboard spend` for a direct API read. `DASHBOARD_API_URL`
-overrides the base URL. Machine reads never fall back to a desktop cache or session.
-Browser and desktop sign-in each provide access to both sections.
+The CLI uses the desktop session established by `dashboard login`.
+`DASHBOARD_API_URL` configures the daemon's server address. Agents use the
+scoped HTTP APIs through Agentplane.
 
 See the [Dashboard TODO](TODO.md) for planned stream changes.
 

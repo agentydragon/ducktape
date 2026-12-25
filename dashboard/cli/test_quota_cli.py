@@ -68,7 +68,6 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
         )
     )
     monkeypatch.setattr(quota, "QuotaCache", lambda: cache)
-    monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
 
     class Offline:
         async def connect(self) -> None:

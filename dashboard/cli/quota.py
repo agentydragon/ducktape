@@ -2,9 +2,7 @@
 
 import asyncio
 import sys
-import time
 
-import httpx
 import typer
 from dbus_fast.aio import MessageBus
 from rich.console import Console
@@ -12,7 +10,6 @@ from rich.console import Console
 from dashboard.aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 from dashboard.cache.quota import QuotaCache
 from dashboard.cli import quota_text, tmux as render_tmux
-from dashboard.client import fetch_quotas, machine_token
 from dashboard.dbus.session import BUS_ERRORS, Snapshot, StreamState
 
 app = typer.Typer(add_completion=False, invoke_without_command=True)
@@ -41,14 +38,6 @@ def offline(error: str) -> tuple[AllQuotasView | None, StreamState]:
 
 
 async def read_snapshot() -> tuple[AllQuotasView | None, StreamState]:
-    if token := machine_token():
-        view = await fetch_quotas(token)
-        return view, StreamState(
-            status="live",
-            observed_at=view.observed_at.timestamp() if view.observed_at else 0,
-            generated_at=view.fetched_at.timestamp(),
-            received_at=time.time(),
-        )
     try:
         bus = await MessageBus().connect()
         try:
@@ -62,7 +51,7 @@ async def read_snapshot() -> tuple[AllQuotasView | None, StreamState]:
 def _view(*, json_output: bool = False, compact: bool = False) -> AllQuotasView:
     try:
         view, state = asyncio.run(read_snapshot())
-    except (*BUS_ERRORS, httpx.HTTPError, ValueError, TypeError, OverflowError) as exc:
+    except (*BUS_ERRORS, ValueError, TypeError, OverflowError) as exc:
         typer.echo(f"AI quotas unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
     if notice := state.notice():
