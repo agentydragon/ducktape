@@ -64,3 +64,12 @@ it("measures the wait on the stream registry's clock", async () => {
   );
   expect(caption(view)).toBe("Waiting for Test watch · 10 s");
 });
+
+it("stands a dot in for a status mark, naming its source only on hover, tap or focus", async () => {
+  streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
+  const view = await renderWithMantine(<Placeholder waitingFor="Test watch" since={Date.now()} shape="dot" />);
+  const status = view.querySelector('[role="status"]');
+  expect(status?.getAttribute("aria-label")).toBe("Waiting for Test watch");
+  expect(skeletons(view)).toHaveLength(1);
+  expect(caption(view)).toBe("");
+});

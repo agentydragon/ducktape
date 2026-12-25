@@ -67,6 +67,10 @@ class Flag(StrEnum):
     VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
+    # The Thread metadata watch opens and sends nothing.
+    THREADS_WAITING = "threadsWaiting"
+    # The Sandboxes inventory watch opens and sends nothing.
+    INVENTORY_WAITING = "inventoryWaiting"
 
 
 class Scene(StrEnum):
