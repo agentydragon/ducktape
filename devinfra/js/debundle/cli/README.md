@@ -1292,9 +1292,13 @@ With `--equivalence-only --static-import-meta-resolve`, a direct
 `import.meta.url` read can move. For example, moving a function from
 `entry.mjs` to `lib/setup.mjs` changes the read to
 `import.meta.resolve("../entry.mjs")`. This preserves the base argument even
-if a replacement URL constructor inspects it. The checker requires every
-metadata use in the source module to be a direct, nonoptional, read-only
-`.url` access. It checks the relative path and reparses the emitted call as
+if a replacement URL constructor inspects it. The unit may use
+`import.meta` only for direct, nonoptional reads of `.url`. The rest of its source
+module may also read `.resolve` that way. If the module does anything else
+with `import.meta`, such as writing to it or passing it to a function, its readers
+stay where they are. Other modules in the graph may use `import.meta` freely,
+because each module has [its own metadata object](https://tc39.es/ecma262/#sec-meta-properties).
+The checker verifies the relative path and reparses the emitted call as
 the original module's URL observation, with the same machine budget.
 
 The flag asserts a deployment contract, recorded as

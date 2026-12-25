@@ -95,6 +95,11 @@ partial def importMetaUrlSealed (n : ESTree.Node) : Bool :=
 def absentImportMetaKeys (keys : List String) (nodes : Array ESTree.TopLevel) : List String :=
   if nodes.all (importMetaSealed keys ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then keys else []
 
+/-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
+in it can change what `import.meta.url` reads (`importMetaSealed`). -/
+def ofModule (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) : ModuleInput.Location :=
+  { path, emptyMap, staticResolve := staticResolve && nodes.all (importMetaSealed [] ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
+
 /-- Whether a parsed node contains `import()` or `import.meta` outside a read of a known-absent key.
 By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/
 partial def dependent (absent : List String) (n : ESTree.Node) (includeFunctionBodies := true) : Bool :=

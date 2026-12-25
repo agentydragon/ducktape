@@ -57,8 +57,8 @@ def usage : String :=
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
     "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, --host-promise ID (repeatable), --host-module SPECIFIER (repeatable), --base-url /PATH/, --graph-root DIR, --browser-empty-import-map, " ++
-      "--static-import-meta-resolve (move import.meta.url reads only when every import.meta use in the module " ++
-      "is a direct, nonoptional .url read. Requires --equivalence-only, a native synchronous resolver that " ++
+      "--static-import-meta-resolve (move import.meta.url reads out of modules that use import.meta only for " ++
+      "direct, nonoptional reads of .url and .resolve. Requires --equivalence-only, a native synchronous resolver that " ++
       "always returns without side effects, and the same canonical static module URLs before and after without redirects, import maps, " ++
       "custom loaders, queries or fragments), " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++

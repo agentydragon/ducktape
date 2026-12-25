@@ -1,0 +1,6 @@
+main_chunk_id: main
+module_roots: { main: main, metadata: metadata }
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode: { main: { kind: inline_in_entry }, metadata: { kind: inline_in_entry } }
+import_order: { main: [location], metadata: [label] }
+chunk_imports: { main: [{ chunk: metadata }, { module: location }], metadata: [{ module: label }] }

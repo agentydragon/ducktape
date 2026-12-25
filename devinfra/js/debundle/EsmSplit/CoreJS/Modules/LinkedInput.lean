@@ -725,8 +725,9 @@ sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
     (pinned := false) (absentKeys : List String := []) (emptyMap := false) (staticResolve := false) : Except String Module := do
+  let location := ModuleLocation.ofModule name emptyMap staticResolve nodes
   let format :=
-    if sourceNodes.isSome then BodyFormat.operations ⟨name, emptyMap, staticResolve⟩ pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
+    if sourceNodes.isSome then BodyFormat.operations location pinned (ModuleLocation.absentImportMetaKeys absentKeys nodes)
     else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
@@ -748,9 +749,9 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
         let (some expected, some origin) := (original.nodes[id]?, original.paths[id]?) |
           throw s!"source unit {id} is missing"
         unless
-          unitSyntax actual (importer := name) (staticResolve := staticResolve) ==
+          unitSyntax actual (importer := name) (staticResolve := location.staticResolve) ==
             unitSyntax (unwrapExportedDeclaration expected.item)
-              (importer := origin) (staticResolve := staticResolve) do
+              (importer := origin) (staticResolve := location.staticResolve) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
   return {
@@ -927,7 +928,7 @@ pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (absentKeys : List String)
     (emptyMap := false) (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations ⟨name, emptyMap, staticResolve⟩ true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
+  let parsed ← (parse (.operations (ModuleLocation.ofModule name emptyMap staticResolve nodes) true (ModuleLocation.absentImportMetaKeys absentKeys nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
