@@ -669,6 +669,7 @@ def test_stale_observation(session: GnomeSession, capture_menu: GnomeMenuCapture
     assert "pace:" not in windows[0]
 
     session.call("SetStreamStatus", "offline", "cached view retained")
+    assert "Source health unknown · cached" in string_reply(session.call("GetStreamStatus"))
     disconnected_status = claude.status
     disconnected_panel = claude.panel
     assert "Stale · observation" in disconnected_status

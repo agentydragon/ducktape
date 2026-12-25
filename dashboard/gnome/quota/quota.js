@@ -254,7 +254,7 @@ export const QuotaIndicator = GObject.registerClass(
       });
       this._displayTickId = null;
       this._destroyed = false;
-      const disconnected = (error) => this._connectionFailed(error);
+      const disconnected = (error) => this._setStreamState("offline", errorMessage(error));
       this._daemon = new ViewDaemon({
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Quota",
@@ -543,16 +543,11 @@ export const QuotaIndicator = GObject.registerClass(
     _setStreamState(status, error) {
       this._streamStatus = status;
       this._streamError = error;
-      this._renderPanel();
-      this._renderPopup();
-    }
-
-    _connectionFailed(error) {
-      this._streamStatus = "offline";
-      this._streamError = errorMessage(error);
-      this._sourceHealth = "unknown";
-      this._sourceDetail = "";
-      this._freshness = this._remoteView ? "cached" : "unknown";
+      if (status !== "live") {
+        this._sourceHealth = "unknown";
+        this._sourceDetail = "";
+        this._freshness = this._remoteView ? "cached" : "unknown";
+      }
       this._renderPanel();
       this._renderPopup();
     }
