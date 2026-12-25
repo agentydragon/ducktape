@@ -1,11 +1,14 @@
-import { useEffect, useState, type JSX } from "react";
+import { useState, type JSX } from "react";
 import { Button, Group, Modal, Stack, Tabs, Text, Title } from "@mantine/core";
+import { useQuery } from "@tanstack/react-query";
 
 import { Connections } from "../connections/management";
 import { McpServers } from "../actions/mcp/mcp_servers";
 import { PushSettings } from "../actions/push/settings";
 
 import { readThreadCacheUsage, type ThreadCacheUsage } from "../sessions/thread_cache";
+import { streamRegistry } from "../transport/stream_status";
+import { Placeholder } from "../ui/placeholder";
 
 export type SettingsTab = "oauth-clients" | "mcp-servers" | "notifications" | "storage";
 
@@ -25,42 +28,31 @@ function bytes(value: number): string {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[index]}`;
 }
 
+type StorageUsage = { cache: ThreadCacheUsage | null | "error"; site?: StorageEstimate };
+
+async function readStorageUsage(): Promise<StorageUsage> {
+  const [cache, site] = await Promise.all([
+    readThreadCacheUsage().catch(() => "error" as const),
+    navigator.storage?.estimate?.().catch(() => undefined),
+  ]);
+  return { cache, site };
+}
+
 function StorageSettings(): JSX.Element {
-  const [revision, refresh] = useState(0);
-  const [snapshot, setSnapshot] = useState<{
-    cache: ThreadCacheUsage | null | "error";
-    site?: StorageEstimate;
-  } | null>(null);
-  useEffect(() => {
-    let active = true;
-    void Promise.all([
-      readThreadCacheUsage().catch(() => "error" as const),
-      navigator.storage?.estimate?.().catch(() => undefined),
-    ]).then(([cache, site]) => {
-      if (active) setSnapshot({ cache, site });
-    });
-    return () => {
-      active = false;
-    };
-  }, [revision]);
+  // Read again on every visit and on Refresh, showing the last numbers meanwhile.
+  const usage = useQuery({ queryKey: ["storage-usage"], queryFn: readStorageUsage, staleTime: 0 });
+  const [since] = useState(() => streamRegistry.now());
+  const snapshot = usage.data;
   return (
     <Stack gap="sm">
       <Group justify="space-between">
         <Title order={3}>Thread history cache</Title>
-        <Button
-          size="xs"
-          variant="default"
-          disabled={!snapshot}
-          onClick={() => {
-            setSnapshot(null);
-            refresh((n) => n + 1);
-          }}
-        >
+        <Button size="xs" variant="default" loading={usage.isFetching} onClick={() => void usage.refetch()}>
           Refresh
         </Button>
       </Group>
       {!snapshot ? (
-        <Text role="status">Reading storage usage…</Text>
+        <Placeholder waitingFor="storage usage" since={since} shape="lines" count={3} />
       ) : (
         <>
           {snapshot.cache === "error" ? (

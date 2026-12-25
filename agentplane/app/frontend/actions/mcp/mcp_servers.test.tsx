@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { ConnectError, Code } from "@connectrpc/connect";
 import { rpcRoute } from "../../testing/connect_fetch";
+import { DEGRADED_AFTER_MS } from "../../transport/stream_status";
 
 import {
   sendActionGroups,
@@ -100,10 +101,12 @@ it.each(["Reconnect", "Disconnect"] as const)(
 
 it("renders independent linkage and health snapshots, then updates either without a refresh button", async () => {
   const container = await mount(<McpServers />);
-  expect(container.textContent).toContain("Loading MCP servers");
+  const waiting = () =>
+    container.querySelector('[role="status"][aria-label^="Waiting for "]')?.getAttribute("aria-label");
+  expect(waiting()).toBe("Waiting for MCP OAuth linkages");
   expect(container.textContent).not.toContain("No MCP servers are configured");
   await sendMcpLinkages([linkage("example")]);
-  expect(container.textContent).toContain("Loading MCP servers");
+  expect(waiting()).toBe("Waiting for MCP server health");
   await sendActionGroups([
     create(ActionGroupSchema, {
       key: "example",
@@ -271,7 +274,7 @@ it("does not repeat a linkage wait under a refresh failure that already explains
   expect(container.textContent).not.toContain("test-only linkage wait");
 });
 
-it("keeps the last health snapshot through a reconnect's replay until its caughtUp", async () => {
+it("keeps the last health snapshot through a reconnect's replay, under Last seen past the grace, until its caughtUp", async () => {
   const group = (key: string): ActionGroup =>
     create(ActionGroupSchema, {
       key,
@@ -282,6 +285,8 @@ it("keeps the last health snapshot through a reconnect's replay until its caught
       available: true,
       health: { state: McpLifecycle.AVAILABLE, failures: 0 },
     });
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
   const container = await render([], [group("test-kept-group")]);
   const replay = await groupWatch.reopen();
   // The replay opens with upserts, which show only at its caughtUp.
@@ -292,9 +297,14 @@ it("keeps the last health snapshot through a reconnect's replay until its caught
   });
   expect(container.textContent).toContain("test-kept-group");
   expect(container.textContent).not.toContain("test-added-group");
+  expect(container.textContent).not.toContain("Last seen");
+  await act(async () => vi.advanceTimersByTimeAsync(DEGRADED_AFTER_MS));
+  expect(container.textContent).toContain("Last seen");
+  expect(container.textContent).toContain("test-kept-group");
   await act(async () => {
     replay.send(create(WatchActionGroupsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
   });
   expect(container.textContent).toContain("test-added-group");
   expect(container.textContent).not.toContain("test-kept-group");
+  expect(container.textContent).not.toContain("Last seen");
 });

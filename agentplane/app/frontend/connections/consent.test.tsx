@@ -61,7 +61,9 @@ const decisions = (sent: Sent[]): unknown[] => sent.filter(({ path }) => path ==
 /** Mounts the consent page for `opaque-handle` and waits for its preview to arrive or fail. */
 async function render(navigate = vi.fn()): Promise<HTMLDivElement> {
   const container = await mountConnectionService(<ConnectionConsent handle="opaque-handle" navigate={navigate} />);
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Loading authorization request"));
+  await vi.waitFor(() =>
+    expect(container.querySelector('[aria-label="Waiting for authorization request"]')).toBeNull()
+  );
   return container;
 }
 

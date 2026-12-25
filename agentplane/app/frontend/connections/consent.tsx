@@ -17,6 +17,8 @@ import { displayableError } from "../transport/client";
 import { required, timestampText } from "../transport/response_fields";
 import { Verdict } from "../../../action_service/api/contracts/action_service_pb";
 import { GrantStatus } from "../../../mcp_edge/api/connection/connection_service_pb";
+import { streamRegistry } from "../transport/stream_status";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { decideConsent, previewConsent, type ConsentDecision, type ConsentPreview } from "./connection_service_client";
 
@@ -40,6 +42,7 @@ export function ConnectionConsent({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState<"allow" | "deny" | null>(null);
+  const [readSince] = useState(() => streamRegistry.now());
 
   useEffect(() => {
     let active = true;
@@ -103,7 +106,9 @@ export function ConnectionConsent({
             If the decision was recorded, deciding again is refused: start a new authorization from your MCP client.
           </Text>
         )}
-        {!preview && !error && <Text>Loading authorization request…</Text>}
+        {!preview && !error && (
+          <Placeholder waitingFor="authorization request" since={readSince} shape="lines" count={4} />
+        )}
         {preview && (
           <>
             <Text>This client is requesting access to the Actions service.</Text>

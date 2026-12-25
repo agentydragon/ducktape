@@ -676,6 +676,8 @@ registerRoutes(
     );
   }),
   rpcRoute(OperatorActionService.method.watchMcpServers, (_input, signal) => {
+    if (droppedBefore("watchStale", OperatorActionService.method.watchMcpServers))
+      fail(Code.Unavailable, "the harness dropped this stream");
     return liveRpcWatch(
       OperatorActionService.method.watchMcpServers,
       [...mcpLinkages(flags).map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
@@ -683,7 +685,8 @@ registerRoutes(
         mcpLinkages(flags)
           .filter((linkage) => linkage.serverId === "example_docs")
           .map((value) => ({ frame: { case: "upsert" as const, value } })),
-      signal
+      signal,
+      flags.has("watchStale")
     );
   }),
   rpcRoute(ActionService.method.listActionRequestHistory, (input) => {

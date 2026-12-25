@@ -29,6 +29,9 @@ import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection/c
 import type { Identity } from "../../../proto/identity_pb";
 import { followConnect } from "../transport/connect";
 import { itemMutation, useMutationProgress } from "../transport/query";
+import { useStreamStatus } from "../transport/stream_status";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 
 type Grant = Connection["grants"][number];
 
@@ -59,7 +62,7 @@ type Rebinding = { row: Connection; target: string; confirm: boolean };
 function ConnectionRow({
   row,
   identities,
-  refreshing,
+  held,
   rebinding,
   onRebinding,
   unlinking,
@@ -71,8 +74,8 @@ function ConnectionRow({
 }: {
   row: Connection;
   identities: readonly Identity[];
-  /** The page is reading Connections and Identities again. */
-  refreshing: boolean;
+  /** The page is reading Connections and Identities again, or its list is not current: the row's controls wait. */
+  held: boolean;
   /** This row's Identity change in progress, if any. */
   rebinding: Rebinding | null;
   onRebinding: (rebinding: Rebinding | null) => void;
@@ -85,7 +88,7 @@ function ConnectionRow({
   reload: () => Promise<void>;
 }): JSX.Element {
   const changes = useMutationProgress(["connection", row.id]);
-  const busy = refreshing || changes.pending;
+  const busy = held || changes.pending;
 
   /** `change`, turning a version conflict into a reload and a message: nothing is retried. */
   async function unlessChanged(
@@ -249,7 +252,7 @@ function ConnectionRow({
                     <Button
                       size="xs"
                       loading={rebindProgress.pending}
-                      disabled={refreshing}
+                      disabled={held}
                       onClick={() => rebind.mutate(rebinding)}
                     >
                       Confirm change
@@ -276,7 +279,7 @@ function ConnectionRow({
                   color="red"
                   size="xs"
                   loading={unbindProgress.pending}
-                  disabled={refreshing}
+                  disabled={held}
                   onClick={() => unbind.mutate(unlinking)}
                 >
                   Confirm unlink
@@ -319,9 +322,9 @@ function ConnectionRow({
 }
 
 export function Connections(): JSX.Element {
-  const { items, connection, replace, reset } = useWatchCollection(CONNECTIONS, followConnections);
+  const { items, connection, current, replace, reset } = useWatchCollection(CONNECTIONS, followConnections);
+  const stream = useStreamStatus("OAuth clients", connection);
   const rows = items ?? [];
-  const loaded = items !== null;
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -355,44 +358,47 @@ export function Connections(): JSX.Element {
 
   return (
     <Stack>
-      {connection.phase === "reconnecting" && (
-        <Text role="status">Connection lost; showing last OAuth clients. Reconnecting…</Text>
-      )}
       {loadError && (
         <Alert color="red" role="alert">
           {loadError}
         </Alert>
       )}
-      {!loaded && !loadError && <Text>Loading OAuth clients…</Text>}
-      {loaded && rows.length === 0 && <Text c="dimmed">No OAuth clients yet. Authorize a client to create one.</Text>}
-      {loaded && rows.length > 0 && (
-        <Table className="agentplane-connections">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Client</Table.Th>
-              <Table.Th>Identity</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map((row) => (
-              <ConnectionRow
-                key={row.id}
-                row={row}
-                identities={identities}
-                refreshing={refreshing}
-                rebinding={rebinding?.row.id === row.id ? rebinding : null}
-                onRebinding={setRebinding}
-                unlinking={unlinking?.id === row.id ? unlinking : null}
-                onUnlinking={setUnlinking}
-                grantsExpanded={expandedGrants === row.id}
-                onToggleGrants={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
-                answered={replace}
-                reload={load}
-              />
-            ))}
-          </Table.Tbody>
-        </Table>
+      {items === null && !loadError && (
+        <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={2} />
+      )}
+      {items !== null && (
+        <LastSeen status={stream}>
+          {rows.length === 0 && <Text c="dimmed">No OAuth clients yet. Authorize a client to create one.</Text>}
+          {rows.length > 0 && (
+            <Table className="agentplane-connections">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Client</Table.Th>
+                  <Table.Th>Identity</Table.Th>
+                  <Table.Th />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {rows.map((row) => (
+                  <ConnectionRow
+                    key={row.id}
+                    row={row}
+                    identities={identities}
+                    held={refreshing || !current}
+                    rebinding={rebinding?.row.id === row.id ? rebinding : null}
+                    onRebinding={setRebinding}
+                    unlinking={unlinking?.id === row.id ? unlinking : null}
+                    onUnlinking={setUnlinking}
+                    grantsExpanded={expandedGrants === row.id}
+                    onToggleGrants={() => setExpandedGrants(expandedGrants === row.id ? null : row.id)}
+                    answered={replace}
+                    reload={load}
+                  />
+                ))}
+              </Table.Tbody>
+            </Table>
+          )}
+        </LastSeen>
       )}
     </Stack>
   );

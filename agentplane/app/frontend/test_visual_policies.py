@@ -1051,6 +1051,19 @@ async def test_mcp_servers_linked_and_expired(view: VisualPage, app: AgentplaneF
     await view.capture(target=view.page.locator("#app"))
 
 
+@MOBILE_ONLY
+async def test_mcp_servers_last_seen(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.WATCH_STALE)
+    await app.age_outage(90000)
+    await app.mount_app("/mcp-servers")
+    page = view.page
+    await expect(page.get_by_text("Last seen", exact=False).first).to_be_visible()
+    docs = page.locator('[data-mcp-server="linkage:example_docs"]')
+    await expect(docs.get_by_text("linked", exact=True)).to_be_visible()
+    await expect(docs.get_by_role("button", name="Reconnect")).to_be_disabled()
+    await view.capture(target=page.locator("#app"))
+
+
 @DESKTOP_AND_MOBILE
 async def test_mcp_servers_schema_warning(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/mcp-servers")

@@ -58,8 +58,11 @@ ts_library(
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions:presentation",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:change_failure",
+        "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
     ],
 )
