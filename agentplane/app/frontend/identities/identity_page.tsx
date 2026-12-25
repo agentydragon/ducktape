@@ -41,7 +41,7 @@ function ManageBindings({
   const [picked, setPicked] = useState<string[]>([]);
   const [duration, setDuration] = useState("forever");
   const id = identity.identity!;
-  const grantChange = itemMutation("identity", id.uid, "grant");
+  const grantChange = itemMutation("identity", id.uid, "grant", `Grant policy sets to ${id.name}`);
   const grant = useMutation({
     ...grantChange,
     mutationFn: ({ sets, until }: { sets: string[]; until: string | undefined }) =>
@@ -100,6 +100,7 @@ function ManageBindings({
           ]}
         />
         <Button
+          ref={granting.shownBy}
           loading={granting.pending}
           disabled={!granting.pending && (!current || !picked.length)}
           onClick={() =>

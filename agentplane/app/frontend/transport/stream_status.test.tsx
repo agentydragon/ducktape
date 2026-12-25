@@ -69,7 +69,7 @@ function Page({ connection, stalled = null }: { connection: StreamConnection; st
 }
 
 it("shows nothing within the grace, then a spinner naming the stream, amber once it is stale", async () => {
-  const indicator = await renderWithMantine(<ConnectionIndicator />);
+  const indicator = await renderWithMantine(<ConnectionIndicator changes={[]} />);
   const page = await mountWithMantine(
     <Page connection={{ phase: "reconnecting", since: Date.now(), attempt: 3, lastError: "HTTP 503" }} />
   );
@@ -94,7 +94,7 @@ it("shows nothing within the grace, then a spinner naming the stream, amber once
 });
 
 it("counts a connected stream stale at once when the server says its watch is failing", async () => {
-  const indicator = await renderWithMantine(<ConnectionIndicator />);
+  const indicator = await renderWithMantine(<ConnectionIndicator changes={[]} />);
   await renderWithMantine(
     <Page
       connection={{ phase: "live", since: Date.now() }}

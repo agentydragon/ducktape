@@ -1,5 +1,5 @@
 import "./switch_probe";
-import { registerRoutes, rpcRoute } from "./fetch_mock";
+import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../../thread_service/api/threads/threads_pb";
 import { WebPushService } from "../../../action_service/api/web_push/web_push_service_pb";
 
@@ -889,6 +889,8 @@ registerRoutes(
       status: { activity: { kind: { case: "observed" as const, value: { sessionId: input.sessionId } } } },
     },
   })),
+  // An archive stays in flight, so a scene can show a change that nothing on screen holds any more.
+  rpcRoute(SessionDispatcher.method.archiveSession, () => UNANSWERED),
   rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({
     subscriptions: flags.has("authoredThreads")
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]

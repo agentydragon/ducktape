@@ -36,7 +36,7 @@ import { displayableError } from "../transport/client";
 import { getSandboxForm, listSandboxPresets } from "../app_config/client";
 import { type NewSandboxDefaults, type SandboxPreset } from "../../public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
-import { ConfirmDelete, deletable, deleting, lifecycleChange, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deletable, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { RuntimeAssignments } from "./runtime_assignments";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
@@ -197,6 +197,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   const launch = useMutation({
     mutationKey: SANDBOX_CREATE,
+    meta: { label: "Create Sandbox" },
     mutationFn: ({
       request,
       launchIdentity,
@@ -375,6 +376,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       </Fieldset>
       <Group>
         <Button
+          ref={launching.shownBy}
           onClick={create}
           loading={launching.pending}
           disabled={
@@ -492,7 +494,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
 /** A row's suspend or resume failure, across the table under it, until the row's next one. */
 function LifecycleFailureRow({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
-  const { error } = useMutationProgress(lifecycleChange(sandbox).mutationKey);
+  const { error } = useMutationProgress(lifecycleKey(sandbox));
   if (error === null) return null;
   return (
     <Table.Tr>
@@ -526,6 +528,7 @@ function Storage({
   const valid = /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && storageClass.trim() !== "";
   const allocate = useMutation({
     mutationKey: VOLUME_CREATE,
+    meta: { label: "Create volume" },
     mutationFn: (request: CreateVolumeRequest) => createVolume(request),
     onSuccess: () => setUid(""),
   });
@@ -602,7 +605,12 @@ function Storage({
               value={size}
               onChange={(e) => setSize(e.currentTarget.value)}
             />
-            <Button loading={allocating.pending} disabled={!allocating.pending && !valid} onClick={create}>
+            <Button
+              ref={allocating.shownBy}
+              loading={allocating.pending}
+              disabled={!allocating.pending && !valid}
+              onClick={create}
+            >
               {uid ? "Retry creation" : "Create volume"}
             </Button>
           </Group>

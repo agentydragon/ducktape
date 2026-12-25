@@ -98,7 +98,7 @@ function ThreadRow({
   setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const threadId = thread.metadata.threadId;
-  const change = threadArchiveChange(threadId);
+  const change = threadArchiveChange(thread);
   const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(thread, archived) });
   const archiving = useMutationProgress(change.mutationKey);
   const label = thread.metadata.name ?? threadId;
@@ -161,6 +161,7 @@ function ThreadRow({
       </span>
       <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
         <ActionIcon
+          ref={archiving.shownBy}
           className="agentplane-thread-list-row-action"
           size="xs"
           variant="subtle"
