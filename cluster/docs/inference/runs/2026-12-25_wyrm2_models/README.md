@@ -1,6 +1,6 @@
 # Wyrm2 model trials, 2026-12-25
 
-**Complete.** Production restored at 13:38 UTC on Basalt 0.11.0 with
+**First run complete.** Production restored at 13:38 UTC on Basalt 0.11.0 with
 its original serving flags. The first pause was at 11:58. All times
 are UTC unless marked otherwise.
 
@@ -36,9 +36,44 @@ accepted length. Input sizes differ. Every row passed the tool exchange.
 Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
 The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below.
 
+## Follow-up on the deployed router
+
+At 14:28 UTC [#27758](https://github.com/agentydragon/ducktape/pull/27758)
+had rolled out. The Qwen tool exchange passed directly and through LiteLLM.
+Paused the idle Basalt Deployment only and armed recovery for 17:58 UTC.
+The [same router config](round2/models.json) ran on loopback in a 52 GiB
+container with 4 concurrent slots and one loaded model. Read-only config
+prevents Basalt from persisting lifetime totals. Live metrics still work.
+
+### Four Qwen histories and a replacement
+
+[Run log](round2/qwen.jsonl). Four independent reads of 1,000,055–56 tokens
+passed. First deltas arrived in 22.4, 45.3, 68.3 and 90.7 s. Each of three
+bursts branched off those four histories with new 256-token coding continuations.
+All twelve kept at least 99.98% of the prompt. Total throughput including
+queueing was **734, 470 and 476 tok/s**. The oldest history still answered
+correctly in 230 ms to first delta.
+
+Then we retired the history we had just replayed and sent a fresh 1M prompt.
+One second later the other three histories submitted work. The new read took
+22 s to first output. The three returning agents waited **21, 44 and 67 s**.
+Only the first kept its prefix. The other two processed a million tokens
+each again. That makes four a demonstrated steady batch, with a significant
+latency risk during turnover. This tests five distinct prefixes over time,
+at most four simultaneous requests. A cache miss can happen without a
+scheduler preemption.
+
+    python3 probe.py --model qwen4-35b-a3b-nvfp4-1m --trial 25 --timeout 520 \
+        --tools --speed 1 4 --sessions 4 --concurrent 3 --mixed
+
+Adapt the remaining time to test an extra Qwen slot for turnover, one
+replica per 5090 with sticky session assignment, and a smoke test of
+[Nemotron Labs Cascade 3](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B)
+on current llama.cpp. Retain the recovery reserve.
+
 ## Next four hours on Wyrm2
 
-**Proposed, no second run yet.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
+**Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
 and [Agentplane budgets](https://github.com/agentydragon/ducktape/blob/f2803608b9/cluster/cdk8s/agentplane/wyrm2.md).
 Optimize for **multiple sessions on the same model**. Give each model both
 5090s when useful. For each layout, report how many histories stay resident
@@ -58,9 +93,8 @@ Use the rendered router with the pod's 52 GiB limit for the baseline of each
 model. Check the alias and readiness at each sequential load. Record cold load
 time separately. Keep the same memory budget across both Muse replicas combined.
 
-Use [probe.py](probe.py) for lookup, retrieval and throughput. Its `--sessions`
-mode currently appends serially. Add a concurrent append mode before the session
-test. For context sweeps raise the trial server limit independently of the
+Use [probe.py](probe.py) for lookup, retrieval and throughput. Add `--concurrent N` to
+`--sessions` to issue N bursts after the initial loads. For context sweeps raise the trial server limit independently of the
 advertised client budget. Record actual token counts, cold and warm time to first
 delta, completed output tokens per second per stream and in total, prefix hits,
 parked bytes, expert count, peak board and cgroup use, and minimum desktop headroom.
@@ -172,7 +206,7 @@ The first GPU in this list has no desktop. Basalt's planner assigns
 [engine confirmed a 20/20 cut](qbalance/placement.txt).
 Keep [the other settings](qbalance/config), including four slots, NVFP4 KV,
 MTP, elastic cache and the n-gram table in RAM. This was an isolated
-Docker experiment with a 52 GiB host limit. Production retains its old split.
+Docker experiment with a 52 GiB host limit. The second run started after production moved to this split.
 
 [All four cold requests](qbalance/probes.jsonl) and four appends passed.
 Cold first deltas arrived at 23.3, 46.5, 70.5 and 93.8 s. Each follow-up
