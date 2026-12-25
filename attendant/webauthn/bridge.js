@@ -61,6 +61,7 @@ function connect() {
 chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
 
+// TODO: Consider forwarding passkey registration with separate approval that identifies the site and account.
 proxy.onCreateRequest.addListener(({ requestId }) => proxy.completeCreateRequest({ requestId, error: denied }));
 proxy.onIsUvpaaRequest.addListener(({ requestId }) => proxy.completeIsUvpaaRequest({ requestId, isUvpaa: false }));
 proxy.onRequestCanceled.addListener((requestId) => {

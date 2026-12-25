@@ -163,7 +163,6 @@ def _exercise(local: BrowserContext, origin: str) -> None:
     viewer.get_by_role("button", name="Connect", exact=True).click()
     viewer.get_by_role("button", name="Sign in", exact=True).click()
     viewer.get_by_text("primary · Desktop connected").wait_for()
-    viewer.get_by_role("button", name="Enable local key").click()
     viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
     # Click the local landing page in hosted Chrome. All subsequent clicks hit the shop.
     canvas = viewer.locator("canvas")
@@ -205,7 +204,12 @@ def _exercise(local: BrowserContext, origin: str) -> None:
     _verify(result["response"], registration["response"]["publicKey"], challenge, origin)
     viewer.get_by_role("button", name="Disable local key").click()
     viewer.get_by_role("button", name="Enable local key").click()
-    viewer.get_by_role("button", name="Disable local key").wait_for()
+    viewer.get_by_role("button", name="Disable local key").click()
+    # Opting out lasts for this desktop only. A new viewer attaches automatically.
+    viewer.get_by_role("button", name="Enable local key").wait_for()
+    viewer.get_by_role("button", name="Exit desktop").click()
+    viewer.get_by_role("button", name="Open desktop").click()
+    viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
     start()
     viewer.close()
     assert json.loads(Shop.results.get(timeout=10)) in {"NotAllowedError", "AbortError"}
