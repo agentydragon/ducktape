@@ -100,11 +100,16 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
-## Action decisions
+## Changes in progress
 
 Approve and Deny show their own request's decision in progress, and its failure beside them, on
 every view of that request: the Actions pane, the attention strip, the Actions page and the details
 page. Deciding several requests at once keeps each one's progress and failure on its own request.
+
+A Sandbox's Suspend or Resume, Wake on message and Suspend when idle do the same per Sandbox. The
+control holds while its change is sent, and a refusal shows in the Sandbox's list row, under the
+Sandbox page's header, or under the input. What a Suspend or Resume starts shows in the Sandbox's
+watched status.
 
 ## Sandbox status
 

@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { createAppQueryClient } from "../transport/query";
 import * as sessionsLive from "../sessions/live";
 import { SessionSchema } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import * as sandboxClient from "./client";
@@ -106,11 +108,13 @@ async function render(
     newSandboxDefaults,
   });
   const container = await renderWithMantine(
-    <MemoryRouter>
-      <SandboxesLiveProvider>
-        <SandboxList onOpen={onOpen} />
-      </SandboxesLiveProvider>
-    </MemoryRouter>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter>
+        <SandboxesLiveProvider>
+          <SandboxList onOpen={onOpen} />
+        </SandboxesLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   await choose(container, "Launch preset", "Test preset");
   return { container, onOpen, volumes: volumes.served, identities: identities.served, inventory: inventory.served };
@@ -240,8 +244,11 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
   const unknown = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
     observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
   });
-  const onAct = vi.fn();
-  const container = await renderWithMantine(<SuspendResume sandbox={unknown} onAct={onAct} />);
+  const container = await renderWithMantine(
+    <QueryClientProvider client={createAppQueryClient()}>
+      <SuspendResume sandbox={unknown} />
+    </QueryClientProvider>
+  );
 
   expect(container.querySelector<HTMLButtonElement>('[aria-label="Sandbox mode unavailable"]')?.disabled).toBe(true);
   expect(deletable(unknown)).toBe(false);
@@ -484,8 +491,48 @@ it("puts back the stored idle suspension time and reports a refused edit", async
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
 
+  await vi.waitFor(() => expect(container.textContent).toContain("Test edit refused"));
   expect(idleInput(container).value).toBe("30");
-  expect(container.textContent).toContain("Test edit refused");
+});
+
+it("holds and reports only the Sandbox being suspended while another one is suspended too", async () => {
+  liveSandboxData.opening = {
+    environments: [readySandbox("test-sandbox-a", "test-uid-a"), readySandbox("test-sandbox-b", "test-uid-b")],
+  };
+  const { container } = await render();
+  let refuse!: (reason: Error) => void;
+  const suspend = vi
+    .spyOn(sandboxClient, "suspendEnvironment")
+    .mockImplementation((target) =>
+      target.uid === "test-uid-a" ? new Promise<void>((_, reject) => (refuse = reject)) : Promise.resolve()
+    );
+  const row = (name: string) => {
+    const found = [...container.querySelectorAll("tr")].find((tr) =>
+      [...tr.querySelectorAll("button")].some((button) => button.textContent === name)
+    );
+    if (!found) throw new Error(`Missing row for ${name}`);
+    return found;
+  };
+  const suspendButton = (name: string) => {
+    const button = row(name).querySelector<HTMLButtonElement>('button[aria-label="Suspend"]');
+    if (!button) throw new Error(`Missing Suspend for ${name}`);
+    return button;
+  };
+
+  await act(async () => suspendButton("test-sandbox-a").click());
+  await vi.waitFor(() => expect(suspendButton("test-sandbox-a").dataset.loading).toBe("true"));
+  expect(suspendButton("test-sandbox-b").disabled).toBe(false);
+  await act(async () => suspendButton("test-sandbox-b").click());
+  await act(async () => refuse(new Error("Test suspend refused")));
+
+  await vi.waitFor(() =>
+    expect(row("test-sandbox-a").nextElementSibling?.textContent).toContain("Test suspend refused")
+  );
+  expect([...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent)).toEqual([
+    "Test suspend refused",
+  ]);
+  expect(suspendButton("test-sandbox-a").dataset.loading).toBeUndefined();
+  expect(suspend.mock.calls.map(([target]) => target.uid)).toEqual(["test-uid-a", "test-uid-b"]);
 });
 
 it("requires a sample of the pressured resource before declaring recovery", () => {

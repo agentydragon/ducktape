@@ -26,20 +26,22 @@ import {
   Title,
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
-import { type JSX, useEffect, useState } from "react";
+import { Fragment, type JSX, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { getSandboxForm, listSandboxPresets } from "../app_config/client";
 import { type NewSandboxDefaults, type SandboxPreset } from "../../public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
-import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deletable, deleting, lifecycleChange, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
 import { RuntimeAssignments } from "./runtime_assignments";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
 import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
+import { useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { useIdentities } from "../policy/watch";
 import {
@@ -48,8 +50,6 @@ import {
   type EnvironmentRef,
   launchEnvironment,
   listEnvironmentTemplates,
-  resumeSandbox,
-  suspendEnvironment,
 } from "./client";
 
 type NewSandboxForm = {
@@ -82,7 +82,7 @@ function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
 const PRESET_PARAM = "preset";
 
 export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
-  // The list is pushed; an action's own failure is what this holds.
+  // The list is pushed, and each row's changes report at the row: this holds the form's own failures.
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
   const { identities, error: identityError } = useIdentities();
@@ -184,16 +184,6 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       }
     })();
   }, []);
-
-  // No refresh after an action: the change reaches the API server, and the watch behind the
-  // stream brings the new row back on its own.
-  async function act(target: EnvironmentRef, action: "suspend" | "resume"): Promise<void> {
-    const failure = await (action === "resume" ? resumeSandbox(target) : suspendEnvironment(target)).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setError(failure ? displayableError(failure) : null);
-  }
 
   async function create(): Promise<void> {
     if (identityChanged || choices.selectionError) return;
@@ -391,71 +381,69 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             const ip = podIp(row);
             const node = `${row.kubernetesDiagnostics?.pod?.nodeName ?? "—"} ${ip ? `(${ip})` : ""}`;
             return (
-              <Table.Tr key={row.name}>
-                <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                  <Stack gap={4} align="flex-start">
-                    <SandboxStatusTrigger stale={!fresh} sandbox={row} />
-                    {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
-                      <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
-                    ))}
-                  </Stack>
-                </Table.Td>
-                <Table.Td>
-                  <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
-                    {row.name}
-                  </Button>
-                  {/* On a phone the other columns fold under the name, leaving room for the actions. */}
-                  <Stack gap="xs" hiddenFrom="sm">
-                    <Text size="xs" c="dimmed">
-                      {node}
-                    </Text>
-                    <WakeOnSendCheckbox
-                      sandbox={row}
-                      disabled={!fresh || deleting(row)}
-                      label="Wake on message"
-                      onError={setError}
-                    />
-                    <Group gap="xs" wrap="nowrap">
-                      <Text size="sm">Suspend when idle (min)</Text>
-                      <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
+              <Fragment key={row.name}>
+                <Table.Tr>
+                  <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+                    <Stack gap={4} align="flex-start">
+                      <SandboxStatusTrigger stale={!fresh} sandbox={row} />
+                      {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
+                        <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
+                      ))}
+                    </Stack>
+                  </Table.Td>
+                  <Table.Td>
+                    <Button variant="subtle" px="xs" onClick={() => onOpen(row.name)}>
+                      {row.name}
+                    </Button>
+                    {/* On a phone the other columns fold under the name, leaving room for the actions. */}
+                    <Stack gap="xs" hiddenFrom="sm">
+                      <Text size="xs" c="dimmed">
+                        {node}
+                      </Text>
+                      <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} label="Wake on message" />
+                      <Group gap="xs" wrap="nowrap">
+                        <Text size="sm">Suspend when idle (min)</Text>
+                        <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
+                      </Group>
+                    </Stack>
+                  </Table.Td>
+                  <Table.Td visibleFrom="sm">{node}</Table.Td>
+                  <Table.Td visibleFrom="sm">
+                    <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} />
+                  </Table.Td>
+                  <Table.Td visibleFrom="sm">
+                    <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
+                  </Table.Td>
+                  <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+                    <Group gap="xs" wrap="nowrap" justify="flex-end">
+                      <SuspendResume stale={!fresh} sandbox={row} />
+                      <Menu position="bottom-end">
+                        <Menu.Target>
+                          <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
+                            <IconDotsVertical size={16} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item
+                            color="red"
+                            disabled={!fresh || !deletable(row)}
+                            onClick={() =>
+                              setConfirmingDelete({
+                                target: { name: row.name, uid: row.uid },
+                                identityName: row.identityName ?? "",
+                                identityUid: row.identityUid,
+                              })
+                            }
+                          >
+                            Delete
+                          </Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
                     </Group>
-                  </Stack>
-                </Table.Td>
-                <Table.Td visibleFrom="sm">{node}</Table.Td>
-                <Table.Td visibleFrom="sm">
-                  <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
-                </Table.Td>
-                <Table.Td visibleFrom="sm">
-                  <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} onError={setError} />
-                </Table.Td>
-                <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                  <Group gap="xs" wrap="nowrap" justify="flex-end">
-                    <SuspendResume stale={!fresh} sandbox={row} onAct={(action) => void act(row, action)} />
-                    <Menu position="bottom-end">
-                      <Menu.Target>
-                        <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
-                          <IconDotsVertical size={16} />
-                        </ActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Item
-                          color="red"
-                          disabled={!fresh || !deletable(row)}
-                          onClick={() =>
-                            setConfirmingDelete({
-                              target: { name: row.name, uid: row.uid },
-                              identityName: row.identityName ?? "",
-                              identityUid: row.identityUid,
-                            })
-                          }
-                        >
-                          Delete
-                        </Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                  </Group>
-                </Table.Td>
-              </Table.Tr>
+                  </Table.Td>
+                </Table.Tr>
+                <LifecycleFailureRow sandbox={row} />
+              </Fragment>
             );
           })}
         </Table.Tbody>
@@ -463,6 +451,19 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       {live.snapshot === null && <Text c="dimmed">Waiting for the first update…</Text>}
       <RuntimeAssignments onOpen={onOpen} />
     </Stack>
+  );
+}
+
+/** A row's suspend or resume failure, across the table under it, until the row's next one. */
+function LifecycleFailureRow({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
+  const { error } = useMutationProgress(lifecycleChange(sandbox).mutationKey);
+  if (error === null) return null;
+  return (
+    <Table.Tr>
+      <Table.Td colSpan={6}>
+        <ChangeFailure error={error} />
+      </Table.Td>
+    </Table.Tr>
   );
 }
 

@@ -45,11 +45,13 @@ import {
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { rpcWatch } from "../testing/network";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterAll, afterEach, expect, it, vi, type Mock } from "vitest";
 import { cleanupMounted } from "../../../../util/frontend/testing/react";
 import { mountWithTopbar } from "../testing/topbar";
+import { createAppQueryClient } from "../transport/query";
 
 import * as sandboxClient from "./client";
 import { ServiceAccountIdentitySchema } from "../../../proto/identity_pb";
@@ -358,19 +360,22 @@ async function render({
     ])
   );
   const onOpenThread = vi.fn();
+  const queryClient = createAppQueryClient();
   const app = () => (
-    <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
-      {routeNavigation ? (
-        <>
-          <Link to="/sandboxes/other-test">Other sandbox</Link>
-          <Routes>
-            <Route path="/sandboxes/:name" element={<SandboxRoute />} />
-          </Routes>
-        </>
-      ) : (
-        <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
-      )}
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={routeNavigation ? ["/sandboxes/startup-test"] : undefined}>
+        {routeNavigation ? (
+          <>
+            <Link to="/sandboxes/other-test">Other sandbox</Link>
+            <Routes>
+              <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+            </Routes>
+          </>
+        ) : (
+          <SandboxPage name="startup-test" onBack={vi.fn()} onOpenThread={onOpenThread} />
+        )}
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   const view = await mountWithTopbar(app());
   container = view.container;
@@ -1403,6 +1408,17 @@ it("defaults new threads to an offered harness while retaining existing Claude t
       harness: "HARNESS_CODEX",
     },
   });
+});
+
+it("reports a refused suspend from the topbar on the page", async () => {
+  await render();
+  const suspend = vi.spyOn(sandboxClient, "suspendEnvironment").mockRejectedValue(new Error("Test suspend refused"));
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="Suspend"]');
+  if (!button) throw new Error("Missing Suspend button");
+  await act(async () => button.click());
+
+  await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe("Test suspend refused"));
+  expect(suspend).toHaveBeenCalledWith(expect.objectContaining({ name: readySandbox.name, uid: readySandbox.uid }));
 });
 
 it("keeps lifecycle controls when History Thread summaries are unavailable", async () => {

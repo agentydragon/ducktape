@@ -129,6 +129,8 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient } from "../transport/query";
 import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
 import {
   DebugHistoryTrigger,
@@ -1170,17 +1172,16 @@ const visualHarness = {
     const sandbox = requiredSandbox(name);
     mount(
       <div style={{ width, marginInline: "auto" }}>
-        <StatusView
-          sandbox={sandbox}
-          headlamp={create(HeadlampSchema, {
-            baseUrl: "https://headlamp.test.invalid",
-            clusterName: "test-cluster",
-          })}
-          active
-          onError={(message) => {
-            if (message) throw new Error(message);
-          }}
-        />
+        <QueryClientProvider client={createAppQueryClient()}>
+          <StatusView
+            sandbox={sandbox}
+            headlamp={create(HeadlampSchema, {
+              baseUrl: "https://headlamp.test.invalid",
+              clusterName: "test-cluster",
+            })}
+            active
+          />
+        </QueryClientProvider>
       </div>
     );
   },

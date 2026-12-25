@@ -1,52 +1,49 @@
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { Checkbox } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
-import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { setEnvironmentWakeOnSend } from "./client";
 
 /**
  * Whether a message to a suspended Sandbox resumes it, saved on each change to the incarnation shown. What
- * was asked for shows until the live list brings the stored value back.
+ * was asked for shows until the live list brings the stored value back; a refused change shows its failure here.
  */
 export function WakeOnSendCheckbox({
   sandbox,
   disabled,
   label,
-  onError,
 }: {
   sandbox: EnvironmentDescriptor;
   disabled: boolean;
   /** Shown beside the box; the box is named for assistive technology either way. */
   label?: string;
-  onError: (message: string | null) => void;
 }): JSX.Element {
   const stored = sandbox.configuration?.wakeOnSend ?? false;
   const [requested, setRequested] = useState<boolean | null>(null);
-  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (requested === stored) setRequested(null);
   }, [requested, stored]);
-
-  async function save(wakeOnSend: boolean): Promise<void> {
-    setRequested(wakeOnSend);
-    setSaving(true);
-    const failure = await setEnvironmentWakeOnSend(sandbox, wakeOnSend).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setSaving(false);
-    if (failure) setRequested(null);
-    onError(failure ? displayableError(failure) : null);
-  }
+  const change = itemMutation("sandbox", sandbox.uid, "wake-on-send");
+  const { mutate } = useMutation({
+    ...change,
+    mutationFn: (wakeOnSend: boolean) => setEnvironmentWakeOnSend(sandbox, wakeOnSend),
+    onError: () => setRequested(null),
+  });
+  const { pending, error } = useMutationProgress(change.mutationKey);
 
   return (
     <Checkbox
       label={label}
       aria-label={"Wake on message for " + sandbox.name}
       checked={requested ?? stored}
-      disabled={disabled || saving}
-      onChange={(event) => void save(event.currentTarget.checked)}
+      disabled={disabled || pending}
+      error={error}
+      onChange={(event) => {
+        setRequested(event.currentTarget.checked);
+        mutate(event.currentTarget.checked);
+      }}
     />
   );
 }
