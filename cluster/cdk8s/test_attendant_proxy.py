@@ -66,6 +66,9 @@ def test_billing_proxy(tmp_path: Path) -> None:
             assert _call(host, port, _ORGS, method)[0] == 403
         for path in (
             _ORGS + "?x=1",
+            "/proxy/chatgpt/backend-api/conversations",
+            "/proxy/chatgpt/backend-api/conversations?offset=0&limit=1",
+            "/proxy/chatgpt/v1/dashboard/billing/credit_grants",
             _ORGS + "/foo/prepaid/credits",
             _ORGS + "/",
             _ORGS.upper(),
