@@ -6,7 +6,7 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 07:32 PST
+## Status on December 25 at 08:34 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
 completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
@@ -17,7 +17,8 @@ completed at 98,304 positions. MTP saved 9.37 s across three cached
 turns. Drafting off saved about 45 s across the full sequence.
 In the [reverse pair](README.md#07190732--qwen4-reverse-order-and-ac-loss),
 drafting off produced no visible code in 2,048 tokens. AC loss
-stopped MTP during prefill. Experiments are paused.
+stopped MTP during prefill. [Memory pressure](README.md#0815--qwen4-after-reconnecting-ac)
+stopped the next attempt on AC.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -45,15 +46,18 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    to visible code, test a bounded reasoning budget separately and
    compare both modes under that same limit.
    Keep the pressure guard and record actual context occupancy.
-2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
-   on a good connection.** It leads on both coding benchmarks. About
-   4.74 GB remain if all cached chunks verify. Check fit and prefill
-   before fetching its 1.88 GB DFlash-2 drafter.
+2. **Evaluate [Muse Glimmer 1.5 INT4](README.md#0830--muse-glimmer-15-on-arc).**
+   The verified model is cached and all 53 layers fit on Arc at 32k.
+   The tool check passed. Code requests ran at 4.76–6.37 tokens/s.
+   Keep Qwen4 as the speed baseline. Give the 1.88 GB DFlash-2
+   drafter a separate guarded trial if there is enough memory.
+   The base run already reached 21.62% full memory PSI.
 3. **Test [Neutrino-2](README.md#december-25) for speed and memory headroom.**
    [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed.
-   Rugged has the verified source. Build the [headless port](README.md#neutrino-2-headless-build)
-   offline on AC and check the packed kernels on Intel
-   before spending 4.93 GB on weights and draft. Keep experts resident.
+   Rugged built the [headless port](README.md#neutrino-2-headless-build)
+   and passed [338 checks on Intel Arc](README.md#08160823--neutrino-2-on-intel-arc).
+   Fetch and verify the 4.93 GB of weights and draft on a suitable link.
+   Keep experts resident.
    Verify tool parsing and cache reuse on a short request. Compare
    speculation off, `draft-dspark` alone and the port's default with
    `ngram-mod`. Record accepted tokens and actual drafting above 32k.

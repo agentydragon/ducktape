@@ -20,6 +20,14 @@ on a different benchmark suite. These scores do not establish quality
 with the local weight and KV quantizations. Treat the local
 OpenCode examples as individual integration checks.
 
+[Muse Glimmer 1.5 INT4](runs/2026-12-23_rugged_coding/README.md#0830--muse-glimmer-15-on-arc)
+fit on Arc at a 32k allocation and passed the direct tool check.
+Without drafting, three code requests at 4.3–5.2k input ran at
+4.76–6.37 tokens/s. Both additions reused the preceding history
+except for one token. Each 160-token budget ended during reasoning.
+Keep Qwen4 as the speed baseline. [Neutrino-2](runs/2026-12-23_rugged_coding/README.md#08160823--neutrino-2-on-intel-arc)
+passed all 338 selected kernel checks on Arc. Its inference speed is unknown.
+
 [Qwen4 35B-A3B UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings)
 reached 21.8 tokens/s on 507 input tokens with the experts on Arc
 and the 11.52 GB embedding table read on demand. A 5 GiB expert

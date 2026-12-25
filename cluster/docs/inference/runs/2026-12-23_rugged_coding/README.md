@@ -2117,11 +2117,78 @@ The corrected package built on Wyrm2 with all 59 enabled tests passing.
 Rugged independently verified the complete 27,819,849-byte Nix source
 archive and the uncompressed NAR against their pinned hashes at 07:27.
 The offline dry run on Rugged selected the same package derivation as
-Wyrm2. AC loss prevented the queued build from starting. The Intel
-Arc kernel comparisons and inference remain untested.
+Wyrm2. AC loss prevented the first queued build from starting.
 
-After building on Rugged, select the Intel Vulkan driver and check
-the port against the CPU reference with
-`test-backend-ops test -b Vulkan0 -j 1 -o 'INKLING2_.*,MUL_MAT_ID_TB'`.
-Verify the device name, nonzero case counts for both families and
-absence of failed or unsupported cases before fetching weights.
+### 08:15 · Qwen4 after reconnecting AC
+
+The same 98,304-position MTP configuration from the [reverse pair](#07190732--qwen4-reverse-order-and-ac-loss)
+loaded in 11.55 s. The last progress report showed 21,005 of 65,536
+input tokens. At 08:15:28 the fast guard stopped the server with full
+memory PSI at 26.28%, 6.2 GiB available and 17.97 GiB of active GPU
+memory. The build and model transfer below started after this stop.
+
+### 08:16–08:23 · Neutrino-2 on Intel Arc
+
+Rugged built the [headless package](#neutrino-2-headless-build)
+offline with five cores. All 59 enabled CTest cases passed. Select
+Intel Mesa explicitly and run only the port's custom operations
+against the CPU reference from the same package.
+
+```bash
+VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json \
+  test-backend-ops test -b Vulkan0 -j 1 -o 'INKLING2_.*,MUL_MAT_ID_TB'
+```
+
+Vulkan0 identified itself as Intel(R) Graphics (LNL). All **338/338**
+comparisons passed on Rugged at 08:23:24, including 306 `INKLING2_*`
+cases and 32 `MUL_MAT_ID_TB` cases. The backend filter skipped running
+CPU as a second device under test. These checks exercise the kernels
+without weights. Model fit, generation speed and tool parsing remain
+unmeasured.
+
+### 08:30 · Muse Glimmer 1.5 on Arc
+
+On AC and hotel Wi-Fi, the pinned [INT4 model](#0140--muse-glimmer-15)
+returned the last 4 MiB in 0.56 s. Reuse the partial file and cached
+chunks, bind the remaining requests to Wi-Fi, check each byte range
+and cap the transfer at 6 MiB/s. The resumed download ran from 08:16:53
+to 08:30:05. The 96 ranges delivered 4,732,488,706 bytes in 792 s
+(5.98 MB/s including disk writes). At 08:30:17 all 15,686,273,440 bytes matched
+the pinned SHA-256. The DFlash-2 drafter was left out.
+
+On Rugged, run b13676 with 32,768 positions, Q4_0 K/V, flash attention,
+batch and microbatch 512, one slot, direct I/O, no warmup,
+`--reasoning auto` and `--spec-type none`. Keep the same AC, router,
+memory pressure, 19 GiB cgroup and zero cgroup swap guards. All 53
+layers offloaded to Vulkan. The model buffers used 14,225.66 MiB
+on Vulkan0 and 721.43 MiB on Vulkan_Host. The two Vulkan0 KV buffers
+totaled 144.42 MiB. Startup took 24.12 s, plus 28.03 s for pressure
+to settle. Neither delay is included in request times.
+
+The direct tool test passed. The model requested the expected path
+and reported the marker from the simulated file. The tool result
+reused 681 of the preceding 789 input and output tokens. The short
+synthetic request used all 128 tokens without visible text. The
+remaining requests used a C++ prefix and two Nix fragments. Preserve
+reasoning across turns and ignore EOS for the fixed-length speed tests.
+
+| Request         | Input | Cached |   New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s |
+| --------------- | ----: | -----: | ----: | -----: | --------: | ----------: | --------: | ------------: | -----------: |
+| Tool call       |   686 |      0 |   686 |    103 |      5.23 |       10.91 |     20.58 |        145.46 |         6.43 |
+| Tool result     |   818 |    681 |   137 |     40 |      1.82 |        6.07 |      7.46 |        101.81 |         6.39 |
+| Short           |   631 |      0 |   631 |    128 |      4.56 |           — |     23.67 |        154.04 |         6.49 |
+| C++             | 4,266 |    145 | 4,121 |    160 |     22.68 |           — |     51.28 |        185.62 |         5.47 |
+| First addition  | 4,547 |  4,425 |   122 |    160 |      2.05 |           — |     26.53 |         77.87 |         6.37 |
+| Second addition | 5,212 |  4,706 |   506 |    160 |      3.65 |           — |     36.56 |        160.48 |         4.76 |
+
+The C++ request reused 145 tokens. Both additions reused all but one
+token of the previous input plus output. All three code requests spent
+the 160-token limit on reasoning with no visible code. No input was
+truncated. The 32k allocation and 5,212-token maximum input here
+do not establish speed at 32k occupancy.
+
+All 107 samples were on AC in performance mode with MMIO PL1 at 27 W.
+GPU active memory peaked at 15.98 GiB including the desktop. Available
+RAM fell to 7.82 GiB and full memory PSI reached 21.62% against the
+24% stop threshold. The run finished at 08:34:15. Only the installed
+router remained, with no loaded model.
