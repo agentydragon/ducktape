@@ -3,11 +3,37 @@
 **In progress.** Production paused at 11:58 UTC with a restore timer at
 15:18 and a 15:58 deadline. All times are UTC.
 
-## Decision
+## Recommendation
 
-Which server configuration gives local agents the most usable context and best latency on Wyrm2? Keep a separate choice for harder tasks even if it is slower.
-Compare stock and abliterated weights separately. Any permanent change to
-serving goes in a separate PR.
+For private coding agents with long histories, keep **Qwen4 on Basalt
+0.11.0** and use the [20/20 layer split](#qwen4-with-an-equal-layer-split).
+The default placement incurs a host restore at four million-token histories.
+The new placement kept all four on GPU and cut the slowest cached first
+delta from 1.034 s to 88 ms. This PR documents the experiment. Any change
+to serving flags goes in a separate PR.
+
+For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
+I would try given its published coding results. Leave the other GPU free
+or run a second replica. Use low effort for short retrieval answers.
+**Mistral 5 Nano in peer mode** is the larger option for concurrent use.
+[Neutrino-2](#neutrino-2) saves checkpoint storage but its million-token
+reads took minutes, even on these GPUs.
+
+| Configuration               | Single tok/s | Four total tok/s | Successful long input | First delta |
+| --------------------------- | -----------: | ---------------: | --------------------: | ----------: |
+| Qwen4 20/20                 |          486 |            1,142 |                4 × 1M |     23–94 s |
+| Neutrino-2 one slot per GPU |          177 |                — |                2 × 1M |   395–400 s |
+| Inkling 2 Mini one GPU      |          366 |              757 |                  133K |      11.4 s |
+| Muse split FP16             |          269 |              602 |       128K low effort |      17.8 s |
+| Nano peer                   |          379 |              732 |                  123K |      11.6 s |
+| Nano tensor                 |          483 |              495 |                   31K |       3.1 s |
+| Nano abliterated peer       |          350 |              735 |                   31K |       3.2 s |
+
+Speeds come from short coding prompts, separate from retrieval. The
+long-input column shows what passed. Treat these as lower bounds on
+accepted length. Input sizes differ. Every row passed the tool exchange.
+Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
+The alternatives ran directly on Wyrm2. See [method](#method) below.
 
 ## Run plan
 
@@ -79,7 +105,7 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
 
 ## How many million-token sessions fit?
 
-Qwen4 on the live Basalt 0.11 deployment held **three in VRAM**.
+Qwen4 on the live Basalt 0.11 deployment held **three without parking**.
 [Four independent requests](qpressure/probes.jsonl) arrived together,
 1,000,055–1,000,056 tokens each. They all answered correctly. Cold reads
 queued, with first deltas after 23.9, 47.9, 73.7 and 97.8 seconds.
@@ -87,7 +113,8 @@ queued, with first deltas after 23.9, 47.9, 73.7 and 97.8 seconds.
 On the fourth, Basalt [parked 7,757,115,236 bytes](qpressure/pool.jsonl)
 in RAM. All four follow-ups reused over 99.99% of their input.
 Three started in 87–107 ms, the oldest took 1.034 s (595 ms restoring).
-Zero preemptions. The final expert count was 9,843 of 10,240.
+After restoring the fourth, GPU use reached 26,772 and 31,514 MiB.
+No preemptions. The final expert count was 9,843 of 10,240.
 
 Reproduce with `--sessions 4` on the probe. A single cold batch followed
 by short individual appends checks prefix residency. This does not measure
@@ -238,6 +265,17 @@ slot](nanot60/probes.jsonl) handled tools and retrieval at 30,877 tokens
 Four requests serialized at 495.1 aggregate, the last waiting 3.18 s for
 a first delta. Peak board use was 31,431 / 31,394 MiB. Prefer peer mode
 for concurrent requests within the current RAM limit.
+
+### Abliterated Nano
+
+The [pack author](https://huggingface.co/samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt)
+identifies this as a directional ablation. On the [same two GPUs](abl/config)
+with `--peer-reserve-mib 2048`, it [passed](abl/probes.jsonl) tools
+and the 30,877-token read (3.154 s to first delta, 28 ms on append).
+Median 349.6 tok/s and 735.3 at four. Board peaks 30,125 / 29,926 MiB.
+The larger display reserve and different weights both changed. This checks
+server compatibility. We did not assess refusal behavior or the effect
+of ablation on coding ability.
 
 ## Placement estimates before maintenance
 
