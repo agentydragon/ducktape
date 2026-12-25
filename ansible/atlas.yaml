@@ -11,6 +11,40 @@
   remote_user: root
 
   tasks:
+    # Removing the original tasks left their files on Atlas. Retire this
+    # cleanup after the first successful run on the host.
+    - name: Remove the unsupported Proxmox SPICE proxy setting
+      ansible.builtin.lineinfile:
+        path: /etc/pve/datacenter.cfg
+        regexp: "^spice_proxy:"
+        state: absent
+      tags: [atlas_cleanup, proxmox, spice]
+
+    - name: Retire the hostexecd client of the removed Haku node broker
+      tags: [atlas_cleanup, hostexecd]
+      block:
+        - name: Check for the old hostexecd unit
+          ansible.builtin.stat:
+            path: /etc/systemd/system/hostexecd.service
+          register: hostexecd_unit
+
+        - name: Stop and disable hostexecd before removing its files
+          ansible.builtin.systemd_service:
+            name: hostexecd.service
+            state: stopped
+            enabled: false
+          when: hostexecd_unit.stat.exists
+
+        - name: Remove the hostexecd unit, binary and daemon token
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/systemd/system/hostexecd.service
+            - /usr/local/bin/hostexecd
+            - /etc/hostexecd/daemon-token
+          notify: Reload systemd units
+
     # Fix Proxmox repository issues
     - name: Remove Proxmox enterprise
       ansible.builtin.file:
@@ -525,6 +559,10 @@
       tags: [power_management, vfio]
 
   handlers:
+    - name: Reload systemd units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
     - name: Reload network interfaces
       ansible.builtin.command:
         cmd: ifreload -a
