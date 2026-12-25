@@ -1410,13 +1410,17 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
 );
 
 it.each([
-  [{ caughtUp: false }, "Catching up…"],
-  [{ windowError: "test shape gone" }, "Model unavailable"],
-  [{ rows: [viewState({ status: ThreadFeedStatus.FAILED, model: null })] }, "Model unavailable"],
-  [{ rows: [viewState({ model: null })] }, "Model"],
-])("names why %o shows no model: %s", async (state, placeholder) => {
-  const picker = (await render(threadState(state))).querySelector<HTMLInputElement>('input[aria-label="Model"]');
+  [{ caughtUp: false }, "Model", true],
+  [{ windowError: "test shape gone" }, "Model unavailable", false],
+  [{ rows: [viewState({ status: ThreadFeedStatus.FAILED, model: null })] }, "Model unavailable", false],
+  [{ rows: [viewState({ model: null })] }, "Model", false],
+])("names why %o shows no model: %s", async (state, placeholder, waiting) => {
+  const container = await render(threadState(state));
+  const picker = container.querySelector<HTMLInputElement>('input[aria-label="Model"]');
   expect(picker?.placeholder).toBe(placeholder);
+  // Until the thread catches up, the field waits on its stream.
+  const status = picker?.parentElement?.querySelector('[role="status"]');
+  expect(status?.getAttribute("aria-label") ?? null).toBe(waiting ? "Waiting for Thread" : null);
 });
 
 // A stopped window says so in its own alert; a stream merely reconnecting shows in the indicator only.
@@ -2929,8 +2933,10 @@ it("uses this browser's submitted text while the echo loads and leaves remote in
   const remote = sections.find((section) => section.querySelector(`[data-command-id="${remoteId}"]`))!;
 
   expect(local.querySelector(".transcript-verbatim")?.textContent).toBe("Text submitted by this browser.");
-  expect(local.textContent).not.toContain("Loading complete revision");
-  expect(remote.textContent).toContain("Loading complete revision");
+  const waiting = (section: Element) =>
+    section.querySelector('[role="status"][aria-label="Waiting for Complete revision"]');
+  expect(waiting(local)).toBeNull();
+  expect(waiting(remote)).not.toBeNull();
 });
 
 it("replaces locally known text with the service echo once that payload arrives", async () => {

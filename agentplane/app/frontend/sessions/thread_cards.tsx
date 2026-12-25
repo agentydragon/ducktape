@@ -24,6 +24,7 @@ import { lifecyclePresentation } from "./history_rows";
 import { EvidencePanel, EvidenceToggle } from "./thread_evidence";
 import { StepLine, type StepMark } from "../../../../util/frontend/transcript/step_line";
 import { useThreadSync, type Payload, type PayloadExtent } from "./thread_sync";
+import { SuspensePlaceholder } from "../ui/placeholder";
 
 function inputReference(entity: ThreadEntity): ThreadPayloadReference | null {
   switch (entity.entity.case) {
@@ -99,9 +100,7 @@ function PayloadView({
       {body === null && fallbackText !== undefined ? (
         <VerbatimText text={fallbackText} />
       ) : body === null ? (
-        <Text c="dimmed" aria-busy={error === null}>
-          Loading complete revision…
-        </Text>
+        <SuspensePlaceholder waitingFor="Complete revision" shape="lines" count={2} />
       ) : (
         children(body)
       )}
@@ -178,7 +177,8 @@ export function UserInputBubble({
   threadId?: string;
   entity?: ThreadEntity;
   commandId?: string;
-  text?: string;
+  /** Null while the text is still being read. */
+  text?: string | null;
   fallbackText?: string;
   onFallbackLoaded?: () => void;
   progress?: JSX.Element;
@@ -216,6 +216,8 @@ export function UserInputBubble({
             fallbackText={fallbackText}
             onBodyLoaded={fallbackText === undefined ? undefined : onFallbackLoaded}
           />
+        ) : text === null ? (
+          <SuspensePlaceholder waitingFor="Original input" shape="lines" count={1} />
         ) : text !== undefined ? (
           <VerbatimText text={text} />
         ) : null}
@@ -323,9 +325,13 @@ function ReasoningPreview({
       trailing={open && expandable ? status : undefined}
       preview={
         body === null ? (
-          <Text component="span" size="sm" c="dimmed" aria-busy={!error}>
-            {error ? "Preview unavailable" : "Loading preview…"}
-          </Text>
+          error ? (
+            <Text component="span" size="sm" c="dimmed">
+              Preview unavailable
+            </Text>
+          ) : (
+            <SuspensePlaceholder waitingFor="Preview" shape="lines" count={1} />
+          )
         ) : (
           <Markdown source={body} singleLine size="sm" />
         )
@@ -516,9 +522,7 @@ function ToolCard({
                 <RecoveryNotes state={item} tool />
                 {textRef && <Body reference={textRef} format="markdown" />}
                 {args && argumentsBody === null && (
-                  <Text c="dimmed" aria-busy={!args.error}>
-                    Loading complete revision…
-                  </Text>
+                  <SuspensePlaceholder waitingFor="Complete revision" shape="lines" count={2} />
                 )}
               </DisclosureBody>
             )}
@@ -587,9 +591,13 @@ function ToolCard({
               preview={
                 args &&
                 (argumentsBody === null ? (
-                  <Text component="span" size="sm" c="dimmed" aria-busy={!args.error}>
-                    {args.error ? "Preview unavailable" : "Loading preview…"}
-                  </Text>
+                  args.error ? (
+                    <Text component="span" size="sm" c="dimmed">
+                      Preview unavailable
+                    </Text>
+                  ) : (
+                    <SuspensePlaceholder waitingFor="Preview" shape="lines" count={1} />
+                  )
                 ) : call && !call.description ? (
                   <InlineCode text={call.summary} language="bash" />
                 ) : (
