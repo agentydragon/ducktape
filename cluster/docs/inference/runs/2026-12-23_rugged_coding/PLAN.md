@@ -6,10 +6,11 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Paused December 24 at 04:53 PST
+## Status on December 25 at 04:16 PST
 
-[Pause point](README.md#04470453--fresh-source-prefill-and-pause).
-No inference is queued. Resume only on request.
+The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
+completed with both cached follow-ups. The benchmark server stopped
+and Rugged returned to balanced. No inference is queued.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -25,9 +26,9 @@ Keep transfers paused on limited bandwidth. After resuming, check AC,
 profile and available RAM. Keep the pressure guards and use the direct
 server for timings. Rank coding ability by [external evaluations](README.md#independent-coding-evaluations).
 
-1. **Qwen4 is the cached baseline.** With enough free RAM, retry the
-   uninterrupted 128k source prompt and two short follow-ups. A restored
-   history already reached that depth. Fresh prefill remains open.
+1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
+   774.82 s to first reasoning. The two cached additions reached
+   visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
 2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
    on a good connection.** It leads on both coding benchmarks. About
    4.74 GB remain if all cached chunks verify. Check fit and prefill
@@ -40,7 +41,17 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    `ngram-mod`. Record accepted tokens and actual drafting above 32k.
    Fermion's own [draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft) steps aside
    there. The port may behave differently.
-4. Compare fresh code prompts at 65,536 and up to 114,688 input tokens
+4. **Try [Qwen4 REAP192 IQ3_XXS](README.md#smaller-qwen4-candidate)
+   for RAM headroom.** On a good connection, fetch and verify only
+   shard 1 (12.02 GB). Link the identical local shard 2 under the
+   matching REAP192 filename. Repeat the [16k code test](README.md#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+   with all layers on Arc, lazy CPU embeddings, Q4_0 KV, 139,264
+   positions and drafting off. Keep the same startup cache advice
+   and pressure limits. Check tool parsing, peak GPU memory, minimum
+   available RAM and latency. If it frees useful memory, repeat the
+   fresh 128k and cached requests and test MTP separately. Check for
+   published coding evidence before recommending a switch.
+5. Compare fresh code prompts at 65,536 and up to 114,688 input tokens
    including template overhead. Neutrino's 131,072 total leaves 16,384
    for generation at the latter depth. Measure cached +128 and +512
    turns, time to first reasoning and visible tokens, prefill, sustained

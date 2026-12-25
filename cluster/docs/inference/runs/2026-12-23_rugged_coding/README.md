@@ -1694,7 +1694,8 @@ The automatic memory stops still matter on a busy desktop.
 
 ### 04:47–04:53 · Fresh source prefill and pause
 
-**A fresh 128k code prompt remains unverified.** Use the same
+The [next day's run](#04020416--fresh-128k-code-after-clearing-the-slot)
+completed this test. For the December 24 attempts, use the same
 139,264-position full-offload server with no restored slot. Take the
 first 131,072 tokens of the [b13676 source](https://github.com/ggml-org/llama.cpp/tree/b13676/src),
 joining `llama-model.cpp`, `llama-context.cpp`, `llama-kv-cache.cpp`,
@@ -1745,3 +1746,117 @@ On Rugged, `vulkaninfo` reported Mesa 26.3.1, a 32-lane subgroup
 and accelerated signed packed 4×8-bit dot products. The expert shader
 uses `dotPacked4x8EXT`. This was a source and capability check only.
 No build, weight transfer or inference ran for this check.
+
+### 03:41–04:02 PST · Qwen4 startup pressure and fresh 16k code
+
+Repeat the [fresh code test](#04470453--fresh-source-prefill-and-pause)
+on AC with the performance profile, reasoning enabled, all 42 layers on
+Arc and the same 139,264 positions. Keep the 19 GiB cgroup memory
+limit, zero swap allowance for that cgroup and the host pressure
+guards. The GPU shares memory with the desktop.
+
+- 03:41. Host swap use increased from 2.35 to 3.91 GiB during startup.
+  The 1.5 GiB growth guard stopped the server. Disk swap stayed around
+  35 MiB. The increase was in zram.
+- 03:42. Load took 23.60 s. The last reported progress was 96,781 of
+  131,115 tokens in 514.20 s (188.22 prompt tokens/s). Full memory
+  PSI reached 24.38% over 10 s with 4.97 GiB available. In the last
+  24 s of sampling, 123 of 136 host memory compaction attempts failed.
+- 03:53. The next load stopped at 24.10% full PSI. The server's
+  control group reached 4,688 MiB of file memory in two-second samples.
+  Both shards opened with direct I/O. After shutdown, `fincore`
+  still found 3.44 GiB of shard 1 in the page cache.
+
+For the next two starts, issue `POSIX_FADV_DONTNEED` on the entire
+private first shard about every 300 ms during loading. Stop advising
+at readiness. Keep the second shard available for lazy embedding reads.
+As before, discard cached pages from both files once before startup.
+This is a temporary experiment. The starting GPU pools differed.
+
+- 03:54. Load took 12.59 s. Sampled file memory in the server group
+  peaked at 904 MiB during load and full host PSI peaked at 5.91%.
+  The first shard had zero cached bytes at readiness. A later pressure
+  spike stopped prefill at 25.51% with 6.01 GiB available. The last
+  progress report was 49,677 tokens in 232.71 s. In the final 16 s
+  sampled, the host recorded 3.76 s of full memory stalls and the
+  server group recorded 0.013 s. These counters cannot identify the
+  process that triggered the stalls.
+- 04:00. Load took 20.34 s with 521 MiB peak sampled file memory
+  and 17.87% peak sampled full PSI. Waited 24.05 s for pressure to settle.
+  Use the first 16,384 source tokens (1,191 distinct IDs) and the
+  [OpenCode Nix module](#04360440--matched-qwen4-layer-placement)
+  for two short additions. Request 96 tokens each. A dash means all
+  96 tokens went to reasoning.
+
+|  Input | Cached |    New | First token | First visible | Prefill tok/s | Decode tok/s |
+| -----: | -----: | -----: | ----------: | ------------: | ------------: | -----------: |
+| 16,427 |      0 | 16,427 |     73.26 s |             — |        224.27 |        20.93 |
+| 16,652 | 16,522 |    130 |      1.12 s |             — |        116.89 |        22.27 |
+| 17,261 | 16,747 |    514 |      2.84 s |        6.48 s |        181.65 |        21.94 |
+
+### 04:02–04:16 · Fresh 128k code after clearing the slot
+
+Cleared all 17,356 tokens from the temporary slot. The next request
+started with 131,115 input tokens and zero cached. The server was
+warm and the first 16k of code had already been read. No prompt
+state was restored or reused.
+
+|   Input |  Cached |     New | First token | First visible | Prefill tok/s | Decode tok/s |
+| ------: | ------: | ------: | ----------: | ------------: | ------------: | -----------: |
+| 131,115 |       0 | 131,115 |    774.82 s |             — |        169.23 |        17.41 |
+| 131,340 | 131,210 |     130 |      1.49 s |        5.57 s |         89.78 |        18.17 |
+| 131,948 | 131,435 |     513 |      3.90 s |        7.16 s |        132.48 |        18.65 |
+
+**Preserve the prefix.** Rebuilding 128k took almost 13 minutes to
+first reasoning. The first 96 generated tokens were all reasoning.
+The server processed the first 65,549 tokens in 346.26 s. The last
+request left 7,316 positions for output. These timings establish fit
+and reuse for one uninterrupted session. Long-context recall and
+coding ability still need separate evidence.
+
+AC and the performance profile held. MMIO PL1 varied from 27 to
+22 W. During the 128k sequence the two-second samples showed at least
+4.46 GiB available, up to 18.28 GiB active GPU memory across the host
+and peak full PSI of 18.40%. The server reported 15,669 MiB for the
+Vulkan model, 1,024 MiB for context and 222 MiB for compute. The
+`read_bytes` counter increased by 2,518 MiB on the fresh request and
+24 MiB across the two additions. The temporary server and samplers
+stopped. Verified balanced mode and all eight router profiles unloaded.
+
+### Qwen4 compared with Wyrm2
+
+The [Wyrm2 service](../../../../cdk8s/ollama/README.md#basalt) runs
+the same [35B-A3B main model](https://huggingface.co/Qwen/Qwen4-35B-A3B)
+in NVFP4 with MTP on two RTX 5090s. Rugged used UD-IQ3_XXS with
+speculation off. The difference in file size includes quantization
+and the auxiliary models in the [Basalt pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt).
+
+For a single long request, the closest [December 15 samples](../2026-12-15_qwen4_engines/samples.csv)
+used **one** RTX 5090 with Basalt and no answer reserve. The
+`basalt-zero` cold request processed 150,873 tokens, took 4.127 s to
+first delta and decoded at 489.0 tokens/s. The repeat decoded at
+472.9 tokens/s and reused zero tokens. That is roughly 25–28 times
+Rugged's generation rate at 131k. The [two-card split runs](../2026-12-15_basalt_long_agents/README.md#results)
+reached median rates of 561 and 584 tokens/s on short solo requests
+after two long conversations. Prompts, output caps, drafting and
+hardware differ. Use these as scale comparisons only.
+
+### Smaller Qwen4 candidate
+
+[Qwen's official collection](https://huggingface.co/collections/Qwen/qwen4)
+lists only 35B-A3B and its FP8 variant as of December 25. The community
+[REAP192 IQ3_XXS](https://huggingface.co/ivanessalingren/Qwen4-35B-A3B-REAP192-MTP-GGUF/tree/435fe9cc17454d5155668e3c6b1b49e2bd711eda/IQ3_XXS)
+removes 64 of 256 routed experts per layer. Its [model card](https://huggingface.co/ivanessalingren/Qwen4-35B-A3B-REAP192-MTP-GGUF)
+reports unchanged top-eight routing, an intact n-gram table and MTP
+layer, and 117/164 HumanEval tasks passed with one sample per task.
+No matched agentic coding score found. Quantization also differs from
+the unpruned Unsloth file, so a comparison measures the complete packs.
+
+| Shard |          Bytes | SHA-256                                                            |
+| ----- | -------------: | ------------------------------------------------------------------ |
+| 1     | 12,022,073,952 | `da4fd0bfd32d9c55b2118db511c705d97b996ae9653fd199e0b3bcff9d399034` |
+| 2     | 11,520,258,240 | `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4` |
+
+Shard 1 is 5.19 GB smaller than the unpruned first shard. Shard 2
+matches the verified local embedding file by size and SHA-256. Only
+metadata was fetched. See the [experiment plan](PLAN.md#december-25-priorities).
