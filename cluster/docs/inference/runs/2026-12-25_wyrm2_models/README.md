@@ -1,5 +1,7 @@
 # Wyrm2 model trials, 2026-12-25
 
+See [the fifth window](round5/README.md) for incremental agent turns and runtime tuning.
+
 See [the fourth window](round4/README.md) for follow-up capacity and client checks.
 
 We paused Basalt at 11:58 and restored it at 13:38
