@@ -941,9 +941,11 @@ def generate_manifests(root: Path) -> None:
         ),
     )
     tofu_state_db_artifact = artifact("tofu-state-db", tofu_state.OUTPUT_DIR)
+    # List the owner Secret before the CNPG Cluster that uses it during bootstrap.
+    tofu_state_manifest = write_charts(root, tofu_state.OUTPUT_DIR, tofu_state.chart)
     tofu_state_db_kustomization = tofu_state.tofu_state_db(
         flux_chart,
-        write_directory(root, tofu_state_db_artifact, tofu_state.chart, siblings=[tofu_state.CREDENTIALS_FILE]),
+        write_directory(root, tofu_state_db_artifact, siblings=[tofu_state.CREDENTIALS_FILE, tofu_state_manifest]),
         cnpg_kustomization,
         seaweedfs_operator_kustomization,
     )

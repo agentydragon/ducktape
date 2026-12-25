@@ -11,6 +11,7 @@ import os
 from difflib import unified_diff
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pygohcl
 import pytest
@@ -301,6 +302,22 @@ def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Pa
         )
 
     assert not failures, "\n\n".join(failures)
+
+
+def test_tofu_state_cnpg_uses_the_runner_database_and_credentials(documents: list[dict[str, Any]]) -> None:
+    """CNPG uses initdb for metrics and password sync even on an initialized cluster."""
+    runner = find_resource(documents, "Terraform", "home-switch")["spec"]
+    backend = pygohcl.loads(runner["backendConfig"]["customConfiguration"])["backend"]["pg"]
+    connection = urlsplit(backend["conn_str"])
+    env = runner["runnerPodTemplate"]["spec"]["env"]
+    password = next(var for var in env if var["name"] == "PGPASSWORD")["valueFrom"]["secretKeyRef"]
+
+    spec = find_resource(documents, "Cluster", "tofu-state-db-ovh", namespace="tofu-state")["spec"]
+    initdb = spec["bootstrap"]["initdb"]
+    assert initdb["database"] == connection.path.removeprefix("/")
+    assert initdb["owner"] == connection.username
+    assert initdb["secret"]["name"] == password["name"]
+    assert all(role["name"] != initdb["owner"] for role in spec.get("managed", {}).get("roles", []))
 
 
 def test_gitops_roots_have_distinct_opentofu_state(documents: list[dict[str, Any]]) -> None:

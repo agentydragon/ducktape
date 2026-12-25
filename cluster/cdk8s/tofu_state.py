@@ -11,13 +11,7 @@ reads the encrypted source directly.
 from __future__ import annotations
 
 from cdk8s import App, Chart
-from cnpg_cluster_crds.io.cnpg.postgresql import (
-    ClusterSpecManaged,
-    ClusterSpecManagedRoles,
-    ClusterSpecManagedRolesEnsure,
-    ClusterSpecManagedRolesPasswordSecret,
-    ClusterSpecPostgresql,
-)
+from cnpg_cluster_crds.io.cnpg.postgresql import ClusterSpecPostgresql
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from cluster.cdk8s import namespaces
@@ -31,12 +25,14 @@ from cluster.cdk8s.secret_ref import SecretRef
 _NAMESPACE = "tofu-state"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{_NAMESPACE}"
 CREDENTIALS_FILE = "db/credentials.sops.yaml"
-DATABASE = cluster.PostgresRef.generated(name="tofu-state-db-ovh", namespace=_NAMESPACE)
-STATE_DATABASE_NAME = "tfstate"
-STATE_PASSWORD = SecretRef(namespace="flux-system", name="tofu-state-db-credentials").key("password")
-STATE_CONNECTION_STRING = (
-    f"postgres://tfstate@{DATABASE.rw.host}:{DATABASE.rw.port.number}/{STATE_DATABASE_NAME}?sslmode=disable"
+DATABASE = cluster.PostgresRef(
+    name="tofu-state-db-ovh",
+    namespace=_NAMESPACE,
+    app_secret=SecretRef(namespace=_NAMESPACE, name="tofu-state-db-credentials"),
 )
+STATE_DATABASE_NAME = "tfstate"
+STATE_PASSWORD = SecretRef(namespace="flux-system", name=DATABASE.app_secret.name).key("password")
+STATE_CONNECTION_STRING = f"postgres://{STATE_DATABASE_NAME}@{DATABASE.rw.host}:{DATABASE.rw.port.number}/{STATE_DATABASE_NAME}?sslmode=disable"
 
 
 def gitops_state_schema(name: str) -> str:
@@ -71,20 +67,10 @@ def chart(app: App) -> Chart:
         profile=cluster.OVH_PIRAEUS_SSD,
         size="1Gi",
         resize_in_use_volumes=False,
-        # CNPG's default bootstrap: an `app` database and owner. Terraform's `tfstate` role is
-        # managed below.
-        initdb=None,
+        # CNPG keeps using the bootstrap database for metrics and its owner for password
+        # reconciliation. Neither the default database nor the default role `app` exists here.
+        initdb=cluster.same_owner_initdb(STATE_DATABASE_NAME, secret=DATABASE.app_secret),
         wal_archive=True,
-        managed=ClusterSpecManaged(
-            roles=[
-                ClusterSpecManagedRoles(
-                    name="tfstate",
-                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
-                    login=True,
-                    password_secret=ClusterSpecManagedRolesPasswordSecret(name="tofu-state-db-credentials"),
-                )
-            ]
-        ),
     )
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
     return chart
