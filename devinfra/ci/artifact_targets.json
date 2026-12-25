@@ -65,11 +65,6 @@
       "filename": "gterm_theme-0.1.0-py3-none-any.whl",
       "release": "gterm-theme"
     },
-    "aiquota": {
-      "target": "//dashboard/aiquota:aiquota_wheel",
-      "filename": "aiquota-0.1.0-py3-none-any.whl",
-      "release": "aiquota"
-    },
     "dashboard-desktop": {
       "target": "//dashboard:dashboard_desktop_wheel",
       "filename": "dashboard_desktop-0.1.0-py3-none-any.whl",
@@ -166,10 +161,6 @@
     },
     "gterm-theme": {
       "tests": "",
-      "nixPackage": true
-    },
-    "aiquota": {
-      "tests": "//dashboard/aiquota/...",
       "nixPackage": true
     },
     "dashboard-desktop": {

@@ -52,10 +52,6 @@
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-5a1f9e1d8b41/claude_hook",
       "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
-    "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-d491ab9dba5b/aiquota-0.1.0-py3-none-any.whl",
-      "sha256": "1JGrnbpbGQ4CVp4a2r6hISqWx1iBTkoPM/C9kqNkWkk="
-    },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-32aa7dfd3569/cluster_health.skill",
       "sha256": "Mqp9/TVpyDZ9M6Fjf1Xkdm6teSNYpJtchuqsObyXjyQ="

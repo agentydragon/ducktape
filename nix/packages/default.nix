@@ -318,44 +318,6 @@ let
       '';
     };
 
-  # Quota library for the Dashboard desktop programs.
-  aiquota = python314Packages.buildPythonPackage {
-    pname = "aiquota";
-    version = "0.1.0";
-    format = "wheel";
-    src = artifacts.aiquota;
-    pythonImportsCheck = [
-      "dashboard.aiquota.models"
-      "dashboard.aiquota.render.view_model"
-    ];
-    # Remove with the old dependencies once sync-pins switches both consumers.
-    postInstall = ''
-      if [ -f "$out/${python314.sitePackages}/aiquota/models.py" ]; then
-        pythonImportsCheck=(aiquota.models aiquota.render.view_model)
-      fi
-    '';
-    meta = {
-      description = "AI subscription quota models and presentation";
-      homepage = "https://github.com/agentydragon/ducktape";
-      license = lib.licenses.agpl3Only;
-    };
-    propagatedBuildInputs = [
-      ducktape-claude-api
-      # Keep dependencies for the pinned wheel until the models-only release lands.
-      ducktape-network-monitor
-    ]
-    ++ (with python314Packages; [
-      atomicwrites
-      dbus-fast
-      httpx
-      httpx-sse
-      platformdirs
-      pydantic
-      rich
-      typer
-    ]);
-  };
-
   mkBinaryArtifact =
     {
       pname,
@@ -395,7 +357,6 @@ rec {
   inherit ducktape-network-monitor;
   inherit ducktape-git-hooks;
   inherit ducktape-claude-api;
-  inherit aiquota;
 
   bbr = mkWheel {
     pname = "bbr";
@@ -458,13 +419,7 @@ rec {
     ++ (with python314Packages; [
       platformdirs
       rich
-    ])
-    # Remove after sync-pins replaces the last wheel that reads Dashboard quotas.
-    ++ lib.optionals (lib.hasInfix "sha256-8ce87b0132eb/" (artifacts.claude-statusline.url or "")) [
-      aiquota
-      python314Packages.httpx
-      python314Packages.pydantic
-    ];
+    ]);
   };
 
   # Rust claude-hook binary — static, no runtime deps.
@@ -572,16 +527,10 @@ rec {
         s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out/share/ducktape/skills"
       ) skillList
     );
-}
-// lib.optionalAttrs (artifacts ? dashboard-desktop && artifacts ? dashboard-extension) {
+
   dashboard-desktop = pkgs.callPackage ./dashboard-desktop.nix {
     extension = gnomeExtension ../../dashboard/gnome/metadata.json artifacts.dashboard-extension;
-    inherit
-      artifacts
-      lib
-      python314Packages
-      aiquota
-      ;
+    inherit artifacts lib python314Packages;
     networkMonitor = ducktape-network-monitor;
   };
 }
