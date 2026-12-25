@@ -109,7 +109,9 @@ page. Deciding several requests at once keeps each one's progress and failure on
 A Sandbox's Suspend or Resume, Wake on message and Suspend when idle do the same per Sandbox. The
 control holds while its change is sent, and a refusal shows in the Sandbox's list row, under the
 Sandbox page's header, or under the input. What a Suspend or Resume starts shows in the Sandbox's
-watched status.
+watched status. The thread view's Resume Sandbox is the same change: it holds while sent, on every
+view of that Sandbox, and a refusal shows under the thread's header. Renaming the Thread reports
+there too; Attach and resume holds and reports beside its button.
 
 ## Sandbox status
 

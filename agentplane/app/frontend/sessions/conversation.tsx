@@ -224,9 +224,8 @@ interface ThreadConversationProps {
   thread: ThreadView;
   available: boolean;
   canQueueCommands: boolean;
-  canResumeSandbox: boolean;
+  resumeControl: ThreadComposerProps["resumeControl"];
   composerPlaceholder: string;
-  onResumeSandbox: () => void;
   onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
@@ -242,9 +241,8 @@ function ConversationBody({
   history,
   available,
   canQueueCommands,
-  canResumeSandbox,
+  resumeControl,
   composerPlaceholder,
-  onResumeSandbox,
   onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
@@ -587,9 +585,8 @@ function ConversationBody({
           canSend={canSend}
           running={running}
           activeTurn={activeTurn}
-          canResumeSandbox={canResumeSandbox}
+          resumeControl={resumeControl}
           composerPlaceholder={composerPlaceholder}
-          onResumeSandbox={onResumeSandbox}
           onSubmit={commands.submitInput}
           onInterrupt={(id) => void commands.interruptTurn(id)}
           activity={

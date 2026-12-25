@@ -1145,12 +1145,26 @@ it.each([
   expect(buttonIn(await render(), "Resume Sandbox")).toBeUndefined();
 });
 
-it("shows why a refused resume of a suspended Sandbox failed", async () => {
-  vi.mocked(resumeSandbox).mockRejectedValue(new Error("the Sandbox is being deleted"));
+it("holds Resume Sandbox while its resume is sent, then shows why it was refused", async () => {
+  let refuse: (reason: Error) => void = () => undefined;
+  vi.mocked(resumeSandbox).mockImplementation(
+    () =>
+      new Promise<void>((_, reject) => {
+        refuse = reject;
+      })
+  );
   sandboxes = [inventorySandbox("suspended")];
   const container = await render();
   await act(async () => buttonIn(container, "Resume Sandbox")?.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Sandbox is being deleted");
+
+  await vi.waitFor(() => expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBe("true"));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  await act(async () => refuse(new Error("the Sandbox is being deleted")));
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Sandbox is being deleted")
+  );
+  expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBeUndefined();
 });
 
 // A send to a suspended Sandbox wakes it: it is Running again with no Pod and no Ready condition until
