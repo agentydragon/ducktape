@@ -55,6 +55,7 @@ NAMESPACE_ALLOWLIST = (
     "haku-gitlab-ci",
     "kube-system",
     "kyverno",
+    "langfuse",
     "litellm",
     "loki",
     "monitoring",
