@@ -236,9 +236,12 @@ class AgentplaneFixture:
     async def name_thread(self, thread_id: str, name: str) -> None:
         await self.page.evaluate("([id, name]) => window.agentplaneVisual.nameThread(id, name)", [thread_id, name])
 
-    async def central_sampler_on_sandbox(self, thread_id: str, sandbox: str) -> None:
+    async def central_sampler_on_sandbox(
+        self, thread_id: str, sandbox: str, retry: dict[str, int | str] | None = None
+    ) -> None:
         await self.page.evaluate(
-            "([id, sandbox]) => window.agentplaneVisual.centralSamplerOnSandbox(id, sandbox)", [thread_id, sandbox]
+            "([id, sandbox, retry]) => window.agentplaneVisual.centralSamplerOnSandbox(id, sandbox, retry)",
+            [thread_id, sandbox, retry],
         )
 
     async def mount_thread(self, thread_id: str) -> None:

@@ -105,6 +105,37 @@ describe("Dispatcher activity owns current Thread status", () => {
     }
   );
 
+  it("shows retry timing only for fresh provider activity", () => {
+    const value = hosted();
+    value.session!.placement = create(SessionSchema, {
+      placement: { kind: { case: "centralSamplerV1", value: {} } },
+    }).placement;
+    value.session!.status!.activity = create(SessionSchema, {
+      status: {
+        activity: {
+          kind: {
+            case: "observed",
+            value: {
+              sessionId: ID,
+              host: {
+                case: "centralSamplerV1",
+                value: {
+                  setup: SetupState.NOT_REQUIRED,
+                  providerRetry: { failedAttempt: 2, notBefore: { seconds: 3600n }, reason: "overloaded" },
+                },
+              },
+            },
+          },
+        },
+      },
+    }).status!.activity;
+    expect(threadStatusFromSnapshot(value, true)).toMatchObject({
+      kind: "running",
+      label: "Provider attempt 2 failed · retry from 01:00:00 UTC · overloaded",
+    });
+    expect(threadStatusFromSnapshot(value, false).kind).toBe("unknown");
+  });
+
   it("shows central blocked activity independently of its executor Sandbox", () => {
     const value = hosted();
     value.session!.placement = create(SessionSchema, {

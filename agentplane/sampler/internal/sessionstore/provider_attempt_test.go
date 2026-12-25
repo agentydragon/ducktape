@@ -283,10 +283,25 @@ func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing
 		state.Frontier.IntentID != intentID || !state.Frontier.Retryable || state.Frontier.Ready {
 		t.Fatalf("provider recovery frontier state=%+v err=%v", state, err)
 	}
+	hosts, err := store.HostSessions(t.Context(), "fixture-account")
+	if err != nil || len(hosts) != 1 {
+		t.Fatalf("retry activity: %v, %v", hosts, err)
+	}
+	retry := hosts[0].GetCentralSamplerV1().GetProviderRetry()
+	if retry.GetFailedAttempt() != 1 || retry.GetNotBefore() == nil || retry.GetReason() != "fixture retry frontier" {
+		t.Fatalf("retry status = %v", retry)
+	}
 	setProviderRetryDueNow(t, store, intentID)
 	state, err = store.ProviderAdvanceState(t.Context(), owner, session.ID)
 	if err != nil || state.Frontier == nil || !state.Frontier.Ready {
 		t.Fatalf("ready provider recovery frontier state=%+v err=%v", state, err)
+	}
+	if _, _, err := store.BeginSamplingRetry(t.Context(), owner, intentID, providerAttemptTestPolicy()); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err = store.HostSessions(t.Context(), "fixture-account")
+	if err != nil || len(hosts) != 1 || hosts[0].GetCentralSamplerV1().GetProviderRetry() != nil {
+		t.Fatalf("stale retry activity: %v, %v", hosts, err)
 	}
 }
 

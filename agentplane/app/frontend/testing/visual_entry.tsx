@@ -181,6 +181,7 @@ import {
   enableSuspendedSandboxWakeOnMessage,
   RETAINED_IDENTITY_RECORDS,
   type SandboxThreadFixtureState,
+  type ProviderRetryFixture,
   setRunningSandboxConditions,
   setSandboxPreset,
   visualResources,
@@ -1143,10 +1144,15 @@ const visualHarness = {
     thread.metadata.name = name;
     publishStreams(AppService.method.watchThreadMetadata);
   },
-  centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
-    centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
-      sessionActivityOverrides.set(sessionId, activity);
-    });
+  centralSamplerOnSandbox(threadId: string, sandboxName: string, retry: ProviderRetryFixture | null = null): void {
+    centralSamplerOnSandbox(
+      threadId,
+      sandboxName,
+      (sessionId, activity) => {
+        sessionActivityOverrides.set(sessionId, activity);
+      },
+      retry
+    );
   },
   mountEnvironmentIdentity(identityName: string | null, width: number): void {
     const identityUid = identityName

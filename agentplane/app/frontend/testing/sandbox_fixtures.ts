@@ -1,5 +1,5 @@
 import { clone, create } from "@bufbuild/protobuf";
-import { DurationSchema } from "@bufbuild/protobuf/wkt";
+import { DurationSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ago, timestampAgo } from "./clock";
 import {
   EGRESS_SIDECAR,
@@ -314,10 +314,13 @@ export function bindSandboxIdentity(sandboxName: string, identityName: string): 
     identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
 }
 
+export type ProviderRetryFixture = { failedAttempt: number; notBefore: string; reason: string };
+
 export function centralSamplerOnSandbox(
   threadId: string,
   sandboxName: string,
-  setSessionActivityOverride: (threadId: string, activity: SessionActivity) => void
+  setSessionActivityOverride: (threadId: string, activity: SessionActivity) => void,
+  retry: ProviderRetryFixture | null = null
 ): void {
   const thread = requiredThread(threadId);
   const target = requiredSandbox(sandboxName);
@@ -344,7 +347,19 @@ export function centralSamplerOnSandbox(
           sessionId: threadId,
           activeTurnId: "turn-visual",
           pendingCommands: 0,
-          host: { case: "centralSamplerV1", value: { setup: SetupState.NOT_REQUIRED } },
+          host: {
+            case: "centralSamplerV1",
+            value: {
+              setup: SetupState.NOT_REQUIRED,
+              providerRetry: retry
+                ? {
+                    failedAttempt: retry.failedAttempt,
+                    notBefore: timestampFromDate(new Date(retry.notBefore)),
+                    reason: retry.reason,
+                  }
+                : undefined,
+            },
+          },
         },
       },
     })
