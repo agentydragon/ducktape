@@ -140,9 +140,11 @@ py_library(
     srcs = ["buildbuddy_kvm_worker.py"],
     data = ["//devinfra/buildbuddy/kvm/worker:config"],
     deps = [
+        ":api_resource",
         ":cilium",
         ":config_format",
         ":flux",
+        ":goldilocks",
         ":manifest_roots",
         ":piraeus_storage",
         ":service_ref",

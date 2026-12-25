@@ -135,6 +135,27 @@ def worker_pool(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return find_resource(documents, "VirtualMachinePool", "buildbuddy-kvm-worker", namespace="buildbuddy-executor")
 
 
+def test_goldilocks_worker_access_is_list_only(documents: list[dict[str, Any]], worker_pool: dict[str, Any]) -> None:
+    """Only the controller may use this namespace-local grant to follow worker pod owners."""
+    namespace = worker_pool["metadata"]["namespace"]
+    binding = find_resource(documents, "RoleBinding", "goldilocks-controller", namespace=namespace)
+    assert binding["subjects"] == [
+        {"apiGroup": "", "kind": "ServiceAccount", "name": "goldilocks-controller", "namespace": "goldilocks"}
+    ]
+    assert binding["roleRef"]["kind"] == "Role"
+    role = find_resource(documents, "Role", binding["roleRef"]["name"], namespace=namespace)
+    assert all(rule["verbs"] == ["list"] for rule in role["rules"])
+    assert {
+        (group, resource) for rule in role["rules"] for group in rule["apiGroups"] for resource in rule["resources"]
+    } == {
+        ("kubevirt.io", "virtualmachineinstances"),
+        ("kubevirt.io", "virtualmachines"),
+        ("pool.kubevirt.io", "virtualmachinepools"),
+        ("", "persistentvolumeclaims"),
+        ("cdi.kubevirt.io", "datavolumes"),
+    }
+
+
 def test_kvm_worker_pool_members_are_selected_fenced_and_given_their_own_ssd_disk(
     documents: list[dict[str, Any]], worker_pool: dict[str, Any]
 ) -> None:

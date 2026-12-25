@@ -209,6 +209,58 @@ spec:
                 name: buildbuddy-kvm-worker
               name: worker-config
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: goldilocks-controller
+  namespace: buildbuddy-executor
+rules:
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - list
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachines
+    verbs:
+      - list
+  - apiGroups:
+      - pool.kubevirt.io
+    resources:
+      - virtualmachinepools
+    verbs:
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - list
+  - apiGroups:
+      - cdi.kubevirt.io
+    resources:
+      - datavolumes
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: goldilocks-controller
+  namespace: buildbuddy-executor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: goldilocks-controller
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: goldilocks-controller
+    namespace: goldilocks
+---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
