@@ -59,6 +59,7 @@ GITLAB_IMAGES = (
     "aiquota-api",
     "airlock",
     "att-gateway-exporter",
+    "attendant-runtime",
     "attic-jwt-rotation",
     "authentik-jwt-rotation",
     "aw-server",
@@ -105,7 +106,7 @@ GITLAB_IMAGES = (
     # keep-sorted end
 )
 # Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
-GITLAB_MAIN_IMAGES = ("attendant",)
+GITLAB_MAIN_IMAGES = ("attendant", "attendant-providers")
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
