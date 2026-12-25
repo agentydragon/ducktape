@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from threading import Event
 
 import httpx
@@ -79,26 +79,26 @@ def _decode(value: str) -> bytes:
 class Shop(BaseHTTPRequestHandler):
     """The hosted Chrome gets its challenges and returns its assertions over ordinary HTTP."""
 
-    ready = Event()
     clicked = Event()
     abort = Event()
     challenges: Queue[dict[str, str]] = Queue()
     results: Queue[bytes] = Queue()
 
     def do_GET(self) -> None:
-        if self.path == "/ready":
-            self.ready.set()
-            self.send_response(204)
-            self.end_headers()
-            return
         if self.path == "/abort":
             self.abort.wait(10)
             self.send_response(204)
             self.end_headers()
             return
         if self.path == "/challenge":
+            # A duplicate desktop click must never wait for the next test step.
+            try:
+                options = self.challenges.get_nowait()
+            except Empty:
+                self.send_response(204)
+                self.end_headers()
+                return
             self.clicked.set()
-            options = self.challenges.get(timeout=5)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -113,7 +113,9 @@ class Shop(BaseHTTPRequestHandler):
             <button style="position:fixed;inset:0">Sign in</button>
             <script>{script}
             document.querySelector("button").onclick = async () => {{
-                const options = await (await fetch("/challenge", {{cache: "no-store"}})).json();
+                const response = await fetch("/challenge", {{cache: "no-store"}});
+                if (response.status === 204) return;
+                const options = await response.json();
                 let result;
                 if (options.action === "register") {{
                     result = await fixture.register().catch(error => error.name);
@@ -124,7 +126,6 @@ class Shop(BaseHTTPRequestHandler):
                 }}
                 await fetch("/", {{method:"POST", body:JSON.stringify(result)}});
             }};
-            requestAnimationFrame(() => requestAnimationFrame(() => fetch("/ready")));
             </script>""".encode()
         )
 
@@ -164,15 +165,10 @@ def _exercise(local: BrowserContext, origin: str) -> None:
     viewer.get_by_role("button", name="Sign in", exact=True).click()
     viewer.get_by_text("primary · Desktop connected").wait_for()
     viewer.get_by_role("button", name="Disable local key").wait_for(timeout=10000)
-    # Click the local landing page in hosted Chrome. All subsequent clicks hit the shop.
+    # The first click follows the landing link. Stop as soon as the shop
+    # receives a click, even if the desktop still shows the previous page.
     canvas = viewer.locator("canvas")
-    for _ in range(8):
-        canvas.click()
-        if Shop.ready.wait(1):
-            break
-    assert Shop.ready.is_set()
     Shop.challenges.put({"action": "register"})
-    # The desktop can still be displaying the previous page when /ready arrives.
     for _ in range(8):
         canvas.click()
         if Shop.clicked.wait(1):
