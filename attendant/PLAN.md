@@ -146,28 +146,35 @@ path. Keep the [two OpenAI account URLs and Anthropic URL](../cluster/cdk8s/aiqu
 independently configurable. Only the billing interface needs to support these clients.
 Defer general agent delegation until a specific consumer needs it.
 
-### Optional owner debugging through CDP
+### Optional CDP WebSocket API
 
-When a provider breaks, attach DevTools to the live managed page, set a breakpoint in
-the site's API client and reproduce the failure there. Preserve the page and its JS state
-on attachment. This should work even with traffic recording disabled.
+Expose a browser-level WebSocket at `wss://<host>/profiles/{profile}/cdp`. A program
+can attach directly to a running profile and debug the live managed pages even with
+recording disabled. For example, using [Playwright](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp):
 
-Consider an on-demand tunnel for one selected browser instance. An owner-side helper
-would present a loopback endpoint to standard CDP clients. Attendant authenticates the
-owner and chooses the browser from its own configuration. Keep Chrome's debugging socket
-private. Give the debugger its own connection so disconnecting leaves Attendant's
-controller and any hidden pages it owns intact.
+```js
+const browser = await chromium.connectOverCDP("wss://attendant.example/profiles/primary/cdp", {
+  headers: { Authorization: `Bearer ${ownerToken}` },
+});
+```
+
+Authenticate the owner on the HTTP upgrade. Resolve the profile to its local browser
+from server configuration. Keep the bearer out of URLs and the upstream handshake.
+Reject missing credentials with `401`, insufficient authority with `403`, an unknown
+profile with `404` and a conflicting viewer or debugger with `409`. Pause new work
+and drain active calls on that profile before accepting. If attachment fails, release
+the pause. After `101`, relay native CDP messages in both directions. Clients can use
+`Target.getTargets` and attach to pages without an Attendant SDK or local helper.
 
 **Browser-wide authority.** A debugger can affect sibling tabs and
 [access session credentials](https://developer.chrome.com/blog/remote-debugging-port).
-Selecting a tab in DevTools only changes what the owner sees. Require explicit owner
-access even in v0. Neither the evaluation bearer nor the billing credential opens a tunnel.
+Selecting a target does not restrict authority. Neither the evaluation bearer nor the
+billing credential opens a tunnel. Keep Chrome's debugging socket private.
 
-Before attaching, pause new work and drain active calls on that profile. Keep the viewer and
-debugger mutually exclusive. Close the tunnel on disconnect, expiry or owner revocation.
-Check page health and account identity before resuming. If a breakpoint left execution
-paused or the debugger closed a page, report the issue and recover that connection.
-Closing a tunnel cannot undo changes made by a debugger.
+Give the debugger a separate upstream connection from Attendant's controller. Close
+both ends of the tunnel on disconnect, expiry or owner revocation. Check page health
+and account identity before resuming. Recover a paused or missing page if necessary.
+Closing the tunnel cannot undo debugger actions.
 
 ## JavaScript provider interface
 
@@ -264,8 +271,9 @@ contain reusable credentials. Show capture state and provide a delete control.
    client with recording disabled. Check cross-origin reads, listener cleanup on Resume,
    stalled calls, lost responses without replay and notification deduplication. Separately
    test recording eviction and owner-only viewer and recording access. If CDP tunneling
-   ships, verify denial with an evaluation bearer, attach to a running page, revoke access
-   mid-session and confirm a subsequent provider read works without a fresh login.
+   ships, connect directly with Playwright, verify denial with an evaluation bearer,
+   attach to a running page, revoke access mid-session and confirm a subsequent provider
+   read works without a fresh login.
 3. **Billing.** Sign in afresh. For each OpenAI account prove the dashboard frontend can
    authorize a cross-origin credit read from a fresh managed tab. For Anthropic prove
    organization discovery and a permitted credit read. Compare each with AIQuota, repeat
