@@ -1822,13 +1822,13 @@ private partial def linkedDeclarator (lower : DisplayName → ESTree.Expr → Ex
   let pattern ← linkedBindingPattern lower binder named d.id
   let some init := d.init | throw "binding pattern declaration needs an initializer"
   return (pattern.names, .bind (← liftStringError (parseDeclKind kind)) pattern (← lower (.fixed "") init))
-/-- A declaration with trailing object rest saves its source once, binds the
-selected properties in order, then copies the remaining enumerable own properties.
+/-- The parts of a declarator with trailing object rest: its selected bindings, the copy of the remaining
+enumerable own properties of `saved`, the rest name and the initializer.
 Only statically known string exclusions can use the object-spread evaluator. -/
-private partial def linkedRestDeclarator (lower : DisplayName → ESTree.Expr → Except LoweringError Expr)
+private partial def linkedRestParts (lower : DisplayName → ESTree.Expr → Except LoweringError Expr)
     (binder : ESTree.Identifier → Except String Name) (named : ESTree.Identifier → Name → DisplayName)
-    (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) (saved : Name) :
-    Except LoweringError (Array Stmt) := do
+    (d : ESTree.VariableDeclarator) (saved : Name) :
+    Except LoweringError (BindingPattern × Expr × Name × Expr) := do
   let .object props := d.id | throw "expected an object rest declarator"
   let some (.rest tail) := props.back? | throw "expected a trailing object rest binding"
   let rest ← liftStringError (linkedPatternIdentifier binder tail)
@@ -1838,9 +1838,29 @@ private partial def linkedRestDeclarator (lower : DisplayName → ESTree.Expr �
     let some key := key.toString? | throw "object rest exclusion contains an isolated UTF-16 surrogate"
     return key
   let some init := d.init | throw "binding pattern declaration needs an initializer"
+  return (.object bindings, .obj [.spread (.var saved) excluded], rest, ← lower (.fixed "") init)
+/-- A declaration with trailing object rest saves its source once, binds the
+selected properties in order, then copies the remaining properties. -/
+private partial def linkedRestDeclarator (lower : DisplayName → ESTree.Expr → Except LoweringError Expr)
+    (binder : ESTree.Identifier → Except String Name) (named : ESTree.Identifier → Name → DisplayName)
+    (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) (saved : Name) :
+    Except LoweringError (Array Stmt) := do
+  let (selected, copy, rest, init) ← linkedRestParts lower binder named d saved
   let kind ← liftStringError (parseDeclKind kind)
-  return #[.decl .const saved (← lower (.fixed "") init), .bind kind (.object bindings) (.var saved),
-      .decl kind rest (.obj [.spread (.var saved) excluded])]
+  return #[.decl .const saved init, .bind kind selected (.var saved), .decl kind rest copy]
+/-- `linkedRestDeclarator` as the one statement a module unit holds, whose names are module cells. A
+null-prototype object carries the source, and its getter makes the copy once the selected properties are bound:
+`{ source: { …selected }, rest } = (saved => ({ __proto__: null, source: saved, get rest() { … } }))(init)`. -/
+private partial def linkedModuleRest (lower : DisplayName → ESTree.Expr → Except LoweringError Expr)
+    (binder : ESTree.Identifier → Except String Name) (named : ESTree.Identifier → Name → DisplayName)
+    (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) : Except LoweringError (List Name × Stmt) := do
+  let saved := ":object-rest"
+  let (selected, copy, rest, init) ← linkedRestParts lower binder named d saved
+  let carrier := Expr.obj [.proto .null, .init (.str "source") (.var saved),
+    .getter (.str "rest") (.mk (.fixed "get rest") .method false [] [.ret copy])]
+  let pattern := BindingPattern.object [(.str "source", selected), (.str "rest", .name rest)]
+  return (pattern.names, .bind (← liftStringError (parseDeclKind kind)) pattern
+    (.call (.func (.mk (.fixed "") .arrow false [saved] [.ret carrier])) [init]))
 private partial def linkedPrefixDeclarator (lower : DisplayName → ESTree.Expr → Except LoweringError Expr)
     (kind : ESTree.VariableKind) (d : ESTree.VariableDeclarator) (index : Nat) : Except LoweringError (Array Stmt) := do
   let .object props := d.id | do
@@ -2152,6 +2172,9 @@ def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (
     return ([name], .decl .let_ name (← linkedClassScoped cx ⟨false, false⟩ (cx.bindingName id name) c))
   | .variable v =>
     let #[d] := v.declarations | throw "expected a single declarator"
+    if let .object props := d.id then
+      if objectRestPattern props then
+        return ← linkedModuleRest (linkedExpr cx false) moduleBinding cx.bindingName v.kind d
     linkedDeclarator (linkedExpr cx false) moduleBinding cx.bindingName v.kind d
 
 /-- `export default …`: the binding the module exports as `default`, and its declaration. A named
