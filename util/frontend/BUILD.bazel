@@ -75,10 +75,7 @@ ts_library(
         "rfb.ts",
     ],
     tsconfig = ":tsconfig",
-    visibility = [
-        "//attendant/ui:__pkg__",
-        "//platform_sessions/frontend:__pkg__",
-    ],
+    visibility = ["//attendant/ui:__pkg__"],
     deps = ["//:node_modules/@novnc/novnc"],
 )
 

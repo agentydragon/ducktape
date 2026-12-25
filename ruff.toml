@@ -167,7 +167,6 @@ known-first-party = [
     "haku",
     "llm_archive",
     "nix",
-    "platform_sessions",
     "skills",
     "third_party",
     "x",
