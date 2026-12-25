@@ -115,6 +115,13 @@ def _shadow_kernel_sysctls() -> None:
     run("mount", "--bind", str(fake), "/proc/sys/kernel")
 
 
+def _unmount_database(data_dir: Path) -> None:
+    # A recycled runner can stop a server that a different test process started.
+    database = data_dir / "server/db"
+    if database.is_mount():
+        run("umount", str(database))
+
+
 @tracer.start_as_current_span("system_test.k3s.reset")
 def _reset_previous_stack(data_dir: Path) -> None:
     """The RBE platform recycles runners, so the VM may still hold the last test's stack, whose Pods its
@@ -123,6 +130,7 @@ def _reset_previous_stack(data_dir: Path) -> None:
     if not data_dir.exists():
         return
     _record_baseline_transition("reset_begin", data_dir)
+    _unmount_database(data_dir)
     targets = [line.split()[1] for line in Path("/proc/mounts").read_text().splitlines()]
     for target in reversed(targets):
         if target.startswith(("/var/lib/kubelet/", "/run/k3s/", "/run/netns/")):
@@ -225,7 +233,6 @@ class K3s:
         self.kubeconfig = work / "kubeconfig"
         self.data_dir = _data_directory()
         self.node_ip = node_ip()
-        self._database_cleanup = contextlib.ExitStack()
         # CRI publishes an imported image's config-ID alias before its pinned tag.
         self._fixture_image_ids: set[str] = set()
         self._image_store_binary_digest: str | None = None
@@ -321,7 +328,6 @@ class K3s:
             database = self.data_dir / "server/db"
             database.mkdir(parents=True)
             run("mount", "-t", "tmpfs", "-o", "size=256m", "tmpfs", str(database))
-            self._database_cleanup.callback(run, "umount", str(database))
         # Unpacking image layers is bound by writes to the executor's disk. The tmpfs default cap, half of
         # memory, makes a stack that outgrows it fail on a full filesystem rather than on the OOM killer.
         layers = self.data_dir / "agent/containerd/io.containerd.snapshotter.v1.overlayfs"
@@ -419,7 +425,7 @@ class K3s:
                 process.kill()
                 process.wait()
             self._preserve_containerd_log()
-            self._database_cleanup.close()
+            _unmount_database(self.data_dir)
             raise
         return process
 
@@ -844,13 +850,13 @@ class K3s:
         k3s instead would block containerd. Preserve its separate log before the cleanup process starts."""
         process.terminate()
         process.wait(timeout=STOP_TIMEOUT_SECONDS)
-        self._database_cleanup.close()
         self.cleanup_stopped()
         if self._image_store_binary_digest is not None:
             self._write_image_store_state("clean")
 
     def cleanup_stopped(self) -> None:
         """Remove Pods after an owned detached server has exited between test actions."""
+        _unmount_database(self.data_dir)
         self._preserve_containerd_log()
         binaries = self.data_dir / "data/current/bin"
         with contextlib.ExitStack() as cleanup:
@@ -1184,10 +1190,12 @@ def fingerprint(
     images: dict[str, Path],
     *,
     layers_in_memory: bool,
+    database_in_memory: bool = False,
     helpers: dict[str, Path],
 ) -> str:
     digest = hashlib.sha256(b"k3s-persistence-v7\0")
     digest.update(b"tmpfs\0" if layers_in_memory else b"disk\0")
+    digest.update(b"db-tmpfs\0" if database_in_memory else b"db-disk\0")
     digest.update(str(_data_directory()).encode() + b"\0")
     for name, path in [
         ("k3s", binary),
@@ -1321,13 +1329,16 @@ def invalidate_snapshot_on_action_error(*, enabled: bool) -> Iterator[None]:
         raise
 
 
-def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> tuple[K3s, dict[str, Any], bool]:
+def open_baseline(
+    source: Path, fingerprint: str, *, layers_in_memory: bool, database_in_memory: bool = False
+) -> tuple[K3s, dict[str, Any], bool]:
     with tracer.start_as_current_span("system_test.k3s.baseline.open") as span:
         # Protect diagnostic callers too: only BuildBuddy's remote exec property grants this lifecycle.
         if os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") != "1":
             raise RuntimeError("retaining k3s requires BuildBuddy's executor persistence permission")
         span.set_attribute("persistence.fingerprint", fingerprint)
         span.set_attribute("persistence.layers_in_memory", layers_in_memory)
+        span.set_attribute("persistence.database_in_memory", database_in_memory)
         span.set_attribute("persistence.reason", "missing_marker")
         _BASELINE_ROOT.mkdir(exist_ok=True)
         binary = _BASELINE_ROOT / "k3s"
@@ -1379,7 +1390,7 @@ def open_baseline(source: Path, fingerprint: str, *, layers_in_memory: bool) -> 
         previous_outputs = os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR")
         os.environ["TEST_UNDECLARED_OUTPUTS_DIR"] = str(_BASELINE_ROOT)
         try:
-            process = k3s.start(layers_in_memory=layers_in_memory, detached=True)
+            process = k3s.start(layers_in_memory=layers_in_memory, database_in_memory=database_in_memory, detached=True)
         finally:
             if previous_outputs is None:
                 os.environ.pop("TEST_UNDECLARED_OUTPUTS_DIR", None)

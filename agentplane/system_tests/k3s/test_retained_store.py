@@ -145,13 +145,21 @@ def test_clean_image_store_reuse_and_rejected_reuse_paths(runfiles: Runfiles, k3
         interrupted = _new_k3s(work_root / "interrupted", k3s_binary, data_dir)
         interrupted_retainable = interrupted.image_store_is_retainable()
         assert interrupted_retainable
-        interrupted_process = _start(interrupted, preserve_image_store=interrupted_retainable)
+        interrupted_process = interrupted.start(
+            layers_in_memory=False, preserve_image_store=interrupted_retainable, database_in_memory=True
+        )
         active = (interrupted, interrupted_process)
+        database = data_dir / "server/db"
+        assert database.is_mount()
         interrupted_identity = _cluster_identity(interrupted)
         assert_image_present(interrupted)
         interrupted_process.send_signal(signal.SIGKILL)
         interrupted_process.wait(timeout=baseline.STOP_TIMEOUT_SECONDS)
-        interrupted.cleanup_stopped()
+        # A later action has only the retained paths, not the original K3s instance.
+        recovered = _new_k3s(work_root / "recovered", k3s_binary, data_dir)
+        recovered.log_path = interrupted.log_path
+        recovered.cleanup_stopped()
+        assert not database.is_mount()
         active = None
         dirty_retainable = interrupted.image_store_is_retainable()
         assert not dirty_retainable, "abruptly terminated k3s run was accepted for image-store reuse"

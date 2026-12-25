@@ -139,7 +139,9 @@ def test_docker_namespace_guard_refuses_unprepared_action(
     assert not mount_commands
 
 
-@pytest.mark.parametrize("changed", ["binary", "release", "image", "helper", "layer_mode", "data_directory"])
+@pytest.mark.parametrize(
+    "changed", ["binary", "release", "image", "helper", "layer_mode", "database_mode", "data_directory"]
+)
 def test_infrastructure_inputs_change_compatibility(
     tmp_path: Path, changed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,12 +153,13 @@ def test_infrastructure_inputs_change_compatibility(
         path.write_text("before")
     releases: list[dict[str, Any]] = [{"kind": "Deployment", "metadata": {"name": "test-controller"}}]
 
-    def fingerprint(*, layers_in_memory: bool = True) -> str:
+    def fingerprint(*, layers_in_memory: bool = True, database_in_memory: bool = False) -> str:
         return baseline.fingerprint(
             binary,
             releases,
             {"test-infra:unset": layout},
             layers_in_memory=layers_in_memory,
+            database_in_memory=database_in_memory,
             helpers={"extension.py": helper},
         )
 
@@ -166,11 +169,13 @@ def test_infrastructure_inputs_change_compatibility(
             {"binary": binary, "helper": helper, "image": layout / "index.json"}[changed].write_text("after")
         case "release":
             releases[0]["spec"] = {"replicas": 2}
-        case "layer_mode":
+        case "layer_mode" | "database_mode":
             pass
         case "data_directory":
             monkeypatch.setenv("AGENTPLANE_K3S_DATA_DIR", str(tmp_path / "runner-private"))
-    assert fingerprint(layers_in_memory=changed != "layer_mode") != previous
+    assert (
+        fingerprint(layers_in_memory=changed != "layer_mode", database_in_memory=changed == "database_mode") != previous
+    )
 
 
 def test_relative_data_directory_cannot_reset_an_action_workspace(

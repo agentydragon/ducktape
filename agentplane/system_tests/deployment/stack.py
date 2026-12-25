@@ -540,6 +540,7 @@ def running_stack(
                 # Registered before k3s so it unmounts only after k3s and its VMs are gone.
                 cleanup.enter_context(guest_root.mounted(staged_guest_root))
             # A VM stack's layers would leave too little memory for its guests (README § Image layers in memory).
+            database_in_memory = fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER
             baseline_warm = False
             if persist_infrastructure:
                 # The retained daemon writes outside this action's outputs, even on cold start.
@@ -555,6 +556,7 @@ def running_stack(
                         + (retained_infrastructure.baseline_objects() if retained_infrastructure is not None else []),
                         pki_images | infrastructure_images,
                         layers_in_memory=not uses_guest_runtime,
+                        database_in_memory=database_in_memory,
                         helpers={
                             "certificates.py": Path(certificates.__file__),
                             **(
@@ -565,6 +567,7 @@ def running_stack(
                         },
                     ),
                     layers_in_memory=not uses_guest_runtime,
+                    database_in_memory=database_in_memory,
                 )
                 retained_cleanup.enter_context(_stop_retained_baseline_on_error(k3s, baseline_marker))
             else:
@@ -574,7 +577,7 @@ def running_stack(
                 process = k3s.start(
                     layers_in_memory=not uses_guest_runtime,
                     preserve_image_store=k3s.image_store_is_retainable(),
-                    database_in_memory=(fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER),
+                    database_in_memory=database_in_memory,
                 )
                 cleanup.callback(k3s.stop, process)
             setup.add_event("node Ready")
