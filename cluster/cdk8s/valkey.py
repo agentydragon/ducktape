@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import Cpu
 from constructs import Construct
@@ -15,14 +13,13 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeCrds,
 )
 from redis_operator_redisreplication_crds.in_.opstreelabs.redis.redis import (
-    RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution,
-    RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference,
-    RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions,
     RedisReplicationSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions,
+    RedisReplicationSpecKubernetesConfigUpdateStrategy,
+    RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate,
     RedisReplicationSpecTolerations,
 )
 
-from cluster.cdk8s import disruption_budget, namespaces, node_scheduling
+from cluster.cdk8s import disruption_budget, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -34,6 +31,17 @@ NAMESPACE = "valkey-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/valkey"
 _RELEASE = "redis-operator"
 _OPERATOR_TAG = "v0.27.0"
+# Lets a `volumeClaimTemplate` edit reach the operator's StatefulSet, which the operator
+# otherwise keeps unchanged: it deletes the StatefulSet without its Pods and creates the new
+# one, which adopts them. An existing Pod keeps its old claim until that claim and the Pod are
+# deleted by hand.
+_RECREATE_ANNOTATIONS = {
+    "redis.opstreelabs.in/recreate-statefulset": "true",
+    "redis.opstreelabs.in/recreate-statefulset-strategy": "orphan",
+}
+# CLEANUP(added 2026-12-25): Remove once replica 1 of both Valkeys runs on SSD and replica 0
+#   has been switched over to a replica. It keeps replica 0, the master, on its HDD claim.
+_ROLLING_UPDATE_PARTITION = 1
 
 
 def chart(app: App) -> Chart:
@@ -79,19 +87,19 @@ def valkey_instance(
     cpu_limit: Cpu,
     memory_limit: Size,
     max_memory_percent_of_limit: int | None,
-    storage_class: str,
     storage_size: Size,
-    tolerations: Sequence[RedisReplicationSpecTolerations] | None = None,
 ) -> RedisReplication:
-    """A two-replica Valkey `RedisReplication` in `hil-ovh`, one replica per node, with a PodDisruptionBudget.
+    """A two-replica Valkey `RedisReplication` with a PodDisruptionBudget, one replica per OVH
+    control plane on its local SSD (the OVH SSD pools exist only on the control planes).
 
-    `max_memory_percent_of_limit=None` leaves `maxmemory` unset. `tolerations=None`
-    leaves the pod untolerant of any taint.
+    `max_memory_percent_of_limit=None` leaves `maxmemory` unset.
     """
     replication = RedisReplication(
         scope,
         name,
-        metadata=ApiObjectMetadata(name=name, namespace=namespace, annotations={"description": description}),
+        metadata=ApiObjectMetadata(
+            name=name, namespace=namespace, annotations={"description": description, **_RECREATE_ANNOTATIONS}
+        ),
         image="valkey/valkey:9-alpine",
         cluster_size=2,
         cpu_request=Cpu.millis(50),
@@ -99,27 +107,28 @@ def valkey_instance(
         memory_request=memory_request,
         memory_limit=memory_limit,
         max_memory_percent_of_limit=max_memory_percent_of_limit,
-        storage_class=storage_class,
+        storage_class=piraeus_storage.SSD_LOCAL,
         storage_size=storage_size,
-        tolerations=tolerations,
+        tolerations=[
+            RedisReplicationSpecTolerations(
+                key=node_scheduling.CONTROL_PLANE_TAINT_KEY, operator="Exists", effect="NoSchedule"
+            )
+        ],
         node_affinity_match=[
             RedisReplicationSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions(
                 key=node_scheduling.ZONE_LABEL, operator="In", values=[node_scheduling.HIL_OVH_ZONE]
-            )
+            ),
+            RedisReplicationSpecAffinityNodeAffinityRequiredDuringSchedulingIgnoredDuringExecutionNodeSelectorTermsMatchExpressions(
+                key=node_scheduling.CONTROL_PLANE_TAINT_KEY, operator="Exists"
+            ),
         ],
-        # Prefer ordinary workers, for an instance that tolerates control planes.
-        preferred_node_affinity=[
-            RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecution(
-                weight=100,
-                preference=RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreference(
-                    match_expressions=[
-                        RedisReplicationSpecAffinityNodeAffinityPreferredDuringSchedulingIgnoredDuringExecutionPreferenceMatchExpressions(
-                            key=node_scheduling.CONTROL_PLANE_TAINT_KEY, operator="DoesNotExist"
-                        )
-                    ]
-                ),
-            )
-        ],
+        preferred_node_affinity=None,
+        update_strategy=RedisReplicationSpecKubernetesConfigUpdateStrategy(
+            rolling_update=RedisReplicationSpecKubernetesConfigUpdateStrategyRollingUpdate(
+                partition=_ROLLING_UPDATE_PARTITION
+            ),
+            type="RollingUpdate",
+        ),
     )
     # The operator labels its Pods `app: <name>`.
     disruption_budget.add_disruption_budget(

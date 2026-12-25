@@ -56,7 +56,6 @@ py_library(
     deps = [
         ":app",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:valkey",
         "//cluster/cdk8s/cnpg:backup",
         "//cluster/cdk8s/cnpg:cluster",
