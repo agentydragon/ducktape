@@ -18,8 +18,9 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
-from dashboard import spend_cache
-from dashboard.bus import API_URL, BUS_ERRORS, SPEND, Snapshot, StreamState, machine_token
+from dashboard.cache import spend as spend_cache
+from dashboard.client import HISTORY_PATH, SPENDING_PATH, get_snapshot, machine_client, machine_token
+from dashboard.dbus.session import BUS_ERRORS, SPEND, Snapshot, StreamState
 from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
@@ -355,18 +356,13 @@ class SpendingSnapshot:
 
 async def _direct(token: str, window: str, days: int, scale: str, sparkline: bool, color: bool) -> SpendingSnapshot:
     """Headless machine credentials must never fall back to the desktop user's cache."""
-    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=15) as http:
-        try:
-            response = await http.get(f"{API_URL}/api/spend/v2/view")
-        except httpx.LocalProtocolError:
-            raise RuntimeError("Invalid dashboard HTTP request") from None
-        response.raise_for_status()
+    async with machine_client(token) as http:
+        response = await get_snapshot(http, SPENDING_PATH)
         view = SpendView.model_validate_json(response.content)
         line = None
         if sparkline and view.spending.status != "unconfigured":
             try:
-                history = await http.get(f"{API_URL}/api/spend/v1/pace-history")
-                history.raise_for_status()
+                history = await get_snapshot(http, HISTORY_PATH)
                 line = _sparkline(PaceHistory.model_validate_json(history.content), window, days, scale, color)
             except ValueError, httpx.HTTPError:
                 line = "Pace history unavailable"

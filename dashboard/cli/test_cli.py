@@ -9,8 +9,9 @@ import respx
 from dbus_fast import Message
 from dbus_fast.constants import MessageType
 
-from dashboard.bus import API_URL, BUS_NAME, QUOTA, SESSION, SPEND, SessionStatus, Snapshot
 from dashboard.cli import main
+from dashboard.client import API_URL
+from dashboard.dbus.session import BUS_NAME, QUOTA, SESSION, SPEND, SessionStatus, Snapshot
 
 _NOW = "2026-12-18T12:00:00Z"
 _QUOTAS = {"fetched_at": _NOW, "providers": []}

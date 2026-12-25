@@ -1,0 +1,29 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//devinfra/python:defs.bzl", "py_library")
+
+pkg_files(
+    name = "interfaces",
+    srcs = [
+        "quota.xml",
+        "session.xml",
+        "spend.xml",
+    ],
+    prefix = "dbus",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
+py_library(
+    name = "session",
+    srcs = ["session.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+    ],
+    deps = [
+        "//aiquota/render:format_lib",
+        "//dashboard:health",
+        "@pypi//dbus_fast",
+        "@pypi//pydantic",
+    ],
+)

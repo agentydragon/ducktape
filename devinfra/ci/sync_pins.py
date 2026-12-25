@@ -178,6 +178,13 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         evidence_status = tests.status.value
     print(f"Pin test gate: evidence={evidence_status}, groups_evaluated={groups_evaluated}, groups_held={groups_held}")
 
+    # Older desktop and status line wheels import the cache from aiquota. The new
+    # consumers can run on either library. Only the library must wait for both.
+    # Remove this guard after both consumer pins include dashboard/cache/quota.py.
+    if "aiquota" in candidates and not {"dashboard-desktop", "claude-statusline"} <= candidates.keys():
+        print("aiquota: retaining the library pin until both cache consumers are verified")
+        candidates.pop("aiquota")
+
     # The candidate for either package must work with the candidate or current
     # pin for the other package. Keep both pins if the pair cannot be verified.
     paired_packages = ("ducktape-util", "ducktape-git-hooks")

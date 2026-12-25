@@ -14,12 +14,9 @@ def test_missing_configuration_is_rejected(tmp_path: Path) -> None:
         load(tmp_path / "config.toml")
 
 
-def test_loads_remote_api_configuration(tmp_path: Path) -> None:
+def test_loads_provider_and_polling_configuration(tmp_path: Path) -> None:
     config_path = tmp_path / "config.toml"
-    config_path.write_text('[remote_api]\nurl = "https://aiquota.test"\nbearer_token = "api-bearer"\n')
-
+    config_path.write_text("[polling]\nrefresh_on_read = false\n[codex]\nenabled = false\n")
     config = load(config_path)
-
-    assert config.remote_api.url == "https://aiquota.test"
-    assert config.remote_api.bearer_token is not None
-    assert config.remote_api.bearer_token.get_secret_value() == "api-bearer"
+    assert not config.polling.refresh_on_read
+    assert not config.codex.enabled

@@ -1,0 +1,49 @@
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "files",
+    srcs = ["files.py"],
+)
+
+py_library(
+    name = "quota",
+    srcs = ["quota.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+        "//devinfra/claude/statusline:__pkg__",
+    ],
+    deps = [
+        ":files",
+        "//aiquota:models",
+        "@pypi//platformdirs",
+    ],
+)
+
+py_library(
+    name = "spend",
+    srcs = ["spend.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+    ],
+    deps = [
+        ":files",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
+        "@pypi//platformdirs",
+    ],
+)
+
+py_test(
+    name = "test_quota",
+    srcs = ["test_quota.py"],
+    deps = [
+        ":quota",
+        "//:conftest",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

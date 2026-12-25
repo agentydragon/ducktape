@@ -1,40 +1,11 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "health",
     srcs = ["health.py"],
     visibility = ["//visibility:public"],
     deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "bus",
-    srcs = ["bus.py"],
-    visibility = [
-        "//dashboard/cli:__pkg__",
-        "//dashboard/daemon:__pkg__",
-    ],
-    deps = [
-        ":health",
-        "//aiquota/render:format_lib",
-        "@pypi//dbus_fast",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
-    name = "spend_cache",
-    srcs = ["spend_cache.py"],
-    visibility = [
-        "//dashboard/cli:__pkg__",
-        "//dashboard/daemon:__pkg__",
-    ],
-    deps = [
-        "//finance/plaid/spend:models",
-        "//finance/plaid/spend:pace_history_models",
-        "@pypi//platformdirs",
-    ],
 )
 
 py_package(
@@ -80,4 +51,32 @@ py_wheel(
     version = "0.1.0",
     visibility = ["//visibility:public"],
     deps = [":dashboard_desktop_pkg"],
+)
+
+py_library(
+    name = "client",
+    srcs = ["client.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+    ],
+    deps = [
+        "//aiquota/render:view_model_lib",
+        "@pypi//httpx",
+    ],
+)
+
+py_test(
+    name = "test_client",
+    srcs = ["test_client.py"],
+    deps = [
+        ":client",
+        "//:conftest",
+        "//aiquota/render:view_model_lib",
+        "//util:net",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//respx",
+    ],
 )

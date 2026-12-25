@@ -135,6 +135,26 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     assert pins["unrelated"].url == url(latest_unrelated, "unrelated")
 
 
+@pytest.mark.parametrize("missing", ["dashboard-desktop", "claude-statusline", None])
+def test_quota_library_waits_for_both_cache_consumers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, missing: str | None
+) -> None:
+    names = ("aiquota", "dashboard-desktop", "claude-statusline")
+    published = {
+        name: SimpleNamespace(tag_name=content_tag(name, "a" * 64), draft=False, prerelease=False)
+        for name in names
+        if name != missing
+    }
+    repo, _ = _configure(monkeypatch, tmp_path, {name: f"{name}.whl" for name in names}, published)
+    monkeypatch.setattr(
+        sync_pins, "desired_tags", lambda *_args, **_kwargs: {name: r.tag_name for name, r in published.items()}
+    )
+    current = Sources(pins={name: Pin(url="old", sha256=HASH) for name in names})
+    update = sync_pins.plan_sync(repo, SOURCE, current)
+    assert update is not None
+    assert set(update.packages) == (set(names) if missing is None else set(names) - {missing, "aiquota"})
+
+
 HASH = base64.b64encode(hashlib.sha256(b"stamped asset").digest()).decode()
 
 

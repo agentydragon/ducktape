@@ -7,7 +7,6 @@ import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
 from aiquota.models import AllQuotas, ExtraSpend, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from aiquota.render import human
 from aiquota.render.format import (
     extra_spend_has_hidden_fraction,
     format_deadline,
@@ -19,6 +18,7 @@ from aiquota.render.format import (
 )
 from aiquota.render.view_model import to_view
 from aiquota.testing.quota_fixtures import BANKED_RESET_CASES, fixture_paths, quota_fixture
+from dashboard.cli import quota_text
 
 if __name__ == "__main__":
     pytest_bazel.main()
@@ -33,7 +33,7 @@ def _quota(result: FetchSuccess) -> AllQuotas:
 
 
 def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separate() -> None:
-    rendered = human.render(quota_fixture("platform_credits_with_subscription_resets"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("platform_credits_with_subscription_resets"), now=_NOW, tz=UTC)
 
     assert rendered.startswith("Subscriptions\n\nClaude\n  5h:")
     assert "5h:  45% used  ↻ 2h" in rendered
@@ -55,15 +55,15 @@ def test_default_rows_keep_balances_grants_groups_and_subscription_windows_separ
 def test_details_show_grant_originals_full_deadlines_pace_and_peak_schedule() -> None:
     quotas = quota_fixture("binding_summary")
 
-    default = human.render(quotas, now=_NOW, tz=UTC)
-    detailed = human.render(quotas, now=_NOW, tz=UTC, details=True)
+    default = quota_text.render(quotas, now=_NOW, tz=UTC)
+    detailed = quota_text.render(quotas, now=_NOW, tz=UTC, details=True)
 
     assert "pace +10 pp" not in default
     assert "3x windows (local)" not in default
     assert "pace +10 pp" in detailed
     assert "3x windows (local)" in detailed
 
-    credits = human.render(quota_fixture("openai_platform_credits"), now=_NOW, tz=UTC, details=True)
+    credits = quota_text.render(quota_fixture("openai_platform_credits"), now=_NOW, tz=UTC, details=True)
     assert "expires 2026-02-01 00:00 UTC" in credits
     assert "$100.00 granted" not in credits
     assert "$30.00 granted" in credits
@@ -82,8 +82,8 @@ def test_tiny_nonzero_credit_formats_match_browser_threshold() -> None:
 
 def test_peak_burn_identifies_affected_models() -> None:
     quotas = quota_fixture("zai_peak")
-    default = human.render(quotas, now=quotas.fetched_at, tz=UTC)
-    detailed = human.render(quotas, now=quotas.fetched_at, tz=UTC, details=True)
+    default = quota_text.render(quotas, now=quotas.fetched_at, tz=UTC)
+    detailed = quota_text.render(quotas, now=quotas.fetched_at, tz=UTC, details=True)
     assert "3x burn until" in default
     assert "GLM-5.3, GLM-5-Turbo" in default
     assert "3x windows (local): Thu 06:00-10:00" not in default
@@ -92,8 +92,8 @@ def test_peak_burn_identifies_affected_models() -> None:
 
 def test_observed_account_has_compact_expiries_and_broad_promo_scope_only_in_details() -> None:
     quotas = quota_fixture("observed_account_2026_11_04")
-    default = human.render(quotas, now=quotas.fetched_at, tz=UTC)
-    detailed = human.render(quotas, now=quotas.fetched_at, tz=UTC, details=True)
+    default = quota_text.render(quotas, now=quotas.fetched_at, tz=UTC)
+    detailed = quota_text.render(quotas, now=quotas.fetched_at, tz=UTC, details=True)
 
     assert "Promo grant:" in default
     assert "scope:" not in default
@@ -103,7 +103,7 @@ def test_observed_account_has_compact_expiries_and_broad_promo_scope_only_in_det
 
 
 def test_paid_mode_keeps_each_window_without_repeating_visible_status() -> None:
-    rendered = human.render(quota_fixture("paid_credits"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("paid_credits"), now=_NOW, tz=UTC)
 
     assert "Included quota exhausted" not in rendered
     assert "paid credits available" not in rendered
@@ -113,7 +113,7 @@ def test_paid_mode_keeps_each_window_without_repeating_visible_status() -> None:
 
 
 def test_empty_success_has_precise_empty_state_and_does_not_render_burn_schedule() -> None:
-    rendered = human.render(quota_fixture("empty"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("empty"), now=_NOW, tz=UTC)
 
     assert rendered.count("No quota or credit data available") == 3
     assert "burn" not in rendered
@@ -125,8 +125,8 @@ def test_offline_view_reports_cached_snapshot_age_and_error() -> None:
         update={"connection_error": "ConnectError: DNS lookup failed", "fetched_at": _NOW - timedelta(minutes=8)}
     )
 
-    default = human.render_view(view, now=_NOW, tz=UTC).plain
-    detailed = human.render_view(view, now=_NOW, tz=UTC, details=True).plain
+    default = quota_text.render_view(view, now=_NOW, tz=UTC).plain
+    detailed = quota_text.render_view(view, now=_NOW, tz=UTC, details=True).plain
 
     assert default.startswith("Offline · cached snapshot from 8m ago")
     assert "connection error: ConnectError: DNS lookup failed" in default
@@ -135,8 +135,8 @@ def test_offline_view_reports_cached_snapshot_age_and_error() -> None:
 
 
 def test_provider_error_uses_shared_summary_and_details_keep_original_error() -> None:
-    rendered = human.render(quota_fixture("tints"), now=_NOW, tz=UTC)
-    detailed = human.render(quota_fixture("tints"), now=_NOW, tz=UTC, details=True)
+    rendered = quota_text.render(quota_fixture("tints"), now=_NOW, tz=UTC)
+    detailed = quota_text.render(quota_fixture("tints"), now=_NOW, tz=UTC, details=True)
 
     assert "Claude\n  Authentication failed" in rendered
     assert "invalid_token" not in rendered
@@ -144,7 +144,7 @@ def test_provider_error_uses_shared_summary_and_details_keep_original_error() ->
 
 
 def test_stale_observation_is_marked_without_showing_pace_or_forecast() -> None:
-    rendered = human.render(quota_fixture("stale_observation"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("stale_observation"), now=_NOW, tz=UTC)
 
     assert "Stale data · last observed 20m ago" in rendered
     assert "pace " not in rendered
@@ -152,16 +152,16 @@ def test_stale_observation_is_marked_without_showing_pace_or_forecast() -> None:
 
 
 def test_warnings_precede_windows_and_secondary_readings() -> None:
-    fallback = human.render(quota_fixture("stale_fallback"), now=_NOW, tz=UTC)
+    fallback = quota_text.render(quota_fixture("stale_fallback"), now=_NOW, tz=UTC)
     assert fallback.index("Stale data") < fallback.index("% used") < fallback.index("Balance")
     assert fallback.index("Refresh failed") < fallback.index("Balance")
 
-    spend = human.render(quota_fixture("extra_enabled_not_burning"), now=_NOW, tz=UTC)
+    spend = quota_text.render(quota_fixture("extra_enabled_not_burning"), now=_NOW, tz=UTC)
     assert spend.index("% used") < spend.index("Extra spend this month")
 
 
 def test_expired_reset_waits_for_new_usage_and_suppresses_forecast() -> None:
-    rendered = human.render(quota_fixture("reset_pending"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("reset_pending"), now=_NOW, tz=UTC)
 
     assert "Reset time passed · awaiting updated usage" in rendered
     assert "↻ awaiting update" in rendered
@@ -172,16 +172,16 @@ def test_expired_reset_waits_for_new_usage_and_suppresses_forecast() -> None:
 @pytest.mark.parametrize(("scenario", "default_visible", "details_visible"), BANKED_RESET_CASES)
 def test_banked_reset_visibility(scenario: str, default_visible: bool, details_visible: bool) -> None:
     quotas = quota_fixture(f"banked_resets_{scenario}")
-    assert ("Banked resets: 0" in human.render(quotas, now=_NOW, tz=UTC)) == default_visible
-    assert ("Banked resets: 0" in human.render(quotas, now=_NOW, tz=UTC, details=True)) == details_visible
+    assert ("Banked resets: 0" in quota_text.render(quotas, now=_NOW, tz=UTC)) == default_visible
+    assert ("Banked resets: 0" in quota_text.render(quotas, now=_NOW, tz=UTC, details=True)) == details_visible
 
 
 def test_zero_resets_stop_showing_by_default_when_any_window_passes_its_reset() -> None:
     quotas = quota_fixture("banked_resets_exhausted")
-    assert "Banked resets: 0" in human.render(quotas, now=_NOW, tz=UTC)
+    assert "Banked resets: 0" in quota_text.render(quotas, now=_NOW, tz=UTC)
     later = _NOW + timedelta(minutes=1)
-    assert "Banked resets" not in human.render(quotas, now=later, tz=UTC)
-    stale = human.render(quotas, now=_NOW + timedelta(minutes=11), tz=UTC, details=True)
+    assert "Banked resets" not in quota_text.render(quotas, now=later, tz=UTC)
+    stale = quota_text.render(quotas, now=_NOW + timedelta(minutes=11), tz=UTC, details=True)
     assert "Banked resets: 0" in stale
     assert "Stale data" in stale
 
@@ -189,8 +189,8 @@ def test_zero_resets_stop_showing_by_default_when_any_window_passes_its_reset() 
 def test_near_exhausted_usage_does_not_round_up_to_full_quota() -> None:
     quotas = _quota(FetchSuccess(windows=[QuotaWindow(used_percent=99.9, reset_seconds=3600, window_seconds=5 * 3600)]))
 
-    assert "99% used" in human.render(quotas, now=_NOW, tz=UTC)
-    assert "100% used" not in human.render(quotas, now=_NOW, tz=UTC)
+    assert "99% used" in quota_text.render(quotas, now=_NOW, tz=UTC)
+    assert "100% used" not in quota_text.render(quotas, now=_NOW, tz=UTC)
 
 
 @pytest.mark.parametrize(
@@ -276,7 +276,7 @@ def test_deadline_uses_viewer_zone_through_daylight_saving_change() -> None:
 @pytest.mark.parametrize("fixture_name", tuple(fixture_paths()))
 def test_renders_shared_fixture(fixture_name: str, snapshot: SnapshotAssertion) -> None:
     quotas = quota_fixture(fixture_name)
-    assert human.render(quotas, now=quotas.fetched_at, tz=UTC) == snapshot
+    assert quota_text.render(quotas, now=quotas.fetched_at, tz=UTC) == snapshot
 
 
 @pytest.mark.parametrize("fixture_name", ["extra_disabled_positive", "extra_spend_fallback"])
@@ -287,7 +287,7 @@ def test_monthly_spend_history_uses_selected_snapshot(fixture_name: str) -> None
     assert view.monthly_extra_spend.used_usd == 25.5
     assert view.extra_status == ("active" if fixture_name == "extra_spend_fallback" else "informational")
     assert view.currently_over_plan == (fixture_name == "extra_spend_fallback")
-    rendered = human.render(quotas, now=quotas.fetched_at, tz=UTC)
+    rendered = quota_text.render(quotas, now=quotas.fetched_at, tz=UTC)
     assert "Extra spend this month: $26 of $100 limit" in rendered
     assert "No quota or credit data available" not in rendered
     if fixture_name == "extra_spend_fallback":
@@ -297,7 +297,7 @@ def test_monthly_spend_history_uses_selected_snapshot(fixture_name: str) -> None
 
 
 def test_active_extra_usage_is_inline_with_monthly_spend() -> None:
-    rendered = human.render(quota_fixture("hot"), now=_NOW, tz=UTC)
+    rendered = quota_text.render(quota_fixture("hot"), now=_NOW, tz=UTC)
 
     assert "Extra spend this month: $3,142 of $5,000 limit · extra usage enabled" in rendered
     assert "Included quota exhausted" not in rendered
@@ -312,7 +312,7 @@ def test_active_extra_usage_falls_back_to_status_without_monthly_spend_row() -> 
         )
     )
 
-    rendered = human.render(quotas, now=_NOW, tz=UTC)
+    rendered = quota_text.render(quotas, now=_NOW, tz=UTC)
 
     assert "Extra usage enabled" in rendered
     assert "Extra spend this month" not in rendered
@@ -322,7 +322,7 @@ def test_active_extra_usage_falls_back_to_status_without_monthly_spend_row() -> 
 def test_terminal_window_keeps_shared_tint() -> None:
     quotas = _quota(FetchSuccess(windows=[QuotaWindow(used_percent=60, reset_seconds=9000, window_seconds=18000)]))
 
-    rendered = human.render_text(quotas, now=_NOW, tz=UTC)
+    rendered = quota_text.render_text(quotas, now=_NOW, tz=UTC)
 
     assert "60% used" in rendered.plain
     assert any(span.style == "yellow" for span in rendered.spans)

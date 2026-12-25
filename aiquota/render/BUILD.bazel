@@ -24,65 +24,6 @@ py_library(
     ],
 )
 
-py_library(
-    name = "human_lib",
-    srcs = ["human.py"],
-    visibility = [
-        "//aiquota:__pkg__",
-        "//dashboard/cli:__pkg__",
-    ],
-    deps = [
-        ":format_lib",
-        ":view_model_lib",
-        "//aiquota:models",
-        "@pypi//rich",
-    ],
-)
-
-py_library(
-    name = "tmux_lib",
-    srcs = ["tmux.py"],
-    visibility = [
-        "//aiquota:__pkg__",
-        "//dashboard/cli:__pkg__",
-    ],
-    deps = [":view_model_lib"],
-)
-
-py_test(
-    name = "test_tmux",
-    srcs = ["test_tmux.py"],
-    deps = [
-        ":tmux_lib",
-        ":view_model_lib",
-        "//:conftest",
-        "//aiquota:models",
-        "//aiquota/testing:quota_fixtures",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_human",
-    srcs = ["test_human.py"],
-    data = [
-        "__snapshots__/test_human.ambr",
-    ],
-    uses_syrupy = True,
-    deps = [
-        ":format_lib",
-        ":human_lib",
-        ":view_model_lib",
-        "//:conftest",
-        "//aiquota:models",
-        "//aiquota/testing:quota_fixtures",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//syrupy",
-    ],
-)
-
 py_test(
     name = "test_view_model",
     srcs = ["test_view_model.py"],

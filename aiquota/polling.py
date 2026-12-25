@@ -1,12 +1,8 @@
-import asyncio
-from collections.abc import Awaitable, Callable
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+"""Discover provider accounts and retain their last substantive observations between polls."""
 
-import httpx
-from atomicwrites import atomic_write
-from platformdirs import user_cache_dir
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
 
 from aiquota.config import Config
 from aiquota.models import (
@@ -22,14 +18,10 @@ from aiquota.providers.anthropic_platform import AnthropicPlatformProvider
 from aiquota.providers.base import Provider
 from aiquota.providers.claude import ClaudeProvider
 from aiquota.providers.cli_proxy_api import CLIProxyAPIManagementClient
-from aiquota.providers.client import ProviderClientFactory, provider_client
+from aiquota.providers.client import ProviderClientFactory
 from aiquota.providers.codex import CodexProvider
 from aiquota.providers.openai_platform import OpenAIPlatformProvider
 from aiquota.providers.zai import ZaiProvider
-from aiquota.remote import QuotaAPIClient
-from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
-
-CACHE_TTL = timedelta(seconds=120)
 
 
 async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> AllQuotas:
@@ -66,82 +58,6 @@ async def poll_quotas(providers: list[Provider], previous: AllQuotas | None) -> 
         if key not in present and old.provider in failures:
             results.append(old.model_copy(update={"last_output": failures[old.provider]}))
     return AllQuotas(providers=results, fetched_at=datetime.now(UTC))
-
-
-class QuotaCache:
-    def __init__(self, path: Path | None = None, ttl: timedelta = CACHE_TTL) -> None:
-        self.path = path or Path(user_cache_dir("aiquota")) / "quotas.json"
-        self.ttl = ttl
-
-    def read(self) -> AllQuotas | None:
-        try:
-            return AllQuotas.model_validate_json(self.path.read_text())
-        except OSError, ValueError:
-            return None
-
-    def write(self, quotas: AllQuotas | AllQuotasView) -> None:
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with atomic_write(self.path, overwrite=True, encoding="utf-8") as output:
-                output.write(quotas.model_dump_json())
-        except OSError:
-            pass
-
-    async def fetch_all(self, providers: list[Provider], force_refresh: bool = False) -> AllQuotas:
-        cached = self.read()
-        if not force_refresh and cached is not None and datetime.now(UTC) - cached.fetched_at < self.ttl:
-            return cached
-        fresh = await poll_quotas(providers, cached)
-        self.write(fresh)
-        return fresh
-
-    async def fetch_remote_view(
-        self, fetcher: Callable[[], Awaitable[AllQuotasView]], force_refresh: bool = False
-    ) -> AllQuotasView:
-        cached: AllQuotasView | None
-        try:
-            cached = AllQuotasView.model_validate_json(self.path.read_text())
-        except OSError, ValueError:
-            raw = self.read()
-            cached = to_view(raw) if raw is not None else None
-        if not force_refresh and cached is not None and datetime.now(UTC) - cached.fetched_at < self.ttl:
-            return refresh_view(cached)
-        try:
-            fresh = await fetcher()
-        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
-            if cached is None:
-                raise
-            message = str(exc)
-            error = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
-            return refresh_view(cached, connection_error=error)
-        self.write(fresh)
-        return refresh_view(fresh)
-
-
-class QuotaService:
-    def __init__(self, config: Config, cache: QuotaCache | None = None, debug: bool = False) -> None:
-        self.remote_client = (
-            QuotaAPIClient(
-                config.remote_api.url,
-                config.remote_api.bearer_token.get_secret_value() if config.remote_api.bearer_token else None,
-            )
-            if config.remote_api.url
-            else None
-        )
-        self.providers = [] if self.remote_client else _instantiate(config, client_factory=provider_client(debug))
-        self.cache = cache or QuotaCache()
-        self.debug = debug
-
-    async def fetch_all(self) -> AllQuotas:
-        if self.remote_client:
-            view = await self.cache.fetch_remote_view(self.remote_client.fetch, force_refresh=self.debug)
-            return AllQuotas.model_validate(view, from_attributes=True)
-        return await self.cache.fetch_all(self.providers, force_refresh=self.debug)
-
-    async def fetch_view(self) -> AllQuotasView:
-        if self.remote_client:
-            return await self.cache.fetch_remote_view(self.remote_client.fetch, force_refresh=self.debug)
-        return to_view(await self.fetch_all())
 
 
 def _instantiate(

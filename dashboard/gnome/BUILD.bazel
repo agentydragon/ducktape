@@ -15,9 +15,6 @@ genrule(
 pkg_files(
     name = "extension_files",
     srcs = [
-        "dbus/quota.xml",
-        "dbus/session.xml",
-        "dbus/spend.xml",
         "extension.js",
         "metadata.json",
         "prefs.js",
@@ -32,7 +29,7 @@ pkg_files(
 # The extension imports the platform-neutral quota formatter beside quota.js.
 pkg_files(
     name = "quota_presentation",
-    srcs = ["//aiquota/shared:presentation.js"],
+    srcs = ["//dashboard/shared:presentation.js"],
     strip_prefix = strip_prefix.files_only(),
 )
 
@@ -41,6 +38,7 @@ pkg_zip(
     srcs = [
         ":extension_files",
         ":quota_presentation",
+        "//dashboard/dbus:interfaces",
         "//dashboard/gnome/quota:indicator_files",
         "//dashboard/gnome/spend:indicator_files",
         "//gnome:dbus",

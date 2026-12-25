@@ -8,11 +8,11 @@ import typer
 from dbus_fast.aio import MessageBus
 from rich.console import Console
 
-from aiquota.cache import QuotaCache
-from aiquota.remote import QuotaAPIClient
-from aiquota.render import human as render_human, tmux as render_tmux
 from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
-from dashboard.bus import API_URL, BUS_ERRORS, Snapshot, StreamState, machine_token
+from dashboard.cache.quota import QuotaCache
+from dashboard.cli import quota_text, tmux as render_tmux
+from dashboard.client import fetch_quotas, machine_token
+from dashboard.dbus.session import BUS_ERRORS, Snapshot, StreamState
 
 app = typer.Typer(add_completion=False, invoke_without_command=True)
 
@@ -35,7 +35,7 @@ def offline(error: str) -> tuple[AllQuotasView | None, StreamState]:
 
 async def read_snapshot() -> tuple[AllQuotasView | None, StreamState]:
     if token := machine_token():
-        view = await QuotaAPIClient(API_URL, token).fetch()
+        view = await fetch_quotas(token)
         return view, StreamState(status="live", observed_at=view.fetched_at.timestamp())
     try:
         bus = await MessageBus().connect()
@@ -75,7 +75,7 @@ def main(
     if json_output:
         typer.echo(view.model_dump_json(indent=2))
     else:
-        Console().print(render_human.render_view(view, details=details), highlight=False)
+        Console().print(quota_text.render_view(view, details=details), highlight=False)
 
 
 @app.command()

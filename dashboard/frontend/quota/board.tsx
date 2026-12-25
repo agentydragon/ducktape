@@ -25,7 +25,7 @@ import {
   formatKnownResetExpiries,
   roundHalfToEven,
   type Tint,
-} from "../../../aiquota/shared/presentation.js";
+} from "../../shared/presentation.js";
 import { effectiveQuota, type EffectiveQuota } from "./quotas";
 
 const API_PROVIDERS = new Set(["openai_platform", "anthropic_platform"]);

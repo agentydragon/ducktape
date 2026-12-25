@@ -173,7 +173,7 @@
       "nixPackage": true
     },
     "dashboard-desktop": {
-      "tests": "//dashboard/cli/... //dashboard/daemon/... //dashboard/gnome/...",
+      "tests": "//dashboard:test_client //dashboard/cache/... //dashboard/cli/... //dashboard/daemon/... //dashboard/gnome/...",
       "nixPackage": true
     },
     "bbapi": {

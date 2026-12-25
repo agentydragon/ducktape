@@ -4,12 +4,12 @@ py_library(
     name = "quota",
     srcs = ["quota.py"],
     deps = [
-        "//aiquota:cache",
-        "//aiquota:remote",
-        "//aiquota/render:human_lib",
-        "//aiquota/render:tmux_lib",
+        ":quota_text_lib",
+        ":tmux_lib",
         "//aiquota/render:view_model_lib",
-        "//dashboard:bus",
+        "//dashboard:client",
+        "//dashboard/cache:quota",
+        "//dashboard/dbus:session",
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//rich",
@@ -21,8 +21,9 @@ py_library(
     name = "spend",
     srcs = ["spend.py"],
     deps = [
-        "//dashboard:bus",
-        "//dashboard:spend_cache",
+        "//dashboard:client",
+        "//dashboard/cache:spend",
+        "//dashboard/dbus:session",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",
@@ -40,9 +41,10 @@ py_library(
     visibility = ["//dashboard:__pkg__"],
     deps = [
         ":quota",
+        ":quota_text_lib",
         ":spend",
-        "//aiquota/render:human_lib",
-        "//dashboard:bus",
+        "//dashboard:client",
+        "//dashboard/dbus:session",
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//rich",
@@ -63,7 +65,8 @@ py_test(
     deps = [
         ":main",
         "//:conftest",
-        "//dashboard:bus",
+        "//dashboard:client",
+        "//dashboard/dbus:session",
         "@pypi//dbus_fast",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -77,10 +80,10 @@ py_test(
     deps = [
         ":quota",
         "//:conftest",
-        "//aiquota:cache",
         "//aiquota:models",
         "//aiquota/render:view_model_lib",
-        "//dashboard:bus",
+        "//dashboard/cache:quota",
+        "//dashboard/dbus:session",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//typer",
@@ -95,13 +98,64 @@ py_test(
     deps = [
         ":spend",
         "//:conftest",
-        "//dashboard:bus",
-        "//dashboard:spend_cache",
+        "//dashboard/cache:spend",
+        "//dashboard/dbus:session",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//syrupy",
+    ],
+)
+
+py_library(
+    name = "quota_text_lib",
+    srcs = ["quota_text.py"],
+    deps = [
+        "//aiquota:models",
+        "//aiquota/render:format_lib",
+        "//aiquota/render:view_model_lib",
+        "@pypi//rich",
+    ],
+)
+
+py_test(
+    name = "test_quota_text",
+    srcs = ["test_quota_text.py"],
+    data = [
+        "__snapshots__/test_quota_text.ambr",
+    ],
+    uses_syrupy = True,
+    deps = [
+        ":quota_text_lib",
+        "//:conftest",
+        "//aiquota:models",
+        "//aiquota/render:format_lib",
+        "//aiquota/render:view_model_lib",
+        "//aiquota/testing:quota_fixtures",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//syrupy",
+    ],
+)
+
+py_library(
+    name = "tmux_lib",
+    srcs = ["tmux.py"],
+    deps = ["//aiquota/render:view_model_lib"],
+)
+
+py_test(
+    name = "test_tmux",
+    srcs = ["test_tmux.py"],
+    deps = [
+        ":tmux_lib",
+        "//:conftest",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "//aiquota/testing:quota_fixtures",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

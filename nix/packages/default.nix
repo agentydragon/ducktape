@@ -322,15 +322,14 @@ let
   aiquota = mkWheel {
     pname = "aiquota";
     mainProgram = null;
-    description = "AI subscription quota models, cache and presentation";
+    description = "AI subscription quota models and presentation";
     importsCheck = [
-      "aiquota.cache"
-      "aiquota.render.human"
-      "aiquota.render.tmux"
+      "aiquota.models"
+      "aiquota.render.view_model"
     ];
     propagatedBuildInputs = [
       ducktape-claude-api
-      # Required by the previous release until the first library-only pin.
+      # Keep dependencies for the pinned wheel until the models-only release lands.
       ducktape-network-monitor
     ]
     ++ (with python314Packages; [

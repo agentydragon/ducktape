@@ -11,10 +11,10 @@ import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
-from dashboard import spend_cache
-from dashboard.bus import SessionStatus, Snapshot, StreamState
+from dashboard.cache import spend as spend_cache
 from dashboard.cli import spend
 from dashboard.cli.spend import _format_money, _format_timestamp, _sparkline, format_details, summary_lines
+from dashboard.dbus.session import SessionStatus, Snapshot, StreamState
 from finance.plaid.spend.allowance import (
     AllowanceSpendPeriod,
     AllowanceView,
