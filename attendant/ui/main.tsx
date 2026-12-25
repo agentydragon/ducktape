@@ -10,12 +10,28 @@ import {
   Paper,
   PasswordInput,
   Stack,
+  Table,
   Text,
   Title,
 } from "@mantine/core";
+import IconDeviceDesktop from "@tabler/icons-react/dist/esm/icons/IconDeviceDesktop.mjs";
+import IconDoorExit from "@tabler/icons-react/dist/esm/icons/IconDoorExit.mjs";
+import IconFocus2 from "@tabler/icons-react/dist/esm/icons/IconFocus2.mjs";
+import IconLogin from "@tabler/icons-react/dist/esm/icons/IconLogin.mjs";
+import IconLogout from "@tabler/icons-react/dist/esm/icons/IconLogout.mjs";
+import IconPlayerPause from "@tabler/icons-react/dist/esm/icons/IconPlayerPause.mjs";
+import IconPlayerPlay from "@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mjs";
+import IconPlugConnected from "@tabler/icons-react/dist/esm/icons/IconPlugConnected.mjs";
+import IconPlugOff from "@tabler/icons-react/dist/esm/icons/IconPlugOff.mjs";
+import IconPower from "@tabler/icons-react/dist/esm/icons/IconPower.mjs";
+import IconRefresh from "@tabler/icons-react/dist/esm/icons/IconRefresh.mjs";
+import IconUserCircle from "@tabler/icons-react/dist/esm/icons/IconUserCircle.mjs";
+import IconWindow from "@tabler/icons-react/dist/esm/icons/IconWindow.mjs";
+import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import "./dashboard.css";
 import { RFB } from "../../util/frontend/rfb";
 
 interface Profile {
@@ -61,7 +77,7 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
         <Text fw={600}>
           {viewer.profile} · {connected ? "Desktop connected" : "Connecting…"}
         </Text>
-        <Button size="xs" variant="default" onClick={close}>
+        <Button leftSection={<IconDoorExit size={16} aria-hidden="true" />} size="xs" variant="default" onClick={close}>
           Exit desktop
         </Button>
       </Group>
@@ -162,13 +178,14 @@ function App({ initial }: { initial: Dashboard | null }) {
           </Title>
           {oidc && (
             <form action="/auth/logout" method="post">
-              <Button variant="subtle" type="submit">
+              <Button leftSection={<IconLogout size={16} aria-hidden="true" />} variant="subtle" type="submit">
                 Sign out
               </Button>
             </form>
           )}
           {token && (
             <Button
+              leftSection={<IconPlugOff size={16} aria-hidden="true" />}
               variant="subtle"
               onClick={() => {
                 close();
@@ -198,7 +215,9 @@ function App({ initial }: { initial: Dashboard | null }) {
           >
             <Group align="end">
               <PasswordInput name="token" label="Owner token" required autoComplete="off" />
-              <Button type="submit">Connect</Button>
+              <Button leftSection={<IconPlugConnected size={16} aria-hidden="true" />} type="submit">
+                Connect
+              </Button>
             </Group>
           </form>
         )}
@@ -211,25 +230,31 @@ function App({ initial }: { initial: Dashboard | null }) {
                     {name}
                   </Title>
                   <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Online" : "Starting"}</Badge>
-                  <Text size="sm">
-                    {p.attached && "CDP attached · "}
-                    {p.busy && "Request in flight · "}
-                    {p.manualLogin
-                      ? `Manual sign-in for ${p.manualLogin}`
-                      : p.paused
-                        ? "Requests paused"
-                        : "Requests enabled"}
-                  </Text>
-                  <Button size="xs" variant="light" disabled={!p.ready || p.viewing} onClick={() => void act("", name)}>
+                  {p.attached && <Text size="sm">CDP attached</Text>}
+                  {p.busy && <Text size="sm">Request in flight</Text>}
+                  {p.manualLogin && <Text size="sm">Manual sign-in for {p.manualLogin}</Text>}
+                  <Button
+                    leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
+                    size="xs"
+                    variant="light"
+                    disabled={!p.ready || p.viewing}
+                    onClick={() => void act("", name)}
+                  >
                     Open desktop
                   </Button>
                   {p.manualLogin ? (
-                    <Button size="xs" disabled={p.viewing} onClick={() => void act(`/profiles/${name}/finish-login`)}>
+                    <Button
+                      leftSection={<IconRefresh size={16} aria-hidden="true" />}
+                      size="xs"
+                      disabled={p.viewing}
+                      onClick={() => void act(`/profiles/${name}/finish-login`)}
+                    >
                       Finish and restart Chrome
                     </Button>
                   ) : (
                     <>
                       <Button
+                        leftSection={<IconWindow size={16} aria-hidden="true" />}
                         size="xs"
                         variant="default"
                         disabled={!p.ready}
@@ -237,13 +262,23 @@ function App({ initial }: { initial: Dashboard | null }) {
                       >
                         New window
                       </Button>
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
-                      >
-                        {p.paused ? "Resume" : "Pause"} requests
-                      </Button>
+                      <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
+                        <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
+                        <Button
+                          leftSection={
+                            p.paused ? (
+                              <IconPlayerPlay size={16} aria-hidden="true" />
+                            ) : (
+                              <IconPlayerPause size={16} aria-hidden="true" />
+                            )
+                          }
+                          size="xs"
+                          variant="default"
+                          onClick={() => void act(`/profiles/${name}/${p.paused ? "resume" : "pause"}`)}
+                        >
+                          {p.paused ? "Resume" : "Pause"} requests
+                        </Button>
+                      </Group>
                     </>
                   )}
                 </Group>
@@ -253,57 +288,86 @@ function App({ initial }: { initial: Dashboard | null }) {
                     restart Chrome with the saved profile.
                   </Text>
                 ) : (
-                  Object.entries(connections)
-                    .filter(([, c]) => c.profile === name)
-                    .map(([id, c]) => {
-                      const path = `/connections/${id}/`;
-                      return (
-                        <Group key={id}>
-                          <Text fw={600}>{id}</Text>
-                          <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
-                            {c.state.replaceAll("_", " ")}
-                          </Badge>
-                          <Text size="sm">
-                            {c.account}
-                            {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
-                          </Text>
-                          <Button size="xs" disabled={!p.ready} onClick={() => void act(path + "login", name)}>
-                            Sign in
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="light"
-                            disabled={!p.ready || p.viewing || p.attached || p.busy}
-                            onClick={() => setConfirmation({ profile: name, id })}
-                          >
-                            Manual sign-in
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="default"
-                            disabled={!c.enabled}
-                            onClick={() => void act(path + "retry")}
-                          >
-                            Retry
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="default"
-                            disabled={!c.enabled}
-                            onClick={() => void act(path + "focus", name)}
-                          >
-                            Focus tab
-                          </Button>
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
-                          >
-                            {c.enabled ? "Disable" : "Enable"}
-                          </Button>
-                        </Group>
-                      );
-                    })
+                  <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th>Provider</Table.Th>
+                        <Table.Th>Status</Table.Th>
+                        <Table.Th>Account</Table.Th>
+                        <Table.Th>Actions</Table.Th>
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {Object.entries(connections)
+                        .filter(([, c]) => c.profile === name)
+                        .map(([id, c]) => {
+                          const path = `/connections/${id}/`;
+                          return (
+                            <Table.Tr key={id}>
+                              <Table.Th scope="row">{id}</Table.Th>
+                              <Table.Td>
+                                <Badge variant="light" color={c.state === "ready" ? "teal" : "orange"}>
+                                  {c.state.replaceAll("_", " ")}
+                                </Badge>
+                              </Table.Td>
+                              <Table.Td className="account">
+                                <Text size="sm">
+                                  {c.account ?? "—"}
+                                  {c.expected && c.account !== c.expected && ` (expected ${c.expected})`}
+                                </Text>
+                              </Table.Td>
+                              <Table.Td>
+                                <Group gap={6}>
+                                  <Button
+                                    leftSection={<IconLogin size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    disabled={!p.ready}
+                                    onClick={() => void act(path + "login", name)}
+                                  >
+                                    Sign in
+                                  </Button>
+                                  <Button
+                                    leftSection={<IconUserCircle size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    variant="light"
+                                    disabled={!p.ready || p.viewing || p.attached || p.busy}
+                                    onClick={() => setConfirmation({ profile: name, id })}
+                                  >
+                                    Manual sign-in
+                                  </Button>
+                                  <Button
+                                    leftSection={<IconRefresh size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    variant="default"
+                                    disabled={!c.enabled}
+                                    onClick={() => void act(path + "retry")}
+                                  >
+                                    Retry
+                                  </Button>
+                                  <Button
+                                    leftSection={<IconFocus2 size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    variant="default"
+                                    disabled={!c.enabled}
+                                    onClick={() => void act(path + "focus", name)}
+                                  >
+                                    Focus tab
+                                  </Button>
+                                  <Button
+                                    leftSection={<IconPower size={16} aria-hidden="true" />}
+                                    size="xs"
+                                    variant="subtle"
+                                    onClick={() => void act(path + (c.enabled ? "disable" : "enable"))}
+                                  >
+                                    {c.enabled ? "Disable" : "Enable"}
+                                  </Button>
+                                </Group>
+                              </Table.Td>
+                            </Table.Tr>
+                          );
+                        })}
+                    </Table.Tbody>
+                  </Table>
                 )}
               </Stack>
             </Paper>
@@ -320,10 +384,15 @@ function App({ initial }: { initial: Dashboard | null }) {
                 signing in to {confirmation.id}.
               </Text>
               <Group justify="end">
-                <Button variant="default" onClick={() => setConfirmation(undefined)}>
+                <Button
+                  leftSection={<IconX size={16} aria-hidden="true" />}
+                  variant="default"
+                  onClick={() => setConfirmation(undefined)}
+                >
                   Cancel
                 </Button>
                 <Button
+                  leftSection={<IconRefresh size={16} aria-hidden="true" />}
                   onClick={() => {
                     setConfirmation(undefined);
                     setOpening(confirmation.profile);
