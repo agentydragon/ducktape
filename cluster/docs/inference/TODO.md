@@ -11,6 +11,14 @@ freely as we run things and learn what surprises us.
 
 ## Wyrm2 serving follow-up
 
+### Can clients get a useful response through LiteLLM?
+
+TODO: Monitor end-to-end inference health on Wyrm2. Gatus checks LiteLLM
+liveness and Basalt's model list, but neither check exercises generation.
+Detect stalled or failing requests without evicting the resident model.
+Account for intentional serving pauses. If a probe needs credentials,
+grant access only to the route it checks.
+
 ### Does Qwen4 NVFP4 stay on track on the original Agentplane failure?
 
 Replay [prefix B](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)

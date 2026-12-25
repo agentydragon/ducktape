@@ -208,24 +208,6 @@ data:
         interval: 60s
         conditions:
           - "[STATUS] == 200"
-      - name: LiteLLM inference
-        enabled: false
-        group: ai
-        url: http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions
-        method: POST
-        headers:
-          Content-Type: application/json
-          Authorization: Bearer ${LITELLM_API_KEY}
-        body: |
-          {
-            "model": "ollama/oai-chat/gpt-oss-20b-128k",
-            "messages": [{"role": "user", "content": "Respond with exactly the number that equals 5 times 7"}],
-            "max_tokens": 1000
-          }
-        interval: 30m
-        conditions:
-          - "[STATUS] == 200"
-          - "[BODY].choices[0].message.content == pat(*35*)"
       - name: Langfuse
         group: ai
         url: http://langfuse-web.langfuse.svc.cluster.local:3000/api/public/health
@@ -362,11 +344,6 @@ spec:
           secretKeyRef:
             key: uri
             name: gatus-db-app
-      LITELLM_API_KEY:
-        valueFrom:
-          secretKeyRef:
-            key: api-key
-            name: litellm-master-key
     envFrom:
       - secretRef:
           name: gatus-oidc-secret
