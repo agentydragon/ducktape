@@ -185,6 +185,7 @@ structure TrialInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
+  host : AuthoredSpec.HostSpec
   promises : List CoreJS.HostPromise
   name : String
   initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
@@ -257,26 +258,27 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
 /-- Prepare the input graph independently of any one layout. A REPL can load
 the entry and its dependencies before it receives the first proposal. -/
 def prepareAuthoredInput (source : EntryFile)
-    (promises : List CoreJS.HostPromise) (profile : CoreJS.HostProfile)
-    (renameMembers : Bool) (hostModules : List String := []) (baseUrl : Option String := none) (emptyMap := false)
-    (staticResolve := false)
+    (host : AuthoredSpec.HostSpec) (profile : CoreJS.HostProfile)
+    (renameMembers : Bool) (emptyMap := false)
     (standIns := false) (collectConstructorOffsets := false) :
     IO (List String → IO TrialInput) := do
   let { path, name, root } := source
+  let promises := host.promises.given
+  let staticResolve := host.resolveByPath
   let parsed ← timedStage "parse" fun _ => loadModule path (name := name)
     (collectConstructorOffsets := collectConstructorOffsets) (identifierSpans := renameMembers || staticResolve)
-    (staticResolve := staticResolve) (baseUrl := baseUrl)
+    (staticResolve := staticResolve) (baseUrl := host.rootUrl)
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
-      (CoreJS.HostPromise.sharedMeta promises) hostModules baseUrl emptyMap staticResolve collectConstructorOffsets
+      (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl emptyMap staticResolve collectConstructorOffsets
       profile
     let files := { files with repeatSelections := true }
     let input : TrialInput := {
-      parsed, files, byFile := indexSources files, promises, name
+      parsed, files, byFile := indexSources files, host, promises, name
       initial := Thunk.mk fun _ =>
         match GraphState.init promises name files with
         | .error why => .error why
@@ -286,8 +288,7 @@ def prepareAuthoredInput (source : EntryFile)
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
-def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String) (baseUrl : Option String)
-    (emptyMap staticResolve : Bool) (source : EntryFile) (out work : System.FilePath)
+def runAuthored (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : EntryFile) (out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
@@ -300,9 +301,15 @@ def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String)
     | some cache => cache.get
     | none => pure none
   let prepare ← show IO (List String → IO TrialInput) from do
-    if let some input := cached then return fun _ => pure input
-    let load ← prepareAuthoredInput source promises guarantees.deployment.profile
-      renameMembers hostModules baseUrl emptyMap staticResolve standIns guarantees.frameMap.isSome
+    if let some input := cached then
+      return fun _ => do
+        unless input.name == name do
+          throw (IO.userError s!"the graph was loaded with entry {input.name}, not {name}")
+        unless input.host == host do
+          throw (IO.userError "the graph was loaded under another `host` section; all trials on one graph must have the same")
+        pure input
+    let load ← prepareAuthoredInput source host guarantees.deployment.profile
+      renameMembers emptyMap standIns guarantees.frameMap.isSome
     return fun boundSources => do
       let input ← load boundSources
       if let some cache := trial then cache.set (some input)

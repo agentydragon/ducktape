@@ -154,7 +154,7 @@ def test_entry_below_the_graph_root(
     config = root / "config.yaml"
     config.write_text(config.read_text().replace("[{module: answer}]", "[{chunk: offset}, {module: answer}]"))
     argv = [{str(main_js): str(entry), "main.js": "workers/main.js"}.get(arg, arg) for arg in sys.argv]
-    monkeypatch.setattr(sys, "argv", [*argv, "--chunk", "offset", "offset.js", "--graph-root", str(root)])
+    monkeypatch.setattr(sys, "argv", [*argv, "--chunk", "offset", "offset.js"])
     main()
     assert json.loads(report.read_bytes())["entry"] == "workers/main.js"
     assert (out / "workers" / "main" / "answer.mjs").is_file()

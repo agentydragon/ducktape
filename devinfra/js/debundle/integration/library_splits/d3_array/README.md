@@ -11,8 +11,8 @@ directly, put that file at `$PWD/entry.mjs` and run from the repository root:
 
 ```sh
 s="$PWD/devinfra/js/debundle/integration/library_splits/d3_array"
-bb run //devinfra/js/debundle -- --host-promise ecmascript \
-  --renames=on --spec-config "$s/config.yaml" --modules-root "$s/modules" \
+bb run //devinfra/js/debundle -- --renames=on \
+  --spec-config "$s/config.yaml" --modules-root "$s/modules" \
   --chunk main=entry.mjs "$PWD/entry.mjs" "$PWD/split"
 ```
 

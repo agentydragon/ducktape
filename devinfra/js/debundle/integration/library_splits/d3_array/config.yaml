@@ -4,6 +4,8 @@ module_roots:
 inputs:
   root: .
   js_list_path: devinfra/js/debundle/integration/library_splits/d3_array/js-files.txt
+host:
+  builtins: [ecmascript]
 unassigned_mode:
   main: { kind: catchall_file, target: residual }
 import_order:

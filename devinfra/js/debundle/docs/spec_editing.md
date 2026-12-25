@@ -46,6 +46,9 @@ import_order:
   original, put `alias.js<TAB>original/path.js` on one line. The compiler reads
   `alias.js` as chunk `alias` and resolves original imports using
   `original/path.js`. Omit a separate line for that original path.
+- State what the program may assume about its host in an optional
+  [`host` section](../cli/README.md#host-section). Add a fact only when a
+  refusal needs it.
 - Use `vendor_marks: []` in the vendor marks file for a capture without vendor
   marks.
 - The empty `import_order` lists apply while the example emits no nonentry

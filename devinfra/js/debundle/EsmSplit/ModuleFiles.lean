@@ -111,6 +111,16 @@ def EntryFile.locate (path : System.FilePath) (root : Option System.FilePath) : 
     throw (IO.userError s!"the graph root {root} does not contain the entry {path}")
   return { path, name := "/".intercalate (within.drop above.length ++ [file]), root }
 
+/-- The entry at `path` whose module is called `name`, so that the root follows. If `path` does not end with `name`,
+the entry gets its default name, and the caller's comparison with `name` fails. -/
+def EntryFile.named (path : System.FilePath) (name : String) : IO EntryFile := do
+  let within := name.splitOn "/"
+  let whole := path.components
+  let above := whole.take (whole.length - within.length)
+  if above ++ within != whole then return ← locate path none
+  let root := "/".intercalate above
+  locate path (some (if above.isEmpty then "." else if root.isEmpty then "/" else root))
+
 /-- Parse a dependency layer while the caller checks the preceding one. -/
 def startReadModules (root : System.FilePath) (requests : Array String)
     (collectConstructorOffsets := false) (identifierSpans := false) (baseUrl : Option String := none) :

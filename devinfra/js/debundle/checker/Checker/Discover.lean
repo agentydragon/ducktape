@@ -35,7 +35,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         seen := seen.insert name
         if let some specifier := CoreJS.ModuleInput.hostSpecifier? name then
           unless hostModules.contains specifier do
-            throw (IO.userError <| s!"`{specifier}` is not a file of the input graph; pass --host-module {specifier} if the " ++
+            throw (IO.userError <| s!"`{specifier}` is not a file of the input graph; add it to `modules` in the `host` section if the " ++
               "host supplies it, runs none of these files to evaluate it, and exports every name they import from it")
           hosts := hosts.push name
         else if standIns && !sources.contains name then summarized := summarized.push name

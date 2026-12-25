@@ -3,6 +3,7 @@ module
 import Cli.Application.Profile
 public import Cli.Application.PublishGraph
 public import Checker.Discover
+public import Checker.Selector.Host
 public import Request.Parse
 public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
@@ -69,12 +70,13 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
-def runSource (promises : List CoreJS.HostPromise) (hostModules : List String) (baseUrl : Option String)
-    (emptyMap staticResolve : Bool) (source : EntryFile) (out work : System.FilePath)
+def runSource (host : AuthoredSpec.HostSpec) (emptyMap : Bool) (source : EntryFile) (out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO (Completion guarantees.toCheckContext true) := do
-  let parsed ← timedStage "parse" fun _ => loadModule source.path (name := source.name) (baseUrl := baseUrl)
+  let promises := host.promises.given
+  let staticResolve := host.resolveByPath
+  let parsed ← timedStage "parse" fun _ => loadModule source.path (name := source.name) (baseUrl := host.rootUrl)
     (collectConstructorOffsets := guarantees.frameMap.isSome) (identifierSpans := staticResolve)
     (staticResolve := staticResolve)
   let { name, root, .. } := source
@@ -89,7 +91,7 @@ def runSource (promises : List CoreJS.HostPromise) (hostModules : List String) (
   let entry := { entry with name }
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
-    sharedMeta hostModules baseUrl emptyMap staticResolve guarantees.frameMap.isSome profile
+    sharedMeta host.modules host.rootUrl emptyMap staticResolve guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   let accepted := if keepGoing then acceptedOperations requests refused else requests

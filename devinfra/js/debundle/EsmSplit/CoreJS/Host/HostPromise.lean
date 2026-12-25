@@ -13,7 +13,7 @@ public import EsmSplit.CoreJS.StableIntrinsicDescriptor
 A host promise is one named assumption about the host. All promises are in one
 flat list. A group such as `ecmascript` states its world observations directly.
 Those rows may also establish facts used by individual checker rules. A run assumes the promises it is given
-(`--host-promise`) and everything they imply. Every promise is a hypothesis of
+(a spec's `host` section or `--host-promise`) and everything they imply. Every promise is a hypothesis of
 `HostPromise.Worlds`, never an axiom.
 -/
 
@@ -282,10 +282,10 @@ deployment without a loader-provided `require` binding. -/
 def typeofRequireUndefined :=
   HostPromise.observations "typeof-require-undefined" { typeofBindings := [("require", .undefined)] }
 
-/-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
+/-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. Those about `import.meta` are given
+only in a `host` section. -/
 def catalog : List HostPromise :=
-  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .importMetaAbsent "env",
-    .importMetaAbsoluteRequire, .nativeArrayIteration,
+  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .nativeArrayIteration,
     .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
@@ -322,10 +322,14 @@ def ofId (name : String) : Except String HostPromise :=
 
 end HostPromise
 
+instance : Repr HostPromise where
+  reprPrec p prec := reprPrec p.id prec
+
 /-- The promises in force for a run: the given ones, then what they imply. Each
 entry names the given promise that implies it, if any. -/
 structure HostPromises where
   entries : List (HostPromise × Option String) := []
+  deriving DecidableEq, Repr, Inhabited
 
 namespace HostPromises
 
@@ -373,9 +377,6 @@ def add (a : HostPromises) (p : HostPromise) : Except String HostPromises := do
   p.implies.foldlM (fun acc q => acc.insert q (some p.id)) (← a.insert p none)
 
 end HostPromises
-
-instance : Repr HostPromise where
-  reprPrec p prec := reprPrec p.id prec
 
 end CoreJS
 

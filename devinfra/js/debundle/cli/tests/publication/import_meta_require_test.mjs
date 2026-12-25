@@ -3,10 +3,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { hostFlags } from "../../check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/import_meta_require");
 const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
-const promise = ["--host-promise", "import-meta-absolute-require"];
+const promise = hostFlags({ import_meta: { require: "same_in_every_module" } });
 
 function move(entry, units, { flags = promise, target = "lib/loads.mjs", expected = 0 } = {}) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "import-meta-require-"));
@@ -74,7 +75,7 @@ for (const [name, entry, units, reason, options] of [
     [1],
     /`lib\/second\.mjs` is requested/,
     {
-      flags: [...promise, "--base-url", "/assets/"],
+      flags: hostFlags({ import_meta: { require: "same_in_every_module" }, root_url: "/assets/" }),
       target: "lib/second.mjs",
     },
   ],

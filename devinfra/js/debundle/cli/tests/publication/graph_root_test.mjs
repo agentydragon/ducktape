@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
-import { certifyEquivalence, certifyMove, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, certifyMove, hostFlags, strictRefusal } from "../../check_move.mjs";
 
 const name = "workers/entry.mjs";
 
@@ -41,7 +41,7 @@ test("move code out of an entry that imports a file above its directory", () => 
 test("read an entry's absolute requests below the URL of the graph root", () => {
   const source = reader.replace("../shared.mjs", "/$app/shared.mjs");
   const { tree, entry, operation, out } = stage(source, [1, 2], readerImports, "lib/moved.mjs", ["shared.mjs"]);
-  certifyEquivalence(["--graph-root", tree, "--base-url", "/$app/", entry, operation, out]);
+  certifyEquivalence(["--graph-root", tree, ...hostFlags({ root_url: "/$app/" }), entry, operation, out]);
   assert.match(readFileSync(path.join(out, "lib/moved.mjs"), "utf8"), /from "\.\.\/shared\.mjs"/);
 });
 

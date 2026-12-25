@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import vm from "node:vm";
-import { entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { entryGraph } from "./entry_graph.mjs";
 import { runSplit } from "./operations_ladder/replay.mjs";
 import { smoke, zodSmoke } from "./smoke.mjs";
 
 const freshGlobals = ["__zod_globalConfig", "__zod_globalRegistry"];
-const zodHost = [
-  "--host-promise",
-  "ecmascript",
-  "--host-promise",
-  "ecmascript-global",
-  "--host-promise",
-  "native-object-freeze",
+const zodReference = [
   "--reference-error-realm",
   "node",
   "--reference-string-compilation",
@@ -31,7 +25,7 @@ function observeZodRealm(context, previous) {
   assert.ok(!("navigator" in root));
   assert.equal(vm.runInContext("typeof navigator", context), "undefined");
 
-  // ecmascript-global relates identifier reads to own data properties.
+  // `builtins: [ecmascript]` relates identifier reads to own data properties.
   const names = `globalThis Object Array RegExp Symbol Math Reflect Function Error Promise
     Map Set WeakSet WeakMap FinalizationRegistry Date String Number Proxy parseFloat parseInt encodeURIComponent
     Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array BigInt64Array BigUint64Array`;
@@ -193,15 +187,11 @@ const baseline = await smoke(library, input);
 assert.ok(baseline.ok, baseline.error);
 
 const lodashAbsent = ["global", "self", "__core-js_shared__"];
-const lodashHost = [
-  "--host-promise",
-  "ecmascript",
-  "--host-promise",
-  "ecmascript-global",
+const lodashReference = [
   "--reference-string-compilation",
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
-const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
+const flags = { lodash: lodashReference, zod: zodReference }[library] ?? [];
 const verdict = runSplit(flags, spec, input, out, { renames: library !== "zod" });
 assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
 assert.equal(verdict.mode, "certified-startup");

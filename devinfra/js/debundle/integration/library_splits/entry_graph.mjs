@@ -3,17 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 
-// Both the unsplit and split graphs start with the realm's unmodified intrinsics.
-// These promises do not describe the outer Node process.
-export const isolatedHost = [
-  "--host-promise",
-  "ecmascript",
-  "--host-promise",
-  "typeof-undefined:process",
-  "--host-promise",
-  "native-object-freeze",
-];
-
 // entryGraph first calls this in a fresh realm. On the second observation
 // verify each identity before traversing it or invoking the saved intrinsic.
 // A getter or a same-named replacement cannot supply the profile.

@@ -40,6 +40,7 @@ unassigned_mode:
 import_order:
   main: [answer]
 chunk_imports: {main: [{module: answer}]}
+host: {import_meta: {env: absent}}
 `
   );
   writeFileSync(
@@ -76,7 +77,6 @@ members:
     );
   const pagePromises = [
     "ecmascript",
-    "import-meta-absent-env",
     "window-startup",
     "typeof-require-undefined",
     "typeof-undefined:DO_NOT_EXPORT_CRC",

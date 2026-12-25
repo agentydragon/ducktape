@@ -23,14 +23,12 @@ spec="$PWD/$libs/semver"
 bb build "//$libs:prepare_semver.min"
 input="$PWD/bazel-bin/$libs/real_bundles/semver.min.mjs"
 bb run "//$p:debundle" -- \
-  --host-promise ecmascript --host-promise typeof-undefined:process \
-  --host-promise native-object-freeze --renames=on \
-  --spec-config "$spec/config.yaml" --modules-root "$spec/modules" \
-  --chunk main=semver.min.mjs "$input" "$PWD/recovered-semver"
+  --renames=on --spec-config "$spec/config.yaml" \
+  --modules-root "$spec/modules" --chunk main=semver.min.mjs "$input" "$PWD/recovered-semver"
 ```
 
-This run assumes stable ECMAScript intrinsics, a native `Object.freeze`
-and a realm where `typeof process` is `"undefined"`.
+The spec's [`host` section](#host-section) assumes the standard built-ins
+and a realm without a global `process`.
 The [consumer test](../integration/library_splits/library_split_test.mjs)
 uses an isolated realm for those checks and runs a separate Node ESM smoke
 test. Run it with `bbr test "//$libs:semver_split_test"`.
@@ -142,10 +140,10 @@ Equivalence skips reference execution and omits `reference`, `referenceFuel`
 and `certificateStartup`. The proof does not establish that the model covers every
 browser behavior.
 
-Name an assumption with `--host-promise ID`, before `--spec-config`. The
-verdict lists each one in `hostPromises`. Without any, the claim covers every
+Name an assumption in the spec's [`host` section](#host-section). The
+verdict lists each promise in `hostPromises`. Without any, the claim covers every
 world. For example, moving a statement that reads `import.meta.env` into
-another file needs `import-meta-absent-env`: the host sets `import.meta` for
+another file needs `import_meta: { env: absent }`: the host sets `import.meta` for
 each file, so the bundle cannot show that both files would read the same value.
 
 This mode requires file output, full lowering and an atomic request without
@@ -177,7 +175,8 @@ debundle --equivalence-only --renames=on --trial-batch layouts.json main.js
 ]
 ```
 
-Keep sources and dependencies fixed for the invocation. Trials share the
+Keep sources and dependencies fixed for the invocation. Every spec needs the
+same `host` section, because it decides how the graph is read. Trials share the
 parsed entry, fully lowered graph and original link. Each proposal starts
 from that graph and checks its own selection, candidate link and proof
 with fresh receipts. The CLI prints one JSON line per layout in order,
@@ -202,7 +201,9 @@ verdict.
 
 When the next selector edit depends on the previous verdict, start
 `debundle --repl main.js`. The REPL runs equivalence trials only. Put any
-`--host-promise` before `--repl`; it applies to every trial. The REPL rejects
+`--host FILE.yaml`, `--host-promise` and `--graph-root` before `--repl`; they
+apply to every trial. A spec that has a [`host` section](#host-section) must
+have the same one, so pass its config as `FILE.yaml`. The REPL rejects
 deployment and publication options. Keep the process open while you edit
 the spec. Once it reports `ready`, the entry and its transitive dependency
 graph are fixed for the session; restart after changing source or analysis
@@ -1218,15 +1219,49 @@ untouched module's concrete values, for example to run an initializer that
 reads one of its bindings ahead of an effect, can be refused where the
 lowered module would have allowed it.
 
+### Host section
+
+The optional `host` section of a spec's config states what the program may
+assume about its host when it starts. Without it the checker assumes nothing.
+
+```yaml
+host:
+  builtins: [ecmascript]
+  globals:
+    process: absent
+  import_meta:
+    env: absent
+    resolve: by_path
+    require: same_in_every_module
+  modules:
+    - node:fs
+    - ws
+  root_url: /$bunfs/root/
+```
+
+| Line                                        | Fact                                                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `builtins: [ecmascript]`                    | The standard built-ins are untouched: `ecmascript`, `ecmascript-global` and `native-object-freeze` in the [promise list] |
+| `globals.X: absent`                         | `typeof X` is `"undefined"`; with `builtins`, reading `globalThis.X` also gives `undefined`                              |
+| `import_meta.K: absent`                     | [No module's `import.meta` has `K`](#importmeta-facts)                                                                   |
+| `import_meta.require: same_in_every_module` | [`import.meta.require` of an absolute path does not depend on the caller](#importmeta-facts)                             |
+| `import_meta.resolve: by_path`              | [`import.meta.resolve` of a relative path gives that file's URL](#dynamic-imports-and-importmeta)                        |
+| `modules`                                   | [The host supplies these modules](#host-modules)                                                                         |
+| `root_url`                                  | [The graph root is served at this path](#absolute-import-paths)                                                          |
+
+[promise list]: #host-promises
+
+Any other key or value is an error. `--host FILE.yaml` reads the same section
+from a file for an operation log, which has no spec. It is refused beside
+a spec. [Parser](../checker/Checker/Selector/Host.lean),
+[test](tests/selectors/host_section_test.mjs)
+
 ### Host modules
 
-The options in this section and the next two were added case by case. How to
-describe the module host as a whole is [undecided](../TODO.md#one-description-of-the-module-host).
-
 A graph file can import a module that is not a file of the graph, such as a
-Node builtin. `--host-module SPECIFIER` (repeatable, `host_modules` in
-`lean_debundle`) names each one: `node:path`, `bun:ffi` or a bare specifier
-such as `fs/promises`. Without the flag the import is refused.
+Node builtin. `modules` in the [`host` section](#host-section) names each one:
+`node:path`, `bun:ffi` or a bare specifier such as `fs/promises`. An import of
+any other is refused.
 
 **Premise (host modules).** The host resolves the specifier to a module
 outside the graph. Evaluating it runs no file of the graph, and it exports
@@ -1246,28 +1281,30 @@ namespace import (`import * as fs from "fs"`) works only for host modules. The
 ### Absolute import paths
 
 Some bundlers write imports of the bundle's own files as absolute paths, such as
-Bun's `/$bunfs/root/chunk.js`. `--base-url /$bunfs/root/` (`base_url` in
-`lean_debundle`) says which URL path the [graph root](#entry-in-a-subdirectory) has, and the checker
-reads such an import as a request for that file.
+Bun's `/$bunfs/root/chunk.js`. `root_url: /$bunfs/root/` in the
+[`host` section](#host-section) says which URL path the
+[graph root](#entry-in-a-subdirectory) has, and the checker reads such an import as a request for that file.
 
-**Premise (base URL).** The host serves the input's and the output's directory
+**Premise (root URL).** The host serves the input's and the output's directory
 at that path, so an absolute request below it and the relative request for the
 same file load one module.
 
 A changed file imports by relative path; an unchanged file keeps its bytes. An
-absolute import outside the base path is refused. A literal `import()` below the
-base path is read the same way, so its unit can [move](#dynamic-imports-and-importmeta);
+absolute import outside the root URL is refused. A literal `import()` below the
+root URL is read the same way, so its unit can [move](#dynamic-imports-and-importmeta);
 a file that the split changes gets the relative spelling. No new module can take
 the path it names. The
-[base URL test](tests/publication/base_url_test.mjs) covers these forms.
+[root URL test](tests/publication/base_url_test.mjs) covers these forms.
 
 ### Entry in a subdirectory
 
 Module names, in operations, `--chunk` bindings and the output, are paths
-relative to the graph root. By default this is the entry's directory, and an
-import of a file above it is refused. `--graph-root DIR` (`graph_root` in
-`lean_debundle`) names a directory above the entry instead. The entry then keeps
-its path below the root, such as `workers/entry.mjs`, in the output too. The
+relative to the graph root, and an import of a file above it is refused. A
+spec's graph root follows from the main chunk's `--chunk` path, which is the end
+of the entry's path: `--chunk main=workers/entry.mjs` puts the root above
+`workers/`. An operation log's root is the entry's directory unless
+`--graph-root DIR` names one above it. The entry keeps its path below the root
+in the output too. The
 [graph root test](tests/publication/graph_root_test.mjs) covers this.
 
 ### Dynamic imports and `import.meta`
@@ -1290,21 +1327,22 @@ module filename, and module code can assign to `import.meta.url` before the read
 See [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) and
 [Meta Properties](https://tc39.es/ecma262/#sec-meta-properties).
 
-With `--equivalence-only --static-import-meta-resolve`, a direct
+With `--equivalence-only` and `import_meta: { resolve: by_path }` in the
+[`host` section](#host-section), a direct
 `import.meta.url` read can move. For example, moving a function from
 `entry.mjs` to `lib/setup.mjs` changes the read to
 `import.meta.resolve("../entry.mjs")`. This preserves the base argument even
 if a replacement URL constructor inspects it. The unit may use
 `import.meta` only for direct, nonoptional reads of `.url`. The rest of its source
 module may also read `.resolve` that way, and `.require` under
-`--host-promise import-meta-absolute-require`. If the module does anything else
+`require: same_in_every_module`. If the module does anything else
 with `import.meta`, such as writing to it or passing it to a function, its readers
 stay where they are. Other modules in the graph may use `import.meta` freely,
 because each module has [its own metadata object](https://tc39.es/ecma262/#sec-meta-properties).
 The checker verifies the relative path and reparses the emitted call as
 the original module's URL observation, with the same machine budget.
 
-The flag asserts a deployment contract, recorded as
+That line asserts a deployment contract, recorded as
 `staticImportMetaResolve: true` in the verdict. Use it only when:
 
 - Original and emitted trees have the same canonical base URL. Each original
@@ -1327,10 +1365,10 @@ the end of modeled execution if initialization reaches the request. Chromium
 exercises the rejected promise and a scoped map that instead resolves only
 the relocated call. Browser-specific error stacks remain outside the model.
 
-Under the [`import-meta-absent-env`](#host-promises) premise, an
-`import.meta.env` read does not pin its unit either. Under
-[`import-meta-absolute-require`](#host-promises), nor does calling
-`import.meta.require` with a literal absolute path.
+Under `import_meta: { env: absent }`, an `import.meta.env` read does not pin its
+unit either. Under `import_meta: { require: same_in_every_module }`, nor does
+calling `import.meta.require` with a literal absolute path
+([facts](#importmeta-facts)).
 
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
@@ -1983,8 +2021,9 @@ Without promises, every guarantee holds in every modeled host: ambient names
 such as `Math` lower as reads from the world, which may return anything and
 have effects. A host promise is one named assumption about the host, and all
 promises sit in one flat list. A bundle such as `ecmascript` is itself a
-promise that implies finer ones. `--host-promise ID` (repeatable, a leading
-flag in every mode) puts a promise and what it implies in force
+promise that implies finer ones. A spec names its assumptions in the
+[`host` section](#host-section). `--host-promise ID` (repeatable, a leading flag
+in every mode) adds one promise and what it implies
 ([`HostPromise.lean`](../EsmSplit/CoreJS/Host/HostPromise.lean)). Each accepted
 move is then proved `all-outcomes` in every host that satisfies
 them: they are the hypothesis `HostPromise.Worlds`, not axioms. When comparing
@@ -2126,12 +2165,18 @@ Each call to `Symbol(<string literal>)` allocates a fresh identity in the runnin
 unit's region. The [fresh symbol test](tests/bindings/fresh_symbol_test.mjs) refuses
 moves that would run user code early.
 
-| Promise                        | Statement                                                                                                                                                                                                                                                                                                                                                                             | What it admits                                                                                                                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `import-meta-absent-env`       | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it.                                                                               | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
-| `import-meta-absolute-require` | Throughout the run, reading `import.meta.require` has no effects in any module, and calling it with an absolute path does the same whichever module calls it: same file, same value or error, and the loaded code cannot tell who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in `module.parent`. Browsers and Node.js have no such function. | A unit whose only `import.meta` uses are calls such as `import.meta.require("/$bunfs/root/chunk.js")` moves, in a module whose code cannot replace the function (below).           |
+### `import.meta` facts
 
-Under `import-meta-absent-env`, `import.meta.env` lowers to one host read,
+The [`host` section](#host-section) can state these under `import_meta`. The verdict
+lists them in `hostPromises` as `import-meta-absent-env` and
+`import-meta-absolute-require`.
+
+| Line                            | Statement                                                                                                                                                                                                                                                                                                                                                                             | What it admits                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env: absent`                   | Throughout the run, no module's `import.meta` has an own property `env`. Its prototype is `null` (ECMA-262), so `import.meta.env` is `undefined` without effects in every module. HTML hosts provide only `url` and `resolve`; Bun (`import.meta.env` is `process.env`) and a Vite dev server break it.                                                                               | A unit whose only `import.meta` uses are `import.meta.env` reads moves, in a module whose code cannot add `env` (below). Bundled jotai and zustand guard dev code with such reads. |
+| `require: same_in_every_module` | Throughout the run, reading `import.meta.require` has no effects in any module, and calling it with an absolute path does the same whichever module calls it: same file, same value or error, and the loaded code cannot tell who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in `module.parent`. Browsers and Node.js have no such function. | A unit whose only `import.meta` uses are calls such as `import.meta.require("/$bunfs/root/chunk.js")` moves, in a module whose code cannot replace the function (below).           |
+
+Under `env: absent`, `import.meta.env` lowers to one host read,
 `HostRef.importMeta "env"`, the same in every module, and the promise is the
 hypothesis `w.StableRead (.importMeta "env") .undef`. That lowering is
 faithful only because every module's read agrees, which the promise states.
@@ -2145,12 +2190,12 @@ to its metadata object. Otherwise its readers stay pinned. The
 for an `import.meta.url` reader, and when the module writes, destructures
 into, updates, deletes or leaks its metadata.
 
-Under `import-meta-absolute-require`, the callee of such a call lowers to
+Under `require: same_in_every_module`, the callee of such a call lowers to
 `HostRef.importMeta "require"`, and the call is one to an unknown function. So
 the checker assumes nothing about what a load does. A load at the top level
 keeps its place among other unknown statements. A relative or computed path,
 any other use of the function, and a module that could replace it (the same
-`importMetaSealed` check, with `.require`) keep a unit pinned. With `--base-url`,
+`importMetaSealed` check, with `.require`) keep a unit pinned. With `root_url`,
 no new module can take the path that a call loads.
 [Test](tests/publication/import_meta_require_test.mjs)
 

@@ -4,3 +4,4 @@ inputs: { root: ., js_list_path: js-files.txt }
 unassigned_mode: { main: { kind: inline_in_entry }, metadata: { kind: inline_in_entry } }
 import_order: { main: [location], metadata: [label] }
 chunk_imports: { main: [{ chunk: metadata }, { module: location }], metadata: [{ module: label }] }
+host: { import_meta: { resolve: by_path } }

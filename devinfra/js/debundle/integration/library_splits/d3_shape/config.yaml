@@ -4,6 +4,8 @@ module_roots:
 inputs:
   root: .
   js_list_path: devinfra/js/debundle/integration/library_splits/d3_shape/js-files.txt
+host:
+  builtins: [ecmascript]
 unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:

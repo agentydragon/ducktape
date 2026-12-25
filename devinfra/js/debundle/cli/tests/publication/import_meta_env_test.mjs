@@ -4,11 +4,12 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
+import { hostFlags } from "../../check_move.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "import_meta_env");
 const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
-const promise = ["--host-promise", "import-meta-absent-env"];
+const promise = hostFlags({ import_meta: { env: "absent" } });
 
 /** A copy of the fixture whose entry is `entry`, with the consumer beside it. */
 function input(entry) {
@@ -50,7 +51,7 @@ for (const [name, flags, promises] of [
   [
     "the promise beside ecmascript",
     ["--host-promise", "ecmascript", ...promise],
-    [...ecmascriptPromises, { id: "import-meta-absent-env", impliedBy: null }],
+    [{ id: "import-meta-absent-env", impliedBy: null }, ...ecmascriptPromises],
   ],
 ]) {
   test(`import.meta.env readers move under ${name}`, () => {

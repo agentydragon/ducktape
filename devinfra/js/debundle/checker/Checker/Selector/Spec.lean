@@ -1,5 +1,6 @@
 module
 
+public import Checker.Selector.Host
 public import Checker.SpecYaml
 
 public section
@@ -10,6 +11,8 @@ chunk roots, and import order. Reject unsupported fields and retain metadata
 where the authoring format permits it. -/
 
 namespace Debundle.Checker.AuthoredSpec
+
+open Yaml (knownKeys)
 
 private def asciiLower (value : String) : String :=
   String.ofList (value.toList.map fun char =>
@@ -99,10 +102,6 @@ structure Module where
   comment : Option String := none
   note : Option String := none
   deriving Repr, Inhabited, BEq
-
-private def knownKeys (value : Yaml) (context : String) (allowed : List String) : Except String Unit := do
-  for (key, _) in (← Yaml.entries value) do
-    unless allowed.contains key do throw (s!"{context}: unsupported field " ++ reprStr key)
 
 private def optionalString (value : Yaml) (key : String) : Except String (Option String) := do
   match ← Yaml.find? value key with
@@ -241,6 +240,7 @@ structure AuthoringConfig where
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
   inputs : Yaml
+  host : Option HostSpec := none
   unassignedMode : Array (String × UnassignedMode)
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
@@ -284,7 +284,7 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
   knownKeys raw "authoring config"
     ["main_chunk_id", "module_roots", "inputs", "unassigned_mode", "chunk_renames", "import_order",
-      "chunk_imports"]
+      "chunk_imports", "host"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
@@ -302,6 +302,7 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
     | none => pure #[]
     | some value => (← Yaml.entries value).mapM fun (chunk, rows) => do
       return (chunk, ← parseImportList s!"chunk_imports.{chunk}" rows)
+  let host ← (← Yaml.find? raw "host").mapM HostSpec.parse
   let inputs ← Yaml.find raw "inputs"
   knownKeys inputs "inputs" ["root", "js_list_path", "embedded_loaders_path"]
   let _root ← Yaml.getString inputs "root"
@@ -309,8 +310,8 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
   let unassignedMode ← parseUnassignedModes (← Yaml.find raw "unassigned_mode")
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
-    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode"].contains key
-  pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, unassignedMode, metadata }
+    !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode", "host"].contains key
+  pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, host, unassignedMode, metadata }
 
 def readModule (path : System.FilePath) : IO Module := do
   let source ← IO.FS.readFile path

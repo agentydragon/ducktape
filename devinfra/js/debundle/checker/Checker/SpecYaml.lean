@@ -533,6 +533,10 @@ def find? (value : Yaml) (key : String) : Except String (Option Yaml) := do
   let fields ← entries value
   pure ((fields.find? (·.1 == key)).map (·.2))
 
+def knownKeys (value : Yaml) (context : String) (allowed : List String) : Except String Unit := do
+  for (key, _) in (← entries value) do
+    unless allowed.contains key do throw (s!"{context}: unsupported field " ++ reprStr key)
+
 def getString (value : Yaml) (key : String) : Except String String := do
   string (← find value key)
 

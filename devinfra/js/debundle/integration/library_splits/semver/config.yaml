@@ -4,6 +4,9 @@ module_roots:
 inputs:
   root: devinfra/js/debundle/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/integration/library_splits/semver/js-files.txt
+host:
+  builtins: [ecmascript]
+  globals: { process: absent }
 unassigned_mode:
   main: { kind: inline_in_entry }
 # Follow factory creation order. Range and Comparator require one another
