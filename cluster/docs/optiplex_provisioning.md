@@ -28,13 +28,8 @@ The machine has no Proxmox provider ID and no dependency on `atlas`.
 
 ## 1. Prepare the operator environment
 
-Run from the repository root so direnv supplies the pinned CLIs, Talos
-credentials, and SOPS age key:
-
-```bash
-direnv allow
-eval "$(direnv export bash)"
-```
+Use [cluster direnv](../.envrc) for pinned tools, Talos credentials and SOPS.
+Start in `cluster/`.
 
 The Tofu PostgreSQL backend is in-cluster. From a non-cluster workstation,
 start the port-forward documented by `.envrc` in a separate terminal. If the
@@ -52,15 +47,17 @@ extension. Ask Tofu to evaluate its ISO URL directly; this works before the new
 output has been written to state:
 
 ```bash
-cd cluster/terraform/main
+cd terraform/main
 tofu init -upgrade
 tofu console <<< 'data.talos_image_factory_urls.kimsufi.urls.iso'
 ```
 
-The ISO and `machine.install.image` use the same schematic. Write the ISO to a
-USB drive, boot it via the Dell `F12` UEFI boot menu, and leave it running in
-maintenance mode. The non-Secure-Boot ISO requires Secure Boot to be disabled.
-Set BIOS power recovery to power on after AC loss.
+The USB ISO uses the [base schematic](../terraform/main/ovh-nodes.tf).
+The [installed worker](../terraform/main/home-nodes.tf) uses the
+[DRBD installer](runbooks/talos_cluster_upgrades.md#2-prepare-only-the-targets-terraform-machine-configuration).
+Write the ISO to USB and boot it via the Dell
+`F12` UEFI menu and leave the machine in maintenance mode. Disable Secure Boot
+for the non-Secure-Boot ISO. Set BIOS power recovery to power on after AC loss.
 
 ## 3. Confirm hardware from maintenance mode
 
@@ -98,10 +95,10 @@ SOPS-encrypted private key, then embeds that identity, the Nebula client
 configuration, and the existing Talos cluster machine secrets in the generated
 worker configuration.
 
-Write the sensitive output to a mode-0600 temporary file and validate it:
+Set `scratch` to an absolute, private task directory. Validate the mode-0600 output.
 
 ```bash
-worker_config=$(mktemp --tmpdir optiplex-worker.XXXXXX.yaml)
+worker_config=$(mktemp "${scratch:?set private task directory}/optiplex-worker.XXXXXX.yaml")
 trap 'rm -f "$worker_config"' EXIT
 chmod 0600 "$worker_config"
 
@@ -160,15 +157,12 @@ labelled `r-piraeus`. The Piraeus satellite uses
 
 Tofu owns subsequent OptiPlex machine-config changes through
 `talos_machine_configuration_apply.home_worker["optiplex"]`. This reaches the installed node
-over its Nebula address and uses `staged_if_needing_reboot`, which dry-runs the change and
-applies non-rebooting changes automatically. For a routine update, review a targeted plan and
-apply the saved plan; do not repeat the insecure maintenance-mode installation command:
-
-```bash
-tofu plan -target='talos_machine_configuration_apply.home_worker["optiplex"]' \
-  -out=/tmp/optiplex.tfplan
-tofu apply /tmp/optiplex.tfplan
-```
+over Nebula with `staged_if_needing_reboot`. Allow for a reboot
+([Talos 1.14 observation](runbooks/talos_kubernetes_upgrades.md#3-bump-and-apply-per-node)).
+For a routine update,
+review the [saved plan for this node](runbooks/talos_cluster_upgrades.md#saved-plan-for-one-node).
+Apply only that plan after checking the intended diff. Never repeat the insecure
+maintenance-mode installation on a provisioned worker.
 
 The shared `machine.logging` patch is one such live change. It assigns
 `node-vendor=talos` and streams JSON service and kernel logs to the node-local

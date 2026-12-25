@@ -43,8 +43,7 @@ Use the dry run only as the pre-flight in step 2.
 
 ## 1. Baseline
 
-- `kubectl get nodes -o wide`, Flux, active alerts, `kubectl get pdb -A`. Record known
-  unrelated failures so they are not counted against the upgrade.
+- Record node readiness, versions, Flux health, alerts, PDBs and known unrelated failures.
 - Every in-cluster component's documented Kubernetes range includes the target. Bump
   those that fall short first, through the normal dependency flow. On 2026-12-18 these
   fell short of 1.36: Cilium 1.19, Kyverno 1.19, KubeVirt 1.8 (all rolled by 2026-12-19);
@@ -63,7 +62,7 @@ Use the dry run only as the pre-flight in step 2.
 
 - A saved, targeted plan for every Talos node at the current `kubernetes_version`
   shows no pending changes, or only drift you can explain
-  ([talos_cluster_upgrades.md](talos_cluster_upgrades.md) § 2).
+  ([per-node plan](talos_cluster_upgrades.md#saved-plan-for-one-node)).
 
 ## 2. Pre-flight dry run
 
@@ -82,10 +81,8 @@ any complaint. The manifest diff at the end is the hazard above; never apply it.
 ## 3. Bump and apply per node
 
 1. Land the `kubernetes_version` change in `cluster/terraform/main/variables.tf`.
-2. For each node, in order, create a saved plan for that node only:
-   `talos_machine_configuration_apply.kimsufi["<node>"]`, or
-   `talos_machine_configuration_apply.home_worker["optiplex"]`. Use the plan commands in
-   [talos_cluster_upgrades.md](talos_cluster_upgrades.md) § 2.
+2. In rollout order, create a [saved plan for one node](talos_cluster_upgrades.md#saved-plan-for-one-node)
+   at a time. Use the Kubernetes diff criteria below.
 3. The plan should change only Kubernetes component and kubelet image tags. Stop on any
    other changed path, replacement, or unrelated node. Observed for 1.35.1 to 1.36.8 on
    2026-12-19: control planes changed the five component image tags, workers the kubelet
