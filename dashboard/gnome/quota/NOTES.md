@@ -21,7 +21,7 @@ Response shape (relevant fields):
 ```
 
 `utilization` is a percentage consumed, 0–100, sent as a JSON number; observed values
-are whole numbers (<../README.md> § Gauge resolution). `resets_at` is an ISO 8601 UTC
+are whole numbers (<../../aiquota/README.md> § Gauge resolution). `resets_at` is an ISO 8601 UTC
 timestamp. These fields are all optional; check for null before using. Per-model
 buckets (`seven_day_opus`, `seven_day_sonnet`) were absent from every body in the last
 30 days.

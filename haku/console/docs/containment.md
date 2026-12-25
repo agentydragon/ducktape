@@ -36,9 +36,10 @@ privileged-action tier_ inventory entries.
 | **The UI Deployment + pods + everything served**                                                               | **Haku**            | ❌ — Haku's to evolve freely |
 
 The operator owns _the frame, the secret, and the public door_; Haku owns _the picture
-inside the frame_. Haku ships the UI end-to-end from `haku-state`: Forgejo CI builds and
-pushes the image, Flux image automation rolls it out (see
-<../../../cluster/cdk8s/haku/workloads.md>); no ducktape rebuild is involved.
+inside the frame_. Haku ships the UI end-to-end from `haku-state`: GitLab CI builds and
+pushes the image (see <../../../cluster/cdk8s/haku_gitlab_ci/README.md>), Flux image
+automation rolls it out (see <../../../cluster/cdk8s/haku/workloads.md>); no ducktape
+rebuild is involved.
 
 ## Containment invariants (the load-bearing part)
 

@@ -359,9 +359,10 @@ runtime pricing as zero cost or assume accounting is verified by token metadata.
 ## Ollama GGUF context audit (2026-10-09)
 
 A read-only audit of Ollama **0.34.4** used `/api/version`, `/api/tags` and
-`/api/show`. The neutral source declarations in `ollama.py` now own the installed
-GGUF `gguf_context_length` facts. The existing embedding input projection consumes
-that fact instead of repeating its number; its published value is unchanged.
+`/api/show`. At audit time the neutral source declarations in `ollama.py` owned
+the installed GGUF `gguf_context_length` facts, and the embedding input projection
+consumed that fact instead of repeating its number. Ollama was retired on
+2026-12-25 and `ollama.py` was deleted with it; the table below is dated evidence.
 
 | Installed tag                          | GGUF context key          | Declared context | Baked `num_ctx` |
 | -------------------------------------- | ------------------------- | ---------------: | --------------: |
