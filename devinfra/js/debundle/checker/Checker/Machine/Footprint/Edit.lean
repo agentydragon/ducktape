@@ -35,6 +35,13 @@ inductive Point where
   | answer (ref : HostRef) (value : HostValue)
   deriving DecidableEq, Hashable
 
+/-- A point in the realm's own region. A program allocates in the regions of
+its statements, so region 0 holds only objects that the host made. -/
+@[expose] def Point.realm : Point → Bool
+  | .binding a | .slot a | .object a => a.region == 0
+  | .bindingCount r | .objectCount r => r == 0
+  | .answer .. => false
+
 inductive View where
   | binding (b : Option Binding)
   | slot (mutable : Option Bool)

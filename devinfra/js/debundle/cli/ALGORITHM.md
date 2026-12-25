@@ -64,6 +64,11 @@ answer. Every promise lapses at the first unknown statement, because that statem
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
+An answer covers one read. It does not fix the content of the object that the read returns. `ecmascript` answers
+`Object.prototype`, but not `Object.prototype.isPrototypeOf`, because a page may install a getter there before the
+program starts. A statement that uses the content of a built-in object modeled in memory therefore has no summary.
+[Tests](tests/scheduling/realm_reads_test.mjs)
+
 ## Refusals
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
