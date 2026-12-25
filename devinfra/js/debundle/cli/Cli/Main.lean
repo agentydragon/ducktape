@@ -89,8 +89,9 @@ private def runOne (flagged : Flags) (args : List String)
   let { keepGoing, host, emptyMap, staticResolve, hostModules, baseUrl, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
+  let warnings ← IO.mkRef ([] : List Json)
   let guarantees : ReportSink :=
-    { budgetMs := flagged.referenceBudgetMs, report := reported
+    { budgetMs := flagged.referenceBudgetMs, report := reported, warnings
       frameMap := if flagged.frameMap then some frameMap else none
       goal := flagged.goal,
       deployment,
@@ -103,6 +104,8 @@ private def runOne (flagged : Flags) (args : List String)
     let fields := if flagged.freshGlobals.isEmpty then fields else
         fields ++ [("referenceFreshGlobals", Lean.toJson flagged.freshGlobals)]
     let fields := if host.entries.isEmpty then fields else fields ++ [("hostPromises", hostPromisesJson host)]
+    let warned ← warnings.get
+    let fields := if warned.isEmpty then fields else fields ++ [("warnings", .arr warned.toArray)]
     let fields := if flagged.allowCompilation then
         fields ++ [("referenceStringCompilation", .bool true)] else fields
     let fields := fields ++ flagged.errorRealm.toList.map fun snapshot =>

@@ -251,7 +251,7 @@ before crediting the split.
 
 The CLI flushes progress and findings to stderr as JSON lines. Read stdout
 for the verdict. A `progress` event names the stage starting; a `finding`
-event describes a refusal. When selectors assign a source unit to different
+event describes a refusal, or a warning if its `kind` is `warning`. When selectors assign a source unit to different
 modules, placement fails. A `duplicate_unit_claim` event lists each competing
 claim with its chunk, unit, owner, selector kind, selector index and target
 position. Interleaved owners (A, B, A) produce no finding.
@@ -1973,10 +1973,10 @@ because such a statement could replace the global. Refused: an unknown id; a pro
 directly or through an implication; two promises that fix one host read to
 different results.
 
-| Promise                                                                 | Statement                                                                                                                                                        | What it admits                                                                                                                           |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings.                       | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
-| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability. | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
+| Promise                                                                 | Statement                                                                                                                                                                                             | What it admits                                                                                                                           |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ecmascript`](../EsmSplit/CoreJS/Runtime/ECMAScript/Premises.lean)     | The built-in objects start with their standard properties. The listed ECMAScript global and intrinsic types and data reads stay stable. Includes the unreplaced Symbol, Math and collection bindings. | The checker derives facts for initializers such as `Math.PI / 12` and `Symbol.for("key")` from the same reads the reference runner uses. |
+| [`window-startup`](../EsmSplit/CoreJS/Runtime/Web/Window/Premises.lean) | The listed Window bindings, method identities and types stay stable. Does not supply deployment-dependent observations such as Worker or clipboard availability.                                      | Supplies Window observations to an executable world without callbacks from an application-specific runner.                               |
 
 A modeled deployment can extend its executable world with
 [`WindowEnvironment`](../EsmSplit/CoreJS/Runtime/Web/Window/Environment.lean): the top window,
@@ -2002,6 +2002,13 @@ the global binding `Object` returns the intrinsic and its own data property
 `defineProperty` returns the native method. Both reads have no observable
 effects. The property is writable, so both reads are part of the promise.
 See the [runnable example](fixtures/writable_intrinsic/README.md).
+
+It also states that the built-in objects start with their standard properties
+and attributes. No code that ran before the program, such as a polyfill or a
+browser extension, may have changed them. So `Object.prototype.isPrototypeOf`
+is an ordinary data property, and reading it has no effects. The checker uses
+this only up to the first statement it cannot follow
+([test](tests/scheduling/standard_builtins_test.mjs)).
 
 When startup installs a stable host property read, it declines a write to
 the same key on that handle or another handle the world identifies as the
@@ -2068,12 +2075,9 @@ and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
 declared reads. An accepted move is conditional on that assumption: the
 checker does not prove that every imported script leaves the realm untouched.
 
-TODO: initialize writable bindings and property descriptors in realm state.
-After a write, subsequent reads (including through aliases) must see the new
-value, while saved references keep their original identity. Before moving a
-read across other code, prove that code preserves the binding and property,
-or refuse the move. Cover both a direct write and a write through an opaque
-call before relaxing today's stable-read premise.
+This falls short of what a host promise is meant to say. It should describe
+only how built-ins start, and a patch in the bundle should change only what it
+patches. See [patches to built-ins](PLAN.md#patches-to-built-ins).
 
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
@@ -2147,6 +2151,12 @@ needed them; `hostPromisesUsed` says whether the comparison needed any. The
 [host promise test](tests/runtime/host_profile_test.mjs) covers refusals with and
 without `ecmascript`. A fact a bundle implies, such as `unreplaced-Math`, is
 listed in the verdict but cannot be given on its own.
+
+The checker drops every host promise at the first statement it cannot follow.
+If other statements come after it, the verdict's `warnings` list and a
+`warning` event on stderr name it, with its `module`, `unit` and source
+`range`. For a visible patch the `reason` names the property, such as
+`Array.prototype.toString` ([test](tests/scheduling/promise_warning_test.mjs)).
 
 ## Import order
 
