@@ -227,7 +227,14 @@ RUGGED_OPENCODE_MODEL=gemma4-e2b-long-128k-experimental rugged-opencode-offline 
 RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental rugged-opencode-offline run "..."
 ```
 
-`rugged-opencode-eval` is the separate evaluation launcher: disposable HOME and state, cleared
+Build the [evaluation launcher](../../../nix/debug/rugged/opencode-eval.nix)
+on demand. Home Manager installs only the daily launcher.
+
+```bash
+nix run ~/code/ducktape#rugged-opencode-eval -- run "Fix the failing tests."
+```
+
+The launcher uses a disposable HOME and state, cleared
 environment, writable project bind at its original absolute path, read-only Git metadata. Its
 `local-build` agent allows file/shell tools, denies other tool permissions including delegation
 and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. Qwen3.5 9B and Flint advertise
