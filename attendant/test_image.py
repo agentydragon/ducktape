@@ -69,7 +69,7 @@ providers:
     login_url: {origin}/signin
     api_base: {origin}
     module: provider.js
-  unbound: {{url: {origin}/app, api_base: {origin}, module: unbound.js}}
+  unbound: {{url: {origin}/app, api_base: http://api.site.test:{port}, module: unbound.js}}
 connections:
   unbound: {{profile: alternate, provider: unbound}}
   example: {{profile: primary, provider: site}}
@@ -182,6 +182,12 @@ class Site(BaseHTTPRequestHandler):
     logged_in = Event()
 
     def do_GET(self) -> None:
+        if self.path == "/public":
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b"public")
+            return
         if self.path == "/items/redirect":
             self.send_response(302)
             self.send_header("Location", "/me")
@@ -288,7 +294,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             image,
             test_name="attendant",
             init=True,
-            extra_hosts={"site.test": "host-gateway"},
+            extra_hosts={"site.test": "host-gateway", "api.site.test": "host-gateway"},
             command=[
                 "--host",
                 "0.0.0.0",
@@ -320,7 +326,8 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             assert client.get(_ITEMS, headers=_FETCH).json() == {"error": "not_ready"}
             # A ready session may omit accountId and rely on ordinary window.fetch.
             _state(client, "ready", name="unbound")
-            assert client.get("/proxy/unbound/app", headers=_FETCH).content == _APP
+            # A wildcard CORS response must work even when the API is on a different host.
+            assert client.get("/proxy/unbound/public", headers=_FETCH).content == b"public"
             _sign_in(client, viewer.new_page())
             _exercise_provider(client)
             _sampled(client)
