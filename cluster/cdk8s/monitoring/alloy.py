@@ -281,6 +281,7 @@ def chart(app: App) -> Chart:
         *node_fragments,
         "\n" + fragment("talos-runtime.alloy"),
         "\n" + fragment("talos.alloy"),
+        "\n" + fragment("kube-audit.alloy"),
     )
     nixos_config_map = make_config_map(
         alloy_node_collectors.NIXOS_NAME, _NODE_CONFIG_KEY, *node_fragments, "\n" + fragment("journal.alloy")
@@ -339,7 +340,9 @@ def chart(app: App) -> Chart:
         # `otelcol.receiver.tcplog` in talos.alloy is still experimental (Alloy 1.23).
         stability_level="experimental",
         env=[k8s.EnvVar(name="TALOS_LISTEN_ADDRESS", value=_TALOS_LOG_LISTEN_ADDRESS)],
-        host_mounts=(),
+        # kube-apiserver's audit log; it exists only on control planes, so workers get an empty
+        # directory.
+        host_mounts=(("kube-audit", "/var/log/audit/kube", "DirectoryOrCreate"),),
         # Only the `talos-runtime` exporter sees the host cgroups.
         sidecar_volumes=[_host_volume("cgroup", "/sys/fs/cgroup", "Directory")],
         sidecars=[

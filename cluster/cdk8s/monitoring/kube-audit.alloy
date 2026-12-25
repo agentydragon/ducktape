@@ -1,0 +1,42 @@
+// kube-apiserver audit log: control planes only (the file is absent on workers). Its policy is in
+// cluster/terraform/main/kube-audit.tf; Loki keeps this stream 30 days (loki.py).
+//
+// Talos rotates the file at 100 MB with only hours of history, so a Loki outage longer than that
+// loses events. A new position starts at the end of the file rather than backfilling a whole file
+// into Loki's ingestion limit at once.
+local.file_match "kube_audit" {
+  path_targets = [{
+    "__path__" = "/var/log/audit/kube/kube-apiserver.log",
+    "job"      = "kube-apiserver-audit",
+    "node"     = sys.env("NODE_NAME"),
+  }]
+}
+
+loki.source.file "kube_audit" {
+  targets       = local.file_match.kube_audit.targets
+  tail_from_end = true
+  forward_to    = [loki.process.kube_audit.receiver]
+}
+
+// The event's own time, not the time Alloy read the line. Only `job` and `node` become labels: a
+// namespace label would multiply streams and expose the stream to the agents' namespace-scoped
+// log proxy.
+loki.process "kube_audit" {
+  stage.json {
+    expressions = {stage_timestamp = "stageTimestamp"}
+  }
+  stage.timestamp {
+    source = "stage_timestamp"
+    format = "RFC3339Nano"
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.kube_audit.receiver]
+}
+
+loki.write "kube_audit" {
+  endpoint {
+    url = sys.env("LOKI_PUSH_URL")
+  }
+}
