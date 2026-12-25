@@ -322,7 +322,8 @@ async def preserves_live_guest(
     assert initial.environment_runtime_boot_id
     # Exercise the conditional idle admission barrier as well as the VM primitive.
     # The live background child remains eligible for RAM-preserving autosuspend.
-    await environment.set_environment_idle_suspend(view, timedelta(minutes=1))
+    # Enable the fixture minimum only after the checks that need a running guest.
+    await environment.set_environment_idle_suspend(view, timedelta(seconds=10))
     status = await wait_for_checkpoint(1)
     stopped = await environment.get_environment(view)
     assert stopped.observed_state.suspended_by == "Idle", stopped.observed_state
