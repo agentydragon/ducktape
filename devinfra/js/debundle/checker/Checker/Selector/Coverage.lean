@@ -14,14 +14,13 @@ abbrev Owner := String × String
 
 def key (move : Move) : Owner := (move.chunk, move.owner)
 
-/-- Import priority alone is not a request. Include the catchall only when
-it has unclaimed executable units, before publication. -/
+/-- Import priority alone is not a request. Include a catchall target
+only when it receives unclaimed executable units, before publication. -/
 def requestedOwners (sources : List (SelectorResolution.Checked input)) : List Owner :=
   sources.flatMap fun source =>
     let direct := (SelectorResolution.pins source.modules).map (·.owner)
     let structural := (SelectorResolution.targets source.modules).map (·.owner)
-    let residual := if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
-    (direct ++ structural ++ residual).map (source.chunk.chunk, ·)
+    (direct ++ structural ++ source.residualOwners).map (source.chunk.chunk, ·)
 
 def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
   match chunks.find? (·.chunk == move.chunk) with

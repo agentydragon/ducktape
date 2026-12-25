@@ -1,0 +1,1 @@
+imports: [{ module: view/second }, { module: residual/setup }]

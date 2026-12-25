@@ -501,7 +501,8 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (table : Resolution.DecisionTable)
     (infos : Array EntityInfo)
     (chunkImports : Option (Array ImportEntry) := none)
-    (catchall : Option (String × Array Nat) := none) : Except String Placement := do
+    (residual : Array (Option String) → Except String (Array (Nat × String)) := fun _ => .ok #[]) :
+    Except String Placement := do
   let ⟨entities, decisions, collisions⟩ := table
   unless entities.size == infos.size do
     throw "selector placement entity and metadata counts differ"
@@ -538,10 +539,9 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
   -- Assign only unclaimed executable slots. A target may already own explicit
   -- claims, including readable names, and still receives just one move.
-  if let some (owner, slots) := catchall then
-    for i in slots do
-      let some unit := units[i]? | throw s!"{chunkId}: missing catchall source unit {i}"
-      if unit.owner.isNone then units := units.set! i { unit with owner := some owner }
+  for (i, owner) in ← (residual (units.map (·.owner))).mapError (s!"{chunkId}: " ++ ·) do
+    let some unit := units[i]? | throw s!"{chunkId}: missing catchall source unit {i}"
+    if unit.owner.isNone then units := units.set! i { unit with owner := some owner }
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
@@ -561,10 +561,9 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result)
-    (chunkImports : Option (Array ImportEntry) := none)
-    (catchall : Option (String × Array Nat) := none) : Except String Placement := do
+    (chunkImports : Option (Array ImportEntry) := none) : Except String Placement := do
   placementFrom chunkId sourceSha256 importOrder owners source (← Resolution.decide entities results)
-    infos chunkImports catchall
+    infos chunkImports
 
 /-- Project settled decisions into Rust-compatible source-match outcomes and
 canonical placement. `source.units` maps every split ordinal back to its

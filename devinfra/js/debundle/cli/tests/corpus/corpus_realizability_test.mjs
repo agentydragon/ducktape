@@ -86,6 +86,27 @@ test("an explicit catchall keeps effects on both sides of the selected initializ
   assert.equal(trace, "before:middle:after");
 });
 
+test("named catchall runs keep unclaimed effects between authored modules", async () => {
+  const { importOutput, verdict } = runSpec("realizability_runs");
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units }) => [owner, units]),
+    [
+      ["residual/setup", [0]],
+      ["view/first", [1]],
+      ["residual/middle", [2]],
+      ["view/second", [3]],
+      ["residual/rest", [4]],
+    ]
+  );
+  const { trace, first, second } = await importOutput();
+  assert.deepEqual([first, second, trace.text], ["before", "before:middle", "before:middle:after"]);
+});
+
+test("catchall runs must follow the source order of the owners they stop at", () => {
+  const { verdict } = runSpec("realizability_runs", { config: "reversed.yaml", expected: 1 });
+  assert.match(verdict.reason, /residual\/middle: view\/first starts at unit 1/);
+});
+
 test("the catchall owns the job that rebinds its live export", async () => {
   const { importOutput } = runSpec("realizability_catchall", { entry: "rebind.mjs", ecmascript: true });
   const { initial, snapshot } = await importOutput();

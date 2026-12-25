@@ -388,12 +388,23 @@ def resolveReport (input : ChunkProgram) : Except String Selector.Export.Outcome
   let settled ← settlePrepared (← prepare input) {}
   outcomesWith settled (← duplicateClaims settled)
 
+/-- Whether a unit has a position in the evaluation order. Imports and export
+lists do not run, and a function declaration is initialized first. -/
+def runsInPlace (node : ESTree.TopLevel) : Bool :=
+  !(CoreJS.LinkedInput.executableSlots #[node]).isEmpty && !Lower.isHoisted node.item
+
 private def exportPlacement (settled : SettledChunk) : Except String Selector.Export.Placement :=
   Selector.Export.placementFrom settled.candidates.chunk settled.sourceSha256
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex settled.table settled.infos (settled.candidates.chunkImports.map (·.map exportImport))
-    (settled.candidates.mode.catchall.map fun owner =>
-      (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
+    fun owners => do
+      let mode := settled.candidates.mode
+      let nodes := settled.candidates.sourceIndex.byStatement.flatten
+      let bounds ← mode.bounds fun owner =>
+        nodes.zipIdx.findSome? fun (node, i) => do
+          guard (owners[i]?.join == some owner && runsInPlace node)
+          return i
+      return (CoreJS.LinkedInput.executableSlots nodes).filterMap fun i => (mode.route bounds i).map (i, ·)
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do

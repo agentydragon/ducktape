@@ -220,9 +220,16 @@ def parseModule (source : String) : Except String Module := do
   let privateHelpers ← optionalBool raw "private_helpers" false
   pure { members, sourceMatches, annotations, bindingComments, imports, comment, note, privateHelpers }
 
+/-- Unclaimed units that come before the first unit claimed by `before`. -/
+structure EarlierRun where
+  target : String
+  before : String
+  deriving Repr, Inhabited, BEq
+
 inductive UnassignedMode where
   | inlineInEntry
-  | catchallFile (target : String)
+  /-- `earlier` is in source order; `target` takes everything after its last run. -/
+  | catchallFile (target : String) (earlier : Array EarlierRun := #[])
   | perAtomicGroup
   | coarseAtomicGroups (complete : Array String)
   deriving Repr, Inhabited, BEq
@@ -232,8 +239,34 @@ inductive UnassignedMode where
   | _ => false
 
 @[expose] def UnassignedMode.catchall : UnassignedMode → Option String
-  | .catchallFile owner => some owner
+  | .catchallFile owner _ => some owner
   | _ => none
+
+def UnassignedMode.targets : UnassignedMode → List String
+  | .catchallFile owner earlier => earlier.toList.map (·.target) ++ [owner]
+  | _ => []
+
+/-- The end of each earlier run, exclusive, and its target. `starts` gives the
+first unit claimed by an owner that runs in place, so a function declaration
+does not count. -/
+def UnassignedMode.bounds (mode : UnassignedMode) (starts : String → Option Nat) :
+    Except String (List (Nat × String)) := do
+  let .catchallFile _ earlier := mode | return []
+  let mut bounds := #[]
+  for run in earlier do
+    let some stop := starts run.before |
+      throw s!"catchall_file run {run.target}: {run.before} claims no unit that runs in place"
+    if let some (last, target) := bounds.back? then
+      unless last < stop do
+        throw s!"catchall_file run {run.target}: {run.before} starts at unit {stop}, not after the end of run {target} at unit {last}"
+    bounds := bounds.push (stop, run.target)
+  return bounds.toList
+
+/-- The target of the unclaimed unit `i`, or `none` for the entry. -/
+def UnassignedMode.route (mode : UnassignedMode) (bounds : List (Nat × String)) (i : Nat) : Option String :=
+  match bounds.find? (i < ·.1) with
+  | some (_, target) => some target
+  | none => mode.catchall
 
 structure AuthoringConfig where
   mainChunkId : String
@@ -266,12 +299,19 @@ private def parseUnassignedModes (value : Yaml) : Except String (Array (String �
       knownKeys mode "unassigned_mode[]" ["kind"]
       return (chunk, if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup)
     | "catchall_file" =>
-      knownKeys mode "unassigned_mode[]" ["kind", "target", "split_intervals"]
+      knownKeys mode "unassigned_mode[]" ["kind", "target", "earlier", "split_intervals"]
       let target := (← optionalString mode "target").getD "residual/unhandled"
       let owner ← (canonicalModulePath target).mapError fun why => s!"{chunk}: catchall_file target: {why}"
       let split ← optionalBool mode "split_intervals" false
-      if split then throw s!"chunk {chunk}: replace split_intervals with named owners and explicit imports"
-      return (chunk, .catchallFile owner)
+      if split then throw s!"chunk {chunk}: replace split_intervals with named `earlier` runs and explicit imports"
+      let earlier ← match ← Yaml.find? mode "earlier" with
+        | none => pure #[]
+        | some rows => (← Yaml.values rows).mapM fun row => do
+          knownKeys row "unassigned_mode[].earlier[]" ["target", "before"]
+          let path := fun key => do
+            (canonicalModulePath (← Yaml.getString row key)).mapError fun why => s!"{chunk}: catchall_file earlier {key}: {why}"
+          return { target := ← path "target", before := ← path "before" }
+      return (chunk, .catchallFile owner earlier)
     | "coarse_atomic_groups" =>
       knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
       let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with

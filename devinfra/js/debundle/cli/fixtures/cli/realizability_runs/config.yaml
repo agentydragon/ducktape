@@ -1,0 +1,12 @@
+main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+unassigned_mode:
+  main:
+    kind: catchall_file
+    target: residual/rest
+    earlier:
+      - { target: residual/setup, before: view/first }
+      - { target: residual/middle, before: view/second }
+import_order: { main: [residual/setup, view/first, residual/middle, view/second, residual/rest] }
+chunk_imports:
+  { main: [{ module: residual/rest }, { module: residual/setup }, { module: view/first }, { module: view/second }] }

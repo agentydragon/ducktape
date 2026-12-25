@@ -244,8 +244,18 @@ def unclaimed (input : GraphInput) (file : String) (index : Std.HashMap String (
   let taken := claimed index direct hits
   (executable input file).filter fun i => !taken.contains i
 
-def routed (chunk : ChunkPlacement) (catchall : Option String) (i : Nat) : Bool :=
-  row chunk i == some (i, catchall) && (names chunk i).isEmpty
+/-- Where each earlier catchall run ends, from the authored claims rather than
+the resolved placement. -/
+def residualBounds (input : GraphInput) (file : String) (mode : UnassignedMode)
+    (index : Std.HashMap String (List Nat)) (direct : List Pin) (hits : List Matched) :
+    Except String (List (Nat × String)) :=
+  mode.bounds fun owner =>
+    let units := hits.filterMap (fun hit => if hit.target.owner == owner then some hit.ordinal else none) ++
+      direct.flatMap fun pin => if pin.owner == owner then index.getD pin.binding [] else []
+    (units.filter fun i => (sourceNode input file i).any SelectorOutput.runsInPlace).min?
+
+def routed (chunk : ChunkPlacement) (target : Option String) (i : Nat) : Bool :=
+  row chunk i == some (i, target) && (names chunk i).isEmpty
 
 structure MemberClaim where
   ordinal : Nat
@@ -347,8 +357,14 @@ structure Checked (input : GraphInput) where
   checked : (pins modules).all (atRow chunk index) = true
   remaining : List Nat
   computed : remaining = unclaimed input chunk.file index (pins modules) receipt.hits
-  assigned : remaining.all (routed chunk receipt.mode.catchall) = true
+  bounds : List (Nat × String)
+  bounded : residualBounds input chunk.file receipt.mode index (pins modules) receipt.hits = .ok bounds
+  assigned : remaining.all (fun i => routed chunk (receipt.mode.route bounds i) i) = true
   members : (placedMembers chunk).Perm (requestedMembers index (pins modules) receipt.hits)
+
+/-- The catchall targets that receive units. -/
+def Checked.residualOwners {input : GraphInput} (source : Checked input) : List String :=
+  (source.remaining.filterMap (source.receipt.mode.route source.bounds)).eraseDups
 
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
@@ -372,14 +388,17 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
             | .perAtomicGroup => throw (unsupported "per_atomic_group")
             | .coarseAtomicGroups _ => throw (unsupported "coarse_atomic_groups")
             | _ => pure ()
-          if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
+          let ⟨bounds, bounded⟩ ← (match eq : residualBounds input chunk.file receipt.mode index direct hits with
+            | .error why => .error s!"{chunk.chunk}: {why}"
+            | .ok v => Except.ok (α := {v // residualBounds input chunk.file receipt.mode index direct hits = .ok v}) ⟨v, eq⟩)
+          if assigned : remaining.all (fun i => routed chunk (receipt.mode.route bounds i) i) = true then
             let ⟨members⟩ ← checkMembers chunk index direct hits
             have valid := inclusions h placedAll observed members
             return ⟨chunk, modules, receipt, origin, complete, valid.2, observed, index, rfl, valid.1,
-              remaining, rfl, assigned, members⟩
-          let some i := remaining.find? (fun i => !routed chunk receipt.mode.catchall i)
+              remaining, rfl, bounds, bounded, assigned, members⟩
+          let some i := remaining.find? (fun i => !routed chunk (receipt.mode.route bounds i) i)
             | throw s!"{chunk.chunk}: invalid unclaimed unit"
-          let target := receipt.mode.catchall.getD "the entry"
+          let target := (receipt.mode.route bounds i).getD "the entry"
           throw s!"{chunk.chunk}: unclaimed executable unit {i} must stay in {target} without an alias"
         throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
@@ -423,13 +442,13 @@ theorem Checked.remaining_iff (source : Checked input) {i : Nat} :
   simp [unclaimed]
 
 /-- Before exclusions or retries, every unclaimed executable unit has the
-configured catchall owner or stays in the entry (`none`), with no alias.
+configured target for its position or stays in the entry (`none`), with no alias.
 Explicit claims are covered by `binding` and `matched` even on the catchall. -/
 theorem Checked.residual (source : Checked input) {i : Nat}
     (slot : i ∈ executable input source.chunk.file)
     (free : (claimed (declarations input source.chunk.file) (pins source.modules)
       source.receipt.hits).contains i = false) :
-    i ∈ source.remaining ∧ row source.chunk i = some (i, source.receipt.mode.catchall) ∧
+    i ∈ source.remaining ∧ row source.chunk i = some (i, source.receipt.mode.route source.bounds i) ∧
       names source.chunk i = [] := by
   have mem := source.remaining_iff.mpr ⟨slot, free⟩
   have ok := List.all_eq_true.mp source.assigned i mem

@@ -100,7 +100,7 @@ private def suite (root : System.FilePath) : IO Unit := do
     let edits := plan.names
     IO.ofExcept (← stage root "all" edits.state fun tree => do
       let layout ← IO.ofExcept (Resolved.complete [chunk] [])
-      let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] layout)
+      let ⟨declared⟩ ← IO.ofExcept (checkDeclarations [⟨entry, spec, chosen.residualOwners⟩] [] layout)
       let ⟨read⟩ ← IO.ofExcept (checkRequests layout tree)
       have _ := declared.emitted read
       let _ ← IO.ofExcept (checkFiles [chosen] tree)
@@ -116,7 +116,7 @@ private def suite (root : System.FilePath) : IO Unit := do
           [.module "left", .module "right", .module "extra"]] : List (List Resolved.ImportEntry)) do
         let changed := { chunk with placement := { placement with chunkImports := some row } }
         let other ← IO.ofExcept (Resolved.complete [changed] [])
-        if (checkDeclarations [⟨entry, spec, !chosen.remaining.isEmpty⟩] [] other).isOk then
+        if (checkDeclarations [⟨entry, spec, chosen.residualOwners⟩] [] other).isOk then
           throw (IO.userError "resolver changed the authored requests")
         if (checkRequests other tree).isOk then
           throw (IO.userError "accepted a different authored entry row")

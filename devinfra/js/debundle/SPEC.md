@@ -110,7 +110,7 @@ Every configured chunk selects one `unassigned_mode` destination policy:
 | `kind`                 | Destination of unclaimed source                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `inline_in_entry`      | Keep it in the chunk entry.                                                                                                                                                                                                                                                                                                                                                  |
-| `catchall_file`        | Collect it in `target`, defaulting to `residual/unhandled`.                                                                                                                                                                                                                                                                                                                  |
+| `catchall_file`        | Collect it in `target`, defaulting to `residual/unhandled`. Optional `earlier` rows collect the source before named owners in other targets.                                                                                                                                                                                                                                 |
 | `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
 | `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
 
@@ -118,6 +118,14 @@ Debundle refuses `per_atomic_group` and `coarse_atomic_groups` while any
 executable unit of the chunk stays unclaimed; claim all units or use
 `inline_in_entry` or `catchall_file`. `coarse_atomic_groups` may list
 `complete_partial_atomic_groups_for`: chunk-local authored module paths.
+
+Each `earlier` row is `{target: <module>, before: <authored module>}`. Its run
+ends at the first unit that `before` claims and that runs in place, so function
+declarations do not count. An unclaimed unit goes to the first run that ends
+after it, else to `target`. Its position alone decides, also for a function
+declaration. Rows follow source order. Debundle refuses a row whose `before`
+claims no such unit or starts no later than the previous row's. A target may be
+an authored module.
 
 ## Repeated `var` declarations
 

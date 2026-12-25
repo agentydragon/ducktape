@@ -63,7 +63,7 @@ private structure CertifiedChunk (loaded : AuthoredSpec.Tree) (files : GraphInpu
   origin : SelectorResolution.WithOrigins files file spec
 
 private def CertifiedChunk.declaration {loaded files} (c : CertifiedChunk loaded files) : SelectorRealization.Declaration :=
-  ⟨c.file, c.spec, !c.origin.checked.remaining.isEmpty⟩
+  ⟨c.file, c.spec, c.origin.checked.residualOwners⟩
 
 /-- Each original module (including all its selectors, annotations and
 imports) occurs intact in the input to the certified resolver. -/
@@ -87,7 +87,7 @@ private def CertifiedChunk.decisions {loaded files} (c : CertifiedChunk loaded f
   let owners := checked.chunk.placement.ownership.owners
   let mode := match c.spec.mode with
     | .inlineInEntry => "inline_in_entry"
-    | .catchallFile _ => "catchall_file"
+    | .catchallFile .. => "catchall_file"
     | .perAtomicGroup => "per_atomic_group"
     | .coarseAtomicGroups _ => "coarse_atomic_groups"
   let helpers := (SelectorResolution.pins checked.modules).filterMap fun pin => do
@@ -316,9 +316,13 @@ def runAuthored (promises : List CoreJS.HostPromise) (hostModules : List String)
       for owner in owners do
         unless loaded.contains (chunk, owner) do
           throw (IO.userError s!"{chunk}::{owner}: complete_partial_atomic_groups_for names a missing selector module (.yaml)")
+    if let .catchallFile _ earlier := mode then
+      for { before, .. } in earlier do
+        unless loaded.contains (chunk, before) do
+          throw (IO.userError s!"{chunk}::{before}: catchall_file `before` names a missing selector module (.yaml)")
   for (chunk, owners) in tree.config.importOrder do
     for owner in owners do
-      unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
+      unless loaded.contains (chunk, owner) || (modes[chunk]?.any (·.targets.contains owner)) do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := declaredChunks tree
   -- First binding wins, as in ChunkModule.lookup.

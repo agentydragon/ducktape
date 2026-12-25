@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: first } }
+imports: [{ module: residual/setup }]

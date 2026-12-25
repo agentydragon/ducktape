@@ -107,7 +107,7 @@ private def testConfig : IO Unit := do
     "unassigned_mode:",
     "  static/app: { kind: inline_in_entry }",
     "  vendor: { kind: catchall_file, target: /Shared/Rest/ }",
-    "  extra: { kind: catchall_file }",
+    "  extra: { kind: catchall_file, earlier: [{ target: /Setup/, before: Views/First }] }",
     "import_order:",
     "  static/app: [/Modules/Runtime/, Modules/Helpers]",
     "chunk_imports:",
@@ -147,6 +147,8 @@ private def testConfig : IO Unit := do
     "inputs and unassigned mode were not retained"
   check (config.unassignedMode.filterMap (·.2.catchall) == #["shared/rest", "residual/unhandled"])
     "catchall targets did not follow import_order path rules and defaults"
+  check (config.unassignedMode[2]? == some ("extra", .catchallFile "residual/unhandled" #[⟨"setup", "views/first"⟩]))
+    "an earlier catchall run was not read"
   let renames ← IO.ofExcept (Yaml.find (.mapping config.metadata) "chunk_renames")
   check (renames != .mapping #[]) "unrelated config metadata was dropped"
   let defaultRootsYaml := String.intercalate "\n" [

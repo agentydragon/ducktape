@@ -1511,10 +1511,27 @@ units to that target. Imports and export lists stay in the entry. For example,
 a reader that uses private bindings can import them from `rest` without adding
 those names to the entry's public exports.
 
-If a module must run between two groups of unclaimed units, name and
-select each group separately. Debundle rejects `split_intervals: true`.
-A private helper needing a separate file must have its own authored owner
-and requests.
+If a module must run between two groups of unclaimed units, give the earlier
+group its own target:
+
+```yaml
+unassigned_mode:
+  main:
+    kind: catchall_file
+    target: residual/rest
+    earlier:
+      - { target: residual/setup, before: view/first }
+      - { target: residual/middle, before: view/second }
+```
+
+Unclaimed units before the first one that `view/first` runs go to
+`residual/setup`, the next ones up to `view/second` go to `residual/middle`,
+and the others to `residual/rest`. Each target needs its own YAML file and its
+place in `import_order`. See [the rules](../SPEC.md#unassigned-source) and
+[the example](fixtures/cli/realizability_runs/config.yaml). A function that
+assigns a variable must share its module, so claim the function there if its
+position puts it elsewhere. Debundle rejects `split_intervals: true`. A private
+helper needing a separate file must have its own authored owner and requests.
 
 `inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
 an owner or skipping a refused move leaves its units in the original chunk.

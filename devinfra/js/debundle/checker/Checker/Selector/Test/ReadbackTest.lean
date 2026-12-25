@@ -34,8 +34,8 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program, modules, mode, sourceSha256 := some digest
-      chunkImports := some ((modules.map (·.path) ++ mode.catchall.toArray).map (.module ·))
-      importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
+      chunkImports := some ((modules.map (·.path) ++ mode.targets.toArray).map (.module ·))
+      importOrder := modules.map (·.path) ++ mode.targets.toArray }).mapError (·.reason)
   return (input, { chunk := "main", file := entry, placement }, hits)
 
 private def unclaimedWitness : IO Unit := do
@@ -53,6 +53,18 @@ private def unclaimedWitness : IO Unit := do
     for wrong in [{ original with ownership }, { original with members }] do
       let .error why := certify wrong | throw (IO.userError "accepted an extra owner or alias on b")
       unless why.contains "unclaimed executable unit 1" do throw (IO.userError why)
+
+/-- The certificate recomputes each unit's run, so a unit cannot switch to another catchall target. -/
+private def runWitness : IO Unit := do
+  let modules := #[member "view" "b" "b"]
+  let mode := .catchallFile "rest" #[⟨"setup", "view"⟩]
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3; export {c};" modules mode)
+  let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
+  unless checked.residualOwners == ["setup", "rest"] do throw (IO.userError s!"wrong runs {checked.residualOwners}")
+  let ownership := { chunk.placement.ownership with units := chunk.placement.ownership.units.set! 0 ⟨0, some "rest"⟩ }
+  let wrong := { chunk with placement := { chunk.placement with ownership } }
+  if (SelectorResolution.certify input modules wrong receipt).isOk then
+    throw (IO.userError "accepted a unit in another run")
 
 private def structuralWitness : IO Unit := do
   let pattern : SelectorCandidates.ModuleSpec := {
@@ -292,6 +304,7 @@ public def main : IO Unit := do
   Debundle.Checker.checkOriginDiagnostics
   Debundle.Checker.explicitOrInferred
   Debundle.Checker.unclaimedWitness
+  Debundle.Checker.runWitness
   Debundle.Checker.structuralWitness
   Debundle.Checker.anonymousWitness
   Debundle.Checker.omissions
