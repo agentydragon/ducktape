@@ -114,6 +114,7 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         ":artifacts",
+        ":pin_publication",
         ":release_content_hash",
         "@pypi//pydantic",
         "@pypi//pygithub",
@@ -124,8 +125,13 @@ py_test(
     name = "test_prune_releases",
     srcs = ["test_prune_releases.py"],
     deps = [
+        ":artifacts",
+        ":pin_publication",
+        ":pin_publication_test_support",
         ":prune_releases",
         "//:conftest",
+        "//devinfra/buildbuddy/ci:invocation_ids",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )

@@ -1,10 +1,17 @@
 """Tests for the daily release prune."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 import pytest_bazel
 
+from devinfra.buildbuddy.ci.invocation_ids import invocation_id
+from devinfra.ci import prune_releases
 from devinfra.ci.artifacts import Pin, Sources
+from devinfra.ci.pin_publication import Configuration
+from devinfra.ci.pin_publication_test_support import RBE, SOURCE, normal, output, release, run
 from devinfra.ci.prune_releases import Release, pinned_tags, releases_to_delete
 
 NOW = datetime(2026, 8, 6, tzinfo=UTC)
@@ -113,6 +120,154 @@ def test_packages_are_independent():
     assert releases_to_delete(releases, pinned=set(), cutoff=CUTOFF) == [
         "release/example/sha256-aaaaaaaaaaaa",
         "release/skill-example-check/sha256-cccccccccccc",
+    ]
+
+
+class PruneRepo:
+    def __init__(self) -> None:
+        self.head = SOURCE
+        self.advance_during_listing = False
+        self.runs = [run()]
+        self.runs[0].jobs = lambda **_: [
+            SimpleNamespace(name="bazel-ci / Test & Build", status="completed", conclusion="success", run_attempt=1)
+        ]
+        self.inventory: list[SimpleNamespace] = []
+        self.list_calls = 0
+        self.deleted: list[tuple[str, str]] = []
+
+    def get_branch(self, name: str) -> SimpleNamespace:
+        assert name == "devel"
+        return SimpleNamespace(commit=SimpleNamespace(sha=self.head))
+
+    def get_workflow(self, path: str) -> SimpleNamespace:
+        assert path == "ci.yml"
+        return SimpleNamespace(get_runs=lambda **_: self.runs)
+
+    def get_releases(self) -> list[SimpleNamespace]:
+        self.list_calls += 1
+        if self.advance_during_listing:
+            self.head = "an unrelated new devel commit"
+        return self.inventory
+
+    def get_git_ref(self, ref: str) -> SimpleNamespace:
+        return SimpleNamespace(delete=lambda: self.deleted.append(("tag", ref.removeprefix("tags/"))))
+
+    def add_release(
+        self, tag: str, days_old: int, *, published_days_old: int | None = None, draft: bool = False
+    ) -> None:
+        now = datetime.now(UTC)
+        self.inventory.append(
+            SimpleNamespace(
+                tag_name=tag,
+                draft=draft,
+                prerelease=False,
+                created_at=now - timedelta(days=days_old),
+                published_at=now - timedelta(days=published_days_old if published_days_old is not None else days_old),
+                delete_release=lambda: self.deleted.append(("release", tag)),
+            )
+        )
+
+
+@pytest.fixture
+def repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> PruneRepo:
+    fake = PruneRepo()
+    config = Configuration(
+        releases=[
+            release(pkg="example"),
+            release(pkg="partial", targets="//pkg:left //pkg:right", filenames="left.whl right.whl"),
+        ],
+        artifacts=[],
+        rbe_image=RBE,
+    )
+    build_id = str(invocation_id(run_id="200", attempt="1", role="build"))
+    builds = {build_id: normal([output(), output("//pkg:left", "left.whl")])}
+    pins = tmp_path / "pins.json"
+    pins.write_text(
+        Sources(
+            pins={
+                "example": Pin(
+                    url="https://github.com/agentydragon/ducktape/releases/download/"
+                    "release%2Fexample%2Fsha256-bbbbbbbbbbbb/wheel.whl",
+                    sha256="hash",
+                )
+            }
+        ).model_dump_json()
+    )
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    monkeypatch.setattr(prune_releases, "Github", lambda **_: SimpleNamespace(get_repo=lambda _: fake))
+    monkeypatch.setattr(prune_releases, "source_configuration", lambda _repo, _source: config)
+    monkeypatch.setattr(prune_releases, "read_build", builds.get)
+    monkeypatch.setattr(prune_releases, "sources_path", lambda: pins)
+    return fake
+
+
+def test_report_protects_reverted_content_current_pin_and_unknown_groups(
+    repo: PruneRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reverted_a = "release/example/sha256-aaaaaaaaaaaa"
+    pinned_b = "release/example/sha256-bbbbbbbbbbbb"
+    old = "release/example/sha256-cccccccccccc"
+    for tag, days_old in [
+        (reverted_a, 90),
+        (pinned_b, 80),
+        (old, 70),
+        ("release/example/sha256-dddddddddddd", 50),  # newest source, still older than the cutoff
+        ("release/partial/sha256-eeeeeeeeeeee", 70),
+        ("release/partial/sha256-ffffffffffff", 60),
+        ("release/retired/sha256-eeeeeeeeeeee", 90),
+        ("release/retired/sha256-ffffffffffff", 80),
+        ("manual-v1", 700),
+    ]:
+        repo.add_release(tag, days_old)
+    repo.add_release("release/example/sha256-111111111111", 60, draft=True)
+
+    prune_releases.main(["--source-commit", SOURCE])
+
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("would delete release/")] == [
+        f"would delete {old}"
+    ]
+    assert repo.list_calls == 1
+    assert repo.deleted == []
+
+
+def test_devel_advance_during_listing_aborts_apply(repo: PruneRepo) -> None:
+    repo.add_release("release/example/sha256-cccccccccccc", 90)
+    repo.add_release("release/example/sha256-dddddddddddd", 80)
+    repo.advance_during_listing = True
+
+    prune_releases.main(["--source-commit", SOURCE, "--apply"])
+
+    assert repo.list_calls == 1
+    assert repo.deleted == []
+
+
+@pytest.mark.parametrize("unavailable", ["pending-run", "configuration", "build"])
+def test_no_source_evidence_skips_inventory(repo: PruneRepo, monkeypatch: pytest.MonkeyPatch, unavailable: str) -> None:
+    if unavailable == "pending-run":
+        repo.runs.append(run(attempt=2, status="in_progress"))
+    elif unavailable == "configuration":
+        monkeypatch.setattr(prune_releases, "source_configuration", lambda *_: Configuration([], [], None))
+    else:
+        monkeypatch.setattr(prune_releases, "read_build", lambda _: None)
+
+    prune_releases.main(["--source-commit", SOURCE, "--apply"])
+
+    assert repo.list_calls == 0
+    assert repo.deleted == []
+
+
+def test_apply_prioritizes_oldest_publication_in_one_bounded_batch(repo: PruneRepo) -> None:
+    repo.add_release("release/example/sha256-ffffffffffff", 1)
+    # GitHub lists newest publications first. Source dates have the opposite order.
+    for index in range(39, 0, -1):
+        repo.add_release(f"release/example/sha256-{index:012x}", 90 + index, published_days_old=80 - index)
+
+    prune_releases.main(["--source-commit", SOURCE, "--apply"])
+
+    assert repo.list_calls == 1
+    assert len(repo.deleted) == 2 * prune_releases.MAX_DELETES
+    assert [tag for kind, tag in repo.deleted if kind == "release"] == [
+        f"release/example/sha256-{index:012x}" for index in range(1, prune_releases.MAX_DELETES + 1)
     ]
 
 
