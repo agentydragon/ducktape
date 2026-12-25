@@ -1,29 +1,9 @@
-# Shared Context for Code Quality Scans
+# Code scan workflow
 
-Two files own the durable rules, so this one stays short and every scan starts from the same
-place without restating them:
+Find every instance in the target tree. Apply [house style](../STYLE.md) and the [parsimony goal](../x/goals/parsimony.md).
 
-- [Scan Prompt Philosophy](PHILOSOPHY.md) - how to run a scan: gather every candidate with
-  automation, verify each in context, fix only what verification confirms, and weigh a tool's
-  recall against its precision to decide how much manual reading a pattern needs.
-- [STYLE.md](../STYLE.md) - the house rules that make something a finding. Each file in
-  [scans/](scans/README.md) operationalizes one of them; the
-  [repository parsimony goal](../x/goals/parsimony.md) says why removing it is worth the change.
+1. Run the prompt's mandatory discovery steps. From the repository root, `bb run //prompts/scans:<name>_bin -- <absolute-target-directory>` emits JSON on stdout and a summary on stderr. Check [traversal exclusions](scans/scan_runner.py).
+2. Review every candidate in context. For noisy scans, check callers and legitimate exceptions. Read beyond matches where the tool misses variants. Report any coverage gaps.
+3. Fix confirmed findings only. Preserve intentional behavior and explain non-obvious constraints beside the code. Check changed targets with Bazel, including the libraries for Ruff and mypy.
 
-## Before proposing a change
-
-- Read the library's own types before casting them or probing with `hasattr`. The OpenAI SDK,
-  Pydantic and SQLAlchemy ship usable annotations, and
-  [library_type_misuse.md](scans/library_type_misuse.md) shows where to look them up. Parse with
-  `Model.model_validate` rather than `TypeAdapter`.
-- Prefer a function that raises over a getter that returns `None` when it cannot do its job.
-- Search for an existing helper before adding one.
-- Keep a comment or docstring only when it says something the code cannot;
-  [useless_comments_and_docs.md](scans/useless_comments_and_docs.md) weighs that.
-
-## Running the tools
-
-- The scanners in `scans/` are stdlib-only Python exposed as Bazel targets: run
-  `bb run //prompts/scans:<name>_bin -- [directory]` from the repository root.
-- `ruff` and mypy run as Bazel aspects, so a proposed fix is checked by the same tools CI
-  applies to every other change.
+Before proposing changes, search for existing helpers, prefer raising when a getter can't do its job, and [check library types](scans/library_type_misuse.md) before casts or `hasattr`. For Pydantic models prefer `Model.model_validate` over `TypeAdapter`.

@@ -199,66 +199,11 @@ with contextlib.suppress(Exception):
 
 ## Detection Strategy
 
-**MANDATORY first step**: From the repository root, run `bb run //prompts/scans:scan_error_handling_bin -- .` and process ALL output.
+**MANDATORY** — Run [`scan_error_handling_bin`](scan_error_handling.py) on the target tree. Review every handler in `issues` by file and line.
 
-- This scan is **required** - do not skip this step
-- You **must** read and handle the complete scan output (can pipe to temp file)
-- Do not sample or skip any results - process every exception handler found
-- Prevents lazy analysis by forcing examination of all try-except blocks in the codebase
-
-### Automated Scanning Tool
-
-**Tool**: `prompts/scans/scan_error_handling.py` - AST-based scanner for error handling antipatterns
-
-**What it finds**:
-
-1. **Bare except** - `except:` with no exception type
-2. **Broad except** - `except Exception:` (too broad)
-3. **Non-raising except** - Exception handlers that don't re-raise (return, pass, etc.)
-4. **Single-line try** - Try-except wrapping single statement (use contextlib.suppress)
-
-**Usage**:
-
-```bash
-# Run from the repository root.
-bb run //prompts/scans:scan_error_handling_bin -- . > error_handling_scan.json
-
-# Filter for high-priority issues (bare except)
-cat error_handling_scan.json | jq '.issues | to_entries[] |
-  {file: .key, bare_except: .value.bare_except}'
-```
-
-**Output structure**:
-
-- `summary`: Counts of each issue type
-- `issues`: Dict mapping file paths to lists of issues by type:
-  - `bare_except`: `{line, col}` for each bare except
-  - `broad_except`: `{line, col}` for each `except Exception:`
-  - `non_raising_except`: `{line, col}` for handlers without raise
-  - `single_line_try`: `{line, col}` for single-line try blocks
-
-**Tool characteristics**:
-
-- **~100% recall**: Finds all try-except patterns
-- **High false positives for non_raising_except**: Includes legitimate logging before re-raise
-- **Expected**: You review each finding in context
-
-**Example output**:
-
-```json
-{
-  "summary": { "bare_except": 5, "broad_except": 12, "non_raising_except": 34 },
-  "issues": {
-    "src/client.py": {
-      "bare_except": [{ "line": 45, "col": 4 }],
-      "non_raising_except": [
-        { "line": 45, "col": 4 },
-        { "line": 67, "col": 4 }
-      ]
-    }
-  }
-}
-```
+- `bare_except` and `broad_except` flag bare catches and the unqualified name `Exception`. Also check tuples, aliases and `except*` manually.
+- `non_raising_except` approximates control flow. Trace each path, including nested branches and re-raises.
+- `single_line_try` counts statements excluding `pass` and all expression statements, including calls. Consider `contextlib.suppress` only for intentional, safe suppression.
 
 ### Grep Patterns (Supplement)
 
