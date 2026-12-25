@@ -9,6 +9,18 @@ Start fresh in both repositories. Keep the existing services running until their
 can switch. The first test is reading OpenAI Platform credits for two accounts and Anthropic
 Console credits. ChatGPT conversation history follows.
 
+## How does a login get into Attendant?
+
+**V0 starts with an empty profile and interactive sign-in.** Open the site in Attendant,
+let the owner complete the site's own login, SSO, MFA or CAPTCHA, then verify access
+from a managed page. Reuse that profile until the owner needs to intervene again.
+This gives each platform the same starting point without writing a login protocol or
+exporter. Test that the hosted browser can actually complete each site's challenges.
+
+Importing a signed-in session from local Chrome could save time later. Defer it until a
+specific platform justifies the work. A successful login may depend on state that cannot
+be transferred. Keep interactive sign-in available even if an importer exists.
+
 ## Who owns the browser?
 
 One service in one pod. Give each active **profile** its own Chromium process, private
