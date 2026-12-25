@@ -64,7 +64,8 @@ something new got its own option:
 - where files are: `--graph-root`, `--base-url`;
 - which modules the host supplies: `--host-module`;
 - how requests resolve: `--browser-empty-import-map`, `--static-import-meta-resolve`;
-- what `import.meta` holds: `--host-promise import-meta-absent-env`.
+- what `import.meta` holds: `--host-promise import-meta-absent-env`;
+- what its functions do: `--host-promise import-meta-absolute-require`.
 
 They were added case by case. Nothing states which combinations make sense, and
 their premises are spread over the [CLI guide](cli/README.md). Consider:
