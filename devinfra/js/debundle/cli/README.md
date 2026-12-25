@@ -1220,6 +1220,9 @@ lowered module would have allowed it.
 
 ### Host modules
 
+The options in this section and the next two were added case by case. How to
+describe the module host as a whole is [undecided](../TODO.md#one-description-of-the-module-host).
+
 A graph file can import a module that is not a file of the graph, such as a
 Node builtin. `--host-module SPECIFIER` (repeatable, `host_modules` in
 `lean_debundle`) names each one: `node:path`, `bun:ffi` or a bare specifier

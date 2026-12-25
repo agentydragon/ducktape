@@ -98,6 +98,9 @@ structure Flags where
   emptyMap : Bool := false
   /-- Allow direct import.meta.url reads to move under the static URL and native resolver contract. -/
   staticResolve : Bool := false
+  -- TODO: `emptyMap`, `staticResolve`, `hostModules`, `baseUrl` and `graphRoot` each state one fact about the host that
+  -- loads the modules. Design one description of that host before adding another (TODO.md § One description of the
+  -- module host).
   /-- `--host-module SPECIFIER`: imports the host answers without a file of the graph (`Checker.discover`). -/
   hostModules : List String := []
   /-- `--base-url /PATH/`: the absolute URL path of the graph root (`Checker.discover`). -/
