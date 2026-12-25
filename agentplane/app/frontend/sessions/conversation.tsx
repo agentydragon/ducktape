@@ -22,7 +22,7 @@ import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
+import { IconChevronDown, IconDotsVertical, IconHistory, MENU_ITEM_ICON_SIZE, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -687,7 +687,7 @@ function ConversationBody({
                 {!thread.historical && (
                   <Menu.Item
                     color={sessionClosed ? undefined : "red"}
-                    leftSection={<SessionBox open={sessionClosed} size={15} />}
+                    leftSection={<SessionBox open={sessionClosed} size={MENU_ITEM_ICON_SIZE} />}
                     closeMenuOnClick={false}
                     onClick={() => {
                       setAdmissionError(null);
@@ -704,7 +704,7 @@ function ConversationBody({
                     {admissionError}
                   </Menu.Label>
                 )}
-                <Menu.Item leftSection={<IconHistory size={15} />} onClick={() => openDebug()}>
+                <Menu.Item leftSection={<IconHistory size={MENU_ITEM_ICON_SIZE} />} onClick={() => openDebug()}>
                   Debug history
                 </Menu.Item>
                 {traceSearch && (
@@ -713,7 +713,7 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<GrafanaIcon size={15} />}
+                    leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
                   >
                     Thread traces Grafana
                   </Menu.Item>
@@ -724,7 +724,7 @@ function ConversationBody({
                     href={langfuseTraceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<LangfuseIcon size={15} />}
+                    leftSection={<LangfuseIcon size={MENU_ITEM_ICON_SIZE} />}
                   >
                     {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>
