@@ -1,5 +1,7 @@
 # Wyrm2 follow-up on the three 1M routes
 
+See also the [updated model and runtime survey](survey.md).
+
 This is the fourth window on December 25. [Earlier measurements](../README.md)
 cover the model picker, single histories and stock Qwen4. Times are UTC.
 

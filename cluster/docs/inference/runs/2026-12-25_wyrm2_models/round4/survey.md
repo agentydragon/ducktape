@@ -1,0 +1,69 @@
+# What changed since the first survey?
+
+December 25, 2026. See the [first survey](../candidates.md) for earlier
+models, including Neutrino and Cascade. I screened recent uploads and
+trending text models, then checked configurations and individual artifacts.
+The scores below are publisher results. Local checks are in the [run log](README.md).
+
+## New runtime builds
+
+- [ExLlamaV3 1.7.6](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.6)
+  fixes DFlash2 for Muse. [TabbyAPI](https://github.com/theroyallab/tabbyAPI/commit/e3fead4f08b309e40693da7ecf071ce48c17bbd4)
+  now pins that release. Try [Honkware's 4 bpw Muse](https://huggingface.co/Honkware/Muse-Glimmer-1.5-30B-exl3-4.0bpw/tree/b16d894e3cbed9ac42c3cda5e61c0b4ba2c17b7b)
+  and [matching assistant](https://huggingface.co/Honkware/Muse-Glimmer-1.5-30B-assistant-exl3-4.0bpw/tree/4fc9b243ce0b940310e5cbdda5931aa63908d59c).
+  This changes both the runtime and quantization. Basalt already ships
+  a drafter in its Muse pack.
+- [Fermion 0.3.36](https://pypi.org/project/fermion-research/0.3.36/#files)
+  appeared at 15:46 UTC. Compared its CPython 3.12 x86-64 Linux wheel
+  against 0.3.35. The changed files are Python and UI files. They include
+  Apple queueing, cancellation and Windows page-file handling. No new
+  Linux GPU split or remote KV path surfaced. The 0.3.35 native change
+  remains unmeasured. A new two-GPU run would need to improve on
+  [395–400 seconds](../README.md#neutrino-2) for one cold 1M history per
+  card. Defer it while the daily routes have untested capacity.
+- [Vok's Qwen4](https://huggingface.co/vok-sh/Qwen4-35B-A3B-Vok-NV4)
+  advertises 64 slots on a 5090 with 8-bit KV. Its reported single-card
+  needle check used 77,777 tokens. This does not establish 64 simultaneous
+  long histories. Like [NInfer](../candidates.md#runtime-and-version-changes),
+  this is most interesting if multiple short agents become the bottleneck.
+
+## Bigger models and storage
+
+Wyrm2 had 116 GiB free on the games SSD after moving the unused 3.18 bpw
+pack. The Basalt pod has 52 GiB of host memory and shares one of the two
+32 GiB boards with the desktop. A download fitting on SSD does not mean
+the server can hold the live weights, scratch buffers and KV.
+
+- [Mistral 5 Flash EXL3](https://huggingface.co/Mia-AiLab/NemoChonk-Flash-422B-A24B-Preview-EXL3-1.75bpw)
+  takes 95.2 GiB before the optional 6.07 GiB drafter. The attractive
+  single-Spark result assumes unified memory. The [config](https://huggingface.co/Mia-AiLab/NemoChonk-Flash-422B-A24B-Preview-EXL3-1.75bpw/blob/main/config.json)
+  selects ten experts per token. ExLlama's [documented CPU offload](https://github.com/turboderp-org/exllamav3/blob/v1.7.6/doc/env_vars.md#cpu-moe-offload)
+  covers up to eight. Verify this path before downloading 95 GiB. The
+  [other Flash stack](../README.md#mistral-5-flash-422b) managed 19 tok/s
+  and missed the tool call.
+- [MiniMax M2.7 REAP 139B](https://huggingface.co/dervig/m51Lab-MiniMax-M2.7-REAP-139B-A10B)
+  is feasible on paper. The [IQ4_XS file](https://huggingface.co/mradermacher/m51Lab-MiniMax-M2.7-REAP-139B-A10B-i1-GGUF/tree/main)
+  is 69.1 GiB. The pruning removed 40% of the experts. The card's JSON
+  echo smoke is insufficient evidence that the pruned checkpoint retains
+  the original's multi-step coding ability.
+- [DeepSeek V4.1 Flash 1214 IQ1_M](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt/tree/main)
+  alone is 242.1 GiB. Moving a single idle pack to HDD did not create
+  enough SSD space for this test.
+
+## Other smaller models
+
+- [Ornith 1.5 35B-A3B](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B)
+  reports 59.6 on SWE-bench Pro and 67.8 on Terminal-Bench 2.1 with
+  Terminus-2. Its table compares Qwen3.6 and the previous Muse. Avoid
+  ranking those scores against Terminal-Bench 4.1. The [community
+  comparison](https://www.reddit.com/r/LocalLLM/comments/1yszfn9/giant_local_llm_shootout_v2_now_with_100_more/)
+  includes the current three families and Ornith.
+- [Loyal Puli 1.5](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B)
+  compresses Muse to 6.9 GB and supports 131K. Its publisher reports
+  82.9 vs 93.9 on HumanEval+ and 66.3 vs 81.8 on τ³-bench for Puli vs
+  Muse 1.5. The memory saving would matter on a smaller host. Wyrm2
+  already runs the original on one card.
+- [Dory 2.0 4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16)
+  can change its loop count per request. Consider it for small jobs if
+  compute per task becomes a goal. The published comparison varies the
+  loop count and uses other small models.
