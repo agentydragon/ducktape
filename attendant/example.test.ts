@@ -21,7 +21,7 @@ it("uses the same client for observation and requests, even after restarting obs
   const controller = new AbortController();
   const installation = await install({ signal: controller.signal });
   const first = installation.observeSession()[Symbol.asyncIterator]();
-  expect((await first.next()).value).toEqual({ state: "ready", accountId: "alice" });
+  expect((await first.next()).value).toEqual({ state: "ready", accountId: "alice", metadata: { id: "alice" } });
   await first.return?.();
 
   // Changing the site global must leave this installation bound to its original client.
@@ -53,7 +53,7 @@ it("reports a challenge even if a stale account read ignores cancellation", asyn
   expect(client.fetch.mock.calls[0][0].signal.aborted).toBe(true);
   client.verificationRequired = false;
   client.dispatchEvent(new Event("sessionchange"));
-  expect((await stream.next()).value).toEqual({ state: "ready", accountId: "alice" });
+  expect((await stream.next()).value).toEqual({ state: "ready", accountId: "alice", metadata: { id: "alice" } });
   controller.abort();
   expect((await stream.next()).done).toBe(true);
 });

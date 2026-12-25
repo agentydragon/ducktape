@@ -213,8 +213,7 @@ function ProfileControls({ name, profile, connections, desktopOpen, act }: Profi
           </Text>
           {connections.length > 0 && (
             <Text>
-              Attendant will disable <b>{connections.join(", ")}</b> and keep the saved account bindings. Sign in again
-              before enabling these providers.
+              Attendant will disable <b>{connections.join(", ")}</b>. Sign in again before enabling these providers.
             </Text>
           )}
           <Text>{profile.running ? "Chrome will restart with an empty profile." : "Chrome will stay stopped."}</Text>
@@ -469,14 +468,14 @@ function App({ initial }: { initial: Dashboard | null }) {
                               </Badge>
                             </Table.Td>
                             <Table.Td className="details">
-                              {(c.account || c.expected) && (
+                              {c.expected && (
                                 <Text size="sm">
-                                  {c.account && `Account ${c.account}`}
-                                  {c.expected && c.account !== c.expected && ` Expected ${c.expected}`}
+                                  Expected {c.expected}
+                                  {c.state === "account_mismatch" && `, observed ${c.account ?? "no ID"}`}
                                 </Text>
                               )}
                               {hasMetadata && <ProviderDetails name={id} metadata={c.metadata} />}
-                              {!hasMetadata && !c.account && !c.expected && "—"}
+                              {!hasMetadata && !c.expected && "—"}
                             </Table.Td>
                             <Table.Td>
                               <Group gap={6}>

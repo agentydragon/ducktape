@@ -142,7 +142,7 @@ def _reset(client: httpx.Client, dashboard: Page) -> None:
     delete = controls.get_by_role("button", name="Delete profile data")
     delete.click()
     dialog = dashboard.get_by_role("dialog", name="Delete profile data for primary?")
-    assert "disable example and keep the saved account bindings" in dialog.inner_text()
+    assert "disable example." in dialog.inner_text()
     dialog.get_by_role("button", name="Cancel").click()
     dialog.wait_for(state="hidden")
     assert client.get("/proxy/example/me", headers=_FETCH).json() == {"id": "alice"}
@@ -154,7 +154,7 @@ def _reset(client: httpx.Client, dashboard: Page) -> None:
     _state(client, "disabled")
     connection = client.get("/connections", headers=_HEADERS).json()["example"]
     assert not connection["enabled"]
-    assert connection["expected"] == "alice"
+    assert connection["expected"] is None
     assert client.post("/connections/example/enable", headers=_HEADERS).is_success
     _state(client, "sign_in_needed")
     assert client.get(_ITEMS, headers=_FETCH).status_code == 409

@@ -21,8 +21,8 @@ separate logins to the same site.
    to visit the site. Complete its sign-in flow, including any popups. If the
    site needs a security key, see [desktop security keys](webauthn/README.md).
 3. Choose **Enable** if the provider is disabled. If its tab still shows the
-   previous session, choose **Retry**. Look for **ready** and check the account
-   in the provider row.
+   previous session, choose **Retry**. Look for **ready** and use **View metadata**
+   to check the identity if the provider reports one.
 4. Choose **Exit desktop** or close the viewer tab. Chrome, its windows and
    enabled providers keep running.
 
@@ -33,13 +33,13 @@ profile without opening another login page.
 
 ## Control a profile
 
-| Control                                  | Effect                                                                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Stop** / **Start**                     | Close or start Chrome for this profile. A restart preserves only browser state Chrome saved to disk.                                  |
-| **Pause requests** / **Resume requests** | Block or admit new proxy requests. Active reads can finish. The desktop and provider observations continue.                           |
-| **Enable** / **Disable**                 | Maintain or retire one connection's managed tab. You can change the preference while Chrome is stopped.                               |
-| **Retry**                                | Replace the managed tab and install the provider again.                                                                               |
-| **Delete profile data**                  | Erase the local Chrome directory and disable every connection in the profile. Keep the saved account bindings and running preference. |
+| Control                                  | Effect                                                                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Stop** / **Start**                     | Close or start Chrome for this profile. A restart preserves only browser state Chrome saved to disk.        |
+| **Pause requests** / **Resume requests** | Block or admit new proxy requests. Active reads can finish. The desktop and provider observations continue. |
+| **Enable** / **Disable**                 | Maintain or retire one connection's managed tab. You can change the preference while Chrome is stopped.     |
+| **Retry**                                | Replace the managed tab and install the provider again.                                                     |
+| **Delete profile data**                  | Erase the local Chrome directory and disable every connection in the profile. Keep the running preference.  |
 
 Exit the desktop and wait for active requests to finish before stopping or
 resetting a profile. **Delete profile data** lists the affected connections
@@ -48,12 +48,12 @@ history. A running profile restarts empty. A stopped profile stays stopped.
 If deletion fails, retry it from the same control. After a reset, sign in again
 and enable the providers you want.
 
-Pause requests and let active reads finish before switching accounts. If a
-connection specifies `account_id`, Attendant requires that exact ID. Otherwise
-the first ID reported with a ready session becomes the saved binding. A
-mismatch blocks reads. Configure the new ID explicitly before restarting to
-change a binding. Providers that never report an ID cannot detect account
-switches.
+Pause requests and let active reads finish before switching accounts. Set
+`account_id` on a connection to require a particular ID. A missing or different
+ID then blocks reads. Without that setting the connection follows the current
+session. Attendant ignores IDs learned by older versions and drops them on
+the next preferences save. When a provider reports an ID, changing it during
+a read invalidates that result.
 
 ## Run the image
 
@@ -99,8 +99,8 @@ The service reads YAML 1.2 and rejects duplicate keys, unknown fields and
 unresolved references. Module paths are absolute or relative to the YAML file.
 The login URL defaults to the app URL. Connections default to `enabled: true`
 and `timeout_seconds: 30`. Saved provider toggles take precedence over the
-configured default. The running preference, request pause and account bindings
-also persist across service restarts.
+configured default. The running preference and request pause also persist
+across service restarts.
 
 ### Optional Authentik login
 
@@ -206,8 +206,10 @@ or a tab change. They stay out of profile preferences, metrics and access
 decisions. Never put secrets in display metadata.
 
 Return an async `observeSession()` iterable. Yield the current state promptly,
-then use site events or polling to report changes. Return an account ID with
-`ready` when available. The other observations are `sign_in_needed`,
+then use site events or polling to report changes. When reporting `ready`,
+a provider for a site with accounts can use `accountId`
+for optional identity checks and include any display details in `metadata`.
+The other observations are `sign_in_needed`,
 `challenge_required` and `upstream_unavailable`. Override `fetch(request)`
 when the application needs its own client. Otherwise Attendant uses
 `window.fetch`. Honor the installation signal for observers and the individual

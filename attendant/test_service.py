@@ -127,9 +127,10 @@ async def test_owner_authority_and_saved_controls(tmp_path: Path, config: Config
         assert profile["running"]
         shop = (await api.get("/connections", headers=owner)).json()["shop"]
         assert shop["state"] == "disabled"
-        assert shop["expected"] == "alice"
+        assert shop["expected"] is None
         assert (await api.post("/profiles/main/pause", headers=owner)).status_code == 204
         assert "manual_login" not in saved.read_text()
+        assert "accounts" not in saved.read_text()
 
 
 @pytest.mark.parametrize("token", ["", "short", "o" * 32])
@@ -187,11 +188,12 @@ async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytes
         assert (await api.get(path, headers=headers)).json() == {"error": "paused"}
 
 
-async def test_stale_document_and_account_binding(tmp_path: Path, config: Config) -> None:
+@pytest.mark.parametrize("expected", [None, "alice"])
+async def test_session_changes(tmp_path: Path, config: Config, expected: str | None) -> None:
     profile = Profile("main", tmp_path, Metrics())
     connection = Connection(
         "shop",
-        config.connections["shop"],
+        config.connections["shop"].model_copy(update={"account_id": expected}),
         config.providers["site"],
         profile.preferences,
         profile.preference_path,
@@ -208,8 +210,8 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
     assert connection.is_ready()
     connection.observe({**event, "value": {"state": "ready", "accountId": "alice", "metadata": {"Level": "3"}}})
     assert connection.status()["metadata"] == {"Level": "3"}
-    assert Preferences.load(profile.preference_path).accounts == {"shop": "alice"}
-    assert "Level" not in profile.preference_path.read_text()
+    assert connection.status()["expected"] == expected
+    assert not profile.preference_path.exists()
     with patch.object(profile.keys, "request", new_callable=AsyncMock) as request:
 
         async def navigate(*args: object, **kwargs: object) -> dict[str, str]:
@@ -228,9 +230,25 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
     connection.configure()
     connection.observe(event)
     assert not connection.is_ready()
-    connection.observe({**event, "generation": connection.generation, "value": {"state": "ready", "accountId": "bob"}})
-    assert connection.state == "account_mismatch"
-    assert await connection.read("/items") == {"error": "not_ready"}
+    event["generation"] = connection.generation
+    connection.observe(event)
+    bob = {**event, "value": {"state": "ready", "accountId": "bob"}}
+    with patch.object(profile.keys, "request", new_callable=AsyncMock) as request:
+
+        async def switch_account(*args: object, **kwargs: object) -> dict[str, str]:
+            connection.observe(bob)
+            return {"json": "{}"}
+
+        request.side_effect = switch_account
+        assert await connection.read("/items") == {"error": "session_changed"}
+    for observation in (bob, {**event, "value": {"state": "ready"}}):
+        connection.observe(observation)
+        if expected is None:
+            assert connection.is_ready()
+        else:
+            assert connection.state == "account_mismatch"
+            assert await connection.read("/items") == {"error": "not_ready"}
+    assert not profile.preference_path.exists()
 
 
 def test_profile_lock_recovery(tmp_path: Path) -> None:
@@ -262,7 +280,6 @@ async def test_interrupted_reset(tmp_path: Path) -> None:
     (directory / "Default").mkdir()
     (directory / "Default" / "cookie").write_text("erase")
     profile = Profile("main", directory, Metrics())
-    profile.preferences.accounts["shop"] = "alice"
     profile.busy = True
     assert not profile.change("reset")
     profile.busy = False
@@ -287,7 +304,6 @@ async def test_interrupted_reset(tmp_path: Path) -> None:
             assert (other / "cookie").read_text() == "unchanged"
             assert (directory / ".attendant.lock").exists()
             saved = Preferences.load(recovered.preference_path)
-            assert saved.accounts == {"shop": "alice"}
             assert not saved.running
             assert not saved.reset_pending
         finally:

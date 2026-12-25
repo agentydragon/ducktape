@@ -5,7 +5,7 @@ export type JsonValue = null | boolean | number | string | readonly JsonValue[] 
 
 export interface SessionCheck {
   state: SessionState;
-  /** Optional identity for account-bound reads. */
+  /** Optional identity for explicit account_id checks and detecting a switch during a read. */
   accountId?: string;
   /** Owner-visible JSON. Never include credentials. Attendant does not interpret these fields. */
   metadata?: Readonly<Record<string, JsonValue>>;

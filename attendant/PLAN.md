@@ -36,7 +36,9 @@ would require a handoff of the profile directory and discard live page state.
 Chrome. Changes to cookies and site storage affect every window in the
 profile, while JavaScript state stays with the document. A provider may need
 **Retry** to see a new login. Owner interaction and reads can run concurrently.
-Pause requests before changing accounts.
+Pause requests before changing accounts. Connections follow the current
+session unless the operator sets `account_id` in YAML. Display metadata is
+independent of this check. Attendant never learns a binding from a login.
 
 ### One installation per managed document
 
@@ -54,17 +56,17 @@ the `MAIN` world so the provider can use the application's own client.
 The host page can influence this code and its results. The extension treats
 results as data and accepts control commands only over the native port.
 
-| Event                             | Effect                                                                                                         |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Enable a connection               | Open a managed tab when the profile and controller are available.                                              |
-| Reload or replace the document    | Retire previous observations. Install afresh on the app origin.                                                |
-| Redirect to another origin        | Report `sign_in_needed`. Leave the site to the owner.                                                          |
-| Navigate within the same document | The provider keeps observing the site.                                                                         |
-| Close a managed tab               | Recreate it while enabled.                                                                                     |
-| Retry or reconnect the controller | Rebuild enabled tabs. Preserve owner windows and tabs redirected to other origins.                             |
-| Disable a connection              | Stop admitting reads and retire its managed tab. Keep the browser login.                                       |
-| Stop a profile                    | Close the browser and display. Retain saved data, provider preferences and account bindings.                   |
-| Reset a profile                   | Disable its connections, stop Chrome and erase local browser data. Retain bindings and the running preference. |
+| Event                             | Effect                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Enable a connection               | Open a managed tab when the profile and controller are available.                                 |
+| Reload or replace the document    | Retire previous observations. Install afresh on the app origin.                                   |
+| Redirect to another origin        | Report `sign_in_needed`. Leave the site to the owner.                                             |
+| Navigate within the same document | The provider keeps observing the site.                                                            |
+| Close a managed tab               | Recreate it while enabled.                                                                        |
+| Retry or reconnect the controller | Rebuild enabled tabs. Preserve owner windows and tabs redirected to other origins.                |
+| Disable a connection              | Stop admitting reads and retire its managed tab. Keep the browser login.                          |
+| Stop a profile                    | Close the browser and display. Retain saved data and provider preferences.                        |
+| Reset a profile                   | Disable its connections, stop Chrome and erase local browser data. Retain the running preference. |
 
 Start, stop and reset require an idle profile with no viewer. The service
 persists a pending reset before deletion. A failed deletion keeps the browser
@@ -99,7 +101,7 @@ Actual logins and credential renewal need separate verification.
    observations and results from reaching a caller. Check a real security key
    with a compatible viewer when a site prompts for it.
 2. Restart with one profile stopped and another paused. Check preferences,
-   bindings and isolation. Test destructive reset on synthetic profiles only,
+   configured account checks and isolation. Test destructive reset on synthetic profiles only,
    including failed deletion, retry and a restart during deletion.
 3. For the [configured connections](../cluster/cdk8s/attendant.py), compare
    `openai` and `openai-alt` credit grants and `anthropic` organization
