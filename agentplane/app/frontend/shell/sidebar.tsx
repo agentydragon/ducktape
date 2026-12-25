@@ -3,8 +3,8 @@ import { ActionIcon, Tooltip } from "@mantine/core";
 import {
   IconBox,
   IconDatabase,
-  IconHeartbeat,
   IconFingerprint,
+  IconHeartbeat,
   IconListCheck,
   IconPlus,
   IconSettings,
@@ -87,7 +87,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
           aria-label="Close navigation"
           onClick={onClose}
         >
-          <IconX size={16} />
+          <IconX />
         </ActionIcon>
         {/* The unscoped new-thread composer isn't built yet, so "+" sends the operator to the
             Sandbox list to start one the existing way -- label says exactly that rather than
@@ -99,7 +99,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="New thread (via Sandboxes)"
             onClick={() => goTo("/sandboxes")}
           >
-            <IconPlus size={13} />
+            <IconPlus />
           </ActionIcon>
         </Tooltip>
       </div>
@@ -123,7 +123,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Sandboxes"
             onClick={() => goTo("/sandboxes")}
           >
-            <IconBox size={15} />
+            <IconBox />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Volumes" withArrow>
@@ -132,7 +132,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Volumes"
             onClick={() => goTo("/volumes")}
           >
-            <IconDatabase size={15} />
+            <IconDatabase />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Identities" withArrow>
@@ -141,7 +141,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Identities"
             onClick={() => goTo("/identities")}
           >
-            <IconFingerprint size={15} />
+            <IconFingerprint />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="All actions" withArrow>
@@ -150,7 +150,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="All actions"
             onClick={() => goTo("/actions")}
           >
-            <IconListCheck size={15} />
+            <IconListCheck />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="System status" withArrow>
@@ -159,7 +159,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="System status"
             onClick={() => goTo("/system")}
           >
-            <IconHeartbeat size={15} />
+            <IconHeartbeat />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Settings" withArrow>
@@ -171,7 +171,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
               onOpenSettings();
             }}
           >
-            <IconSettings size={15} />
+            <IconSettings />
           </ActionIcon>
         </Tooltip>
       </div>

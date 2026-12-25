@@ -207,7 +207,7 @@ function VolumeTable({
                             aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${r.uid}`}
                             onClick={() => onDelete([r])}
                           >
-                            <IconX size={16} aria-hidden="true" />
+                            <IconX aria-hidden="true" />
                           </ActionIcon>
                         )}
                       </Table.Td>

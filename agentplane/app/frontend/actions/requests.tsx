@@ -97,7 +97,6 @@ export function ActionDecisionButtons({
   title?: string;
   approveDisabled?: boolean;
 }): JSX.Element {
-  const iconSize = size === "sm" ? 15 : 13;
   return (
     <Group gap={6} wrap="nowrap">
       <Button
@@ -106,7 +105,7 @@ export function ActionDecisionButtons({
         size={size}
         variant="light"
         color="red"
-        leftSection={<IconX size={iconSize} aria-hidden="true" />}
+        leftSection={<IconX aria-hidden="true" />}
         loading={deciding}
         onClick={() => onDecide(Verdict.DENY)}
       >
@@ -118,7 +117,7 @@ export function ActionDecisionButtons({
         size={size}
         variant="filled"
         color="green"
-        leftSection={<IconCheck size={iconSize} aria-hidden="true" />}
+        leftSection={<IconCheck aria-hidden="true" />}
         loading={deciding}
         disabled={approveDisabled}
         onClick={() => onDecide(Verdict.ALLOW)}

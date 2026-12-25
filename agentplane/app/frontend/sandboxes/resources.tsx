@@ -122,7 +122,7 @@ export function ResourceWarningBadge({
       color={warning.critical ? "red" : "orange"}
       style={{ opacity: stale ? 0.55 : undefined }}
       title={`${stale ? "Last seen: " : ""}${text} · ${warning.label}`}
-      leftSection={<Icon size={14} aria-hidden="true" />}
+      leftSection={<Icon aria-hidden="true" />}
     >
       {stale ? "Last seen: " : ""}
       {text}
@@ -191,7 +191,7 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
     <Stack gap={4}>
       <Group justify="space-between">
         <Group gap={6} wrap="nowrap">
-          {Icon && <Icon size={16} aria-hidden="true" />}
+          {Icon && <Icon aria-hidden="true" />}
           <Text fw={500} size="sm">
             {reading.label}
           </Text>
@@ -354,7 +354,6 @@ export function ResourcePreview({
                   <Group gap={4} wrap="nowrap">
                     {warning && (
                       <warning.Icon
-                        size={14}
                         color="var(--mantine-color-red-6)"
                         style={{ flexShrink: 0 }}
                         role="img"

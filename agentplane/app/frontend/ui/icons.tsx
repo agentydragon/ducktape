@@ -34,20 +34,15 @@ import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
 import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
-
-// Pixel width of every `Menu.Item` `leftSection` icon, brand marks included, so all menu labels start at the same x.
-export const MENU_ITEM_ICON_SIZE = 15;
+import "./icon_size.css";
 
 // Matching closed and open boxes for Session admission, distinct from the archive tray.
-export function SessionBox({
-  open = false,
-  size = 24,
-  ...props
-}: SVGProps<SVGSVGElement> & { open?: boolean; size?: number }): JSX.Element {
+export function SessionBox({ open = false, ...props }: SVGProps<SVGSVGElement> & { open?: boolean }): JSX.Element {
   return (
     <svg
-      width={size}
-      height={size}
+      className="agentplane-icon"
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -71,11 +66,12 @@ export function SessionBox({
 }
 
 // A drive enclosure with a front panel and activity lights.
-export function IconHardDrive({ size = 24, ...props }: SVGProps<SVGSVGElement> & { size?: number }): JSX.Element {
+export function IconHardDrive(props: SVGProps<SVGSVGElement>): JSX.Element {
   return (
     <svg
-      width={size}
-      height={size}
+      className="agentplane-icon"
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

@@ -90,7 +90,7 @@ export function SuspendResume({
         disabled={!pending && disabled}
         onClick={() => send(resume ? "resume" : "suspend")}
       >
-        {resume ? <IconPlayerPlay size={16} /> : <IconPlayerPause size={16} />}
+        {resume ? <IconPlayerPlay /> : <IconPlayerPause />}
       </ActionIcon>
     </Tooltip>
   );

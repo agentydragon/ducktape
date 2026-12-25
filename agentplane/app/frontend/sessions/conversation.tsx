@@ -22,7 +22,7 @@ import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
-import { IconChevronDown, IconDotsVertical, IconHistory, MENU_ITEM_ICON_SIZE, SessionBox } from "../ui/icons";
+import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -616,9 +616,7 @@ function ConversationBody({
             disabled={!canSend}
             aria-haspopup="dialog"
             aria-label={`Model and effort: ${modelLabel}${appliedEffort ? ` · ${appliedEffort}` : ""}`}
-            rightSection={
-              canSend && <IconChevronDown size={14} aria-hidden="true" color="var(--mantine-color-dimmed)" />
-            }
+            rightSection={canSend && <IconChevronDown aria-hidden="true" color="var(--mantine-color-dimmed)" />}
             onClick={() => setModelSettingsOpen(true)}
           >
             <span className="agentplane-composer-model-label">{modelLabel}</span>
@@ -658,7 +656,7 @@ function ConversationBody({
             <Menu position="bottom-end" withArrow shadow="md">
               <Menu.Target>
                 <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More">
-                  <IconDotsVertical size={16} />
+                  <IconDotsVertical />
                 </ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
@@ -682,7 +680,7 @@ function ConversationBody({
                 {!thread.historical && (
                   <Menu.Item
                     color={sessionClosed ? undefined : "red"}
-                    leftSection={<SessionBox open={sessionClosed} size={MENU_ITEM_ICON_SIZE} />}
+                    leftSection={<SessionBox open={sessionClosed} />}
                     closeMenuOnClick={false}
                     onClick={() => {
                       setAdmissionError(null);
@@ -699,7 +697,7 @@ function ConversationBody({
                     {admissionError}
                   </Menu.Label>
                 )}
-                <Menu.Item leftSection={<IconHistory size={MENU_ITEM_ICON_SIZE} />} onClick={() => openDebug()}>
+                <Menu.Item leftSection={<IconHistory />} onClick={() => openDebug()}>
                   Debug history
                 </Menu.Item>
                 {traceSearch && (
@@ -708,7 +706,7 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
+                    leftSection={<GrafanaIcon />}
                   >
                     Thread traces Grafana
                   </Menu.Item>
@@ -719,7 +717,7 @@ function ConversationBody({
                     href={langfuseTraceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<LangfuseIcon size={MENU_ITEM_ICON_SIZE} />}
+                    leftSection={<LangfuseIcon />}
                   >
                     {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>

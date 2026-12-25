@@ -176,7 +176,7 @@ export function IdentityPage({
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap">
           <Button variant="subtle" px={4} aria-label="All identities" onClick={onBack}>
-            <IconArrowLeft size={16} />
+            <IconArrowLeft />
           </Button>
           <Title order={1} size="h4">
             {name}

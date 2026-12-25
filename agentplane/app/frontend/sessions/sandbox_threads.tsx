@@ -3,7 +3,7 @@ import type { TraceSearch } from "../../public_config_pb";
 import { useMutation } from "@tanstack/react-query";
 import { archiveThread, type ThreadView } from "./client";
 import { GrafanaIcon } from "../ui/brand_icons";
-import { IconDotsVertical, MENU_ITEM_ICON_SIZE } from "../ui/icons";
+import { IconDotsVertical } from "../ui/icons";
 import type { JSX } from "react";
 
 import { harnessLabel } from "./model_catalog";
@@ -124,7 +124,7 @@ function SandboxThreadRow({
             <Menu.Target>
               {/* The archive runs from the menu, so its progress shows on the menu's button. */}
               <ActionIcon variant="subtle" aria-label={`More actions for ${threadId}`} loading={archiving.pending}>
-                <IconDotsVertical size={16} />
+                <IconDotsVertical />
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
@@ -134,7 +134,7 @@ function SandboxThreadRow({
                   href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
+                  leftSection={<GrafanaIcon />}
                 >
                   Thread traces Grafana
                 </Menu.Item>

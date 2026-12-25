@@ -177,7 +177,7 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
                     },
                   }}
                 >
-                  <IconPencil className="agentplane-drafts-icon" size={18} />
+                  <IconPencil className="agentplane-drafts-icon" />
                 </Indicator>
               </Indicator>
             </span>
@@ -272,11 +272,11 @@ export function ComposerActions({
         disabled={!activeTurn}
         onClick={() => activeTurn && onInterrupt(activeTurn)}
       >
-        <IconPlayerStop size={16} />
+        <IconPlayerStop />
       </ActionIcon>
       {showSend && (
         <ActionIcon size="lg" aria-label={label} title={label} loading={sending} disabled={!canSend} onClick={onSend}>
-          <IconSend size={16} />
+          <IconSend />
         </ActionIcon>
       )}
     </>

@@ -88,7 +88,7 @@ function IdentityRow({
       <Table.Td>
         <Tooltip label={`Delete ${name}`} withArrow>
           <ActionIcon color="red" variant="subtle" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)}>
-            <IconTrash size={16} />
+            <IconTrash />
           </ActionIcon>
         </Tooltip>
         {/* The identity watch drops the row once the delete lands. */}

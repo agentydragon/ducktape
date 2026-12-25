@@ -187,7 +187,7 @@ function AppRoutes(): JSX.Element {
                 aria-label="Toggle navigation"
                 onClick={() => setSidebarOpen((open) => !open)}
               >
-                <IconMenu2 size={18} />
+                <IconMenu2 />
               </ActionIcon>
               <div className="agentplane-topbar-title" ref={titleRef} />
               <div className="agentplane-topbar-trailing">

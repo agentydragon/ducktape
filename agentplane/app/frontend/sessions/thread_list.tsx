@@ -48,8 +48,11 @@ function GroupStateIcon({
   if (historical) {
     return (
       <Tooltip label="Retained history; no live Session" withArrow>
-        <span className="agentplane-thread-list-state-icon" data-status="historical">
-          <IconHistory size={15} />
+        <span
+          className="agentplane-thread-list-state-icon agentplane-mark agentplane-mark-small"
+          data-status="historical"
+        >
+          <IconHistory />
         </span>
       </Tooltip>
     );
@@ -168,7 +171,7 @@ function ThreadRow({
             archive.mutate(!archived);
           }}
         >
-          {archived ? <IconArchiveOff size={11} /> : <IconArchive size={11} />}
+          {archived ? <IconArchiveOff /> : <IconArchive />}
         </ActionIcon>
       </Tooltip>
     </div>
@@ -239,7 +242,7 @@ function ThreadGroupSection({
             onClick={onNavigate}
           >
             <span className="agentplane-thread-identity-content">
-              <IconFingerprint size={16} />
+              <IconFingerprint />
               {group.sandbox.identityName !== group.sandboxName && <span>{group.sandbox.identityName}</span>}
             </span>
           </Link>
@@ -353,7 +356,7 @@ export function ThreadList({
             size="xs"
             placeholder="Search threads"
             aria-label="Search threads"
-            leftSection={<IconSearch size={12} />}
+            leftSection={<IconSearch />}
             value={searchInput}
             onChange={(event) => setSearchInput(event.currentTarget.value)}
           />
@@ -367,7 +370,7 @@ export function ThreadList({
               aria-controls={filtersId}
               onClick={() => setFiltersExpanded((expanded) => !expanded)}
             >
-              <IconChevronDown size={16} style={{ rotate: filtersExpanded ? "180deg" : undefined }} />
+              <IconChevronDown style={{ rotate: filtersExpanded ? "180deg" : undefined }} />
             </ActionIcon>
           )}
         </div>

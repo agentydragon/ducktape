@@ -41,7 +41,7 @@ export function ThreadStatusIndicator({
           hasDraft && (
             <Tooltip label="Unsent draft" withArrow>
               <span role="img" aria-label="Unsent draft" style={{ display: "inline-flex" }}>
-                <IconPencil size={11} aria-hidden="true" />
+                <IconPencil aria-hidden="true" />
               </span>
             </Tooltip>
           )
