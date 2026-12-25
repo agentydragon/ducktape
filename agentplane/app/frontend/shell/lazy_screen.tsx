@@ -26,11 +26,13 @@ export function lazyScreen<P extends object>(
   load: () => Promise<ComponentType<P>>
 ): (props: P) => JSX.Element {
   const Screen = lazyChunk(load);
-  return (props) => (
-    <Suspense fallback={<SuspensePlaceholder waitingFor={name} shape="lines" count={4} />}>
-      <Screen {...props} />
-    </Suspense>
-  );
+  return function LazyScreen(props) {
+    return (
+      <Suspense fallback={<SuspensePlaceholder waitingFor={name} shape="lines" count={4} />}>
+        <Screen {...props} />
+      </Suspense>
+    );
+  };
 }
 
 interface ScreenBoundaryProps {
