@@ -17,6 +17,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
 from model_catalog.catalog import (
     BASALT_QWEN4,
+    BASALT_ROUTES,
     GPT6_LUNA_RESPONSES,
     QWEN4_35B_A3B,
     TABBYAPI_QWEN_318,
@@ -95,9 +96,15 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
     option_ids = {option.model for option in catalog.models}
 
     if backend is Backend.BASALT:
-        assert local_routes == [BASALT_QWEN4]
-        assert models.central_sampler_chat == (BASALT_QWEN4,)
-        assert BASALT_QWEN4.id in catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER]
+        assert local_routes == list(BASALT_ROUTES)
+        assert models.central_sampler_chat == BASALT_ROUTES
+        ids = {route.id for route in BASALT_ROUTES}
+        assert ids <= set(catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER])
+        assert ids.isdisjoint(catalog.harnesses[session_pb2.HARNESS_CODEX])
+        for route in BASALT_ROUTES:
+            [choice] = [option for option in catalog.models if option.model == route.id]
+            assert choice.default_reasoning_effort == route.default_reasoning_effort
+            assert set(choice.reasoning_efforts) == set(route.reasoning_efforts)
         assert {route.id for route in TABBY_ROUTES}.isdisjoint(option_ids)
         [option] = [option for option in catalog.models if option.model == BASALT_QWEN4.id]
         assert option.display_name == f"{BASALT_QWEN4.display_name} Chat Completions"
@@ -108,7 +115,7 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
         assert models.central_sampler_chat == (*TABBY_ROUTES, QWEN4_35B_A3B)
         assert BASALT_QWEN4 not in local_routes
         assert {route.id for route in TABBY_ROUTES} <= set(catalog.harnesses[session_pb2.HARNESS_CODEX])
-        assert BASALT_QWEN4.id not in option_ids
+        assert option_ids.isdisjoint(route.id for route in BASALT_ROUTES)
 
 
 def test_current_staging_routes_follow_wyrm2_backend_flag() -> None:

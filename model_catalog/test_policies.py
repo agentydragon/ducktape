@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import pytest_bazel
 
-from model_catalog.catalog import BASALT_QWEN4, GPT6_2_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, QWEN4_35B_A3B
+from model_catalog.catalog import BASALT_ROUTES, GPT6_2_ASTRA_MESSAGES, GPT6_LUNA_MESSAGES, QWEN4_35B_A3B, Route
 from model_catalog.policies import AGENTPLANE_STAGING_MODEL_LANES, KEY_MODEL_LANES, ModelLaneRoutes
 
 
@@ -15,9 +15,10 @@ def test_qwen4_access_is_independent_of_flash_next_and_experiment_keys() -> None
     assert lanes <= set(AGENTPLANE_STAGING_MODEL_LANES)
 
 
-def test_basalt_qwen4_access_is_independent_of_other_lanes() -> None:
-    lanes = {name for name, lane in KEY_MODEL_LANES.items() if BASALT_QWEN4 in lane.allowed}
-    assert lanes == {"basalt_qwen4_client_models"}
+@pytest.mark.parametrize("route", BASALT_ROUTES)
+def test_basalt_access_is_independent_of_other_lanes(route: Route) -> None:
+    lanes = {name for name, lane in KEY_MODEL_LANES.items() if route in lane.allowed}
+    assert lanes == {"basalt_chat_client_models"}
     assert lanes <= set(AGENTPLANE_STAGING_MODEL_LANES)
 
 

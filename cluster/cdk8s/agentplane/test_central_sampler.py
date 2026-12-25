@@ -151,7 +151,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         for route in STAGING_APP_MODELS.central_sampler_chat
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
     }
-    assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == qwen_chat_ids
+    assert {model_id for model_id, model in config["models"].items() if "chat_sampling" in model} == {
+        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
+        for route in STAGING_APP_MODELS.central_sampler_chat
+    }
     assert all(
         config["models"][model_id]["chat_sampling"].items() >= {"top_p": 0.95, "top_k": 20}.items()
         for model_id in qwen_chat_ids
@@ -369,13 +372,13 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES):
             assert (model.chat_sampling.top_p, model.chat_sampling.top_k) == (0.95, 20)
         else:
-            assert not model.HasField("chat_sampling")
-    qwen_chat_ids = {
-        chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
-        for route in STAGING_APP_MODELS.central_sampler_chat
-        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
-    }
-    assert {model_id for model_id, model in models.items() if model.HasField("chat_sampling")} == qwen_chat_ids
+            assert route.upstream.provider == Provider.BASALT
+            limits = route.model.limits
+            assert isinstance(limits, TokenLimits)
+            assert model.chat_sampling == config_pb2.ChatSampling(max_tokens=limits.max_output_tokens)
+            assert model.chat_compaction.max_tokens == limits.max_output_tokens
+            assert model.chat_compaction.keep_recent_tokens < model.auto_compact_tokens < limits.max_input_tokens
+            assert model.response_header_timeout.seconds == 900
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:

@@ -172,6 +172,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
@@ -667,6 +670,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -1148,6 +1154,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -1180,6 +1189,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -1212,6 +1224,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -1244,6 +1259,9 @@ spec:
       - tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw
       - tabbyapi/oai-chat/qwen3.8-flash-next-abliterated
       - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
+      - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-128k
+      - basalt/oai-chat/mistral-5-nano-mxfp4-128k
+      - basalt/oai-chat/mistral-5-nano-abliterated-mxfp4-32k
   providerConfigRef:
     kind: ProviderConfig
     name: default

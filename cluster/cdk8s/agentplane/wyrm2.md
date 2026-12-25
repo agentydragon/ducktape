@@ -1,0 +1,38 @@
+# Local models in Agentplane staging
+
+Choose **Central sampler → Basalt** for Wyrm2. New Haku threads start on Qwen4
+at high effort. Select a different model when starting a new session. The four
+routes have separate histories and no shared context compatibility group.
+
+[Measurements and raw probes](https://github.com/agentydragon/ducktape/blob/50d2d7440b04c83cf36853d5b9dda3bdd482b7cb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md)
+from Dec 25 on Wyrm2's two RTX 5090s. Rates are median short-prompt decode
+and total throughput across four short requests. Each configuration passed a
+synthetic tool exchange. The budgets below include reasoning in output.
+
+| Model            |     Input + output | Compact at | Effort                         | Single / four tok/s |
+| ---------------- | -----------------: | ---------: | ------------------------------ | ------------------: |
+| Qwen4 35B        | 1,015,808 + 32,768 |    983,040 | high                           |         486 / 1,142 |
+| Muse Glimmer 1.5 |   114,688 + 16,384 |    103,219 | low by default, high available |           307 / 692 |
+| Mistral 5 Nano   |   114,688 + 16,384 |    103,219 | high                           |           379 / 732 |
+| Nano abliterated |     24,576 + 8,192 |     22,118 | high                           |           350 / 735 |
+
+- **Qwen4** kept four 1M histories on GPU with 84–88 ms cached appends.
+  Four cold reads queued for 23–94 s. Sustained concurrent decode at 1M remains unmeasured.
+- **Muse** uses one card. The 128K retrieval succeeded on a two-card split at low effort.
+  High effort exhausted the 1,024-token reply budget on both placements. Recheck low effort
+  on the served single card before relying on long retrieval.
+- **Nano** retrieved at 123K in peer mode. The serving config increases the display
+  reserve from 600 to 2,048 MiB. The **abliterated** pack passed at 31K with that reserve.
+  Its coding quality and refusal behavior remain unmeasured.
+
+For coding capability, compare [Meta's benchmarks](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B#benchmarks)
+and [Mistral's benchmarks](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview#benchmarks).
+Their reference models scored 34.9 (Muse), 32.8 (Nano) and 21.2 (Qwen4) on Terminal-Bench 4.1.
+Local quantization, effort and agent harness can change results.
+
+[Selections](model_selections.py) feed the picker and [sampler](staging.py).
+All four use Chat Completions through LiteLLM. Only Qwen uses its top-p and top-k overrides.
+[Basalt](../ollama/README.md#basalt) loads one model at a time and drains active
+requests before switching. A different model can cost minutes to load and evicts
+the previous prefix cache. Group work by model. See the [inference notes](../../docs/inference/README.md#current-state)
+for earlier runs and alternative backends.

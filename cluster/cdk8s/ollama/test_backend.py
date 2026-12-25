@@ -1,20 +1,22 @@
 """A manual Wyrm2 switch must leave no second GPU consumer or ambiguous Service."""
 
+import json
+from pathlib import PurePosixPath
+
 import pytest
 import pytest_bazel
 from cdk8s import App
 
 from cluster.cdk8s.ollama import app
 from cluster.cdk8s.ollama.backend import BASALT_API_BASE, Backend
-from model_catalog.catalog import BASALT_QWEN4, QWEN4_CONTEXT_TOKENS
+from model_catalog.catalog import BASALT_ROUTES, TokenLimits
 
 
 @pytest.mark.parametrize("backend", list(Backend))
 def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
+    objects = app.chart(scratch_app, backend=backend).to_json()
     resources = {
-        (o.kind, o.name): o.to_json()["spec"]
-        for o in app.chart(scratch_app, backend=backend).api_objects
-        if o.kind in {"Deployment", "Service"}
+        (o["kind"], o["metadata"]["name"]): o["spec"] for o in objects if o["kind"] in {"Deployment", "Service"}
     }
     live = [
         (name, deploy["replicas"], int(count))
@@ -36,18 +38,33 @@ def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
 
     [server] = resources["Deployment", "basalt"]["template"]["spec"]["containers"]
     args = server["args"]
-    assert args[args.index("--alias") + 1] == BASALT_QWEN4.upstream_model
-    assert args[args.index("--gpu") + 1] == "0,1"
-    assert args[args.index("--gpu-mode") + 1] == "split"
+    assert args[args.index("--config") + 1] == "/config/models.json"
     assert args[args.index("--max-running") + 1] == "4"
-    assert "--no-kv-pool" not in args
-    assert args[args.index("--max-context") + 1] == str(QWEN4_CONTEXT_TOKENS)
     assert args[args.index("--answer-room") + 1] == "0"
-    assert args[args.index("--ple-io") + 1] == "ram"
-    assert args[args.index("--drafter") + 1] == "mtp"
+    [config] = [
+        o["data"]["models.json"]
+        for o in objects
+        if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "basalt-config"
+    ]
+    router = json.loads(config)
+    assert router["server"]["max-loaded-models"] == 1
+    mounts = {m["mountPath"] for m in server["volumeMounts"] if m.get("readOnly")}
+    assert "/config" in mounts
+    for route, entry in zip(BASALT_ROUTES, router["models"], strict=True):
+        assert entry["alias"] == route.upstream_model
+        assert str(PurePosixPath(entry["model"]).parent) in mounts
+        limits = route.model.limits
+        assert isinstance(limits, TokenLimits)
+        assert entry["max-context"] == limits.max_input_tokens + limits.max_output_tokens
+    qwen, muse, nano, ablated = router["models"]
+    assert (qwen["gpu"], qwen["gpu-mode"], qwen["gpu-share"]) == ("1,0", "split", "54,46")
+    assert (qwen["kv"], qwen["ple-io"], qwen["drafter"]) == ("nvfp4", "ram", "mtp")
+    assert (muse["gpu"], muse["kv"], muse["reasoning-effort"]) == ("1", "int8", "low")
+    for model in (nano, ablated):
+        assert (model["gpu"], model["gpu-mode"], model["peer-reserve-mib"]) == ("1,0", "peer", 2048)
     assert f"http://{args[args.index('--allowed-host') + 1]}:{args[args.index('--port') + 1]}/v1" == BASALT_API_BASE
-    assert server["readinessProbe"]["exec"] == server["startupProbe"]["exec"]
-    assert "/metrics" in server["readinessProbe"]["exec"]["command"][-1]
+    assert server["readinessProbe"]["httpGet"]["path"] == "/health"
+    assert "/v1/status" in server["startupProbe"]["exec"]["command"][-1]
 
 
 if __name__ == "__main__":

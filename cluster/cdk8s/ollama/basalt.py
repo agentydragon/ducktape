@@ -1,7 +1,10 @@
-"""Basalt serving Qwen4 NVFP4 on both Wyrm2 GPUs."""
+"""Basalt swaps Wyrm2 checkpoints after active generations drain."""
+
+import hashlib
+import json
 
 from cdk8s import ApiObjectMetadata
-from cdk8s_plus_34 import k8s
+from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
     PodMonitor,
@@ -15,34 +18,103 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import BASALT_PORT, NAMESPACE, Backend
 from cluster.cdk8s.service_ref import Port, ServiceRef
-from model_catalog.catalog import BASALT_QWEN4, QWEN4_CONTEXT_TOKENS
+from model_catalog.catalog import (
+    BASALT_ABLITERATED_CONTEXT,
+    BASALT_MUSE,
+    BASALT_NANO,
+    BASALT_NANO_ABLITERATED,
+    BASALT_QWEN4,
+    BASALT_SHORT_CONTEXT,
+    QWEN4_CONTEXT_TOKENS,
+)
 
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=Backend.BASALT.value, port=Port(name="http", number=BASALT_PORT))
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/basalt:unset"
-_CHECKPOINT = "basalt-qwen4-nvfp4"
-_GPU_IDS = (0, 1)
+_QWEN = "basalt-qwen4-nvfp4"
+_MUSE = "basalt-muse"
+_NANO = "basalt-nano"
+_ABLITERATED = "basalt-nano-abliterated"
+
+
+def _router_config() -> str:
+    # Basalt preloads the first entry and waits for active turns before swapping.
+    peer = {"gpu": "1,0", "gpu-mode": "peer", "peer-reserve-mib": 2048, "kv": "fp8"}
+    return json.dumps(
+        {
+            "version": 2,
+            "server": {"max-loaded-models": 1},
+            "models": [
+                {
+                    "alias": BASALT_QWEN4.model.id,
+                    "model": f"/models/{_QWEN}/Qwen4-35B-A3B-NVFP4.basalt",
+                    # Planner shares include fixed overhead. This gives a 20/20 cut, with GPU 0 driving the desktop.
+                    "gpu": "1,0",
+                    "gpu-mode": "split",
+                    "gpu-share": "54,46",
+                    "max-context": QWEN4_CONTEXT_TOKENS,
+                    "kv": "nvfp4",
+                    "ple-io": "ram",
+                    "drafter": "mtp",
+                },
+                {
+                    "alias": BASALT_MUSE.model.id,
+                    "model": f"/models/{_MUSE}/Muse-Glimmer-1.5-30B-NVFP4.basalt",
+                    "gpu": "1",
+                    "max-context": BASALT_SHORT_CONTEXT,
+                    "kv": "int8",
+                    "reasoning-effort": BASALT_MUSE.default_reasoning_effort,
+                },
+                {
+                    **peer,
+                    "alias": BASALT_NANO.model.id,
+                    "model": f"/models/{_NANO}/Mistral-5-Nano-Preview-MXFP4.basalt",
+                    "max-context": BASALT_SHORT_CONTEXT,
+                    "reasoning-effort": BASALT_NANO.default_reasoning_effort,
+                },
+                {
+                    **peer,
+                    "alias": BASALT_NANO_ABLITERATED.model.id,
+                    "model": f"/models/{_ABLITERATED}/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt",
+                    "max-context": BASALT_ABLITERATED_CONTEXT,
+                    "reasoning-effort": BASALT_NANO_ABLITERATED.default_reasoning_effort,
+                },
+            ],
+        },
+        indent=2,
+    )
 
 
 def add_basalt(scope: Construct, *, enabled: bool) -> None:
-    gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_CHECKPOINT}", _CHECKPOINT, "33Gi")
+    gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_QWEN}", _QWEN, "33Gi")
+    gpu.local_claim(scope, f"/var/lib/llm-models-ssd/{_MUSE}", _MUSE, "18Gi")
+    gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_NANO}", _NANO, "56Gi")
+    gpu.local_claim(scope, f"/var/cache/agentydragon/llm-models/{_ABLITERATED}", _ABLITERATED, "56Gi")
+    claims = (_QWEN, _MUSE, _NANO, _ABLITERATED)
+    config = _router_config()
+    settings = ConfigMap(
+        scope,
+        "basalt-config",
+        metadata=ApiObjectMetadata(name="basalt-config", namespace=NAMESPACE),
+        data={"models.json": config},
+    )
     labels = SERVICE.pods.selector
+    # Fail startup if any configured pack failed validation or Qwen could not preload.
     loaded = k8s.ExecAction(
         command=[
             "python3",
             "-c",
             "import json, sys, urllib.request as u; "
-            f"live = json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/metrics', timeout=3))['live']; "
-            "sys.exit(live['state'] not in ('idle', 'reading', 'generating'))",
+            f"s = json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/v1/status', timeout=3)); "
+            "sys.exit(s['startup']['state'] != 'ready' or bool(s['startup']['failed']) "
+            "or s['models'][0]['status']['value'] != 'loaded')",
         ]
     )
-    assert BASALT_QWEN4.upstream_model is not None
     server = k8s.Container(
         name=SERVICE.name,
         image=_IMAGE,
         args=[
-            "/models/Qwen4-35B-A3B-NVFP4.basalt",
-            "--alias",
-            BASALT_QWEN4.upstream_model,
+            "--config",
+            "/config/models.json",
             "--host",
             "0.0.0.0",
             "--port",
@@ -51,25 +123,8 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             SERVICE.host,
             "--allowed-host",
             SERVICE.fqdn,
-            "--gpu",
-            ",".join(map(str, _GPU_IDS)),
-            # One engine, layers split across both cards: every expert stays in VRAM next to a shared KV
-            # pool, so long conversations cannot push experts to the CPU. A pool engine's evicted experts
-            # never came back (x/local_llm/agent_load).
-            "--gpu-mode",
-            "split",
             "--max-running",
             "4",
-            "--max-context",
-            str(QWEN4_CONTEXT_TOKENS),
-            "--kv",
-            "nvfp4",
-            "--ple-io",
-            "ram",
-            # A layer split runs the MTP drafter, not DFlash 2.
-            "--drafter",
-            "mtp",
-            # Preserve high reasoning effort across small output caps.
             "--answer-room",
             "0",
         ],
@@ -79,12 +134,23 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
         ),
         resources=k8s.ResourceRequirements(
             requests=quantities({"cpu": "8", "memory": "40Gi"}),
-            limits=quantities({"memory": "52Gi", "nvidia.com/gpu": str(len(_GPU_IDS))}),
+            limits=quantities({"memory": "52Gi", "nvidia.com/gpu": "2"}),
         ),
-        startup_probe=k8s.Probe(exec=loaded, period_seconds=5, timeout_seconds=5, failure_threshold=72),
-        readiness_probe=k8s.Probe(exec=loaded, period_seconds=10, timeout_seconds=5, failure_threshold=3),
+        startup_probe=k8s.Probe(exec=loaded, period_seconds=5, timeout_seconds=5, failure_threshold=120),
+        # /health remains available while the router queues requests during a switch.
+        readiness_probe=k8s.Probe(
+            http_get=k8s.HttpGetAction(
+                path="/health",
+                port=k8s.IntOrString.from_number(BASALT_PORT),
+                http_headers=[k8s.HttpHeader(name="Host", value=SERVICE.host)],
+            ),
+            period_seconds=10,
+            timeout_seconds=5,
+            failure_threshold=3,
+        ),
         volume_mounts=[
-            k8s.VolumeMount(name="weights", mount_path="/models", read_only=True),
+            *(k8s.VolumeMount(name=name, mount_path=f"/models/{name}", read_only=True) for name in claims),
+            k8s.VolumeMount(name="config", mount_path="/config", read_only=True),
             k8s.VolumeMount(name="shm", mount_path="/dev/shm"),
         ],
     )
@@ -97,7 +163,9 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=labels),
             template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(labels=labels),
+                metadata=k8s.ObjectMeta(
+                    labels=labels, annotations={"checksum/config": hashlib.sha256(config.encode()).hexdigest()}
+                ),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
                     image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
@@ -106,12 +174,16 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     containers=[server],
                     volumes=[
-                        k8s.Volume(
-                            name="weights",
-                            persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(
-                                claim_name=_CHECKPOINT, read_only=True
-                            ),
+                        *(
+                            k8s.Volume(
+                                name=name,
+                                persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(
+                                    claim_name=name, read_only=True
+                                ),
+                            )
+                            for name in claims
                         ),
+                        k8s.Volume(name="config", config_map=k8s.ConfigMapVolumeSource(name=settings.name)),
                         k8s.Volume(
                             name="shm",
                             empty_dir=k8s.EmptyDirVolumeSource(
