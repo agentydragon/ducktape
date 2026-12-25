@@ -1352,8 +1352,9 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     details = page.get_by_role("dialog", name="Delivery details")
 
     async def open_retained_reason() -> None:
+        # Reload returns before the thread and its dispatch watch have restored the command.
+        await row.get_by_text(submitted, exact=True).wait_for(state="visible")
         await expect(row).to_have_count(1)
-        await expect(row.get_by_text(submitted, exact=True)).to_be_visible()
         await expect(row.locator(".transcript-user-bubble")).to_have_attribute("data-message-phase", outcome)
         await details_button.press("Enter")
         await expect(details.get_by_text(reason, exact=True)).to_be_visible()
