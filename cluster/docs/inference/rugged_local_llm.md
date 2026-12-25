@@ -16,16 +16,17 @@ fallback. Choose once per session to preserve the prompt cache.
 The router loads one model at a time.
 
 ```bash
-RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline
-RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode
+RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode
+RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
 ```
 
 At 09:40 PST on December 25, Rugged's installed launcher and b13676
 router listed all three presets. The provisioner reported all twelve
 artifacts ready from cache. The check ran on battery and loaded no
-models. Performance below comes from separate runs. Launching without
-a selector still starts Qwen3 4B with 32k context.
+models. Performance below comes from separate runs. At the time, the launcher
+defaulted to Qwen3 4B with 32k context. After activation, the
+[six-model picker](#opencode-model-choices-after-activation) defaults to MiniCPM5.
 
 Choose models using the [published coding evaluations](runs/2026-12-23_rugged_coding/README.md#2046--published-coding-evidence).
 Muse Glimmer 1.5 leads Qwen4 35B-A3B and MiniCPM5 on the two
@@ -109,8 +110,7 @@ at 64k reached 16.8–18.5 tokens/s. At 80k they ranged from 7.6 to 15.5,
 then host memory pressure stopped the next extension. Flint remains
 experimental. The 14.58 GB file was verified and cached on December 24.
 [PR #27688](https://github.com/agentydragon/ducktape/pull/27688)
-adds `RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline`
-after activation, with a 32k output budget.
+added the `flint11-40b-160k` selector with a 32k output budget.
 The [router check](runs/2026-12-23_rugged_coding/README.md#01530154--flint-router-check)
 used a separate process.
 
@@ -122,8 +122,7 @@ MiniCPM5 and Flint both reached about 19–20 tokens/s. MiniCPM5 showed
 text on all three 512-token turns with reasoning off. Flint used all
 three turns for reasoning and missed the reuse target on the last.
 [PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
-adds the experimental selector
-`RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.
+added the experimental `minicpm5-15b-160k` selector.
 The 9.12 GB blob was
 verified and cached on Rugged at 21:16. The 160k label describes the
 allocation. A [growing conversation](runs/2026-12-23_rugged_coding/README.md#22032216--minicpm5-through-120k)
@@ -160,7 +159,7 @@ for test conditions, profile controls and engine comparisons.
 
 ## Current scope: local inference and opt-in cluster routes
 
-The local path remains `rugged-opencode-offline` → `127.0.0.1:11436` → llama.cpp on
+The local path remains `rugged-opencode` → `127.0.0.1:11436` → llama.cpp on
 the iGPU. Background model provisioning and local picker profiles remain
 enabled. Cluster access is restored through three LiteLLM routes and the NixOS bearer
 proxy on port 18080; the routes are available only to keys that include the
@@ -236,18 +235,19 @@ model limit or compare the short-prompt mean as a controlled backend benchmark.
 
 ### Daily OpenCode and evaluation harness
 
-`rugged-opencode-offline` launches OpenCode's mini interface with a local model selected, or
-passes `run` and `mini` through with the selected model. It keeps cwd, HOME, XDG dirs,
-environment, history, credentials, Git, plugins, MCP servers, skills, permissions and agent
-settings; "offline" means local inference is available, not that tools or networking are
-restricted. The same roster is under the `rugged` provider in plain `opencode`. Provider timeouts are
-off for long prefill. `RUGGED_OPENCODE_MODEL` picks the starting model (default `qwen3-4b`);
-other subcommands pass through. List choices with `rugged-opencode-offline models`.
+Run `rugged-opencode` to start OpenCode's mini interface with MiniCPM5.
+Set `RUGGED_OPENCODE_MODEL` to choose a different model for `mini` or `run`.
+Other subcommands pass through. List local choices with `rugged-opencode models | grep '^rugged/'`.
+
+The launcher uses your normal OpenCode environment, history, credentials, tools and
+permissions. Inference runs locally. Tools retain network access. Plain `opencode`
+offers the same models under the `rugged` provider. Provider timeouts are off for
+long prefill.
 
 ```bash
-rugged-opencode-offline run "Fix the failing tests, run them, and summarize the change."
-RUGGED_OPENCODE_MODEL=gemma4-e2b-long-128k-experimental rugged-opencode-offline   # alias gemma4:e2b-it-qat-long-128k-b128, 4096 output tokens
-RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental rugged-opencode-offline run "..."
+rugged-opencode run "Fix the failing tests, run them, and summarize the change."
+RUGGED_OPENCODE_MODEL=qwen4-35b-128k rugged-opencode
+RUGGED_OPENCODE_MODEL=neutrino2-64k rugged-opencode run "..."
 ```
 
 Build the [evaluation launcher](../../../nix/debug/rugged/opencode-eval.nix)
@@ -260,8 +260,8 @@ nix run ~/code/ducktape#rugged-opencode-eval -- run "Fix the failing tests."
 The launcher uses a disposable HOME and state, cleared
 environment, writable project bind at its original absolute path, read-only Git metadata. Its
 `local-build` agent allows file/shell tools, denies other tool permissions including delegation
-and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. Qwen3.5 9B and Flint advertise
-reasoning support. The launcher connects to port `11436` (override for mock servers:
+and MCP, uses 20 steps, temperature 0.2 and top-p 0.95. All six models support tools. All except MiniCPM5 replay
+reasoning through `reasoning_content`. The launcher connects to port `11436` (override for mock servers:
 `RUGGED_OPENCODE_BACKEND_PORT`, eval command only; the daily endpoint is owned by Home Manager).
 It keeps host network access; `offline_exec` gives network isolation. Tool discovery needs
 permissions alone (wildcard denial, then explicit grants): combining deprecated `agent.tools` with
@@ -269,28 +269,24 @@ permissions let a trailing wildcard denial suppress all tools.
 
 ### OpenCode model choices after activation
 
-The [Nix picker](../../../nix/home/hosts/rugged-opencode.nix) exposes
-eight llama.cpp presets. The limits below include output.
-OpenCode also reserves room for compaction. A large
-allocation cannot guarantee accurate recall or a usable coding agent.
+The [Nix picker](../../../nix/home/hosts/rugged-opencode-models.nix) is shared by both launchers.
+Context includes the output budget and OpenCode's compaction reserve.
+The allocations below can exceed the longest prompt we have tested.
 
-| `RUGGED_OPENCODE_MODEL`               |   Total | Max output | When to use                                                                                               |
-| ------------------------------------- | ------: | ---------: | --------------------------------------------------------------------------------------------------------- |
-| `qwen3-4b`                            |  32,768 |      4,096 | Default for short tasks                                                                                   |
-| `gemma4-e2b`                          |  32,768 |      8,192 | Short tasks with a larger output budget                                                                   |
-| `gemma4-e2b-long-128k-experimental`   | 131,072 |      4,096 | Same E2B weights, smaller batches, weak recall in the 124k check                                          |
-| `gemma4-e4b`                          |  32,768 |      4,096 | Short tasks, [older coding cohort](#completed-coding-cohorts)                                             |
-| `qwen3.5-0.8b-long-256k-experimental` | 262,144 |      4,096 | Capacity tests. The 134,993-token success used Ollama with different settings                             |
-| `qwen3.5-9b-128k`                     | 139,264 |      4,096 | [128k smoke](#qwen35-9b-in-the-local-opencode-picker) and lower memory cost than the larger sparse models |
-| `minicpm5-15b-160k`                   | 163,840 |      8,192 | Fast generation, about 11 GiB active GPU memory                                                           |
-| `flint11-40b-160k`                    | 163,840 |     32,768 | Reasoning and tool use, allow 16–17 GiB active GPU memory                                                 |
+| `RUGGED_OPENCODE_MODEL` |   Total | Max output | When to use                                       |
+| ----------------------- | ------: | ---------: | ------------------------------------------------- |
+| `minicpm5-15b-160k`     | 163,840 |      8,192 | Default for fast interactive edits                |
+| `flint11-40b-160k`      | 163,840 |     32,768 | Reasoning with a larger output budget             |
+| `qwen4-35b-128k`        | 139,264 |     16,384 | Long conversations with a warm prompt cache       |
+| `muse-glimmer-30b-32k`  |  32,768 |      8,192 | Shorter prompts where slow decode is acceptable   |
+| `neutrino2-64k`         |  65,536 |      8,192 | Packed weights with a 4,096-token thinking budget |
+| `qwen3.5-9b-128k`       | 139,264 |      4,096 | Lower-memory long-context fallback                |
 
-[PR #27691](https://github.com/agentydragon/ducktape/pull/27691)
-removed Qwen2.5-Coder 7B and Qwen3 8B from the OpenCode picker and both
-launchers. Both had 32k context with tool calls disabled. They remain
-available over the router API. Their earlier measurements are retained below.
-The separately started [LiteRT-LM](#litert-lm) provider also has tools
-disabled in OpenCode. It has a distinct runtime and drafting path.
+The router loads one model at a time. Switching models evicts the previous
+one. Neutrino-2 uses a [patched Vulkan worker](../../../nix/packages/neutrino2-server.nix)
+under the same router. All presets disable speculative decoding.
+Older profiles remain available via the router API for other clients.
+LiteRT-LM remains a standalone command.
 
 Gemma 128k route: LiteLLM request/stream timeouts are 2400 s and the shared Gateway request and
 backend-request ceilings are 2400 s, applying to every authenticated LiteLLM route (clients must
@@ -305,13 +301,29 @@ which does not show ducktape's Bazel workflow works offline.
 Rugged enables `ducktape.localLlm.llamaRouter.enable`. The standard NixOS
 `llama-cpp.service` serves requests. Host overrides keep render group
 access and Vulkan JIT. A separate `rugged-llama-model-provision` service reads the versioned
-Nix-store manifest and verifies twelve pinned artifacts (nine weights, three projectors, 53.63 GB)
-under `/var/lib/rugged-llm/models/blobs`, each pinned by SHA-256 and size. A matching blob in the
+Nix-store manifest and verifies 16 pinned artifacts
+under `/var/lib/rugged-llm/models/blobs`, each pinned by SHA-256 and size. For the 12 downloadable files, a matching blob in the
 old Ollama cache is verified and hard-linked or copied; otherwise the pinned `llama download`
 fetches it (HTTP, retries, resumable staging), a small adapter verifies the digest, then promotes
 it atomically. Router presets point at the digest paths. Provisioner and router share the static
 `ollama` identity (router sees the store read-only). The manifest pins Ollama blobs by digest
 and Hugging Face files by repository revision. Weights and projectors stay outside the Nix store.
+
+The other four files come from `~/.local/share/rugged-llm/` on Rugged.
+The provisioner sees that directory read-only at `/run/rugged-llm-import`.
+It copies each missing file into private staging, verifies the
+[manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json) and publishes
+the verified copy. It never downloads these four files. For a fresh machine,
+stage the following readable files before activation.
+
+- `q4-00001-of-00002.gguf` and `q4-00002-of-00002.gguf` are the two
+  [Qwen4 UD-IQ3_XXS shards](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings).
+  The preset uses adjacent numbered links so llama.cpp finds both.
+- `muse.gguf` is the [Muse Glimmer 1.5 INT4 checkpoint](runs/2026-12-23_rugged_coding/README.md#0140--muse-glimmer-15).
+- `neutrino-2-packed.gguf` is the packed conversion of the
+  [Neutrino-2 server weights](runs/2026-12-23_rugged_coding/README.md#0855--neutrino-2-inference-on-arc).
+  Follow the linked conversion instructions for the packed model only.
+  This preset uses the measured configuration with drafting off.
 
 - A full cache hit is reverified without network; a cold cache needs network in the background.
   `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per
@@ -987,10 +999,10 @@ normally afterward.
 ### Qwen3.5 9B in the local OpenCode picker
 
 After activating the NixOS configuration and completion of background provisioning,
-select `Qwen3.5 9B Q4 | 128k | slow prefill`, or launch directly:
+select `Qwen3.5 9B Q4 | 128k`, or launch directly:
 
 ```bash
-RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode
 ```
 
 The router alias `qwen3.5:9b-q4_K_M-128k` uses the pinned 9B artifact above,

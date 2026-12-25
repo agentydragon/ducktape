@@ -46,6 +46,8 @@ let
     pinnedManifest.artifacts.${pinnedManifest.profiles.rugged-gemma4-e2b-it-qat-long-128k-b128.model_artifact}.sha256;
   qwenLongModelSha =
     pinnedManifest.artifacts.${(builtins.getAttr "rugged-qwen35-0.8b-256k" pinnedManifest.profiles).model_artifact}.sha256;
+  picker = import ../../home/hosts/rugged-opencode-models.nix { lib = nixosLib; };
+  providers = rugged.home-manager.users.agentydragon.ducktape.opencode.providers;
   routerService = rugged.systemd.services.llama-cpp;
   provisionService = rugged.systemd.services.rugged-llama-model-provision;
 in
@@ -116,8 +118,9 @@ in
       starts_independently = builtins.elem "multi-user.target" provisionService.wantedBy;
       umask = provisionService.serviceConfig.UMask;
       explicit_tls_ca_bundle = nixosLib.hasInfix "/etc/ssl/certs/ca-bundle.crt" provisionService.environment.SSL_CERT_FILE;
+      import_mount = provisionService.serviceConfig.BindReadOnlyPaths;
       exec_uses_pinned_manifest_and_optional_ollama_import =
-        builtins.match ".*/etc/llama-router/artifacts\\.json /var/lib/rugged-llm/models /var/lib/local-llm/ollama-upstream/models/blobs.*" provisionService.serviceConfig.ExecStart
+        builtins.match ".*/etc/llama-router/artifacts\\.json /var/lib/rugged-llm/models /var/lib/local-llm/ollama-upstream/models/blobs /run/rugged-llm-import.*" provisionService.serviceConfig.ExecStart
         != null;
       has_no_network_online_dependency =
         !(builtins.elem "network-online.target" (provisionService.wants or [ ]))
@@ -148,6 +151,7 @@ in
       starts_independently = true;
       umask = "0077";
       explicit_tls_ca_bundle = true;
+      import_mount = [ "-/home/agentydragon/.local/share/rugged-llm:/run/rugged-llm-import" ];
       exec_uses_pinned_manifest_and_optional_ollama_import = true;
       has_no_network_online_dependency = true;
       router_restarts_when_manifest_or_preset_changes = true;
@@ -162,19 +166,28 @@ in
       digests_are_sha256 = builtins.all (
         artifact: builtins.match "[0-9a-f]{64}" artifact.sha256 != null
       ) (builtins.attrValues pinnedManifest.artifacts);
-      urls_are_pinned = builtins.all (
+      sources_are_pinned = builtins.all (
         artifact:
-        nixosLib.hasSuffix ("/blobs/sha256:" + artifact.sha256) artifact.url
-        ||
-          builtins.match "https://huggingface[.]co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+[.]gguf" artifact.url
-          != null
+        if artifact ? local_file then
+          !(artifact ? url) && builtins.match "[a-z0-9.-]+[.]gguf" artifact.local_file != null
+        else
+          nixosLib.hasSuffix ("/blobs/sha256:" + artifact.sha256) artifact.url
+          ||
+            builtins.match "https://huggingface[.]co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+[.]gguf" artifact.url
+            != null
       ) (builtins.attrValues pinnedManifest.artifacts);
       sizes_are_positive = builtins.all (artifact: artifact.size_bytes > 0) (
         builtins.attrValues pinnedManifest.artifacts
       );
       every_model_preset_points_at_a_pinned_blob = builtins.all (
         profile:
-        nixosLib.hasInfix "model = /var/lib/rugged-llm/models/blobs/sha256-${pinnedManifest.artifacts.${profile.model_artifact}.sha256}" routerPreset
+        if profile ? second_shard then
+          builtins.any (line: nixosLib.hasSuffix "-rugged-qwen4-shards/model-00001-of-00002.gguf" line) (
+            sectionLines "rugged-qwen4-35b-128k"
+          )
+          && pinnedManifest.artifacts.${profile.second_shard}.local_file == "q4-00002-of-00002.gguf"
+        else
+          nixosLib.hasInfix "model = /var/lib/rugged-llm/models/blobs/sha256-${pinnedManifest.artifacts.${profile.model_artifact}.sha256}" routerPreset
       ) (builtins.attrValues pinnedManifest.profiles);
       every_projector_preset_points_at_a_pinned_blob = builtins.all (
         profile:
@@ -186,10 +199,10 @@ in
         == pinnedManifest.profiles.rugged-gemma4-e2b-it-qat.model_artifact;
     };
     expected = {
-      artifact_count = 12;
-      profile_count = 10;
+      artifact_count = 16;
+      profile_count = 13;
       digests_are_sha256 = true;
-      urls_are_pinned = true;
+      sources_are_pinned = true;
       sizes_are_positive = true;
       every_model_preset_points_at_a_pinned_blob = true;
       every_projector_preset_points_at_a_pinned_blob = true;
@@ -255,13 +268,67 @@ in
     expected = true;
   };
 
-  test_router_qwen35_9b_opencode_replays_reasoning = {
+  test_opencode_picker_matches_router = {
+    expr = {
+      selectors = builtins.attrNames picker.models;
+      default_is_minicpm = nixosLib.hasInfix "RUGGED_OPENCODE_MODEL:-minicpm5-15b-160k" (
+        picker.selectModel (_: "")
+      );
+      local_models = builtins.attrNames providers.rugged.models;
+      has_litert = providers ? rugged-litert;
+      routed = builtins.all (
+        entry:
+        let
+          model = providers.rugged.models.${entry.id};
+          has = hasRouterPresetLineIn entry.profile;
+        in
+        has "alias = ${entry.id}"
+        && has "ctx-size = ${toString model.limit.context}"
+        && model.capabilities.tools
+        && model.limit.output < model.limit.context
+        && (
+          if entry.profile == "rugged-minicpm5-15b-160k" then
+            !model.capabilities.reasoning.supported
+          else
+            model.capabilities.reasoning.supported && model.compatibility.reasoningField == "reasoning_content"
+        )
+      ) (builtins.attrValues picker.models);
+    };
+    expected = {
+      selectors = [
+        "flint11-40b-160k"
+        "minicpm5-15b-160k"
+        "muse-glimmer-30b-32k"
+        "neutrino2-64k"
+        "qwen3.5-9b-128k"
+        "qwen4-35b-128k"
+      ];
+      default_is_minicpm = true;
+      local_models = [
+        "flint:1.1-40b-a2.5b-ud-iq3_xxs-160k"
+        "minicpm5:15b-a2.5b-q4_K_M-160k"
+        "muse-glimmer:1.5-30b-int4-32k"
+        "neutrino:2-packed-64k"
+        "qwen3.5:9b-q4_K_M-128k"
+        "qwen4:35b-a3b-ud-iq3_xxs-128k"
+      ];
+      has_litert = false;
+      routed = true;
+    };
+  };
+
+  test_router_new_presets = {
     expr =
-      let
-        models = rugged.home-manager.users.agentydragon.ducktape.opencode.providers.rugged.models;
-        model = models."qwen3.5:9b-q4_K_M-128k";
-      in
-      model.capabilities.reasoning.supported && model.compatibility.reasoningField == "reasoning_content";
+      builtins.all (hasRouterPresetLineIn "rugged-qwen4-35b-128k") [
+        "lazy-mode = on"
+        "override-tensor = per_layer_token_embd=CPU"
+      ]
+      && hasRouterPresetLineIn "rugged-muse-glimmer-30b-32k" "cache-type-v = q4_0"
+      && builtins.all (hasRouterPresetLineIn "rugged-neutrino2-64k") [
+        "cache-type-k = f16"
+        "cache-type-v = f16"
+        "reasoning-budget = 4096"
+      ];
     expected = true;
   };
 

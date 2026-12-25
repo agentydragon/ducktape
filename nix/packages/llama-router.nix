@@ -3,11 +3,13 @@
 {
   lib,
   llama-cpp,
+  callPackage,
   fetchFromGitHub,
   fetchurl,
   runCommand,
 }:
 let
+  neutrino = callPackage ./neutrino2-server.nix { };
   build = "13676";
   commit = "d5a02350c";
   # b13676 builds its own Shaderc. Mirror ggml's sources.json locally to
@@ -35,6 +37,15 @@ in
       hash = "sha256-ust2CZKIOjSvtOjlnlH4XtkqCCRWe4Luh9EucDI8cC4=";
     };
     npmDepsHash = "sha256-DTRhawes52okfj8z8F5fhrU7KeAOUoxyAcb1xaaRyiw=";
+
+    # Keep the measured b13676 runtime for all other models. The router
+    # normally re-execs itself for every child. Dispatch just this preset
+    # to the port, retaining the single-slot eviction and shutdown protocol.
+    postPatch = (prev.postPatch or "") + ''
+      substituteInPlace tools/server/server-models.cpp --replace-fail \
+        'args = preset.to_args(bin_path);' \
+        'args = preset.to_args(name == "rugged-neutrino2-64k" ? "${neutrino}/bin/llama-server" : bin_path);'
+    '';
 
     # The nixpkgs derivation closes over its own build number and commit.
     # Use the pinned release in both the web UI and the server's build info.

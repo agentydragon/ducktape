@@ -164,7 +164,7 @@ let
         --setenv TERM "''${TERM:-xterm-256color}"
         --setenv GIT_OPTIONAL_LOCKS 0
         --setenv RUGGED_OPENCODE_BACKEND_PORT "$backend_port"
-        --setenv RUGGED_OPENCODE_MODEL "''${RUGGED_OPENCODE_MODEL:-qwen3-4b}"
+        --setenv RUGGED_OPENCODE_MODEL "''${RUGGED_OPENCODE_MODEL:-}"
       )
       if [[ -n "$git_dir" && -n "$git_common_dir" ]]; then
         bwrap_args+=(
