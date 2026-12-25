@@ -1535,9 +1535,9 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         await page.reload()
         for command_id, original in zip(ids, originals, strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')
-            # The thread can still be restoring rows from Dispatcher when reload returns.
-            await row.wait_for(state="visible")
-            await expect(row.get_by_text(original, exact=True)).to_be_visible()
+            # The dispatch watch can restore a placeholder before the receipt supplies the original input.
+            await row.get_by_text(original, exact=True).wait_for(state="visible")
+            await expect(row).to_have_count(1)
             dismiss = row.get_by_role("button", name=f"Dismiss delivery issue for command {command_id}")
             if command_id == ids[0]:
                 await expect(row.get_by_role("button", name="Outcome unknown · delivery details")).to_be_visible()
