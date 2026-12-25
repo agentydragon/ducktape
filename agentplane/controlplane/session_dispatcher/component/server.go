@@ -118,13 +118,12 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	s := c.settings
 	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
-	queueStore.SharedEnvironments = true
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities
 	runnerTimeout := timing.runnerRequestTimeout
 	local := api.Sessions(runnerTimeout)
-	wakeManager, err := wake.NewAtomicManager(local, s.GetSandboxNamespace(), store.SharedWakeBudget{Store: queueStore})
+	wakeManager, err := wake.NewAtomicManager(local, s.GetSandboxNamespace(), queueStore)
 	if err != nil {
 		return err
 	}

@@ -250,7 +250,7 @@ func TestHostActivityObserverRetriesFailedScan(t *testing.T) {
 	observerPID := postgres.BackendPID(t, ctx, db)
 	catalog := &activityCatalog{testCatalog: testCatalog{sandbox: SandboxSnapshot{Name: "activity-scan-retry", Namespace: "test", UID: uid}}}
 	client := &activityClient{calls: make(chan *activityCall, 8)}
-	observer := &HostActivityObserver{Store: store.NewStore(db, 5), Catalog: catalog, Client: client, Hub: sessionWatchHub(t, url, "activity-scan-retry-"+uuid.NewString()), Namespace: "test"}
+	observer := &HostActivityObserver{Store: store.NewIsolatedStoreForTest(db, 5), Catalog: catalog, Client: client, Hub: sessionWatchHub(t, url, "activity-scan-retry-"+uuid.NewString()), Namespace: "test"}
 	observers, cancel := context.WithCancel(t.Context())
 	var runErr error
 	stopped := make(chan struct{})

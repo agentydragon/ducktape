@@ -281,7 +281,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 	}
 	var result *Session
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := lockLiveSandbox(ctx, q, sandboxUID, s.SharedEnvironments); err != nil {
+		if err := s.lockLiveSandbox(ctx, q, sandboxUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {

@@ -146,7 +146,7 @@ func TestHistoricalThreadImportRacesSessionCreation(t *testing.T) {
 	importDB := postgres.Open(t, dsn)
 	importDB.SetMaxOpenConns(1)
 	importPID := postgres.BackendPID(t, ctx, importDB)
-	importer := store.NewStore(importDB, 3)
+	importer := store.NewIsolatedStoreForTest(importDB, 3)
 	id := uuid.NewString()
 	locked := make(chan struct{})
 	release := make(chan struct{})
