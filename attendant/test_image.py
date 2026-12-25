@@ -252,6 +252,7 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             with httpx.Client(base_url=f"http://{host}", timeout=2) as restarted:
                 try:
                     _ready(restarted)
+                    assert b"Application shutdown complete" in container.get_wrapped_container().logs()
                 except AssertionError, httpx.TransportError:
                     # LoggedContainer follows the first process. Its stream ends at restart.
                     output = undeclared_outputs_dir() / "attendant"
