@@ -12,7 +12,7 @@ from attendant.config import Config, ConnectionConfig, ProfileConfig, ProviderCo
 from cluster.cdk8s import gateway, namespaces, node_scheduling, piraeus_storage, pod_policy, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
+from cluster.cdk8s.dashboard.endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gitlab import image_automation

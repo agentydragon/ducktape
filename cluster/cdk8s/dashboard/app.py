@@ -26,7 +26,7 @@ from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAME
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api
 from cluster.cdk8s.clickhouse import client as clickhouse
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.dashboard_endpoint import HOST, NAME, SERVICE, SPEND_READ_BEARER
+from cluster.cdk8s.dashboard.endpoint import HOST, NAME, SERVICE, SPEND_READ_BEARER
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.gateway import https_route

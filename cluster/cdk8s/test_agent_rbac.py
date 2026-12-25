@@ -15,10 +15,11 @@ from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, u
 from cluster.cdk8s.agentplane import egress, mounted_settings, staging
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 from cluster.cdk8s.clickhouse import installation as clickhouse_installation
+from cluster.cdk8s.dashboard import app as dashboard
 from cluster.cdk8s.haku import rbac as haku_rbac
 from cluster.cdk8s.haku.charts import console_chart
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
-from cluster.cdk8s.plaid_mcp import dashboard, db as plaid_db
+from cluster.cdk8s.plaid_mcp import db as plaid_db
 from cluster.cdk8s.testing.manifests import find_resource
 
 pytest_plugins = ("cluster.cdk8s.agentplane.testing.fixtures",)

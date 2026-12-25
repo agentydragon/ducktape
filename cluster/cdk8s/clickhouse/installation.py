@@ -62,7 +62,7 @@ from cluster.cdk8s import (
     piraeus_storage,
 )
 from cluster.cdk8s.clickhouse import client
-from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
+from cluster.cdk8s.dashboard.endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT

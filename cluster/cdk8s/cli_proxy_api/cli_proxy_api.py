@@ -24,7 +24,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.dashboard_endpoint import SERVICE as DASHBOARD
+from cluster.cdk8s.dashboard.endpoint import SERVICE as DASHBOARD
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.gitlab import image_automation

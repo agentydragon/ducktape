@@ -58,7 +58,7 @@ from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, rol
 from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
-from cluster.cdk8s.dashboard_endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
+from cluster.cdk8s.dashboard.endpoint import HOST as DASHBOARD_HOST, SERVICE as DASHBOARD, SPEND_READ_BEARER
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
