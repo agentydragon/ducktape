@@ -46,6 +46,38 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
   delta. The follow-up reused 123,451 of 123,475 tokens and started in
   41 ms. Tool round trip passed directly and [through LiteLLM](qwen080/litellm.jsonl).
 
+- 11:52. [Basalt upgrade](https://github.com/agentydragon/ducktape/pull/27742)
+  merged and [published](https://github.com/agentydragon/ducktape/actions/runs/51779395683).
+  Waiting for the automated image pin. Built Fermion 0.3.34. The first
+  TernaryNet build failed linking libcuda. Retrying with the toolkit stub
+  in the linker's search path.
+
+## Placement estimates before maintenance
+
+Basalt 0.11.0 with `--gpu-plan` and the live Qwen process's expected
+reclaimed VRAM (18,980 and 19,900 MiB). These are memory estimates.
+On GPU 1, Muse fits 1,048,576 tokens with INT8 KV and 976,896 with FP16.
+Split supports 1,048,576 with FP16. Inkling Mini with FP8 KV can start at
+1,048,576 on one card, with experts spilling to the host above 589,824.
+
+The [DeepSeek 1214 UD-IQ1_M pack](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt/tree/1e350a449593b6c9b260ddd514fce81d7bfa714a)
+header lists 110,595,290,400 bytes for Engram and 132,214,947,840 for
+experts. The random-access table alone takes 103 GiB. It exceeds the
+available SSD space by 31 GiB. Avoided a 260 GB download and random
+reads from the scratch HDD.
+
+## Inputs
+
+Hugging Face revisions. Verify downloaded weights against LFS SHA-256.
+
+- [FermionResearch/Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2/tree/8b242b071c7ff77d34a57c42deb4450d36ce7c27)
+- [FermionResearch/Neutrino-2-Draft](https://huggingface.co/FermionResearch/Neutrino-2-Draft/tree/3fe722ca90d186221731f2a438c72f28e44756d3)
+- [jesdga/Inkling-2-Mini-Basalt](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt/tree/98f097d09dc22378360ed83602ecf41d7cad417a)
+- [jesdga/Muse-Glimmer-1.5-Basalt](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt/tree/cc9927ff66a17699b784c3840ca2537e61a841d3)
+- [jesdga/Mistral-5-Nano-Basalt](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt/tree/3a5683425369909fd2b9cb48fb8793567c6e156b)
+- [samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt](https://huggingface.co/samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt/tree/69b312ca995061614b5727211a4f8d3ac8fb228c)
+- [TernaryNet/T-NemoChonk-Flash-422B-A24B-Preview-GGUF](https://huggingface.co/TernaryNet/T-NemoChonk-Flash-422B-A24B-Preview-GGUF/tree/f264864067b40d76d74f849fbbf5e06ae26c91c7)
+
 ## Method
 
 [probe.py](probe.py) sends synthetic streaming requests at high reasoning
