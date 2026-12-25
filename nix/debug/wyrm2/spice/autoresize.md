@@ -1,37 +1,16 @@
-# SPICE Dynamic Resize vs. monitors.xml (wyrm2)
+# SPICE window resize on Wyrm2
 
-This describes the earlier graphical SPICE setup; Wyrm2 now uses the physical
-5090 for the local GNOME seat and keeps virtio as a recovery console.
+2026-07-02, GNOME 49 Wayland on virtual display. [Current seat](../direct_display_bringup/README.md#design).
 
-**Gotcha**: SPICE auto-resize (guest resolution follows the remote-viewer
-window) silently stops working the moment anything writes a
-`~/.config/monitors.xml` entry for the virtual display — typically by
-touching Settings → Displays in the guest. Delete the file to restore
-auto-resize; the deletion only takes effect on the next GNOME session start
-(Mutter keeps the explicit config in memory for the running session).
+`remote-viewer` resize → QEMU changes the preferred mode of `Virtual-1`.
+Check `is-preferred` in `org.gnome.Mutter.DisplayConfig.GetCurrentState`
+or the first entry in `/sys/class/drm/card*-Virtual-1/modes`.
 
-```bash
-rm -f ~/.config/monitors.xml ~/.config/monitors.xml~   # then log out/in or reboot
-```
-
-## Mechanism
-
-- Resizing the SPICE client window makes QEMU advertise the new window size
-  as the virtual display's **preferred mode** (visible as `is-preferred` in
-  `org.gnome.Mutter.DisplayConfig.GetCurrentState`, or as the first entry of
-  `/sys/class/drm/card*-Virtual-1/modes`).
-- Mutter follows the changing preferred mode **only when it has no stored
-  configuration** for that monitor. A `monitors.xml` entry (or the same
-  config still held in session memory) always wins, and there is no error or
-  log anywhere — resize requests just stop being applied. `spice-vdagent`
-  logs `Found monitor Virtual-1 with geometry …` only when a mode change
-  actually lands, so silence there means "not applied".
-
-## Flip side
-
-If a **fixed** guest resolution is ever wanted (e.g. pinning 4K for a
-Sunshine/Moonlight stream, see <../remote_desktop/README.md>), setting it in
-Settings → Displays is exactly the right tool — just know it's mutually
-exclusive with window-following SPICE until `monitors.xml` is deleted again.
-
-Diagnosed 2026-07-02 on wyrm2 (GNOME 49 Wayland, `vga: virtio`).
+- Preferred mode changes but resolution stays fixed — check
+  `~/.config/monitors.xml`. Settings → Displays saves an explicit mode
+  that overrides window following. Useful for fixed-resolution streaming.
+- Restore window following — preserve the file and its backup, then move
+  the saved configuration aside for the next GNOME login. This also
+  affects other saved monitor layouts. Mutter caches settings until logout.
+- `spice-vdagent` logged `Found monitor Virtual-1 with geometry …` only
+  after applying a mode. Silence alone can't locate the failure.

@@ -1,11 +1,10 @@
-# Wyrm2 SPICE investigations
+# SPICE investigations on Atlas
 
-These notes record earlier virtual-display experiments. Wyrm2 now uses the
-physical 5090 for its local GNOME seat; the virtio console is for recovery.
+[Wyrm2 display](../direct_display_bringup/README.md#design) — physical
+5090 for GNOME, virtio for recovery. [Remote desktop](../remote_desktop/README.md)
+covers the parked XRDP and Sunshine setups.
 
-- [Dynamic resize and monitors.xml](autoresize.md)
-- [Audio choppiness and PipeWire](audio/README.md)
-- [Display latency and measurement scripts](lag/README.md)
-
-For the parked XRDP and Sunshine paths, see
-[remote desktop](../remote_desktop/README.md).
+- Wyrm2 (VM 110) — [PipeWire dropouts and GPU resets](audio/README.md),
+  [window resize and `monitors.xml`](autoresize.md).
+- Wyrm (VM 100) — [typing latency, video encoding and VirGL](lag/README.md),
+  including recording and analysis.
