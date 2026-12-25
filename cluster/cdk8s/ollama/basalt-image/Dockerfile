@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
-ADD --checksum=sha256:f398fc998b1d54136c400684607c6e0ee2bb2c4169f179c700976c7da0da85bd https://github.com/jesdga95/basalt/releases/download/v0.8.0/basalt-v0.8.0-linux-x64.tar.gz /tmp/basalt.tar.gz
+ADD --checksum=sha256:393250d0c20e77e64867fb1edc11b9703d5d31d4ea129343b500070515854fdc https://github.com/jesdga95/basalt/releases/download/v0.11.0/basalt-v0.11.0-linux-x64.tar.gz /tmp/basalt.tar.gz
 RUN tar -xzf /tmp/basalt.tar.gz --strip-components=1 && rm /tmp/basalt.tar.gz \
     && UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 uv sync --frozen --no-dev --python /usr/bin/python3
 
