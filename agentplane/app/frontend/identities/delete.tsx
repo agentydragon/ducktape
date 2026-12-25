@@ -7,6 +7,7 @@ import { Alert, Button, Group, List, Modal, Stack, Text } from "@mantine/core";
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { Identity } from "../../../policy/v1/policy_service_pb";
+import { SuspensePlaceholder } from "../ui/placeholder";
 import {
   checkIdentityDelete,
   type DeleteCheck,
@@ -98,13 +99,10 @@ export function ConfirmIdentityDelete({
         <Text size="sm">
           Its own bindings go with it. A Sandbox still naming it cannot start a workload until it names another.
         </Text>
-        {check === null && (
-          <Text size="sm" c="dimmed" role="status">
-            Checking with the Policy Controller…
-          </Text>
-        )}
         {refusal && <Refusal refusal={refusal} />}
         <Group justify="flex-end">
+          {/* Delete waits for the dry run's answer. */}
+          {check === null && <SuspensePlaceholder waitingFor="Policy Controller" shape="dot" />}
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>

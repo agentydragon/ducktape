@@ -193,3 +193,25 @@ it("blocks deletion if the Session inventory fails", async () => {
   expect(document.body.textContent).toContain("inventory unavailable");
   await unmount();
 });
+
+it("names what Delete and identity cleanup wait for until the Sessions are listed", async () => {
+  let finishListing!: () => void;
+  mocks.sessions.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishListing = () => resolve([]);
+    })
+  );
+  const { checkbox, button, unmount } = await mountConfirmation("reader-uid");
+  const waits = () =>
+    [...document.querySelectorAll('[role="dialog"] [role="status"]')].map((status) =>
+      status.getAttribute("aria-label")
+    );
+  expect(waits()).toEqual(["Waiting for Sessions", "Waiting for Sessions"]);
+  expect(button("Delete").disabled).toBe(true);
+  expect(checkbox.disabled).toBe(true);
+  await act(async () => finishListing());
+  expect(waits()).toEqual([]);
+  expect(button("Delete").disabled).toBe(false);
+  expect(checkbox.disabled).toBe(false);
+  await unmount();
+});

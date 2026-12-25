@@ -16,6 +16,7 @@ import {
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { SuspensePlaceholder } from "../ui/placeholder";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironment } from "../sessions/client";
 import { listIdentitySessions } from "../sessions/session_client";
@@ -163,6 +164,29 @@ export function ConfirmDelete({
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
       : null;
   const canDeleteIdentity = identity !== null && identityOrigin(identity) !== "git" && references?.length === 0;
+  // Why identity cleanup is not offered: a reason, or what it still waits for, as the topbar names it.
+  const cleanupHeld: { reason: string } | { waitingFor: string } | null =
+    canDeleteIdentity || sandboxDeleted
+      ? null
+      : !identityUid
+        ? { reason: "The Sandbox has no verified Identity binding." }
+        : identities && !identity
+          ? { reason: "The bound Identity incarnation is unavailable." }
+          : references?.length
+            ? { reason: `Identity cleanup is blocked by ${references.join(", ")}.` }
+            : identity && identityOrigin(identity) === "git"
+              ? { reason: "Flux manages this identity; remove it in the repository." }
+              : {
+                  waitingFor:
+                    !identitiesCurrent || !identity
+                      ? "Identities"
+                      : !policy.current || !policy.resources
+                        ? "Policy bindings"
+                        : !sessions
+                          ? "Sessions"
+                          : "Sandboxes",
+                };
+
   const latest = useRef({ inventory, identities, identitiesCurrent, identity, policy });
   latest.current = { inventory, identities, identitiesCurrent, identity, policy };
 
@@ -294,9 +318,8 @@ export function ConfirmDelete({
           <Alert color="red" role="alert">
             Could not check Sessions: {sessionError}. Reopen this dialog to retry.
           </Alert>
-        ) : !blockers ? (
-          <Text size="sm">Checking for open Sessions…</Text>
         ) : (
+          blockers &&
           blockers.length > 0 && (
             <Alert color="yellow" title="Close these Sessions before deleting this Environment">
               <List size="sm">
@@ -318,23 +341,24 @@ export function ConfirmDelete({
         {identityName && (
           <Stack gap="xs" component="section" aria-label="Identity cleanup">
             <Checkbox
-              label={`Delete identity ${identityName} too`}
+              // The label holds what cleanup waits for, which is not part of the checkbox's name.
+              aria-label={`Delete identity ${identityName} too`}
+              label={
+                <Group component="span" gap={6} wrap="nowrap" display="inline-flex">
+                  {`Delete identity ${identityName} too`}
+                  {cleanupHeld && "waitingFor" in cleanupHeld && (
+                    <SuspensePlaceholder waitingFor={cleanupHeld.waitingFor} shape="dot" />
+                  )}
+                </Group>
+              }
               description="The identity and bindings it owns have a separate lifetime from this Sandbox."
               checked={selected}
               disabled={sandboxDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
-            {!canDeleteIdentity && !sandboxDeleted && (
+            {cleanupHeld && "reason" in cleanupHeld && (
               <Text size="sm" c="dimmed">
-                {!identityUid
-                  ? "The Sandbox has no verified Identity binding."
-                  : identities && !identity
-                    ? "The bound Identity incarnation is unavailable."
-                    : references?.length
-                      ? `Identity cleanup is blocked by ${references.join(", ")}.`
-                      : identity && identityOrigin(identity) === "git"
-                        ? "Flux manages this identity; remove it in the repository."
-                        : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup."}
+                {cleanupHeld.reason}
               </Text>
             )}
           </Stack>
@@ -367,6 +391,8 @@ export function ConfirmDelete({
           </Text>
         )}
         <Group justify="flex-end">
+          {/* Delete waits for the open Sessions to be listed. */}
+          {!blockers && !sessionError && <SuspensePlaceholder waitingFor="Sessions" shape="dot" />}
           <Button variant="default" onClick={close} disabled={pending}>
             {sandboxDeleted ? "Done" : "Cancel"}
           </Button>
