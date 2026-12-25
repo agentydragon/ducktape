@@ -12,6 +12,7 @@ import {
   type Identity,
   type PolicyBinding,
 } from "../../../policy/v1/policy_service_pb";
+import { liveStream, streamOutage } from "../testing/stream_status";
 import { EnvironmentIdentity } from "./environment_identity";
 
 const mocks = vi.hoisted(() => ({ identities: vi.fn(), resources: vi.fn() }));
@@ -58,9 +59,16 @@ async function render(identityName: string | null | undefined): Promise<void> {
   container = mounted.container;
 }
 
+function waitingFor(): string | null | undefined {
+  return container.querySelector('[role="status"][aria-busy="true"]')?.getAttribute("aria-label");
+}
+
+const IDENTITIES = liveStream("Identities");
+const BINDINGS = liveStream("Policy bindings");
+
 it("distinguishes an unavailable environment from one without an identity", async () => {
-  mocks.identities.mockReturnValue({ identities: null, error: null });
-  mocks.resources.mockReturnValue({ resources: null, error: null });
+  mocks.identities.mockReturnValue({ identities: null, current: false, status: IDENTITIES });
+  mocks.resources.mockReturnValue({ resources: null, current: false, status: BINDINGS });
   await render(undefined);
   expect(container.textContent).toContain("Loading environment identity…");
   expect(mocks.identities).not.toHaveBeenCalled();
@@ -71,24 +79,21 @@ it("distinguishes an unavailable environment from one without an identity", asyn
   expect(mocks.identities).not.toHaveBeenCalled();
 });
 
-it("shows an identity-watch failure instead of treating it as no identity", async () => {
-  mocks.identities.mockReturnValue({ identities: null, error: "fake watch failure" });
-  mocks.resources.mockReturnValue({ resources: null, error: null });
+it("waits for the identity watch, named for it, rather than treating a failing one as no identity", async () => {
+  mocks.identities.mockReturnValue({
+    identities: null,
+    current: false,
+    status: streamOutage("Identities", "degraded"),
+  });
   await render("fake-agent");
-  expect(container.textContent).toContain("Could not load the environment identity");
-  expect(container.textContent).toContain("fake watch failure");
-});
-
-it("keeps an incomplete identity snapshot in a loading state", async () => {
-  mocks.identities.mockReturnValue({ identities: null, error: null });
-  mocks.resources.mockReturnValue({ resources: null, error: null });
-  await render("fake-agent");
-  expect(container.textContent).toContain("Loading identity fake-agent…");
+  expect(waitingFor()).toBe("Waiting for Identities");
+  expect(container.textContent).not.toContain("No identity");
+  expect(container.textContent).not.toContain("missing");
 });
 
 it("reports an environment reference whose identity is missing", async () => {
-  mocks.identities.mockReturnValue({ identities: [], error: null });
-  mocks.resources.mockReturnValue({ resources: null, error: null });
+  mocks.identities.mockReturnValue({ identities: [], current: true, status: IDENTITIES });
+  mocks.resources.mockReturnValue({ resources: null, current: false, status: BINDINGS });
   await render("deleted-agent");
   expect(container.textContent).toContain("Environment identity is missing");
   expect(container.textContent).toContain("Identity deleted-agent is no longer available.");
@@ -101,13 +106,14 @@ it("reports an environment reference whose identity is missing", async () => {
 it("shows the identity's watched policy sets and links to full bindings", async () => {
   const subject = identity("fake-agent");
   const grants = [binding("fake-agent-base", "fake-agent")];
-  mocks.identities.mockReturnValue({ identities: [subject], error: null });
+  mocks.identities.mockReturnValue({ identities: [subject], current: true, status: IDENTITIES });
   mocks.resources.mockReturnValue({
     resources: {
       bindings: grants,
       sets: [create(PolicySetSchema, { identity: { name: "fake-base", uid: "fake-base-uid" } })],
     },
-    error: null,
+    current: true,
+    status: BINDINGS,
   });
   await render("fake-agent");
   expect(mocks.resources).toHaveBeenCalledWith({ case: "identityUid", value: "uid-fake-agent" }, "uid-fake-agent");
@@ -119,18 +125,29 @@ it("shows the identity's watched policy sets and links to full bindings", async 
   expect(container.querySelector("a")?.getAttribute("href")).toBe("/identities/fake-agent?tab=bindings");
 });
 
-it("keeps an incomplete binding snapshot in a loading state", async () => {
-  mocks.identities.mockReturnValue({ identities: [identity("fake-agent")], error: null });
-  mocks.resources.mockReturnValue({ resources: null, error: null });
+it("waits for the identity's bindings, named for their watch, while it fails", async () => {
+  mocks.identities.mockReturnValue({ identities: [identity("fake-agent")], current: true, status: IDENTITIES });
+  mocks.resources.mockReturnValue({
+    resources: null,
+    current: false,
+    status: streamOutage("Policy bindings", "stale"),
+  });
   await render("fake-agent");
-  expect(container.textContent).toContain("Loading bindings for fake-agent…");
+  expect(waitingFor()).toBe("Waiting for Policy bindings");
+  expect(container.querySelector('ul[aria-label="Effective policy sets"]')).toBeNull();
 });
 
-it("keeps a policy-watch failure visible and separates it from loading", async () => {
-  const subject = identity("fake-agent");
-  mocks.identities.mockReturnValue({ identities: [subject], error: null });
-  mocks.resources.mockReturnValue({ resources: null, error: "fake binding failure" });
+it("keeps the identity's policy sets through an outage, marked Last seen", async () => {
+  mocks.identities.mockReturnValue({ identities: [identity("fake-agent")], current: true, status: IDENTITIES });
+  mocks.resources.mockReturnValue({
+    resources: {
+      bindings: [binding("fake-agent-base", "fake-agent")],
+      sets: [create(PolicySetSchema, { identity: { name: "fake-base", uid: "fake-base-uid" } })],
+    },
+    current: false,
+    status: streamOutage("Policy bindings", "degraded"),
+  });
   await render("fake-agent");
-  expect(container.textContent).toContain("Could not load identity bindings");
-  expect(container.textContent).toContain("fake binding failure");
+  expect(container.querySelector('ul[aria-label="Effective policy sets"]')?.textContent).toContain("fake-base");
+  expect(container.querySelector(".agentplane-last-seen")?.getAttribute("data-stale")).toBe("true");
 });

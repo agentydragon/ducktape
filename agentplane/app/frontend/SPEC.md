@@ -126,7 +126,9 @@ nothing for the first 200 ms, names the watch on hover or tap, and from 5 s adds
 long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
 stopped, under a "Last seen" label saying when the watch was last current; tapping or hovering the label gives the
 watch's state, attempt and last error. The watch's next value restores it. Both waits are measured on the clock of
-the topbar's connection spinner, so they agree with its tooltip. The System page works this way.
+the topbar's connection spinner, so they agree with its tooltip. Controls that change what such content shows wait
+until its watch is current again. The System page, the Identities list and page, and every view of an Identity's
+bindings work this way.
 
 ## Sandbox status
 
@@ -249,8 +251,8 @@ in **Bindings**. Binding rows show the same badge and dialog with their own rule
 the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 
 The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
-section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and keeps
-policy-watch loading and failures visible. A draft survives switching tabs on the same Sandbox page.
+section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the
+Identity and policy watches as § Waiting and stale content says. A draft survives switching tabs on the same Sandbox page.
 
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is

@@ -19,7 +19,7 @@ const calls = vi.hoisted(() => ({
 }));
 vi.mock("./client", () => ({ setEnvironmentIdentity: calls.set }));
 vi.mock("../policy/watch", () => ({
-  useIdentities: () => ({ identities: calls.identities, error: null }),
+  useIdentities: () => ({ identities: calls.identities, current: true }),
 }));
 
 function sandbox(stopped: boolean) {

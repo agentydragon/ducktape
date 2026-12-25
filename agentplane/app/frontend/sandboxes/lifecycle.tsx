@@ -135,7 +135,7 @@ export function ConfirmDelete({
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const inventory = useRequiredSandboxesLive();
-  const { identities, error: identityError } = useIdentities();
+  const { identities, current: identitiesCurrent } = useIdentities();
   const identity = identityUid
     ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
     : null;
@@ -145,12 +145,12 @@ export function ConfirmDelete({
   const inventoryReady =
     sandboxInventoryFresh(inventory) && current?.identityName === identityName && current?.identityUid === identityUid;
   const references =
-    identity && policy.resources && sessions && inventoryReady
+    identity && identitiesCurrent && policy.current && policy.resources && sessions && inventoryReady
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
       : null;
   const canDeleteIdentity = identity !== null && identityOrigin(identity) !== "git" && references?.length === 0;
-  const latest = useRef({ inventory, identities, identityError, identity, policy });
-  latest.current = { inventory, identities, identityError, identity, policy };
+  const latest = useRef({ inventory, identities, identitiesCurrent, identity, policy });
+  latest.current = { inventory, identities, identitiesCurrent, identity, policy };
 
   function blockingSessions(listed: Session[]) {
     return listed.filter((session) => {
@@ -168,8 +168,8 @@ export function ConfirmDelete({
   function checkIdentity(expected: Identity, excludingTarget: boolean, listed: Session[]): void {
     const state = latest.current;
     if (
-      state.identityError ||
-      state.policy.error ||
+      !state.identitiesCurrent ||
+      !state.policy.current ||
       !state.identities ||
       !state.policy.resources ||
       !state.identity ||
@@ -312,17 +312,15 @@ export function ConfirmDelete({
             />
             {!canDeleteIdentity && !sandboxDeleted && (
               <Text size="sm" c="dimmed">
-                {identityError ??
-                  policy.error ??
-                  (!identityUid
-                    ? "The Sandbox has no verified Identity binding."
-                    : identities && !identity
-                      ? "The bound Identity incarnation is unavailable."
-                      : references?.length
-                        ? `Identity cleanup is blocked by ${references.join(", ")}.`
-                        : identity && identityOrigin(identity) === "git"
-                          ? "Flux manages this identity; remove it in the repository."
-                          : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup.")}
+                {!identityUid
+                  ? "The Sandbox has no verified Identity binding."
+                  : identities && !identity
+                    ? "The bound Identity incarnation is unavailable."
+                    : references?.length
+                      ? `Identity cleanup is blocked by ${references.join(", ")}.`
+                      : identity && identityOrigin(identity) === "git"
+                        ? "Flux manages this identity; remove it in the repository."
+                        : "Checking the identity, Sandbox inventory, bindings and Sessions before offering cleanup."}
               </Text>
             )}
           </Stack>

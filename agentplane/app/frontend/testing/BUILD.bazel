@@ -416,6 +416,13 @@ ts_library(
 )
 
 ts_library(
+    name = "stream_status",
+    srcs = ["stream_status.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/app/frontend/transport:stream_status"],
+)
+
+ts_library(
     name = "identities",
     srcs = ["identities.ts"],
     tsconfig = TSCONFIG,

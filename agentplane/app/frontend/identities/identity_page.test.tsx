@@ -9,6 +9,7 @@ import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/tes
 import { IdentitySchema, PolicyBindingSchema, type Identity } from "../../../policy/v1/policy_service_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { createAppQueryClient } from "../transport/query";
+import { liveStream, streamOutage } from "../testing/stream_status";
 import { IdentityPage } from "./identity_page";
 
 const mocks = vi.hoisted(() => ({
@@ -120,10 +121,11 @@ function binding(name: string, subject: string, ownerUid: string | null) {
 const onDeleted = vi.fn();
 async function render(
   subject: Identity,
-  bindings = [binding("own-launch", subject.identity!.name, subject.identity!.uid)]
+  bindings = [binding("own-launch", subject.identity!.name, subject.identity!.uid)],
+  policy = { current: true, status: liveStream("Policy bindings") }
 ) {
-  mocks.identities.mockReturnValue({ identities: [subject], error: null });
-  mocks.resources.mockReturnValue({ resources: { bindings, sets: [] }, error: null });
+  mocks.identities.mockReturnValue({ identities: [subject], current: true, status: liveStream("Identities") });
+  mocks.resources.mockReturnValue({ resources: { bindings, sets: [] }, ...policy });
   container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
@@ -148,6 +150,17 @@ function referencing(): string[] {
     (item) => item.textContent ?? ""
   );
 }
+
+it("keeps the identity through a policy outage, marked Last seen, and holds its changes until it is current", async () => {
+  const subject = identity("shared");
+  await render(subject, undefined, { current: false, status: streamOutage("Policy bindings", "degraded") });
+  expect(container.querySelector(".agentplane-last-seen")?.getAttribute("data-stale")).toBe("true");
+  expect(deleteButton().disabled).toBe(true);
+  const tab = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bindings");
+  if (!tab) throw new Error("no Bindings tab");
+  await act(async () => tab.click());
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Revoke own-launch"]')?.disabled).toBe(true);
+});
 
 it("watches the bindings naming the identity, fenced by its UID", async () => {
   await render(identity("unreferenced-identity"));

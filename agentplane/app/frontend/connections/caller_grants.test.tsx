@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { PolicyBindingSchema, PolicySetSchema } from "../../../policy/v1/policy_service_pb";
+import { liveStream, streamOutage } from "../testing/stream_status";
 import { CallerGrants } from "./caller_grants";
 
 const watch = vi.hoisted(() => vi.fn());
@@ -43,7 +44,11 @@ async function render(onModalClose?: () => void): Promise<void> {
   );
 }
 it("watches the selected subject and displays empty grants without mutation controls", async () => {
-  watch.mockReturnValue({ resources: { bindings: [], sets: [] }, error: null });
+  watch.mockReturnValue({
+    resources: { bindings: [], sets: [] },
+    current: true,
+    status: liveStream("Policy bindings"),
+  });
   await render();
   expect(watch).toHaveBeenCalledWith({ case: "identityUid", value: identity.uid }, identity.uid);
   expect(container.textContent).toContain("No binding names this identity");
@@ -58,16 +63,22 @@ it("shows missing referenced sets", async () => {
       policySetRefs: [{ name: "removed", uid: "removed-uid" }],
     },
   });
-  watch.mockReturnValue({ resources: { bindings: [binding], sets: [] }, error: null });
+  watch.mockReturnValue({
+    resources: { bindings: [binding], sets: [] },
+    current: true,
+    status: liveStream("Policy bindings"),
+  });
   await render();
   expect(container.textContent).toContain("grant");
   expect(container.textContent).toContain("removed · missing");
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
 });
-it("does not show stale empty grants after the watch fails", async () => {
-  watch.mockReturnValue({ resources: null, error: "watch failed" });
+it("waits for the grants, named for their watch, while the watch fails", async () => {
+  watch.mockReturnValue({ resources: null, current: false, status: streamOutage("Policy bindings", "degraded") });
   await render();
-  expect(container.textContent).toContain("Could not load grants: watch failed");
+  expect(container.querySelector('[role="status"][aria-busy="true"]')?.getAttribute("aria-label")).toBe(
+    "Waiting for Policy bindings"
+  );
   expect(container.textContent).not.toContain("No binding names");
 });
 
@@ -89,7 +100,11 @@ it("closes policy set details before Settings when Escape is pressed", async () 
     },
   });
   const onModalClose = vi.fn();
-  watch.mockReturnValue({ resources: { bindings: [binding], sets: [policySet] }, error: null });
+  watch.mockReturnValue({
+    resources: { bindings: [binding], sets: [policySet] },
+    current: true,
+    status: liveStream("Policy bindings"),
+  });
   await render(onModalClose);
   const button = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent === "shared");
   if (!button) throw new Error("Missing PolicySet button");

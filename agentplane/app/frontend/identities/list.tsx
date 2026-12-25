@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Button, Group, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Group, Stack, Switch, Table, Text, Title, Tooltip } from "@mantine/core";
 import { type JSX, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -8,6 +8,8 @@ import { useCredentialMetadata } from "../egress/credential_watch";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { TopbarTitle } from "../shell/topbar";
 import { IconTrash } from "../ui/icons";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { kubernetesAccounts } from "./accounts";
 import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
@@ -19,12 +21,15 @@ function IdentityRow({
   bindings,
   sets,
   credentials,
+  current,
   onOpen,
 }: {
   identity: Identity;
   bindings: readonly PolicyBinding[];
   sets: ReadonlyMap<string, PolicySet>;
   credentials: ReadonlyMap<string, Credential> | null;
+  /** Whether the rows are current; a delete waits until they are. */
+  current: boolean;
   onOpen: (name: string) => void;
 }): JSX.Element {
   const name = identity.identity?.name ?? "";
@@ -87,7 +92,13 @@ function IdentityRow({
       <Table.Td visibleFrom="sm">{references}</Table.Td>
       <Table.Td>
         <Tooltip label={`Delete ${name}`} withArrow>
-          <ActionIcon color="red" variant="subtle" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)}>
+          <ActionIcon
+            color="red"
+            variant="subtle"
+            aria-label={`Delete ${name}`}
+            disabled={!current}
+            onClick={() => setConfirming(true)}
+          >
             <IconTrash />
           </ActionIcon>
         </Tooltip>
@@ -107,11 +118,13 @@ function IdentityRow({
 export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   const [params, setParams] = useSearchParams();
   const onlyUnreferenced = params.get("unreferenced") === "1";
-  const { identities, error: identityError } = useIdentities();
+  const { identities, current: identitiesCurrent, status: identityStatus } = useIdentities();
   const policy = usePolicyResources({ case: "everyIdentity", value: true }, undefined);
   const credentials = useCredentialMetadata();
-  const error = identityError ?? policy.error;
   const resources = policy.resources;
+  // The selector is fixed, so the policy watch always has a status.
+  const policyStatus = policy.status!;
+  const waiting = identities === null ? identityStatus : policyStatus;
   const sets = new Map((resources?.sets ?? []).map((set) => [set.identity?.name ?? "", set]));
   const rows =
     identities && resources
@@ -145,45 +158,45 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
         References counted here are bindings the identity does not own. Sandboxes, Sessions and Connections naming an
         identity are not shown yet.
       </Text>
-      {error && (
-        <Alert color="red" role="alert">
-          Could not load identities: {error}
-        </Alert>
+      {rows === null && (
+        <Placeholder waitingFor={waiting.name} since={waiting.connection.since} shape="rows" count={3} />
       )}
-      {rows === null && !error && <Text role="status">Loading identities…</Text>}
       {rows && (
-        <Table aria-label="Identities">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Identity</Table.Th>
-              <Table.Th visibleFrom="sm">Bindings</Table.Th>
-              <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
-              <Table.Th visibleFrom="sm">Referenced by</Table.Th>
-              <Table.Th aria-label="Actions" />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.length === 0 && (
+        <LastSeen status={identityStatus.standing === "current" ? policyStatus : identityStatus}>
+          <Table aria-label="Identities">
+            <Table.Thead>
               <Table.Tr>
-                <Table.Td colSpan={5}>
-                  <Text size="sm" c="dimmed">
-                    {onlyUnreferenced ? "Every identity has a referring binding." : "No identities."}
-                  </Text>
-                </Table.Td>
+                <Table.Th>Identity</Table.Th>
+                <Table.Th visibleFrom="sm">Bindings</Table.Th>
+                <Table.Th visibleFrom="sm">Kubernetes accounts</Table.Th>
+                <Table.Th visibleFrom="sm">Referenced by</Table.Th>
+                <Table.Th aria-label="Actions" />
               </Table.Tr>
-            )}
-            {rows.map((identity) => (
-              <IdentityRow
-                key={identity.identity?.uid}
-                identity={identity}
-                bindings={resources?.bindings ?? []}
-                sets={sets}
-                credentials={credentials}
-                onOpen={onOpen}
-              />
-            ))}
-          </Table.Tbody>
-        </Table>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={5}>
+                    <Text size="sm" c="dimmed">
+                      {onlyUnreferenced ? "Every identity has a referring binding." : "No identities."}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+              {rows.map((identity) => (
+                <IdentityRow
+                  key={identity.identity?.uid}
+                  identity={identity}
+                  bindings={resources?.bindings ?? []}
+                  sets={sets}
+                  credentials={credentials}
+                  current={identitiesCurrent && policy.current}
+                  onOpen={onOpen}
+                />
+              ))}
+            </Table.Tbody>
+          </Table>
+        </LastSeen>
       )}
     </Stack>
   );

@@ -15,10 +15,12 @@ const selector: BindingSelector = {
 };
 
 function Policy() {
-  const { resources, error } = usePolicyResources(selector, "identity-uid");
+  const { resources, current } = usePolicyResources(selector, "identity-uid");
   return (
     <output>
-      {error ?? (resources ? resources.bindings.map((binding) => binding.identity?.uid).join(",") : "loading")}
+      {resources
+        ? `${current ? "current" : "retained"}:${resources.bindings.map((binding) => binding.identity?.uid).join(",")}`
+        : "loading"}
     </output>
   );
 }
@@ -28,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("drops stale policy on stream loss and publishes only a completed replacement snapshot", async () => {
+it("keeps the last policy through stream loss, current again once both replacement openings catch up", async () => {
   vi.useFakeTimers();
   const bindings = rpcWatchRoute(PolicyService.method.watchPolicyBindings);
   const sets = rpcWatchRoute(PolicyService.method.watchPolicySets);
@@ -55,14 +57,14 @@ it("drops stale policy on stream loss and publishes only a completed replacement
       originalSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(container.querySelector("output")?.textContent).toBe("old");
+    expect(container.querySelector("output")?.textContent).toBe("current:old");
 
     await act(async () => {
       originalBindings.drop();
       originalSets.drop();
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(container.querySelector("output")?.textContent).not.toBe("old");
+    expect(container.querySelector("output")?.textContent).toBe("retained:old");
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
@@ -78,12 +80,12 @@ it("drops stale policy on stream loss and publishes only a completed replacement
       replacementBindings.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(container.querySelector("output")?.textContent).toBe("loading");
+    expect(container.querySelector("output")?.textContent).toBe("retained:new");
     await act(async () => {
       replacementSets.send({ frame: { case: "caughtUp", value: {} } });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(container.querySelector("output")?.textContent).toBe("new");
+    expect(container.querySelector("output")?.textContent).toBe("current:new");
   } finally {
     await act(async () => root.unmount());
     container.remove();

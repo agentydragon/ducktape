@@ -4,6 +4,8 @@ import { Link } from "react-router";
 
 import { EffectivePolicySets, identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 
 /** Read-only identity and grants attached to the selected Sandbox. */
 export function EnvironmentIdentity({
@@ -50,12 +52,13 @@ function NamedEnvironmentIdentity({
   return (
     <Stack component="section" aria-label="Environment identity" gap="xs">
       <Title order={5}>Sandbox identity</Title>
-      {identityState.error ? (
-        <Alert color="red" role="alert" title="Could not load the environment identity">
-          {identityState.error}
-        </Alert>
-      ) : !identityState.identities ? (
-        <Text role="status">Loading identity {identityName}…</Text>
+      {!identityState.identities ? (
+        <Placeholder
+          waitingFor={identityState.status.name}
+          since={identityState.status.connection.since}
+          shape="lines"
+          count={2}
+        />
       ) : !identityUid ? (
         <Alert color="red" role="alert" title="Identity incarnation unavailable">
           The Sandbox does not report an Identity UID, so its bindings are not shown.
@@ -64,27 +67,30 @@ function NamedEnvironmentIdentity({
         <Alert color="red" role="alert" title="Environment identity is missing">
           Identity {identityName} is no longer available.
         </Alert>
-      ) : policyState.error ? (
-        <Alert color="red" role="alert" title="Could not load identity bindings">
-          {policyState.error}
-        </Alert>
-      ) : !policyState.resources ? (
-        <Text role="status">Loading bindings for {identityName}…</Text>
+      ) : !policyState.resources || !policyState.status ? (
+        <Placeholder
+          waitingFor={policyState.status?.name ?? identityState.status.name}
+          since={(policyState.status ?? identityState.status).connection.since}
+          shape="lines"
+          count={2}
+        />
       ) : (
-        <>
-          <Text size="sm">
-            {identityName}
-            {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
-          </Text>
-          <EffectivePolicySets
-            identityName={identityName}
-            bindings={policyState.resources.bindings}
-            sets={policyState.resources.sets}
-          />
-          <Anchor component={Link} to={identityBindingsPath(identityName)} size="sm">
-            View full bindings
-          </Anchor>
-        </>
+        <LastSeen status={identityState.status.standing === "current" ? policyState.status : identityState.status}>
+          <Stack gap="xs">
+            <Text size="sm">
+              {identityName}
+              {identity.spec?.description ? ` · ${identity.spec.description}` : ""}
+            </Text>
+            <EffectivePolicySets
+              identityName={identityName}
+              bindings={policyState.resources.bindings}
+              sets={policyState.resources.sets}
+            />
+            <Anchor component={Link} to={identityBindingsPath(identityName)} size="sm">
+              View full bindings
+            </Anchor>
+          </Stack>
+        </LastSeen>
       )}
     </Stack>
   );

@@ -44,11 +44,14 @@ export function BindingsTable({
   policySets,
   onRevoke,
   canRevoke,
+  revokeHeld = false,
 }: {
   bindings: PolicyBinding[];
   policySets: PolicySet[];
   onRevoke: ((binding: PolicyBinding) => Promise<void>) | null;
   canRevoke?: (binding: PolicyBinding) => boolean;
+  /** Holds every Revoke, as while the bindings shown are not current. */
+  revokeHeld?: boolean;
   /** What the table's bindings name, for its empty state. */
 }): JSX.Element {
   const [params] = useSearchParams();
@@ -212,7 +215,7 @@ export function BindingsTable({
               {onRevoke && (
                 <Table.Td>
                   {(canRevoke ? canRevoke(binding) : source === "operator" || source === "sandboxGrant") ? (
-                    <RevokeButton binding={binding} revoke={onRevoke} />
+                    <RevokeButton binding={binding} revoke={onRevoke} held={revokeHeld} />
                   ) : (
                     <Tooltip
                       label={
@@ -244,19 +247,23 @@ function revokeChange(binding: PolicyBinding): ReturnType<typeof itemMutation> {
 function RevokeButton({
   binding,
   revoke,
+  held,
 }: {
   binding: PolicyBinding;
   revoke: (binding: PolicyBinding) => Promise<void>;
+  held: boolean;
 }): JSX.Element {
   const change = revokeChange(binding);
   const { mutate } = useMutation({ ...change, mutationFn: () => revoke(binding) });
+  const pending = useMutationProgress(change.mutationKey).pending;
   return (
     <Button
       size="compact-xs"
       color="red"
       variant="light"
       aria-label={`Revoke ${binding.identity?.name}`}
-      loading={useMutationProgress(change.mutationKey).pending}
+      loading={pending}
+      disabled={held && !pending}
       onClick={() => mutate()}
     >
       Revoke
