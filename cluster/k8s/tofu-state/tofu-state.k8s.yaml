@@ -23,15 +23,14 @@ spec:
         key: node-role.kubernetes.io/control-plane
         operator: Exists
     topologyKey: kubernetes.io/hostname
+  bootstrap:
+    initdb:
+      database: tfstate
+      owner: tfstate
+      secret:
+        name: tofu-state-db-credentials
   imageName: ghcr.io/cloudnative-pg/postgresql:18.1-system-trixie
   instances: 2
-  managed:
-    roles:
-      - ensure: present
-        login: true
-        name: tfstate
-        passwordSecret:
-          name: tofu-state-db-credentials
   monitoring:
     enablePodMonitor: true
   plugins:
