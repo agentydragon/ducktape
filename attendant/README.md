@@ -10,6 +10,8 @@ directory. A **provider** supplies a site URL and JavaScript module. A
 share cookies, origin storage and sign-out effects. Use separate profiles for
 separate logins to the same site.
 
+See [rollout checks and open work](PLAN.md) and [provider boundaries](AGENTS.md).
+
 ## Sign in
 
 1. Open [Attendant](https://attendant.allegedly.works/) and sign in with Authentik.
@@ -23,8 +25,8 @@ separate logins to the same site.
 3. Choose **Enable** if the provider is disabled. If its tab still shows the
    previous session, choose **Retry**. Look for **ready** and use **View metadata**
    to check the identity if the provider reports one.
-4. Choose **Exit desktop** or close the viewer tab. Chrome, its windows and
-   enabled providers keep running.
+4. Choose **Exit desktop** or close the viewer tab. Only the [x11vnc bridge](desktop.py)
+   and any security key forwarding stop. Chrome and enabled providers keep running.
 
 While connected, select a provider above the desktop and choose **Open login
 page** to open its local link. **Focus tab** brings its managed tab forward.
@@ -41,12 +43,12 @@ profile without opening another login page.
 | **Retry**                                | Replace the managed tab and install the provider again.                                                     |
 | **Delete profile data**                  | Erase the local Chrome directory and disable every connection in the profile. Keep the running preference.  |
 
-Exit the desktop and wait for active requests to finish before stopping or
-resetting a profile. **Delete profile data** lists the affected connections
-before asking for confirmation. It removes cookies, saved logins and browsing
-history. A running profile restarts empty. A stopped profile stays stopped.
-If deletion fails, retry it from the same control. After a reset, sign in again
-and enable the providers you want.
+Start, stop and reset require an idle profile with no viewer. **Delete profile data**
+lists the connections before confirmation. It erases cookies, saved logins and
+browsing history. The [supervisor](browser.py) saves the pending reset before
+deletion and resumes it on restart. A failed reset keeps Chrome offline. Retry
+from the same control. A running profile restarts empty. A stopped one stays
+stopped. Sign in again and enable the providers you want.
 
 Pause requests and let active reads finish before switching accounts. Set
 `account_id` on a connection to require a particular ID. A missing or different
@@ -161,11 +163,12 @@ target, including any query. The path starts at the root of the configured
 API origin. For example, `/proxy/shop/api/items` in the configuration
 above requests `https://shop.example/api/items`.
 
-Attendant queues reads per profile and checks the connection's readiness,
-document and account. The page uses Fetch's default same-origin cookie
-policy. A provider can supply application authorization or opt into
-cross-origin cookies when the API supports them. Caller headers and bodies
-stay out of the browser. The proxy returns the upstream
+Attendant queues reads per profile. The [page adapter](webauthn/page.js) checks
+the latest session state and account before dispatch. The [connection](connection.py)
+checks readiness again and rejects a different generation, document or account.
+The page uses Fetch's default same-origin cookie policy. A provider can supply
+application authorization or opt into cross-origin cookies when the API
+supports them. Caller headers and bodies stay out of the browser. The proxy returns the upstream
 status, Content-Type and body bytes, including error bodies. The page limits
 the body to 3 MiB. Browser cookie and CORS rules apply. A timeout or lost
 connection can leave the outcome unknown. Attendant does not replay the read.
@@ -178,6 +181,10 @@ uses `billing.attendant.svc:8081` with `platforms-billing`. The
 [nginx sidecar](../cluster/cdk8s/attendant-nginx.conf.template) checks the
 original method and target against the billing allowlist before supplying
 `platforms-fetch`. Only the sidecar and Attendant need this fetch token.
+
+**Resetting `openai-main` clears both OpenAI Platform and ChatGPT logins.**
+Both connections start disabled unless a saved preference overrides the default.
+Sign in before enabling them and verify each identity.
 
 The [deployment](../cluster/cdk8s/attendant.py) generates `attendant.yaml`
 and mounts provider JavaScript from a separate image. The cluster blocks
@@ -194,13 +201,23 @@ provider. Compile TypeScript and bundle any imports before mounting the file.
 Keep platform URLs in configuration, site-specific behavior in providers,
 caller grants at the gateway and response interpretation in consumers.
 
-At startup [the packager](webauthn/extension.py) uses esbuild to combine each
-mounted module with the [page adapter](webauthn/page.js). Chrome installs the
-resulting extension locally. The [controller](webauthn/controller.js) tracks
-tabs it creates. On a top-level navigation commit, it checks the exact app
-origin before running the provider in that document's main JavaScript world.
-Owner windows, subframes and cross-origin sign-in pages receive no provider
-code. A new document needs a new installation.
+### Managed documents
+
+At startup [the packager](webauthn/extension.py) bundles each module with the
+[page adapter](webauthn/page.js) into the [shared extension](webauthn/README.md#how-it-works).
+The [controller](webauthn/controller.js) accepts commands only over Chrome's
+private native port. It targets the committed document ID in the page's `MAIN`
+world so a provider can use the site's client. Treat page results as untrusted data.
+
+- Install only in a managed tab's top-level document on the exact app origin.
+  Navigation within that document keeps the observer. A new document retires
+  prior observations. Owner windows and subframes receive no provider code.
+  A different origin reports `sign_in_needed`.
+- Closing an enabled tab recreates it. Retry rebuilds that connection's tab.
+  A controller reconnect rebuilds enabled tabs. Owner windows and tabs
+  redirected to other origins survive.
+
+### Session observations
 
 An observation may include `metadata`, a JSON object such as
 `{"game":{"level":7}}`. Choose **View metadata** to inspect the JSON in a
@@ -208,6 +225,8 @@ read-only editor. Details are current until the next observation
 or a tab change. They stay out of profile preferences, metrics and access
 decisions. Never put secrets in display metadata.
 
+Verify access and serve reads from the same document. HTTP success alone does
+not prove a login. Denial on one organization alone does not establish session loss.
 Return an async `observeSession()` iterable. Yield the current state promptly,
 then use site events or polling to report changes. When reporting `ready`,
 a provider for a site with accounts can use `accountId`
@@ -216,7 +235,8 @@ The other observations are `sign_in_needed`,
 `challenge_required` and `upstream_unavailable`. Override `fetch(request)`
 when the application needs its own client. Otherwise Attendant uses
 `window.fetch`. Honor the installation signal for observers and the individual
-request signal for each read. Preserve HTTP errors as responses.
+request signal (installation lifetime plus deadline) for each read. Preserve
+HTTP errors as responses.
 
 [The example](example.ts) shares a site client between observation and
 requests. Run `bbr test //attendant:example_test //attendant:test_image` to
