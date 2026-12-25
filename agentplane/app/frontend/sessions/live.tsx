@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -20,7 +21,7 @@ import type {
 
 import { type Live, type WatchHealth } from "../transport/live";
 import { type StreamConnection } from "../transport/stream_reader";
-import { useStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { followSessionSummaries } from "../transport/history_service_client";
 import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchCollection } from "../transport/watch_collection";
@@ -62,10 +63,16 @@ interface ThreadListingState {
   setHistoricalArchived: (threadId: string, archived: boolean) => void;
 }
 
-// The complete Dispatcher inventory, independent of Thread search, archive filters and pagination.
-const SessionInventoryContext = createContext<readonly Session[] | null>(null);
+/** The complete Dispatcher inventory, independent of Thread search, archive filters and pagination, and the Threads
+ * stream it arrives on. */
+interface SessionInventory {
+  sessions: readonly Session[] | null;
+  stream: StreamStatus;
+}
+const SessionInventoryContext = createContext<SessionInventory | null>(null);
 
-export function useSessionInventory(): readonly Session[] | null {
+/** Null outside the Threads provider. */
+export function useSessionInventory(): SessionInventory | null {
   return useContext(SessionInventoryContext);
 }
 
@@ -467,10 +474,11 @@ export function ThreadsLiveProvider({
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
   const live = useThreadsLive(listing, openThreadId, detailedListing, historicalOverrides, setHistoricalOverrides);
+  const inventory = useMemo(() => ({ sessions: live.inventory, stream: live.stream }), [live.inventory, live.stream]);
   return (
     <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
       <DetailedThreadListingContext.Provider value={setDetailedListing}>
-        <SessionInventoryContext.Provider value={live.inventory}>
+        <SessionInventoryContext.Provider value={inventory}>
           <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
         </SessionInventoryContext.Provider>
       </DetailedThreadListingContext.Provider>

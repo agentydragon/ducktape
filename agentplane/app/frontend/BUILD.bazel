@@ -248,6 +248,7 @@ agentplane_visual_test(
 agentplane_visual_test(
     name = "visual_navigation",
     src = "test_visual_navigation.py",
+    shard_count = 2,
     title = "Agentplane: navigation",
 )
 
