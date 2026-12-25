@@ -2075,12 +2075,9 @@ and [stand-ins](#untouched-modules-as-opaque-stand-ins) must also respect the
 declared reads. An accepted move is conditional on that assumption: the
 checker does not prove that every imported script leaves the realm untouched.
 
-TODO: initialize writable bindings and property descriptors in realm state.
-After a write, subsequent reads (including through aliases) must see the new
-value, while saved references keep their original identity. Before moving a
-read across other code, prove that code preserves the binding and property,
-or refuse the move. Cover both a direct write and a write through an opaque
-call before relaxing today's stable-read premise.
+This falls short of what a host promise is meant to say. It should describe
+only how built-ins start, and a patch in the bundle should change only what it
+patches. See [patches to built-ins](PLAN.md#patches-to-built-ins).
 
 `%Symbol%.for` is writable, so `unreplaced-Symbol` premises both reads. What
 the intrinsic returns is ECMAScript's, not a premise: the GlobalSymbolRegistry
