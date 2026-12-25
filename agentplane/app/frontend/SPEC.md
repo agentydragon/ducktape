@@ -294,7 +294,10 @@ replacement explicitly. Launching with a newly created Identity uses the UID Pol
 
 Before offering deletion and again on confirmation, the app reads all Dispatcher Session
 pages. It links to hosted and central Sessions using this exact Environment and blocks
-deletion until all are closed. An unavailable Session inventory also blocks deletion.
+deletion until all are closed. An unavailable Session inventory also blocks deletion. Until the
+pages are read, a skeleton dot beside Delete names the Sessions it waits for; while the cleanup
+choice waits for a watch, a dot beside it names that watch. The Identity delete dialog's Delete
+likewise waits, beside a dot naming the Policy Controller, for the dry run's answer.
 Recorded threads remain readable, but hosted Sessions lose their harness data.
 
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the

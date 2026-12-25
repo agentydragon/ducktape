@@ -35,6 +35,7 @@ ts_library(
         "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/controlplane/environments/v1:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/policy/v1:policy_service_pb",
