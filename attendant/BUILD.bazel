@@ -106,36 +106,34 @@ py_image_layer(
     owner = "1000",
 )
 
-# Use one layer per package. Their directory entries overlap and Docker
-# rejects duplicate paths within a single layer.
 flatten(
-    name = "x11vnc_layer",
-    tars = ["@attendant_x11vnc_noble_amd64//:data.tar.zst"],
+    name = "chrome_layer",
+    compress = "gzip",
+    tars = ["@attendant_chrome_stable_amd64//:data.tar.xz"],
 )
 
 flatten(
-    name = "libvncserver_layer",
-    tars = ["@attendant_libvncserver_noble_amd64//:data.tar.zst"],
-)
-
-flatten(
-    name = "libvncclient_layer",
-    tars = ["@attendant_libvncclient_noble_amd64//:data.tar.zst"],
+    name = "desktop_layer",
+    compress = "gzip",
+    tars = ["@trixie_attendant//:flat"],
 )
 
 oci_image(
     name = "image",
-    base = "@attendant_playwright_linux_amd64",
+    base = "@debian_trixie_slim_linux_amd64",
     entrypoint = py_image_entrypoint("service_image_bin"),
     env = py_image_env(
         binary_name = "service_image_bin",
-        extra_env = {"HOME": "/tmp"},
+        extra_env = {
+            "HOME": "/tmp",
+            "LANG": "C.UTF-8",
+        },
     ),
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
     tars = [
-        ":x11vnc_layer",
-        ":libvncserver_layer",
-        ":libvncclient_layer",
+        ":desktop_layer",
+        "//third_party/debian_slim:cacerts",
+        ":chrome_layer",
         ":layers",
     ],
     user = "1000:1000",
@@ -259,9 +257,12 @@ py_test(
     name = "test_connection",
     srcs = ["test_connection.py"],
     deps = [
+        ":browser",
         ":config",
         ":connection",
+        ":metrics",
         "//:conftest",
+        "//testing:threaded_http",
         "//testing/browser:launcher",
         "@pypi//playwright",
         "@pypi//pytest_asyncio",  # keep: pytest async plugin

@@ -1,9 +1,13 @@
 # Attendant
 
-Attendant keeps a headed Chromium browser running for each configured profile.
-Each gets an Xvfb display and an exclusively locked directory. A debugger can
-disconnect and reconnect to the same tabs. After a browser or service restart,
-only state that Chromium persisted to disk is guaranteed to survive.
+Attendant runs one headed Google Chrome Stable process per profile, with its own
+Xvfb display and exclusively locked directory. Playwright attaches automatically
+to Chrome's private debugging socket on startup. If that connection drops,
+Attendant reconnects and rebuilds its managed tabs. Owner windows and the remote
+desktop stay open. A browser or service restart preserves only state Chrome
+saved to disk.
+
+Sites can detect automation and may refuse sign-in even in an owner window.
 
 ## Run the image
 
@@ -12,7 +16,7 @@ Build `//attendant:image` or load it with `bb run //attendant:load`. Supply
 no spaces). Mount a persistent directory writable by UID 1000 and pass the image
 arguments `--state-dir /data --profile primary --profile alternate`. Use a fresh
 directory for each installation. Run with an init process to reap browser descendants
-and support Chromium's sandbox. The isolated Docker test disables that sandbox.
+and support Chrome's sandbox. The isolated Docker test disables that sandbox.
 
 By default the service listens on loopback port 8080. Use `--host 0.0.0.0` only
 on a trusted network and terminate TLS before forwarding remote requests.
@@ -155,7 +159,7 @@ service inside the `attendant` namespace for the private bearer API. Use
 `platforms-owner` for CDP and `platforms-evaluation` for evaluation. The old
 pilot retains its separate private Service and PVC.
 
-The cluster blocks nested user namespaces. This deployment runs Chromium with
+The cluster blocks nested user namespaces. This deployment runs Chrome with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default
 seccomp, no capabilities or service account token, and a read-only root
 filesystem. Treat both profiles as one trust boundary. A compromised renderer

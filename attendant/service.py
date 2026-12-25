@@ -164,11 +164,13 @@ def create_app(
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
-        elif not profile.browser:
-            return Response(status_code=503)
         elif action == "window":
+            if not profile.browser:
+                return Response(status_code=503)
             await profile.window("about:blank")
         elif action == "desktop":
+            if not profile.display:
+                return Response(status_code=503)
             if profile.viewing:
                 return Response(status_code=409)
             ticket = secrets.token_urlsafe(32)

@@ -1,15 +1,21 @@
 """Run the supervisor against synthetic application and sign-in origins in Chromium."""
 
 import asyncio
+from contextlib import suppress
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest_bazel
 from playwright.async_api import BrowserContext, Route, async_playwright
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
+from attendant.browser import Profile
 from attendant.config import ConnectionConfig, Preferences
 from attendant.connection import Connection
+from attendant.metrics import Metrics
 from testing.browser.launcher import CONTAINER_BASE_BROWSER_ARGS, chromium_executable
+from testing.threaded_http import serve_http_in_thread
 
 _APP = "https://shop.example/app"
 _LOGIN = "https://login.example/login"
@@ -134,6 +140,48 @@ async def test_managed_document(tmp_path: Path) -> None:
     restored = Connection("shop", config, Preferences.load(path), path)
     assert not restored.enabled
     assert restored.expected == "alice"
+
+
+async def test_reconnect_to_existing_browser(tmp_path: Path) -> None:
+    """Lose the internal CDP client during an owner visit to the same URL as a managed page."""
+    (tmp_path / "index.html").write_text("<title>Shop</title>")
+    module = tmp_path / "provider.js"
+    module.write_text(_MODULE)
+    directory = tmp_path / "profile"
+    profile = Profile("main", directory, Metrics())
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(tmp_path)))
+    with serve_http_in_thread(server):
+        url = f"http://127.0.0.1:{server.server_port}/"
+        config = ConnectionConfig.model_validate({"profile": "main", "url": url, "api_base": url, "module": module})
+        shop = Connection("shop", config, profile.preferences, profile.preference_path)
+        profile.connections["shop"] = shop
+        async with (
+            async_playwright() as playwright,
+            await playwright.chromium.launch_persistent_context(
+                directory,
+                executable_path=chromium_executable(),
+                args=[*CONTAINER_BASE_BROWSER_ARGS, "--remote-debugging-port=0"],
+            ) as context,
+        ):
+            owner = await context.new_page()
+            await owner.goto(url)
+            await owner.evaluate("window.inProgress = true")
+            port, path = (directory / "DevToolsActivePort").read_text().splitlines()
+            task = asyncio.create_task(profile._manage(playwright, f"ws://127.0.0.1:{port}{path}"))
+            try:
+                await _state(shop, "ready")
+                first = profile.browser
+                assert first is not None
+                async with context.expect_page(timeout=10000):
+                    await first.close()
+                assert profile.browser is not first
+                await _state(shop, "ready")
+                assert await owner.evaluate("window.inProgress")
+                assert len([p for p in context.pages if p.url == url]) == 2
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 if __name__ == "__main__":

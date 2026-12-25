@@ -30,7 +30,7 @@ be transferred. Keep interactive sign-in available even if an importer exists.
 
 ## Who owns the browser?
 
-One service in one pod. Give each active **profile** its own Chromium process, private
+One service in one pod. Give each active **profile** its own Chrome process, private
 persistent user data directory and exclusive writer. A **connection** names
 a platform in a profile. A profile can host several connections. A connection owns one
 application page while active.
@@ -44,11 +44,17 @@ application page while active.
 
 ## How do the desktop, debugger and proxy coexist?
 
-**Use one headed Chromium on one Xvfb display per profile.** The owner opens a
+**Use one headed Google Chrome Stable instance on one Xvfb display per profile.** The owner opens a
 separate window in that same browser. Keep managed tabs alive and visible for
 debugging. Desktop use, a CDP debugger and proxy requests can all run at once.
 There is no takeover lock. The exclusive lock on the persistent directory only
 prevents a second browser from writing the same profile.
+
+Playwright attaches on startup over the private loopback debugging socket.
+If the connection drops, keep Chrome and Xvfb running. On reconnect, identify
+a managed tab by its Chrome target ID. Retire it only if it is still blank or
+on the configured origin, then start a fresh provider. Leave owner windows
+and cross-origin login redirects alone.
 
 ### Owner controls
 
