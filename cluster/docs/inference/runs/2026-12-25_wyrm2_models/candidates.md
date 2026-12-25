@@ -33,6 +33,14 @@ linked to the local run. Keep speed comparisons within one test setup.
   establish coding quality. Also consider
   [abliterated Muse](https://huggingface.co/pfrdn/Muse-Glimmer-1.5-30B-NVFP4-Uncensored-Basalt)
   if the goal is a one-card option.
+- **[Qwen4 Chiseled](https://huggingface.co/WarCollarIndustries/Qwen4-35B-A3B-Chiseled)**
+  is another ablated variant. Its authors report 28.6% fewer generated
+  tokens at high effort across 822 questions with five seeds. The coding
+  subset was HumanEval. They also report 0 flagged refusals on 650 benign
+  prompts, with 25 outputs hitting the token limit. These are results for
+  a different checkpoint from Shockem. The published NVFP4 release would
+  need a conversion or another server for this comparison. No Basalt pack
+  surfaced in the search.
 
 ## Evidence for the daily models
 

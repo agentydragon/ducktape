@@ -168,13 +168,26 @@ limits to explore capacity.
 | [Pair](round2/musepair/m2.jsonl)        | 2 × 112K  |      14.0–14.3 s |        99–128 ms |        597 / 369 |
 | [Pair](round2/musepair/m4.jsonl)        | 4 × 112K  |      14.0–28.7 s |       110–251 ms |        532 / 596 |
 | [Pair](round2/musepair/m246000-1.jsonl) | 1 × 256K  |           52.9 s |       356–367 ms |        138 / 129 |
+| [Pair](round2/musepair/m246000-2.jsonl) | 2 × 256K  |      53.4–54.1 s |       185–259 ms |        352 / 296 |
+| [Pair](round2/musepair/m246000-4.jsonl) | 4 × 256K  |     53.4–109.3 s |       194–546 ms |        473 / 414 |
+| [Pair](round2/musepair/m492000-1.jsonl) | 1 × 512K  |          181.3 s |       635–742 ms |         77 / 104 |
+| [Pair](round2/musepair/m492000-2.jsonl) | 2 × 512K  |    181.0–185.2 s |       310–390 ms |        160 / 202 |
+| [Pair](round2/musepair/m492000-4.jsonl) | 4 × 512K  |    180.8–373.3 s |      640–1002 ms |        272 / 272 |
 
-All 112K retrievals and oldest-history replays passed. Each burst produced
+All listed retrievals and oldest-history replays passed. Each burst produced
 256 tokens per stream with at least 99% of every prompt cached. For four
 short prompts, the [pair](round2/musepair/short.jsonl) delivered 1,152 tok/s
 vs 764 on the [split](round2/musesplit/short.jsonl). The replicas use both
-cards productively on concurrent reads. No evidence here to split one
-interactive session across the two GPUs.
+cards productively on concurrent reads. At four 512K histories the oldest replay started in 492 ms. Minimum
+[free VRAM](round2/musepair/memory.csv) was 3,581 and 4,900 MiB. Prefix
+hits establish reuse. The live gauge only reported one sequence's worth
+of KV per worker during much of the last test, so these measurements
+cannot establish where Basalt stored every byte.
+
+Keep a single worker for one interactive conversation. For parallel Muse
+reads, two independent workers with fixed routing cut the longest cold
+wait at 112K in half. A 256K option looks useful for agents reusing a
+prefix. Allow over six minutes for four cold loads around 512K.
 
 ## Next four hours on Wyrm2
 
