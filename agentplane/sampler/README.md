@@ -233,7 +233,7 @@ it to resume from the stored cursor.
 An attempt's `correlation_id` links its dispatch, events and result.
 
 Historical `provider_wire/received` records retain their cursors and fragment digests after
-[inline cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration).
+[inline cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup).
 An empty payload with a digest means that the original bytes are unavailable. No retry,
 recovery or continuation depends on those bytes.
 
@@ -294,7 +294,7 @@ on-disk block profile; none changes the event format or the cursor used to resum
 Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
 worker yields the Session. A larger page can retain more bytes in memory per active worker; the
 exporter reads available events immediately once a worker starts. See the
-[sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
+[sequential read model](../debug/storage/2026_11_25_event_compaction.md#sampler-sequential-read-model).
 
 Optional pre-export collection gives a short active-turn backlog time to grow before it occupies
 a worker. Set `history_export_coalesce_window` (0–1s, default 0) and
@@ -360,8 +360,7 @@ The command starts after Sampler's last locally verified cursor. Before the firs
 request it pins the History store UUID, destination, writer and exact Session binding. It sends
 up to 256 digests from the stored entries, bounded by the completed export checkpoint and an
 8 MiB page budget. `--max-entries` can reduce the page size. A gap or malformed local entry
-fails the page. Inline provider diagnostics stop the page before the diagnostic. Complete the
-[legacy cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration) first.
+fails the page. Inline provider diagnostics stop the page before the diagnostic. For staging, respect the [hold on the prefix trial](../plans/task_dag.md#sampler_journal_prune_trial--test-one-protected-prefix).
 
 The log reports the opening cursor, the number of digests sent and the locally committed
 `verified_through` cursor. Repeat the same command after a partial or lost reply. Sampler

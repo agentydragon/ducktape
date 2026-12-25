@@ -1707,12 +1707,8 @@ can remain readable after the harness can no longer resume it.
 pair for a limited time at the producer, attaching it to History, or linking to an existing
 trace. Keep retries distinguishable. Today History can correlate sampler events by Session
 and `correlation_id`. Reconstructing the request also needs the sampler's frozen references.
-**Decision, December 17.** Retire raw provider HTTP capture from both stores. Preserve
-attempt identity, HTTP status, provider request IDs, parsed stream evidence, results and
-continuation state. Historical wire events keep their cursors and fragment digests.
-[Removing the recordings](storage_representations.md#complete-the-historical-http-body-migration)
-left [duplicate parsed results](storage_representations.md#remove-redundant-response-capture),
-decided December 22: [Sampler and History keep response summaries](../docs/adr_provider_recording.md).
+Preserve [response summaries](../docs/adr_provider_recording.md), parsed events, continuation state and historical wire cursors and digests.
+
 If an incident calls for exact bytes, revisit a
 [short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) at the LiteLLM boundary.
 

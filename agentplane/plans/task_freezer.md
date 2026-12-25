@@ -373,7 +373,7 @@ Staging runs with [`journal_code_mode_frames`](../sampler/README.md#code-mode-ho
 the stored frames are rewritten away. **Warning: this is not trivial data.** Each `session/execute`
 frame carries the whole tool catalog (~0.8 MiB with staging's Actions on 2026-12-19); the frames had
 reached ~69 GiB, 38% of each PostgreSQL instance
-([census](../debug/2026_11_25_staging_storage.md#inside-postgresql-december-19)). Before turning
+([census](../debug/storage/README.md#inside-postgresql-december-19)). Before turning
 the setting back on, store each distinct catalog once per Session journal and record only its
 SHA-256 digest in each frame. That removes ~62% of each journal in the December 19 sample and keeps
 History's copy self-contained. [Draft #19800](https://github.com/agentydragon/ducktape/pull/19800)

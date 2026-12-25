@@ -2,8 +2,8 @@
 
 These experiments distinguish compression of individual PostgreSQL datums from reuse of a
 field across immutable event records. Both ran on the staging read replica on November 25
-(Pacific time; November 26 UTC). They complement the [storage census](2026_11_25_staging_storage.md)
-and inform the [journal design](../plans/event_compaction_policy.md).
+(Pacific time; November 26 UTC). They complement the [storage census](2026_11_25_census.md)
+and inform the [journal design](../../plans/event_compaction_policy.md).
 
 ## What PostgreSQL compressed
 
