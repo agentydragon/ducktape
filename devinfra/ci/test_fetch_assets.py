@@ -43,7 +43,7 @@ def test_nix_gate_builds_and_fetches_each_selected_pin(
     release_assets.main(["nix-wheel-inputs", "--artifact-targets", str(registry)])
     assert capsys.readouterr().out.splitlines() == [
         "bazel_targets=//:first //:second",
-        "nix_checks=.#checks.x86_64-linux.artifact-gate",
+        "nix_checks=.#checks.x86_64-linux.artifact-gate .#checks.x86_64-linux.rugged-desktop-applications",
     ]
     monkeypatch.chdir(tmp_path)
     first_path = f"{BIN}/first.whl"

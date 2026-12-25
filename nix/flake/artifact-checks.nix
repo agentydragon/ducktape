@@ -54,3 +54,27 @@ pkgs.lib.mapAttrs' (
       ''
   )
 ) releases
+// {
+  # Rugged installs both applications into one Home Manager profile. Build the
+  # same pair together so wheel or package changes cannot introduce profile
+  # path collisions that separate artifact checks miss.
+  rugged-desktop-applications =
+    let
+      applications = pkgs.buildEnv {
+        name = "rugged-desktop-applications";
+        paths = [
+          packages.dashboard-desktop
+          packages.claude-statusline
+        ];
+      };
+    in
+    pkgs.runCommand "rugged-desktop-applications-check"
+      {
+        allowedReferences = [ ];
+      }
+      ''
+        test -x "${applications}/bin/dashboard"
+        test -x "${applications}/bin/claude-statusline"
+        touch "$out"
+      '';
+}

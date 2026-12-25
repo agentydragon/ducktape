@@ -40,7 +40,8 @@ The publisher moved with its code to <../pr_visuals/README.md>.
 
 ## `artifact_targets.json`
 
-[Artifact roster](artifact_targets.json) for releases and the [Nix imports check](../../.github/workflows/nix-wheel-check.yml).
+[Artifact roster](artifact_targets.json) for releases and the [Nix artifact and application composition checks](../../.github/workflows/nix-wheel-check.yml).
+The workflow assembles Rugged's Dashboard desktop client and Claude statusline together to catch profile path collisions.
 Deployable skills have a [separate roster](../../skills/skills_registry.json). The external BuildBuddy
 `bb` binary has a pin only. [Publication planning and downloads](docs/publish_planning.md)
 

@@ -132,6 +132,9 @@ class _NixWheelInputs:
         )
 
 
+NIX_COMPOSITION_CHECKS = ("rugged-desktop-applications",)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -149,7 +152,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "nix-wheel-inputs":
         inputs = _NixWheelInputs.load(args.artifact_targets)
         print("bazel_targets=" + " ".join(target for target, _ in inputs.assets.values()))
-        print("nix_checks=" + " ".join(f".#checks.x86_64-linux.artifact-{name}" for name in inputs.releases))
+        checks = [f".#checks.x86_64-linux.artifact-{name}" for name in inputs.releases]
+        checks.extend(f".#checks.x86_64-linux.{name}" for name in NIX_COMPOSITION_CHECKS)
+        print("nix_checks=" + " ".join(checks))
         return
 
     ids = [identifier.strip() for identifier in args.invocations.split(",") if identifier.strip()]
