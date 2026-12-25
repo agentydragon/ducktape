@@ -92,491 +92,344 @@ The earlier QMI trial used IPv4v6 for attachment and IPv4 for data.
 
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
-**Verified cellular IPv4 HTTPS on Telekom.de with attach profile 4
-(`h2g2`) and automatic operator selection.** The [successful
-trial](#cellular-https-on-telekom) took almost five minutes. It restored
-profile 1 and the original settings immediately afterward. We have
-yet to establish reliable reconnection or sustained service.
+**Verified cellular IPv4 HTTPS on Telekom.de twice.** The QMI profile 4
+(`h2g2`) trial took almost five minutes and restored profile 1. After the NixOS
+change, all three MBIM contexts read `h2g2`; four more requests returned HTTP
+200 over about 73 seconds. See [the attach-selector trial](#cellular-https-on-telekom)
+and [first activation after the NixOS switch](#first-activation-after-the-nixos-switch).
+Reliable reconnection, sustained service, system DNS on Fi alone, IPv6, cold
+boot, and US home service remain untested.
 
-An [earlier trial](#temporary-qmi-attach-selector) also registered on
-Telekom.de with profile 4. A repeat timed out. [Manual Telekom
-selection](#manual-telekom-selection) and [Vodafone and O2](#vodafone-and-o2-registration)
-timed out with both profiles. [LTE-only registration](#lte-only-registration)
-also timed out. Before the switch both roaming contexts read `DUMMY`.
-The APN sent during failed requests remains unknown. Avoid repeating
-the rejected manual MBIM write.
+Earlier tests timed out with attach profiles 1 and 4 on Telekom.de, Vodafone,
+and O2. Both roaming MBIM contexts initially read `DUMMY`. The APN sent during
+failed requests is unknown; do not repeat the rejected manual MBIM write.
 
-### Evidence from Rugged
+### Baseline and interpretation
 
-- Between 04:00 and 05:18 PST, NetworkManager logged 36 failed activations of
-  Google Fi and one of the train Wi-Fi. ModemManager timed out at registration
-  (step 6 of 10). Telekom.de, Vodafone.de and O2 reported rejection code 27
-  (`missing-or-unknown-apn`) on some attempts. The IPv4 forwarding warning
-  followed the modem timeout. No cellular default route appeared in our samples.
-- From 06:40:40 to 06:47:24 PST, ModemManager logged one more code-27
-  rejection on 262-01 and eight on 262-03. From 06:53 to 07:29 PST,
-  16 more activations failed with registration timeouts. No explicit
-  code-27 rejection appeared in that second window. At 07:28:48 the
-  modem was enabled and idle with no operator and 0% recent signal.
-  A timeout alone does not identify an APN problem.
-- At the start of the investigation, the loaded NetworkManager connection
-  set the data APN to `h2g2`, allowed roaming and left
-  the initial LTE attachment APN to the modem. Provider lookup was off.
-  Rugged's provider database (20240407) had no `h2g2` entry.
-- ModemManager 1.24.2 reported carrier configuration `T-mobile` revision
-  `0A010503` and initial bearer settings `fast.t-mobile.com` with `ipv4v6`.
-  [Earlier US observations](../hw/foxflss_wwan.md#sim-identity-confirmed-2026-04-30)
-  recorded the same APN and successful home registration.
-- At 07:00 PST, an unprivileged ModemManager query found modem 5 enabled and
-  powered on, with registration idle and recent signal quality 0%. The MBIM
-  device node was root-owned with mode `0600`. An unprivileged proxied MBIM
-  query timed out. Two hours of ModemManager logs showed no matching
-  permission or proxy errors. The cause of the timeout is unknown.
-- **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4311-L4326)
-  exposes the **home** entry through `mmcli`. That value cannot tell us what
-  the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4678-L4695)
-  always targets home. The [default update mask](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.h#L64-L67)
-  also updates both roaming entries. The [initial APN setting](#google-fi-initial-lte-attachment)
-  therefore applies to home service as well as roaming.
+At the start, NetworkManager used data APN `h2g2`, allowed roaming, and left
+the initial LTE attach APN to the modem. Provider lookup was off; Rugged's
+20240407 provider database had no `h2g2` entry. ModemManager 1.24.2 reported
+carrier configuration `T-mobile` revision `0A010503`, with initial bearer
+`fast.t-mobile.com` and `ipv4v6`. [April US observations](../hw/foxflss_wwan.md#sim-identity-confirmed-2026-04-30)
+recorded the same APN and successful home registration.
 
-### What the modem reports after resume
+NetworkManager logged 36 failed Google Fi activations and one failed train
+Wi-Fi activation from 04:00–05:18 PST. ModemManager timed out during registration (step 6 of 10);
+Telekom.de, Vodafone.de, and O2 reported code 27 (`missing-or-unknown-apn`) on
+some attempts. No cellular default route appeared. From 06:40:40–06:47:24,
+there was one more code-27 report on Telekom and eight on O2; 16 activations
+then timed out through 07:29 without an explicit code-27 report. At 07:28:48
+the modem was enabled and idle, with no operator and 0% recent signal. At
+07:00, an unprivileged ModemManager query also found it powered on; an
+unprivileged MBIM query timed out, but two hours of logs had no matching
+permission or proxy errors. The timeout cause is unknown. A registration timeout
+alone does not identify an APN problem. On modem 6, Telekom reported code 27
+twice at 08:07:27, Vodafone once at 08:09:20, and 1&1 (262-23) reported code
+11 (`plmn-not-allowed`) twice at 08:17:22. Keep that network-selection
+failure separate from APN rejections.
 
-On modem 6, Telekom.de returned code 27 twice at 08:07:27 PST and
-Vodafone.de once at 08:09:20. Count reports, since two notifications at
-the same time may describe one attempt. At 08:17:22 the modem also
-reported code 11 (`plmn-not-allowed`) twice on 262-23 (1&1).
-Keep this network selection failure separate from the APN rejections.
+`mmcli` exposes the **home** MBIM attachment entry, not the roaming entry, so
+its value cannot establish what the modem requested in Germany. The
+[ModemManager getter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4311-L4326)
+reads home; its [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4678-L4695)
+also targets home. The [default update mask](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.h#L64-L67)
+updates both roaming entries. The configured initial APN therefore applies to
+home as well as roaming; see [initial LTE attachment](#google-fi-initial-lte-attachment).
 
-Privileged proxy queries at 08:12 and 08:14:58 returned the same three
-default LTE attachment contexts. All three had source `modem` and no
-authentication. The second query also confirmed no compression or
-credentials in the attachment contexts.
+### Attachment contexts and profile inventory
 
-| Roaming condition | IP type   | Access string       |
-| ----------------- | --------- | ------------------- |
-| Home              | `ipv4v6`  | `fast.t-mobile.com` |
-| Partner           | `default` | `DUMMY`             |
-| Non-partner       | `default` | `DUMMY`             |
+At 08:12 and 08:14:58 PST, privileged MBIM queries returned these three
+contexts. All had source `modem` and no authentication; the second query also
+showed no compression or credentials.
 
-The second read caught automatic registration searching. MBIM reported
-detached packet service and no current attachment APN. The modem's
-provisioned data context allowed all roaming on `fast.t-mobile.com`.
-QMI over MBIM returned one current LTE attach profile ID (1), no
-pending list and a single enabled 3GPP profile (1) with that same
-APN and roaming allowed. The live QMI attach parameters query returned
-`InformationUnavailable`. Neither interface revealed what went over
-the air. NetworkManager's `h2g2` data APN is a separate setting.
+| Context     | IP type   | Access string       |
+| ----------- | --------- | ------------------- |
+| Home        | `ipv4v6`  | `fast.t-mobile.com` |
+| Partner     | `default` | `DUMMY`             |
+| Non-partner | `default` | `DUMMY`             |
 
-### Rejected MBIM change and additional QMI profiles
+During automatic search, MBIM reported detached service and no current attach
+APN. QMI over MBIM showed one current LTE attach profile (ID 1), no pending
+list, and one enabled 3GPP profile (`fast.t-mobile.com`, roaming allowed). Its
+live attach-parameters query returned `InformationUnavailable`. The modem
+provisioned that data context for all roaming. Neither interface showed what
+went over the air. NetworkManager's data APN `h2g2` is a separate setting.
 
-At 08:20:33 PST a temporary trial checked the baseline above, armed a
-five-minute restore timer and sent all three contexts in one MBIM
-request. Only the non-partner entry differed (`h2g2`, source `user`).
-The modem returned `Failure`. The cleanup path read all three original
-entries back unchanged and disarmed the timer. It did not need to
-send another write. This readback **only covers MBIM attachment contexts**.
+At 08:20:33, a timer-protected MBIM request changed only the non-partner entry
+to `h2g2` (`source=user`). The modem returned `Failure`; readback showed all
+three original contexts unchanged. At 08:22:21 QMI still showed profile 1 as
+default and current, with no pending selector. QMI allowed up to 56 attach
+PDNs and reported automatic selection and roaming on any network. At 08:24:58
+the attach list was unchanged but the profile inventory had grown from one to
+four. The 08:28:53
+read saw profiles 2 and 3 in both MBIM provisioned contexts and QMI inventory;
+the separate attachment contexts still matched the table above. The rejected
+request may have partially contributed, but the observations do not establish
+what created the profiles.
 
-At 08:22:21 QMI still reported default 3GPP profile 1, current LTE attach
-list `1` and no pending list. It supported up to 56 attach PDNs. Automatic
-network selection and roaming on any network were enabled. At 08:24:58
-the attach list was unchanged, but the 3GPP inventory had grown from
-one profile to four. Three new profiles had APN type `ia` (initial attach).
-The 08:28:53 capture confirmed these additions in both the MBIM
-**provisioned contexts** and QMI profile inventory. The separate MBIM
-**attachment contexts** still matched the original table.
+| QMI ID | APN                 | APN type  | MBIM provisioned IP | Roaming            | Source     |
+| -----: | ------------------- | --------- | ------------------- | ------------------ | ---------- |
+|      1 | `fast.t-mobile.com` | `default` | `ipv4v6`            | `allow-all`        | `modem`    |
+|      2 | `h2g2`              | `ia`      | `default`           | `allow-all`        | `operator` |
+|      3 | `fast.t-mobile.com` | `ia`      | `default`           | `home-and-partner` | `modem`    |
+|      4 | `h2g2`              | `ia`      | `ipv4v6`            | `allow-all`        | `modem`    |
 
-| QMI ID | APN                 | QMI APN type | MBIM provisioned IP | MBIM roaming       | MBIM source |
-| -----: | ------------------- | ------------ | ------------------- | ------------------ | ----------- |
-|      1 | `fast.t-mobile.com` | `default`    | `ipv4v6`            | `allow-all`        | `modem`     |
-|      2 | `h2g2`              | `ia`         | `default`           | `allow-all`        | `operator`  |
-|      3 | `fast.t-mobile.com` | `ia`         | `default`           | `home-and-partner` | `modem`     |
-|      4 | `h2g2`              | `ia`         | `ipv4v6`            | `allow-all`        | `modem`     |
-
-Rows follow the profile order and APNs in both inventories. QMI
-reported all four enabled, with PDP type `ipv4-or-ipv6` and roaming
-allowed. Treat the new profiles as a possible partial effect of the
-rejected request. The observations do not establish which operation
-created each profile. None of the three were selected in the sampled
-QMI attach list at the time. [Later cleanup](#profile-cleanup)
-removed profiles 2 and 3.
-
-At 08:25:29, MBIM reported registration denied and packet service
-detached on O2 (262-03) with `missing-or-unknown-apn`. ModemManager
-logged 11 code-27 reports on that network during the 08:24:58–08:28:22
-capture. Five-second samples showed registration returning to searching
-by 08:25:56. QMI reported only profile 1 in the current list and no
-pending list at roughly 30-second intervals. This capture did not test `h2g2` for initial attachment.
+All four were enabled, had PDP type `ipv4-or-ipv6`, and allowed roaming. None
+of the added profiles was selected in the sampled QMI attach list. At 08:25:29,
+O2 (262-03) reported registration denied, detached service, and code 27. The
+modem logged 11 code-27 reports through 08:28:22, then returned to searching.
+These samples did not test `h2g2` for initial attachment.
 
 ### Missing modem after a NixOS switch
 
-At 08:36:03 PST, `switch-to-configuration switch` listed
-`polkit.service` among the units to stop and start. ModemManager
-was absent from both lists. Its live unit had `Requires=polkit.service`
-and `Restart=on-abort`. At 08:36:04 ModemManager shut down cleanly
-as polkit stopped. The switch succeeded and polkit came back.
-ModemManager stayed inactive, with no failed unit. NetworkManager
-reported missing WWAN hardware even though the MBIM device still existed.
+At 08:36:03 PST, a NixOS switch stopped `polkit.service`; ModemManager shut
+down cleanly and stayed inactive after polkit restarted. NetworkManager then
+reported missing WWAN hardware although `/dev/wwan0mbim0` still existed. A
+second switch at 12:19:39 stopped polkit while WWAN was connected; ModemManager
+hit its 10-second stop timeout and again stayed inactive. The two generations
+had the same ModemManager override and polkit package; only polkit's
+`X-Restart-Triggers` changed with the system path.
 
-Only `foxflss-watchdog.service` appeared in the live `WantedBy` field of
-ModemManager. The [watchdog unit](../../../nixos/hosts/rugged/foxconn-wwan.nix)
-pulls ModemManager in at startup. The [watchdog loop](../../../nixos/hosts/rugged/foxflss_watchdog.py)
-restarts it for a stuck modem in low power. With no modem object the
-loop just restarted `mmcli -w`, backing off to once per minute.
-
-At 12:19:39 another switch stopped polkit after 9 minutes 32 seconds
-of connected service on Telekom.de. ModemManager started disabling the
-modem and hit its 10-second stop timeout. The switch started polkit at
-12:19:55 and finished successfully. ModemManager stayed inactive again.
-The first shutdown was clean, so the timeout cannot explain why the
-service stayed down.
-
-The second switch added Chrome Beta to the system path. The two
-generations had identical ModemManager overrides and the same polkit
-package. Only `X-Restart-Triggers` changed in the polkit override.
-Those triggers contained the old and new system paths respectively.
-An unrelated package change can therefore interrupt WWAN.
-
-[Rugged's WWAN module](../../../nixos/hosts/rugged/foxconn-wwan.nix)
-adds ModemManager to `polkit.service.wants`. Starting polkit then pulls
-in ModemManager, whose upstream `After=polkit.service` orders startup.
-This still interrupts active connections. After a switch that restarts
-polkit, check `systemctl is-active polkit ModemManager`, then check
-[registration and cellular data](#activation-and-recovery) separately.
-If ModemManager was already down and the switch left polkit running,
-the new dependency alone won't start it until polkit starts again.
-
-Check `systemctl status ModemManager polkit` and `journalctl -u
-nixos-rebuild-switch-to-configuration.service -u ModemManager` before
-diagnosing a missing WWAN device as a hardware failure. After the switch
-finishes, if the daemon should be running, start it with
-`sudo systemctl start ModemManager.service`. Check `mmcli -L` for the new
-index and reread the profile inventory. This outage occurred after
-the registration rejections and cannot explain the earlier code 27.
+The [WWAN module](../../../nixos/hosts/rugged/foxconn-wwan.nix) adds
+ModemManager to `polkit.service.wants`, and the watchdog pulls ModemManager in
+at startup. A switch that restarts polkit still interrupts an active bearer.
+Afterward, check ModemManager and polkit state before treating missing WWAN as a
+hardware fault; restart ModemManager if needed, then check [registration and
+data](#activation-and-recovery). This outage happened after the earlier code-27
+reports and does not explain them.
 
 ### Temporary QMI attach selector
 
-Starting ModemManager brought the modem back as index 0. The 08:45:59
-read still showed all four profiles and only profile 1 in the current
-attach list. No change to the NetworkManager connection was necessary.
+ModemManager returned as index 0. The 08:45:59 read still showed profiles 1–4,
+with only profile 1 in the current attach list. A timer-protected trial selected
+existing profile 4 (`h2g2`) through the QMI WDS LTE attach-PDN-list operation.
+The script checked the SIM, device, profiles, Wi-Fi route, and AC power; it
+compared the MBIM contexts, QMI inventory/default, and current and pending
+selectors separately.
 
-The trial selected the existing profile 4 (`h2g2`) with the QMI WDS
-LTE attach PDN list operation through the MBIM proxy. The test only
-writes the selector. It checks for the same device, SIM, original
-profiles, active Wi-Fi route and AC power. A separate five-minute
-systemd timer can reselect profile 1 if the main process exits before
-cleanup. It compares both MBIM tables, the QMI profile inventory and
-the QMI default profile separately from current and pending selectors.
+At 08:46:11, profile 4 was current with nothing pending. At 08:46:46 MBIM
+reported attachment on `h2g2`; ModemManager connected at 08:46:48 and both
+interfaces reported Telekom.de roaming at 08:46:53. The active bearer changed
+all four saved snapshots, so the script stopped before HTTPS. After selecting
+profile 1 at 08:46:57, the bearer dropped; registration timed out at 08:47:54.
 
-- 08:46:11 PST. QMI reported current 4, nothing pending. Only the MBIM
-  attachment table differed from its initial snapshot.
-- 08:46:46. MBIM reported attached on `h2g2`. ModemManager reached
-  connected at 08:46:48. At 08:46:53 both interfaces reported roaming
-  on Telekom.de (262-01).
-- 08:46:54. All four snapshots differed with the bearer active. The
-  inventory check stopped the test before the HTTPS probe. The bearer
-  logged zero bytes transferred. Registration alone cannot establish
-  usable internet access.
-- 08:46:57. After reselecting 1, current was 1 with no pending list and
-  all four snapshots matched the baseline. The cellular connection
-  dropped. A registration attempt timed out at 08:47:54.
-
-At 08:48:24 a repeat confirmed that selecting 4 changed the MBIM **home**
-entry to `h2g2` with `ipv4v6`. Both roaming entries remained `DUMMY`.
-While searching, the QMI default profile stayed at 1. This distinguishes
-the attach selector from the default data profile and rules out treating
-the change as specific to roaming.
-
-Registration timed out at 08:49:07 and again at 08:51:12, after
-requesting activation of the existing Google Fi connection. MBIM
-reported searching and detached through 08:51:29. There was no
-opportunity to send the interface-bound HTTPS request.
-
-At 08:51:30 the modem accepted a request to restore profile 1. It
-still reported **current 4, pending 1** at 08:52:17. The MBIM
-attachment table still differed. With Wi-Fi connected, we turned
-only WWAN off for six seconds and back on at 08:53:12. At 08:53:24
-the independent timer verified **current 1, nothing pending** and
-all four snapshots matched the originals. We did not edit the
-NetworkManager profile or Nix configuration.
-
-A successful selector write can leave the old profile active.
-Read back both lists and verify the tables after recovery. Profile 4
-changes the home entry. Its effect on US service remains untested.
+At 08:48:24, selecting profile 4 again changed the MBIM **home** entry to
+`h2g2`/`ipv4v6`; both roaming entries remained `DUMMY`. During search, the QMI
+default stayed 1. After two more registration timeouts, profile 1 was requested
+at 08:51:30, but readback at 08:52:17 still showed current 4 and pending 1.
+With Wi-Fi connected, WWAN was turned off for six seconds and back on. At
+08:53:24 the recovery timer verified current 1, no pending selector, and all
+four snapshots restored. A successful selector write can leave the old profile
+active; verify current and pending lists plus all contexts after recovery.
+Profile 4's effect on US service is untested.
 
 ### Manual Telekom selection
 
-With Rugged stationary at the hotel, a temporary NetworkManager
-connection requested only Telekom.de (`gsm.network-id=26201`). It
-kept the saved profile's data APN (`h2g2`), IPv4 settings and MTU.
-The initial LTE sample at 09:11:46 PST showed RSRP −106 dBm,
-RSRQ −12 dB and SNR 1.6 dB. No comparable signal sample was
-available during the second attempt.
+A temporary NetworkManager profile requested Telekom.de (`26201`) with the
+saved `h2g2` data APN, IPv4, and MTU. Both profile 1 and profile 4 trials timed
+out at registration after 60 seconds. MBIM samples showed manual selection of
+262-01, deregistered and detached, with no network error. Neither trial reached
+HTTPS. The first sample had RSRP −106 dBm, RSRQ −12 dB, and SNR 1.6 dB; no
+comparable sample was captured on the second.
 
-| QMI attach profile      | Registration started | ModemManager timeout |
-| ----------------------- | -------------------- | -------------------- |
-| 1 (`fast.t-mobile.com`) | 09:11:46             | 09:12:46             |
-| 4 (`h2g2`)              | 09:12:49             | 09:13:49             |
-
-Both attempts reached step 6 of 10 (registration). Every MBIM
-sample showed manual selection of 262-01, deregistered and detached,
-with no reported network error. The provider ID here identifies the
-requested network. Neither attempt reached the HTTPS check or produced
-a fresh code-27 rejection. These timeouts cannot distinguish the APNs
-or establish which one the network received.
-
-At 09:13:51 the script selected profile 1 and requested automatic
-registration. It exited with an error when the first readback window
-expired. The request used a D-Bus call without waiting for a reply,
-so its exit status cannot establish that ModemManager accepted it.
-Autoconnect resumed at 09:14:18. At 09:17:50 the independent recovery
-service verified automatic selection, current 1, no pending list and
-exact matches for all four snapshots. The temporary connection was
-gone and both WWAN and device autoconnect were enabled.
+Recovery restored automatic selection, profile 1, no pending selector, all
+four snapshots, the saved profile, and WWAN/device autoconnect. The request to
+restore automatic selection used a D-Bus call without waiting for a reply, so
+its exit status alone did not prove acceptance.
 
 ### Visible networks after recovery
 
-With WWAN disconnected, `mmcli -m any --3gpp-scan --timeout=180`
-ran from 09:19:23 to 09:20:17 PST. The modem reported Telekom.de
-(262-01), Vodafone.de (262-02) and O2 (262-03) as available.
-It listed 1&1 (262-23) as forbidden, consistent with the earlier
-code 11. None of these results establishes that Fi will register.
-The other available ID, 901-56, also appeared during a QMI search at
-08:22. [ITU assigned it to ETSI](https://www.ituob.org/issues/1125-en/),
-which [specifies it for broadcast use](https://www.etsi.org/deliver/etsi_ts/103700_103799/103720/01.02.01_60/ts_103720v010201p.pdf#page=32).
-Leave it out of carrier trials.
+A scan with WWAN disconnected (09:19:23–09:20:17 PST) listed Telekom.de
+(262-01), Vodafone.de (262-02), and O2 (262-03); 1&1 (262-23) was forbidden,
+matching code 11. The other available ID, 901-56, is specified for broadcast
+use by [ETSI](https://www.etsi.org/deliver/etsi_ts/103700_103799/103720/01.02.01_60/ts_103720v010201p.pdf#page=32); leave it out of carrier trials.
 
-All five entries showed `gprs`. The [ModemManager 1.24.2 scan decoder](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-modem-helpers-mbim.c#L374-L394)
-passes the provider's cellular class to a data class decoder.
-[libmbim 1.34.0](https://github.com/linux-mobile-broadband/libmbim/blob/1.34.0/src/libmbim-glib/mbim-enums.h#L44-L124)
-uses bit 0 for 3GPP in the former and GPRS in the latter. The scan
-therefore cannot establish that only 2G service is available.
+All five scan entries showed `gprs`. The [ModemManager 1.24.2 decoder](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-modem-helpers-mbim.c#L374-L394)
+passes a provider class to the [libmbim cellular-class decoder](https://github.com/linux-mobile-broadband/libmbim/blob/1.34.0/src/libmbim-glib/mbim-enums.h#L44-L124),
+where bit 0 means 3GPP in one enum and GPRS in the other. The scan does not
+establish that only 2G is available.
 
 ### Vodafone and O2 registration
 
-At 09:30:23 PST a QMI LTE-only scan found Telekom, Vodafone and O2
-available for roaming. Only Telekom was preferred. It was also the
-only German entry in the SIM operator preference list. The SIM
-forbidden list contained no German network before or after the trials.
-The modem reported the T-mobile carrier configuration (0A010503).
-The primary phone had slow cellular data on Telekom in the same location.
-That leaves the companion SIM's eligibility open.
+A 09:30:23 PST QMI LTE-only scan found Telekom, Vodafone, and O2 available;
+only Telekom was preferred and listed in the SIM's German operator preference
+list. The forbidden list had no German network. The primary phone also had slow
+Telekom data at that location; companion-SIM eligibility remains open.
 
-The LTE restriction applied to the scan alone. Two temporary NetworkManager
-profiles selected Vodafone and O2 with the same data APN (`h2g2`).
-All four attempts timed out. All 65 MBIM samples showed manual selection
-of the requested operator, deregistered and detached, with no network error.
-No attempt reached the cellular HTTPS, DNS or MTU checks.
+Two temporary NetworkManager profiles tried Vodafone and O2 with `h2g2`. All
+four attempts timed out. All 65 MBIM samples showed the requested manual
+operator, deregistered and detached, without a network error. None reached
+HTTPS, DNS, or MTU checks. Matching QMI radio samples were limited to 5G; the
+16–17-second sampling could miss LTE.
 
-| Operator | QMI attach profile | ModemManager timeout | Bands in QMI samples matching the requested network |
-| -------- | -----------------: | -------------------- | --------------------------------------------------- |
-| Vodafone |                  1 | 09:31:26             | NR n3, n28                                          |
-| O2       |                  1 | 09:32:31             | NR n28                                              |
-| Vodafone |                  4 | 09:33:34             | NR n3                                               |
-| O2       |                  4 | 09:34:37             | NR n78                                              |
+| Operator | Attach profile | Timeout  | Matching network bands |
+| -------- | -------------: | -------- | ---------------------- |
+| Vodafone |              1 | 09:31:26 | NR n3, n28             |
+| O2       |              1 | 09:32:31 | NR n28                 |
+| Vodafone |              4 | 09:33:34 | NR n3                  |
+| O2       |              4 | 09:34:37 | NR n78                 |
 
-These 13 matching samples all showed limited service on 5G and no
-LTE service. The first sample of each attempt still showed a different
-network. Sampling every 16–17 seconds could miss an LTE attempt.
-These results leave both radio mode and the attach APN open.
-
-At 09:35:41 recovery verified automatic selection, current profile 1,
-nothing pending, all four snapshots unchanged, temporary profiles gone
-and both WWAN and device autoconnect enabled.
+Recovery at 09:35:41 restored automatic selection, profile 1, no pending
+selector, the four saved snapshots, temporary-profile removal, and WWAN/device
+autoconnect.
 
 ### LTE-only registration
 
-The first script exited before changing settings. NetworkManager kept
-retrying Google Fi through the 80-second wait. The second armed a
-recovery timer, paused WWAN autoconnect and waited for an idle modem.
-At 10:01:22 PST both ModemManager and QMI NAS reported LTE only.
+The first script exited before changing settings; NetworkManager kept retrying
+for 80 seconds. The second paused WWAN autoconnect and armed a recovery timer.
+At 10:01:22 PST, ModemManager and QMI NAS both reported LTE only. All three
+attempts timed out; samples showed limited service, and no new rejection code
+or HTTPS result. Disabling 5G did not restore service.
 
-| Operator selection | Attach profile | ModemManager timeout | QMI samples on Telekom LTE band 20 |
-| ------------------ | -------------: | -------------------- | ---------------------------------: |
-| Automatic          |              1 | 10:02:27             |                             1 of 7 |
-| Telekom            |              1 | 10:03:31             |                             3 of 7 |
-| Telekom            |              4 | 10:04:34             |                             1 of 7 |
+| Operator selection | Attach profile | Timeout  | Telekom LTE band 20 samples |
+| ------------------ | -------------: | -------- | --------------------------: |
+| Automatic          |              1 | 10:02:27 |                      1 of 7 |
+| Telekom            |              1 | 10:03:31 |                      3 of 7 |
+| Telekom            |              4 | 10:04:34 |                      1 of 7 |
 
-Telekom samples showed limited service. During the manual trials the
-serving-system query also reported 901-56 in 10 of 14 samples, even
-though the selected network was 262-01. The serving network and band
-queries ran in sequence, so a change between reads is possible.
-None of the three attempts produced a new rejection code or reached
-the cellular HTTPS check. Disabling 5G alone did not restore service.
-The timeouts leave the APN sent to the network unknown.
-
-At 10:04:37 ModemManager reported 4G and 5G with 5G preferred and QMI
-confirmed both technologies. Automatic registration timed out, but
-at 10:05:41 the script verified automatic selection, profile 1,
-no pending selector, all four snapshots unchanged, both temporary
-profiles gone and WWAN and device autoconnect enabled.
+During manual trials, the serving-system query also reported 901-56 in 10 of
+14 samples while selection was Telekom. Network and band queries ran
+sequentially, so the network may have changed between reads. At 10:05:41 the
+script verified automatic selection, profile 1, no pending selector, all four
+snapshots unchanged, temporary profiles gone, and autoconnect enabled.
 
 ### Automatic retries and APN backoff
 
-A wider ModemManager journal search found 136 code-27 reports on
-O2 CZ, 20 on Telekom.de, 34 on Vodafone.de and 32 on O2 Germany
-from December 22 through 10:09 PST on December 25. The only observed
-transition to roaming in that interval was the brief profile 4 trial.
-The reports can include duplicates. Even on the home network,
-ModemManager logged code 27 on December 21 at 12:30:42, then home
-registration and packet attachment at 12:30:44 and a connection at
-12:30:47. A rejection alone cannot predict the outcome of a retry.
+From December 22 through 10:09 PST on December 25, ModemManager logged 136
+code-27 reports on O2 CZ, 20 on Telekom.de, 34 on Vodafone.de, and 32 on O2
+Germany. Reports may be duplicates. Only the brief profile-4 trial was observed
+to reach roaming. On the home network, code 27 at 12:30:42 on December 21 was
+followed by registration and attachment two seconds later, then a connection
+at 12:30:47. A rejection alone does not predict retry outcome.
 
 The [ModemManager 1.24.2 connection path](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-simple.c#L213-L218)
-gives a 3GPP-only modem one 60-second registration attempt.
-[Registration checks](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-3gpp.c#L580-L598)
-can repeat every three seconds. These host timings do not measure
-the interval between requests over the air.
+allows one 60-second registration attempt for a 3GPP-only modem;
+[registration checks](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-iface-modem-3gpp.c#L580-L598)
+can repeat every three seconds. Host timings do not measure over-the-air request
+intervals.
 
-The read-only batch left NetworkManager retrying normally. QMI PDC
-listed 23 software configurations and showed T-mobile active
-(`0xA010503`). None was labeled Google Fi or generic. The WDS
-supported-message inventory failed with `InvalidQmiCommand` (71).
-The separate [Get PDN Throttle Info](https://github.com/linux-mobile-broadband/libqmi/blob/1.38.0/data/qmi-service-wds.json#L2066-L2098)
-request (`0x006c`, network type 3GPP) worked through libqmi over the
-MBIM proxy. It reports IPv4 and IPv6 throttle flags and remaining
-milliseconds per APN. An empty list is distinct from a missing result
-or a failed query.
+The read-only QMI batch left NetworkManager retrying. PDC listed 23 software
+configurations with `T-mobile` (`0xA010503`) active; none was labelled Fi or
+generic. The WDS supported-message query failed with `InvalidQmiCommand` (71).
+A separate [Get PDN Throttle Info query](https://github.com/linux-mobile-broadband/libqmi/blob/1.38.0/data/qmi-service-wds.json#L2066-L2098)
+worked through the MBIM proxy. It reports per-APN IPv4/IPv6 throttle flags and
+remaining milliseconds; an empty list is distinct from a missing result or a
+failed query.
 
-Between 10:16:29 and 10:20:09 PST, all 23 ten-second samples returned
-empty lists. MBIM showed automatic selection, searching and detached
-throughout. The LTE service readings comprised seven limited on
-Telekom, seven limited on 901-56 and nine with no service. Two
-Telekom samples paired with band 3 read −108 dBm RSRP and −0.4 and
-−0.2 dB SNR. The queries were sequential. Automatic selection,
-4G/5G with 5G preferred and profile 1 with no pending change remained
-in place.
+All 23 ten-second queries from 10:16:29–10:20:09 returned empty lists. MBIM
+remained automatic, searching, and detached. Of 23 LTE service samples, seven
+were limited on Telekom, seven on 901-56, and nine had no service. The two
+Telekom/band-3 samples read −108 dBm RSRP and −0.4/−0.2 dB SNR. Three
+registration attempts timed out; no new rejection appeared. The last code 27
+was on Telekom at 09:49:03, over 27 minutes earlier. These results found no
+persistent PDN throttle but could miss a short timer or a restriction outside
+WDS.
 
-Three registration attempts timed out during observation. The first
-was already in progress. No new rejection arrived. The most recent
-code 27 was on Telekom at 09:49:03, over 27 minutes before sampling.
-There was no evidence of persistent per-APN throttling in these
-responses. A short timer after a rejection or a restriction outside
-WDS could still be missed.
-
-The wider journal shows a separate pause in host requests. After four
-timeouts ending at 10:09:50, registration resumed at 10:14:50, then
-timed out four more times by 10:19:02. Autoconnect remained enabled.
-The profile uses `connection.autoconnect-retries=-1`, consistent with
+After four timeouts ending at 10:09:50, host requests paused until 10:14:50,
+then four more timed out by 10:19:02 while autoconnect remained enabled. The
+profile has `connection.autoconnect-retries=-1`, consistent with
 [NetworkManager's default of four attempts](https://networkmanager.dev/docs/api/latest/settings-connection.html).
-Allow for these gaps when timing future comparisons.
+Account for these gaps in future timing comparisons.
 
 ### Cellular HTTPS on Telekom
 
-At 10:26:09 PST, QMI confirmed current profile 4 with nothing pending.
-The trial kept automatic operator selection and 4G/5G with 5G preferred.
-It paused device autoconnect and used an in-memory NetworkManager
-connection with data APN `h2g2`, roaming allowed, MTU 1200 and IPv4 only.
-A separate timer protected recovery.
+At 10:26:09 PST, QMI showed profile 4 current and nothing pending. The
+trial kept automatic operator selection and 4G/5G with 5G preferred, paused
+device autoconnect, and used a temporary `h2g2` data profile with roaming,
+MTU 1200, and IPv4. A recovery timer was armed.
 
-- Four registration attempts timed out between 10:27:10 and 10:30:31.
-  ModemManager reported code 15 (`no-cells-in-location-area`) with
-  no operator ID. QMI sampled limited regional service on 262-02
-  with the corresponding rejection on LTE band 20.
-- At 10:30:48, during the pause after the fourth timeout, ModemManager
-  reported code 27 on Telekom.de twice at the same timestamp. All 28
-  QMI PDN throttle queries returned empty lists, including the one at
-  10:30:49 and the one after the successful request.
-- At 10:30:53 the modem registered for roaming before another activation.
-  The script started the fifth activation at 10:30:54 and ModemManager
-  reported connected within the same second.
-- At 10:30:56, `curl -4` bound to `if!wwan0` with proxies disabled
-  received HTTP 200 from `https://1.1.1.1/cdn-cgi/trace`. The source
-  address matched the interface. MBIM reported attachment on `h2g2`
-  and QMI confirmed an over-the-air attach with `h2g2` and IPv4v6
-  support. The modem reported Telekom.de (262-01), LTE band 3,
-  −97 dBm RSRP, −15 dB RSRQ and 2.2 dB SNR.
-- At 10:30:58 the script verified profile 1, no pending change,
-  four matching snapshots, automatic selection, original radio mode,
-  removal of the temporary connection and device autoconnect enabled.
-  At 10:31:02 ModemManager reported roaming → idle.
+- Four registration attempts timed out from 10:27:10–10:30:31. ModemManager
+  reported code 15 (`no-cells-in-location-area`) without an operator ID; QMI
+  sampled limited service on Vodafone (262-02), LTE band 20.
+- At 10:30:48, ModemManager reported code 27 twice on Telekom. All 28 QMI PDN
+  throttle queries were empty, including 10:30:49 and the query after success.
+- At 10:30:53, the modem registered for roaming before another activation.
+  The fifth activation started at 10:30:54 and connected within the same
+  second.
+- At 10:30:56, a proxy-free `curl -4` bound to `if!wwan0` received HTTP 200
+  from `https://1.1.1.1/cdn-cgi/trace`; its source address matched the device.
+  MBIM showed attachment on `h2g2`; QMI confirmed an over-the-air `h2g2`
+  attachment with IPv4v6 support. The modem reported Telekom (262-01), LTE
+  band 3, −97 dBm RSRP, −15 dB RSRQ, and 2.2 dB SNR.
+- At 10:30:58, cleanup verified profile 1, no pending selector, four matching
+  snapshots, automatic selection, original radio mode, removal of the
+  temporary connection, and device autoconnect. ModemManager reported roaming
+  to idle at 10:31:02.
 
-This confirms data service on the companion SIM in Germany during
-the trial. The request used a numeric address and tested IPv4 only.
-It leaves DNS, IPv6 and connection stability open. The observations
-cannot isolate the effect of the attach selector from changes in
-radio conditions or network selection.
+This confirms IPv4 data service on the companion SIM during the trial. It used
+a numeric address and does not establish DNS, IPv6, sustained service, or why
+profile 4 attached successfully. Radio conditions and network selection may
+also explain the change.
 
 ### Profile cleanup
 
-At 10:50 PST, after the fourth registration timeout on profile 1,
-NetworkManager reported WWAN disconnected. The modem was detached.
-No bearer referenced profiles 2 or 3. Both had first appeared after
-the rejected MBIM write. The [original April configuration](https://github.com/agentydragon/ducktape/commit/27545d2c427)
-set the NetworkManager data APN to `h2g2`. It did not create these
-numbered profiles.
+At 10:50 PST, with WWAN disconnected and no bearer referencing profiles 2 or 3,
+we removed both by ID after saving their settings. They had appeared after the
+rejected MBIM write; the April NetworkManager `h2g2` data-APN setting did not
+create them. After cleanup, QMI, MBIM, and ModemManager agreed that IDs 1 and 4
+remained; profile 1 was default and current, with no pending selector. The
+three attachment contexts still matched the baseline and autoconnect remained
+enabled.
 
-After saving the settings, we deleted QMI 3GPP profile 3 at 10:50:24
-and profile 2 at 10:50:26 by ID. QMI, MBIM and ModemManager agreed on
-IDs 1, 2 and 4 after the first deletion and **1 and 4** after the second.
-At 10:50:29 the remaining QMI settings and all three MBIM attachment
-contexts still matched the original readings. The QMI default and
-current attach selector were both 1 with no pending change. WWAN
-autoconnect remained enabled.
+**Do not reuse those profile IDs as current inventory.** After the NixOS
+configuration changed, ID 2 identified the active IPv4 `h2g2` initial-attach
+profile. IDs 1 (`fast.t-mobile.com`, default) and 4 (`h2g2`, initial attach)
+were also present. Always read live inventories and selectors before changing
+or deleting a profile.
 
 ### First activation after the NixOS switch
 
-After [the Fi configuration change](https://github.com/agentydragon/ducktape/pull/27836),
-NetworkManager loaded both APNs as `h2g2`. ModemManager completed the
-initial bearer update and readback at 12:08:58 PST. The first registration
-attempt timed out after 60 seconds. During the automatic retry, Telekom.de
-reported code 27 twice at 12:10:02. Five seconds later Rugged registered
-for roaming and connected on the same operator (262-01).
+After [PR #27836](https://github.com/agentydragon/ducktape/pull/27836),
+NetworkManager loaded `h2g2` as both data and initial-attach APN. ModemManager
+completed the initial bearer update and readback at 12:08:58 PST. The first
+60-second registration attempt timed out; Telekom then reported code 27 twice
+at 12:10:02. Five seconds later, Rugged registered for roaming and connected
+on Telekom (262-01).
 
-At 12:10:08 MBIM reported automatic selection and all three attachment
-contexts (home, partner and non-partner) set to `h2g2`, IPv4, source
-`user`, no authentication. QMI confirmed an over-the-air IPv4 attachment
-on `h2g2`. Its current attach list was `2, 2, 2` with nothing pending.
+At 12:10:08, MBIM showed automatic selection and all three attachment contexts
+(home, partner, and non-partner) set to `h2g2`, IPv4, source `user`, and no
+authentication. QMI confirmed an over-the-air IPv4 attachment on `h2g2`; the
+current attach list was `2, 2, 2`, with nothing pending.
 
-**Do not repeat the earlier cleanup.** ID 2 now identifies the active
-IPv4 `h2g2` initial attach profile. IDs 1 (`fast.t-mobile.com` default)
-and 4 (`h2g2` initial attach) were still present, both IPv4v6. Always
-check the live inventory and selectors before interpreting profile IDs.
-
-Wi-Fi remained preferred (metric 600, WWAN 1050). Four HTTPS requests
-to the numeric address in [the verification steps](#activation-and-recovery)
-returned 200 over about 73 seconds. Each used the IPv4 address
-of `wwan0`. UDP sockets bound to that device queried both Fi DNS servers
-for `example.com` A records. Each returned two answers. With Wi-Fi up,
-`resolvectl status wwan0` showed no active DNS scope. Direct queries
-do not establish whether the system resolver will work on Fi alone.
+With Wi-Fi preferred (metric 600; WWAN 1050), four numeric-address HTTPS
+requests returned 200 over about 73 seconds, each sourced from `wwan0`. UDP
+queries bound to WWAN received `example.com` A records from both Fi DNS
+servers. With Wi-Fi up, `resolvectl status wwan0` had no active DNS scope, so
+system DNS on Fi alone remains unverified.
 
 ### Next checks
 
-Check sustained service, system DNS when Wi-Fi is unavailable, reconnection
-after resume and a cold boot, and US home registration. If service fails
-again, collect the following evidence before changing the working profile.
+Check sustained service, system DNS without Wi-Fi, reconnection after resume
+and cold boot, and US home registration. If service fails, capture settings and
+inventory before changing the profile:
 
-1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
-   for **Service outside the US** and the homepage for suspension
-   notices. [Fi supports data-only SIMs](https://support.google.com/fi/answer/6330195?hl=en-UM)
-   on Flexible and Unlimited Premium with coverage in over 200 countries
-   and regions. A [data speed limit](https://support.google.com/fi/answer/15938262)
-   can affect an established connection. It does not explain a registration
-   timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
-   Data and LTE Setup.
-2. [Read the three settings and current status](#read-the-lte-attachment-settings-locally)
-   during a retry. `--ms-query-lte-attach-info` (older alias
-   `--ms-query-lte-attach-status`) can return an empty APN after
-   deregistration. Compare with `qmicli -p --device-open-mbim -d /dev/wwan0mbim0`
-   using `--wds-get-lte-attach-parameters`, `--wds-get-lte-attach-pdn-list`
-   and `--wds-get-profile-list=3gpp` separately. Keep credentials private.
-3. Compare `mmcli -m <index> --3gpp-profile-manager-list` with the
-   full QMI profile list, default profile number, current and pending
-   attach lists and all MBIM contexts before and after any trial.
-   Remove a profile only with authorization, evidence of ownership and
-   confirmation that it is unused. Recheck both interfaces afterward.
-4. Keep Wi-Fi as the default. Even a backup cellular default route
-   can trigger [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
+1. Check Fi's [international service settings](https://support.google.com/fi/answer/6202294?hl=en)
+   and suspension notices. Fi supports data-only SIMs on Flexible and Unlimited
+   Premium in over 200 countries and regions ([plan details](https://support.google.com/fi/answer/6330195?hl=en-UM)).
+   Its [data speed limit](https://support.google.com/fi/answer/15938262) can
+   affect an established connection but does not explain a registration
+   timeout by itself. Google's iPad instructions specify `h2g2` for both
+   Cellular Data and LTE Setup.
+2. During a retry, compare the three MBIM settings with QMI's
+   `--wds-get-lte-attach-parameters`, `--wds-get-lte-attach-pdn-list`, and
+   `--wds-get-profile-list=3gpp`. `--ms-query-lte-attach-info` (older alias
+   `--ms-query-lte-attach-status`) may return an empty APN after deregistration.
+   Keep credentials private.
+3. Compare ModemManager's profile list, full QMI inventory, default profile,
+   current and pending attach lists, and all MBIM contexts before and after a
+   trial. Delete a profile only with authorization, evidence of ownership, and
+   confirmation that it is unused; verify both interfaces afterward.
+4. Keep Wi-Fi as the default. Even a backup cellular default route can trigger
+   [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
    The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
-   requires all three entries together. `restore-factory` loads SIM
-   defaults and cannot guarantee recovery of the previous runtime state.
+   requires all three entries together. `restore-factory` loads SIM defaults
+   and cannot guarantee restoration of prior runtime state.
 
 ### Read the LTE attachment settings locally
 
-On Rugged, use the MBIM proxy alongside ModemManager. These queries
-work without internet. The filter keeps the fields needed to compare
-the three contexts and omits usernames and passwords. The filtered
-output is insufficient for rollback.
+On Rugged, query the MBIM proxy; internet access is not required. This filter
+keeps the fields needed to compare contexts and omits credentials. Its output
+is not enough for rollback.
 
 ```bash
 sudo -v && (
@@ -592,16 +445,15 @@ sudo -v && (
 
 ### Separate train connectivity problem
 
-In a simultaneous minute of pings, the train gateway lost 2/60 replies.
-Google, Wyrm2 over Nebula and the mesh DNS server each lost 14/60. The
-route watcher made 30 checks and requested zero restarts in the window above.
-Nebula did stop at 04:56:35 and start again at 04:56:49. The cause is unknown.
-At 05:09:45 Wi-Fi lost its default DNS route, Nebula logged network unreachable,
-and Wi-Fi reconnected at 05:10:36. The loss extended beyond the mesh.
+During one minute of simultaneous pings, the train gateway lost 2/60 replies;
+Google, Wyrm2 over Nebula, and mesh DNS each lost 14/60. The route watcher made
+30 checks and requested no restarts. Nebula stopped at 04:56:35 and started at
+04:56:49. At 05:09:45 Wi-Fi lost its default DNS route; Nebula logged network
+unreachable, and Wi-Fi reconnected at 05:10:36. The cause is unknown.
 
-For an existing Wyrm2 session, `mosh 10.42.0.20 -- tmux attach` avoids a mesh
-DNS lookup. An isolated Mosh/tmux session caught up after a ten-second client
-pause. Wi-Fi handoff remains untested.
+For an existing Wyrm2 session, `mosh 10.42.0.20 -- tmux attach` avoids mesh DNS.
+An isolated Mosh/tmux session caught up after a 10-second client pause; Wi-Fi
+handoff remains untested.
 
 ## GitHub SSH delay with Wi-Fi and Google Fi connected (2026-07-13)
 
