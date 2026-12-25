@@ -5,6 +5,11 @@ dedicated tab and lets trusted callers use its authenticated API. Notify the own
 site needs attention. Measure success by how often the owner has to intervene and whether
 the intended API calls still work after a restart or token expiry.
 
+**Provider boundary.** Attendant core must remain provider-independent. Put
+platform behavior and API policy in provider modules and deployment configuration.
+A new provider should require no changes to the service. See [the implementation
+rules](AGENTS.md).
+
 **Implemented in this PR.** The [browser service](README.md) runs persistent
 profiles with a desktop, Chrome DevTools Protocol (CDP), metrics and controls.
 It installs configured modules in managed tabs, observes session state and runs
