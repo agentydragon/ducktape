@@ -45,6 +45,8 @@ import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { useIdentities } from "../policy/watch";
 import {
@@ -505,7 +507,7 @@ function Storage({
   setWorkspace: (id: string | null) => void;
   setStore: (id: string | null) => void;
 }): JSX.Element {
-  const { items, current, selectionError } = choices;
+  const { items, current, status, selectionError } = choices;
   const [purpose, setPurpose] = useState("Workspace");
   const [layout, setLayout] = useState("DirectoryTree");
   const [storageClass, setStorageClass] = useState("");
@@ -532,15 +534,23 @@ function Storage({
       })
     );
   }
-  const picker = { items, current };
   return (
     <Stack gap="xs">
-      <VolumePicker {...picker} purpose="Workspace" value={workspace} onChange={setWorkspace} />
-      <VolumePicker {...picker} purpose="HarnessStore" value={store} onChange={setStore} />
-      {items !== null && !current && (
-        <Text role="status" c="dimmed" size="sm">
-          Last seen volumes · reconnecting…
-        </Text>
+      {items === null ? (
+        <Placeholder waitingFor={status.name} since={status.connection.since} shape="lines" count={2} />
+      ) : (
+        <LastSeen status={status}>
+          <Stack gap="xs">
+            <VolumePicker
+              items={items}
+              current={current}
+              purpose="Workspace"
+              value={workspace}
+              onChange={setWorkspace}
+            />
+            <VolumePicker items={items} current={current} purpose="HarnessStore" value={store} onChange={setStore} />
+          </Stack>
+        </LastSeen>
       )}
       {selectionError && (
         <Text role="alert" c="red" size="sm">

@@ -653,22 +653,37 @@ it("invalidates an open confirmation when another client attaches a volume", asy
   expect(container.textContent).toContain("Attached");
 });
 
-it("keeps the last rows read-only until the full replacement arrives", async () => {
+it("waits for the volumes, named for their watch", async () => {
+  vi.stubGlobal("fetch", rpcFetch([rpcWatchRoute(EnvironmentService.method.watchVolumes).route]));
+  const container = await renderWithMantine(
+    <MemoryRouter>
+      <VolumesPage />
+    </MemoryRouter>
+  );
+  expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Waiting for Volumes");
+  expect(container.querySelector("table")).toBeNull();
+});
+
+it("keeps the last rows read-only, marked Last seen, until the full replacement arrives", async () => {
   vi.useFakeTimers();
   try {
     const volume = create(VolumeSchema, { request: { uid: "disk" }, claimUid: "claim", backingState: "Bound" });
     const { container, watch, watches } = await renderVolumes([volume]);
     await act(async () => watch.drop());
-    expect(container.textContent).toContain("Last seen volumes");
     expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+    expect(container.textContent).not.toContain("Last seen");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
+    expect(container.textContent).toContain("Last seen");
     const replacement = create(VolumeSchema, { request: { uid: "new" }, claimUid: "other", backingState: "Bound" });
     await act(async () => watches[1]!.send({ frame: { case: "upsert", value: replacement } }));
+    // The replacement stream is open, but its opening has not caught up: the rows shown are still the old ones.
+    expect(container.textContent).toContain("Last seen");
     expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
     expect(container.textContent).not.toContain("new");
     await act(async () => watches[1]!.send({ frame: { case: "caughtUp", value: {} } }));
+    expect(container.textContent).not.toContain("Last seen");
     expect(container.textContent).not.toContain("disk");
     expect(volumeButton(container, "Delete volume new").disabled).toBe(false);
   } finally {

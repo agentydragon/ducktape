@@ -81,7 +81,9 @@ it("follows a stream that opens with upserts and then sends changes", async () =
   const watch = served[0]!;
 
   await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-a", "test-sandbox-a") } }));
-  expect(container.textContent).toContain("Loading Runtime assignments");
+  expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe(
+    "Waiting for Runtime assignments"
+  );
   await act(async () => watch.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.textContent).toContain("test-sandbox-a");
   await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-b", "test-sandbox-b") } }));

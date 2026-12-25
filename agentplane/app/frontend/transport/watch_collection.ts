@@ -135,6 +135,7 @@ export type CollectionWatch<T> = {
   items: T[] | null;
   /** The active stream has caught up; retained items alone are not current. */
   current: boolean;
+  /** Live once the active stream's opening has caught up; until then the outage it follows runs on. */
   connection: StreamConnection;
   /** Show a held item's copy read outside the watch, e.g. a mutation's answer. */
   replace: (item: T) => void;
@@ -160,38 +161,39 @@ export function useWatchCollection<T, R = never>(
 ): CollectionWatch<T> {
   const [items, setItems] = useState<T[] | null>(null);
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
-  const [checkpoint, setCheckpoint] = useState(false);
   const collection = useRef<WatchCollection<T, R> | null>(null);
   useEffect(() => {
     // A new watch or selection never shows the previous one's items.
-    setCheckpoint(false);
     setItems(null);
     setConnection({ phase: "connecting", since: Date.now() });
     if (follow === null) return;
     const watched = new WatchCollection(config);
     collection.current = watched;
+    let connected: StreamConnection = { phase: "connecting", since: Date.now() };
+    // Until a stream's opening catches up, its connection is not live: an outage, and its clock, run on.
+    const interrupted = (previous: StreamConnection): StreamConnection => ({
+      phase: "connecting",
+      since: previous.phase === "live" ? Date.now() : previous.since,
+    });
     const stop = follow({
       onOpen: () => {
         watched.beginSnapshot();
-        setCheckpoint(false);
-        if (clearOnReconnect) {
-          setItems(null);
-          setConnection({ phase: "connecting", since: Date.now() });
-        }
+        if (clearOnReconnect) setItems(null);
+        setConnection(interrupted);
       },
       onFrame: (frame) => {
         if (watched.apply(frame)) {
           setItems(watched.snapshotValues());
-          if (frame.case === "caughtUp") setCheckpoint(true);
+          if (frame.case === "caughtUp") setConnection(connected);
         } else if (frame.case === "reconnectRequired") {
-          setCheckpoint(false);
+          setConnection(interrupted);
         }
       },
       onConnection: (next) => {
-        if (next.phase !== "live") {
-          setCheckpoint(false);
-          if (clearOnReconnect) setItems(null);
-        }
+        connected = next;
+        // A stream goes live at its first frame, before its opening catches up, which then shows it.
+        if (next.phase === "live") return;
+        if (clearOnReconnect) setItems(null);
         setConnection(next);
       },
     });
@@ -221,5 +223,5 @@ export function useWatchCollection<T, R = never>(
     const watched = collection.current;
     setItems(watched?.reset(next) ? watched.snapshotValues() : [...next]);
   }, []);
-  return { items, current: follow !== null && checkpoint && connection.phase === "live", connection, replace, reset };
+  return { items, current: follow !== null && connection.phase === "live", connection, replace, reset };
 }

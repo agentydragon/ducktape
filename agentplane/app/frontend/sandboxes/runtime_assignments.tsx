@@ -5,6 +5,8 @@ import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
 import { useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 
 // Each stream keeps its own view by Environment UID, published at caught_up and after each later change.
 function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): () => void {
@@ -42,7 +44,7 @@ function followAssignments(handlers: ValueWatchHandlers<RuntimeAssignment[]>): (
 export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   const { value: items, connection } = useWatchValue(followAssignments);
   const stale = connection.phase !== "live";
-  useStreamStatus("Runtime assignments", connection);
+  const status = useStreamStatus("Runtime assignments", connection);
 
   return (
     <Stack gap="xs" mt="xl" aria-labelledby="runtime-assignments-title">
@@ -52,61 +54,62 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
       <Text size="sm" c="dimmed">
         Runtime placement and admission reported by EnvironmentService.
       </Text>
-      {items === null && <Text role="status">Loading Runtime assignments…</Text>}
-      {items !== null && stale && (
-        <Text role="status" c="dimmed">
-          Last seen Runtime assignments
-        </Text>
-      )}
-      {items?.length === 0 && !stale && <Text c="dimmed">No Runtime assignments are currently reported.</Text>}
-      {items !== null && items.length > 0 && (
-        <Table.ScrollContainer minWidth={1050}>
-          <Table opacity={stale ? 0.65 : 1} aria-label="Runtime assignments">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Environment</Table.Th>
-                <Table.Th>Runtime</Table.Th>
-                <Table.Th>Generation</Table.Th>
-                <Table.Th>Admission</Table.Th>
-                <Table.Th>Expected peer URI</Table.Th>
-                <Table.Th>Accepted boot ID</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {items.map((assignment) => (
-                <Table.Tr key={assignment.environmentUid}>
-                  <Table.Td>
-                    <Stack gap={2}>
-                      <Button
-                        variant="subtle"
-                        size="compact-sm"
-                        px={0}
-                        w="fit-content"
-                        disabled={stale}
-                        onClick={() => onOpen(assignment.environmentName)}
-                      >
-                        {assignment.environmentName || "Unnamed environment"}
-                      </Button>
-                      <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                        {assignment.environmentUid}
-                      </Text>
-                    </Stack>
-                  </Table.Td>
-                  <Table.Td style={{ whiteSpace: "nowrap" }}>
-                    {assignment.host ? `${assignment.host}:${assignment.port}` : "—"}
-                    <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                      {assignment.incarnationUid || "No incarnation UID"}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>{assignment.generation.toString()}</Table.Td>
-                  <Table.Td>{RuntimeAdmission[assignment.admission]}</Table.Td>
-                  <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.expectedPeerUri || "—"}</Table.Td>
-                  <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.acceptedBootId || "—"}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+      {items === null ? (
+        <Placeholder waitingFor={status.name} since={status.connection.since} shape="rows" count={2} />
+      ) : (
+        <LastSeen status={status}>
+          {items.length === 0 ? (
+            <Text c="dimmed">No Runtime assignments are currently reported.</Text>
+          ) : (
+            <Table.ScrollContainer minWidth={1050}>
+              <Table aria-label="Runtime assignments">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Environment</Table.Th>
+                    <Table.Th>Runtime</Table.Th>
+                    <Table.Th>Generation</Table.Th>
+                    <Table.Th>Admission</Table.Th>
+                    <Table.Th>Expected peer URI</Table.Th>
+                    <Table.Th>Accepted boot ID</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {items.map((assignment) => (
+                    <Table.Tr key={assignment.environmentUid}>
+                      <Table.Td>
+                        <Stack gap={2}>
+                          <Button
+                            variant="subtle"
+                            size="compact-sm"
+                            px={0}
+                            w="fit-content"
+                            disabled={stale}
+                            onClick={() => onOpen(assignment.environmentName)}
+                          >
+                            {assignment.environmentName || "Unnamed environment"}
+                          </Button>
+                          <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                            {assignment.environmentUid}
+                          </Text>
+                        </Stack>
+                      </Table.Td>
+                      <Table.Td style={{ whiteSpace: "nowrap" }}>
+                        {assignment.host ? `${assignment.host}:${assignment.port}` : "—"}
+                        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                          {assignment.incarnationUid || "No incarnation UID"}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>{assignment.generation.toString()}</Table.Td>
+                      <Table.Td>{RuntimeAdmission[assignment.admission]}</Table.Td>
+                      <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.expectedPeerUri || "—"}</Table.Td>
+                      <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.acceptedBootId || "—"}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </LastSeen>
       )}
     </Stack>
   );
