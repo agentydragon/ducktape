@@ -1399,12 +1399,7 @@ def generate_manifests(root: Path) -> None:
     langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
     langfuse.langfuse(
         flux_chart,
-        write_directory(
-            root,
-            langfuse_artifact,
-            langfuse.chart,
-            siblings=["langfuse-secrets.sops.yaml"],
-        ),
+        write_directory(root, langfuse_artifact, langfuse.chart, siblings=["langfuse-secrets.sops.yaml"]),
         cnpg_kustomization,
         valkey_kustomization,
         seaweedfs_operator_kustomization,
