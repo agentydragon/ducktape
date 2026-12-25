@@ -1,7 +1,8 @@
 # Wyrm2 model trials, 2026-12-25
 
-**In progress.** Production paused at 11:58 UTC with a restore timer at
-15:18 and a 15:58 deadline. All times are UTC.
+**Complete.** Production restored at 13:38 UTC on Basalt 0.11.0 with
+its original serving flags. The first pause was at 11:58. All times
+are UTC unless marked otherwise.
 
 ## Recommendation
 
@@ -33,9 +34,9 @@ Speeds come from short coding prompts, separate from retrieval. The
 long-input column shows what passed. Treat these as lower bounds on
 accepted length. Input sizes differ. Every row passed the tool exchange.
 Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
-The alternatives ran directly on Wyrm2. See [method](#method) below.
+The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below.
 
-## Run plan
+## Original run plan
 
 - Prepare pinned weights, runtimes, synthetic tasks and an independent
   restore timer. Record the current deployment and measure Qwen4 NVFP4.
@@ -102,6 +103,13 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
 - 12:11. Paused reconciliation only on the Basalt Deployment and
   scaled it back down. Kept the original restore deadline and updated
   the timer's script to remove the per-resource annotation on restore.
+
+- 12:12–13:38. Ran the isolated trials below, finishing with Flash.
+  Restored the Basalt replica and removed the temporary reconciliation
+  annotation. At 13:38:44 the rollout was ready. [Direct](restored/direct.jsonl)
+  and [LiteLLM](restored/litellm.jsonl) tool exchanges passed. The Deployment
+  spec matched the pre-pause snapshot. Flux reported ready, no trial
+  containers were left, and the 15:18 restore timer was disarmed.
 
 ## How many million-token sessions fit?
 
@@ -277,6 +285,23 @@ The larger display reserve and different weights both changed. This checks
 server compatibility. We did not assess refusal behavior or the effect
 of ablation on coding ability.
 
+## Mistral 5 Flash 422B
+
+Feasible at 32,768 configured tokens, a poor fit for this agent workflow.
+With [TernaryNet's llama.cpp](https://github.com/TernaryNet/llama.cpp/tree/ce0c72eb0641aff2a686b883bb95ef7f1f0c8cc7)
+built for CUDA architecture 120, the [launch flags](flash/config) put
+the routed experts through block 27 on the CPU. The remaining tensors
+used a layer split with one slot. Startup from scratch HDD took 711 s.
+Peak use was 30,047 / 27,426 MiB on the GPUs. The container approached
+the entire 52 GiB limit including file cache, with 47.3 GiB in shared memory.
+
+[One coding stream](flash/probes.jsonl) ran at 19.1 tok/s. No lookup
+was emitted. The GGUF's [template capabilities](flash/template.json)
+report no tools or tool calls. The retrieval at 7,776 tokens reached
+the 1,024-token output limit without the required answer. Omitted the
+generated text from that record. These are limitations of this tested
+stack and budget. The original model may behave differently.
+
 ## Placement estimates before maintenance
 
 Basalt 0.11.0 with `--gpu-plan` and the live Qwen process's expected
@@ -294,6 +319,12 @@ reads from the scratch HDD.
 ## Inputs
 
 Hugging Face revisions. Verify downloaded weights against LFS SHA-256.
+Basalt trials used the [0.11.0 image recipe](https://github.com/agentydragon/ducktape/pull/27742).
+Launch records use local image tags. Substitute the Basalt 0.11.0 server,
+`fermion serve neutrino-2` from fermion-research 0.3.34 or the TernaryNet
+`llama-server` build linked above. Use the GPU indices shown on Wyrm2.
+The first number on each launch line is the probe port. Readiness times
+include loading weights and vary with storage and page cache.
 
 - [FermionResearch/Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2/tree/8b242b071c7ff77d34a57c42deb4450d36ce7c27)
 - [FermionResearch/Neutrino-2-Draft](https://huggingface.co/FermionResearch/Neutrino-2-Draft/tree/3fe722ca90d186221731f2a438c72f28e44756d3)
@@ -327,4 +358,4 @@ Run against an already loaded server with model alias `trial` on localhost port 
 - 94 GiB host RAM, about 43 GiB available with the production pod running.
   The model SSD has 72 GiB free. Scratch has 759 GiB free on HDD.
 - Production started on Basalt 0.8.0 with Qwen4 NVFP4 across both cards, four
-  slots and a 1,048,576-token context. The candidate engine is 0.11.0.
+  slots and a 1,048,576-token context. The independent upgrade moved it to 0.11.0.

@@ -1,0 +1,3 @@
+{"case":"call","port":null,"start":1798205751.56,"prompt":38,"cached":0,"out":377,"finish":"stop","seconds":27.565,"ttft":8.867,"tps":20.1,"ok":false,"observed":"[]"}
+{"case":"decode1.0","port":null,"start":1798205779.126,"prompt":51,"cached":1,"out":512,"finish":"length","seconds":27.923,"ttft":1.227,"tps":19.1}
+{"case":"read8192","port":null,"start":1798205807.142,"prompt":7776,"cached":1,"out":1024,"finish":"length","seconds":71.384,"ttft":12.775,"tps":17.5,"ok":false}
