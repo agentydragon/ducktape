@@ -2192,3 +2192,137 @@ GPU active memory peaked at 15.98 GiB including the desktop. Available
 RAM fell to 7.82 GiB and full memory PSI reached 21.62% against the
 24% stop threshold. The run finished at 08:34:15. Only the installed
 router remained, with no loaded model.
+
+### 08:38 · Qwen4 with a higher pressure cutoff
+
+Another attempt with the [same MTP settings](#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation)
+started with 24.31 GiB available in the first samples. The 24% full
+memory PSI guard stopped prefill at 08:39:39. The last report showed
+4,109 of 65,536 input tokens. Full PSI reached 24.85% with 6.75 GiB
+still available.
+
+For the next run, raise the immediate and sustained full PSI cutoffs
+to 50% in an isolated copy of the harness. Keep the [other guards](#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation),
+including the available RAM, swap, AC and temperature checks. The
+[Linux PSI](https://docs.kernel.org/accounting/psi.html) field
+`full avg10` in `/proc/pressure/memory` estimates the recent fraction
+of time that all non-idle tasks stalled simultaneously on memory.
+A higher limit allows longer desktop stalls.
+
+The 08:44:25 run also performed a short tool round trip before the
+64k request, because the isolated directory lacked the saved history
+marker. The Neutrino download overlapped the run and paused for
+pressure. Account for those differences when comparing prefill with
+the earlier drafting-off run.
+
+The tool check passed. Loading took 25.16 s followed by 18.02 s
+for pressure to settle. Request times exclude both and the tool check.
+
+|  Input | Cached |    New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| -----: | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| 65,536 |      0 | 65,536 |     96 |    382.08 |           — |    386.66 |        171.53 |        20.76 |           58 / 110 |
+| 65,761 | 65,631 |    130 |     96 |      1.41 |        2.33 |      5.17 |         93.20 |        25.29 |           58 / 108 |
+| 66,369 | 65,856 |    513 |     96 |      3.73 |           — |      6.69 |        138.29 |        32.06 |            66 / 87 |
+| 66,591 | 66,464 |    127 |  2,048 |      1.37 |           — |     74.52 |         94.39 |        27.99 |      1,385 / 1,983 |
+
+Each follow-up reused all but one prior token. No input was truncated.
+Compared with the [earlier run without drafting](#07190732--qwen4-reverse-order-and-ac-loss),
+the last turn took 74.52 s versus 99.44 s. Both used all 2,048 tokens
+for reasoning without showing code. The fresh request took 386.66 s
+versus 323.19 s. Across all four requests, drafting took about 36 s
+longer despite the faster cached turns.
+
+All 245 samples were on AC in performance mode. MMIO PL1 ranged from
+22 to 27 W. GPU active memory peaked at 18.44 GiB including the
+desktop, available RAM fell to 5.07 GiB, and full memory PSI reached
+38.04%. The run completed at 08:53:10. Keep the higher cutoff confined
+to this experiment.
+
+### 08:55 · Neutrino-2 inference on Arc
+
+Rugged finished downloading the [server weights and draft head](#neutrino-2-feasibility-on-arc)
+at 08:55:36 over hotel Wi-Fi. Both byte counts and SHA-256 values
+matched. The [server](https://huggingface.co/FermionResearch/Neutrino-2/tree/8b242b071c7ff77d34a57c42deb4450d36ce7c27)
+and [draft](https://huggingface.co/FermionResearch/Neutrino-2-Draft/tree/3fe722ca90d186221731f2a438c72f28e44756d3)
+revisions are pinned separately. The download used 48 MiB ranges,
+bound to the Wi-Fi interface with a 6 MiB/s cap.
+
+Use the [port's converter](https://github.com/danslo/neutrino2-vulkan/blob/b2f73316b31148bb974b6c102c0ff1600ea58b9e/convert_neutrino2_to_gguf.py)
+with three jobs, Fermion 0.3.26 and the patched llama.cpp package's
+`gguf-py`. The packed model finished at 08:56:16. Full memory PSI
+was then 9.01%, above the converter's 3% startup limit. Wait for
+pressure to settle and recheck both inputs before converting the
+draft head.
+
+| Local GGUF      |         Bytes | SHA-256                                                            |
+| --------------- | ------------: | ------------------------------------------------------------------ |
+| Packed model    | 5,230,669,216 | `a32f4c73330097b03594ae6def004945e364fb3cb3b359a89084df1488abe1fc` |
+| Q4_0 draft head |   244,742,592 | `788b0bf140d314421aa28bb0f952abc6970b81345c79dab6a2ff2314241c9c51` |
+
+Run the [headless build](#neutrino-2-headless-build) on Intel Arc
+with 65,536 positions, F16 K/V, flash attention and 512-token batches
+and microbatches. Use one slot, direct I/O, no startup warmup and
+no RAM prompt cache outside the slot. Set reasoning to auto with a
+4,096-token reasoning budget. Individual requests have smaller output
+limits. Use temperature 0 and seed 753. Compare speculation off,
+`draft-dspark`, and `ngram-mod,draft-dspark` with the same 3-token
+draft limit and 128-token draft microbatch for both drafting modes.
+
+Repeat the [Muse workload](#0830--muse-glimmer-15-on-arc). Ask for a
+`read_file` call, supply a synthetic marker if the call is correct
+and check the reply. Follow with a short prompt and three requests for
+Python binary search and tests using C++ and Nix input. Keep earlier
+reasoning in the message history. Use the actual prompt counts for
+each request because tokenization and the chat template can differ.
+
+With drafting off, llama.cpp put all 49 layers on Vulkan0. It
+reported 4,509.85 MiB for the model, K/V buffers of 2,048 and
+240 MiB, a 3.66 MiB recurrent buffer and a 318.07 MiB compute
+buffer. The model loaded in 3.28 s. Across 34 samples, GPU active
+memory peaked at 8.68 GiB including the desktop. Available RAM stayed
+at or above 14.01 GiB and full memory PSI peaked at 6.70%.
+
+With `draft-dspark` alone, all four draft layers also ran on Vulkan0.
+Loading took 4.77 s followed by 16.02 s for pressure to settle. Across
+37 samples, GPU active memory peaked at 9.20 GiB, available RAM fell to
+13.63 GiB and full memory PSI peaked at 7.00%.
+
+With both methods enabled, loading took 3.27 s. Across 29 samples,
+GPU active memory peaked at 9.19 GiB, available RAM fell to 13.68 GiB
+and full memory PSI peaked at 0.54%. All three runs were on AC in
+performance mode at 27 W MMIO PL1. Request timings exclude loading
+and settling.
+
+| Mode  | Request | Input | Cached |   New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| ----- | ------- | ----: | -----: | ----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| Off   | Call    |   147 |      0 |   147 |     67 |      1.66 |        3.38 |      4.24 |        101.01 |        23.73 |                  — |
+| Off   | Result  |   229 |    213 |    16 |     89 |      0.39 |        3.57 |      3.97 |         52.83 |        23.99 |                  — |
+| Off   | Short   |   515 |      0 |   515 |    128 |      3.72 |           — |     10.82 |        195.26 |        15.53 |                  — |
+| Off   | C++     | 4,149 |     31 | 4,118 |    160 |     18.98 |           — |     26.42 |        218.24 |        21.07 |                  — |
+| Off   | Add 1   | 4,429 |  4,308 |   121 |    160 |      1.15 |           — |      8.48 |        116.22 |        21.40 |                  — |
+| Off   | Add 2   | 5,093 |  4,588 |   505 |    160 |      2.89 |           — |     10.33 |        181.34 |        21.10 |                  — |
+| Draft | Call    |   147 |      0 |   147 |     67 |      1.39 |        2.34 |      2.75 |        113.62 |        45.39 |            49 / 54 |
+| Draft | Result  |   229 |    214 |    15 |     49 |      0.39 |        1.52 |      1.67 |         49.43 |        35.22 |            31 / 51 |
+| Draft | Short   |   515 |      0 |   515 |    128 |      2.43 |           — |      6.35 |        220.13 |        31.67 |           79 / 140 |
+| Draft | C++     | 4,149 |     31 | 4,118 |    160 |     18.83 |           — |     24.71 |        219.90 |        26.61 |           97 / 185 |
+| Draft | Add 1   | 4,429 |  4,308 |   121 |    160 |      1.18 |           — |      7.34 |        112.69 |        25.41 |           94 / 194 |
+| Draft | Add 2   | 5,093 |  4,588 |   505 |    160 |      2.93 |           — |      9.39 |        178.91 |        24.25 |           93 / 197 |
+| Both  | Call    |   147 |      0 |   147 |     67 |      1.14 |        2.09 |      2.49 |        140.35 |        45.68 |            49 / 54 |
+| Both  | Result  |   229 |    214 |    15 |     49 |      0.39 |        1.52 |      1.68 |         50.11 |        34.80 |            31 / 51 |
+| Both  | Short   |   515 |      0 |   515 |    128 |      2.48 |           — |      6.45 |        215.56 |        31.28 |           79 / 140 |
+| Both  | C++     | 4,149 |     31 | 4,118 |    160 |     19.05 |           — |     24.95 |        217.44 |        26.49 |           97 / 185 |
+| Both  | Add 1   | 4,429 |  4,308 |   121 |    160 |      1.27 |           — |      7.68 |        104.52 |        24.42 |           94 / 194 |
+| Both  | Add 2   | 5,093 |  4,588 |   505 |    160 |      3.04 |           — |      9.54 |        172.47 |        24.09 |           93 / 197 |
+
+All three tool checks passed. Each code follow-up reused all but one
+prior token. No input was truncated. The three code requests took
+45.23 s without drafting, 41.44 s with the draft head alone and 42.16 s
+with both methods. With both enabled, `ngram-mod` proposed zero tokens
+across the six requests. The draft head supplied all 821 proposals,
+of which the model accepted 443. Each mode ran once. The small timing
+difference between drafting modes does not establish a winner.
+
+All nine code replies used the entire 160-token budget for reasoning.
+This measures throughput and cache reuse at **4,149–5,093** input
+tokens. Coding quality and draft behavior beyond 32k remain open.
+The benchmark server exited and the installed router was idle.

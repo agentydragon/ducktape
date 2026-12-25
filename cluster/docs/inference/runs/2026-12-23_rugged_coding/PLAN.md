@@ -42,7 +42,9 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
 1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
    774.82 s to first reasoning. The two cached additions reached
    visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
-   Finish the interrupted 64k MTP trial on AC. To measure time
+   [Three-token MTP at 64k](README.md#0838--qwen4-with-a-higher-pressure-cutoff)
+   cut the cached 2,048-token turn from 99.44 to 74.52 s. Neither
+   mode showed code within that budget. To measure time
    to visible code, test a bounded reasoning budget separately and
    compare both modes under that same limit.
    Keep the pressure guard and record actual context occupancy.
@@ -56,11 +58,10 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed.
    Rugged built the [headless port](README.md#neutrino-2-headless-build)
    and passed [338 checks on Intel Arc](README.md#08160823--neutrino-2-on-intel-arc).
-   Fetch and verify the 4.93 GB of weights and draft on a suitable link.
-   Keep experts resident.
-   Verify tool parsing and cache reuse on a short request. Compare
-   speculation off, `draft-dspark` alone and the port's default with
-   `ngram-mod`. Record accepted tokens and actual drafting above 32k.
+   The [packed model and draft head](README.md#0855--neutrino-2-inference-on-arc)
+   fit on Arc with 64k allocated. The tool check and the 4–5k cache
+   reuse checks passed. Repeat with more than 32k tokens of actual input.
+   Record accepted tokens and actual drafting above 32k.
    Fermion's own [draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft) steps aside
    there. The port may behave differently.
 4. **Try [Qwen4 REAP192 IQ3_XXS](README.md#smaller-qwen4-candidate)

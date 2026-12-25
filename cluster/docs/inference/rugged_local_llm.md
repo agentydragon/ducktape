@@ -26,7 +26,14 @@ Without drafting, three code requests at 4.3–5.2k input ran at
 4.76–6.37 tokens/s. Both additions reused the preceding history
 except for one token. Each 160-token budget ended during reasoning.
 Keep Qwen4 as the speed baseline. [Neutrino-2](runs/2026-12-23_rugged_coding/README.md#08160823--neutrino-2-on-intel-arc)
-passed all 338 selected kernel checks on Arc. Its inference speed is unknown.
+passed all 338 selected kernel checks on Arc.
+[With drafting off](runs/2026-12-23_rugged_coding/README.md#0855--neutrino-2-inference-on-arc)
+it decoded at 21.07–21.40 tokens/s on the same short code workload.
+GPU active memory peaked at 8.68 GiB including the desktop with 64k
+allocated. It passed the tool check but showed no code in 160 tokens.
+The draft head alone reached 24.25–26.61 tokens/s and cut the three
+requests from 45.23 to 41.44 s. Adding n-gram matching yielded no
+extra proposals. Test at longer contexts before choosing a default.
 
 [Qwen4 35B-A3B UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings)
 reached 21.8 tokens/s on 507 input tokens with the experts on Arc
@@ -72,6 +79,10 @@ both 64k runs finished. Drafting cut three cached turns from 40.33 to
 reasoning. A [repeat with drafting off](runs/2026-12-23_rugged_coding/README.md#07160718--qwen4-reverse-order-first-attempt)
 hit the pressure limit during prefill. On [retry](runs/2026-12-23_rugged_coding/README.md#07190732--qwen4-reverse-order-and-ac-loss)
 it spent 99.44 s generating 2,048 reasoning tokens without showing code.
+[With three-token MTP and a higher pressure cutoff](runs/2026-12-23_rugged_coding/README.md#0838--qwen4-with-a-higher-pressure-cutoff)
+the same budget took 74.52 s, again with no visible code. Full memory
+PSI reached 38.04%. The slower initial prefill outweighed the savings
+on the three cached turns in both comparisons.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
