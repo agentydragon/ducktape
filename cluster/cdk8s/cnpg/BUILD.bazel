@@ -17,6 +17,7 @@ py_library(
     srcs = ["cluster.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
+        "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s:secret_ref",

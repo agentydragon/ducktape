@@ -40,6 +40,7 @@ from cnpg_database_crds.io.cnpg.postgresql import (
 from constructs import Construct
 
 from cluster.cdk8s import node_scheduling, piraeus_storage
+from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
@@ -174,7 +175,12 @@ def cluster(
     return Cluster(
         scope,
         id,
-        metadata=ApiObjectMetadata(name=ref.name, namespace=ref.namespace, annotations=annotations),
+        metadata=ApiObjectMetadata(
+            name=ref.name,
+            namespace=ref.namespace,
+            # CNPG owns instance sizing and rollouts (R7), even in Auto or Initial namespaces.
+            annotations={**(annotations or {}), VPA_UPDATE_MODE_LABEL: Vpa.RECOMMEND},
+        ),
         spec=ClusterSpec(
             storage=ClusterSpecStorage(
                 storage_class=profile.storage_class, size=size, resize_in_use_volumes=resize_in_use_volumes

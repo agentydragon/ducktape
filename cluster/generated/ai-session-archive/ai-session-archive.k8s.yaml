@@ -4,6 +4,7 @@ metadata:
   annotations:
     cnpg.io/skipWalArchiving: enabled
     description: Disposable, Restic-derived view of workstation AI session history.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: session-archive-db-hdd
   namespace: session-backup
 spec:

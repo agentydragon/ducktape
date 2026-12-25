@@ -13,6 +13,7 @@ kind: Cluster
 metadata:
   annotations:
     description: CNPG Postgres for study-casino state.
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: study-casino-db
   namespace: study-casino
 spec:

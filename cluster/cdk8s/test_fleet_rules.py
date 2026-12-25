@@ -5,6 +5,7 @@ import pytest_bazel
 
 from cluster.cdk8s.fleet_rules import (
     cilium_rules_enforce_something,
+    cnpg_recommendation_only,
     daemonsets_leave_offline_nodes,
     https_egress_sni_conflicts,
     pinned_https_egress,
@@ -187,6 +188,21 @@ def _reader(
     if config_map:
         pod["volumes"] = [*pod.get("volumes", []), {"name": "c", "configMap": {"name": config_map}}]
     return _deployment(name, containers=[container], pod=pod)
+
+
+def test_cnpg_requires_an_explicit_recommendation_only_override() -> None:
+    mode = "goldilocks.fairwinds.com/vpa-update-mode"
+    cluster = {"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster"}
+    objects = [
+        {**cluster, "metadata": {"name": "inherits"}},
+        {**cluster, "metadata": {"name": "mutates", "labels": {mode: "off"}, "annotations": {mode: "initial"}}},
+        {**cluster, "metadata": {"name": "safe", "annotations": {mode: "off"}}},
+        {**cluster, "apiVersion": "cluster.x-k8s.io/v1beta1", "metadata": {"name": "unrelated"}},
+    ]
+    assert [error.split(":")[0] for error in cnpg_recommendation_only(objects)] == [
+        "Cluster/inherits",
+        "Cluster/mutates",
+    ]
 
 
 def test_reference_kind_mismatches_only_when_namespace_is_known() -> None:

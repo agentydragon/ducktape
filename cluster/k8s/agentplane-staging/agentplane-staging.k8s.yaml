@@ -1924,6 +1924,8 @@ data:
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: postgres
   namespace: agentplane-staging
 spec:

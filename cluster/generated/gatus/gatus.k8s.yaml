@@ -12,6 +12,8 @@ spec: {}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   name: gatus-db
   namespace: gatus
 spec:

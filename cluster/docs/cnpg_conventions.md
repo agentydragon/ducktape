@@ -115,6 +115,12 @@ Pods. CNPG owns the Pod specification and orchestrates database-aware rolling
 updates; a VPA can change admitted resources without changing the Cluster's
 declared resources, and VPA eviction bypasses CNPG's switchover sequencing.
 
+The [Cluster builder](../cdk8s/cnpg/cluster.py) sets
+`goldilocks.fairwinds.com/vpa-update-mode: "off"` on the Cluster itself. This
+annotation overrides the namespace mode. Before granting Goldilocks permission
+to list Clusters in a namespace, verify it on **every** live Cluster there,
+including any restored outside GitOps.
+
 Use VPA recommendations as sizing evidence, then set requests through the CNPG
 `Cluster` and, for the backup sidecar, its Barman `ObjectStore` configuration.
 The VPA 1.7.1 recommender skips init-container metrics, including restartable
