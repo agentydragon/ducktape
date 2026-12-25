@@ -9,7 +9,9 @@ zero independently.
 
 1. Let active generations finish. Check that the target image has a real
    `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
-   and its checkpoint is on the SSD.
+   and every mounted checkpoint is on SSD. Before enabling TabbyAPI,
+   [restore the parked 3.18 bpw checkpoint](#tabbyapi-checkpoint-staging).
+   The pod mounts all four packs at startup.
 2. Set `WYRM2_BACKEND = Backend.BASALT` for the three Basalt models or
    `WYRM2_BACKEND = Backend.TABBYAPI` to restore all four EXL3 routes.
    Run `bb run //cluster/cdk8s:generate_manifests` and include the generated
@@ -205,14 +207,42 @@ registry, and completed setup Job support that rollback.
 
 ### TabbyAPI checkpoint staging
 
-Checkpoint files live under `/games/llm-models/` on `wyrm2`.
+TabbyAPI reads local SSD directories under `/games/llm-models/` on Wyrm2.
+While Basalt serves, the 3.18 bpw pack can stay on HDD at
+`/mnt/tankshare/llm-models/qwen38-exl3-318` (Atlas
+`/tank/share/llm-models/qwen38-exl3-318`). The completed staging Job
+does not recheck the directory when TabbyAPI scales up.
+
+To restore, confirm that `findmnt -T /mnt/tankshare` shows the `tankshare`
+virtiofs mount, TabbyAPI is at zero replicas, the staging Job is idle
+and `/games` has at least 100 GiB available. As root on Wyrm2, take
+the [staging lock](stage_tabbyapi_checkpoint.sh), copy to a new directory
+on SSD, verify the copy and publish it at the volume path.
+
+```bash
+set -euo pipefail
+root=/games/llm-models/tabbyapi-checkpoints
+model=qwen38-exl3-318
+cold=/mnt/tankshare/llm-models
+exec 9>"$root/.$model.lock"
+flock -n 9
+test ! -e "$root/$model" && test ! -L "$root/$model" || exit 1
+stage=$(mktemp -d "$root/.$model.restore-XXXXXXXX")
+rsync -a --numeric-ids "$cold/$model/" "$stage/"
+(cd "$stage" && /run/current-system/sw/bin/sha256sum --check "$cold/$model.sha256")
+mv -nT --no-copy -- "$stage" "$root/$model"
+test ! -e "$stage"
+```
+
+Keep the HDD copy until the restored checkpoint is verified. Avoid symlinks
+to the share. The staging script rejects them.
 
 | Directory                     | Use                                                   | Source                                                                                                                                                           |
 | ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `qwen38-exl3-268`             | Serving, 2.68 bpw self-calibrated, 8-bit n-gram table | [turboderp revision `d660113`](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/d660113325e1eba20e760a9063580139bdbdfc22)                           |
 | `qwen38-exl3-250-abliterated` | Serving on demand, 2.50 bpw, 3-bit n-gram table       | [ghost-actual revision `1354024`](https://huggingface.co/ghost-actual/Qwen3.8-Flash-Next-Abliterated-EXL3-2.50bpw/tree/135402464a8d351ca6ecb6969f2a6f4061681a24) |
 
-Flux stages [the pinned 3.18-bpw revision](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c)
+The initial Flux Job stages [the pinned 3.18-bpw revision](https://huggingface.co/turboderp/Qwen3.8-Flash-Next-exl3/tree/2bfc9dade6be0b5b42e2b381d7a6cc160c1d409c)
 under `/games/llm-models/tabbyapi-checkpoints/qwen38-exl3-318`. Its CPU-only Job downloads
 the full 106.5 GB snapshot into a resumable staging directory, verifies the upstream checksums,
 and renames it before Flux rolls Tabby. Follow the download with
