@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -21,7 +22,7 @@ from finance.plaid.spend.allowance import (
     Status,
     UnmatchedCharges,
 )
-from finance.plaid.spend.desktop import cli
+from finance.plaid.spend.desktop import cache, cli
 from finance.plaid.spend.desktop.cli import _format_money, _format_summary, _format_timestamp, _format_view, _sparkline
 from finance.plaid.spend.models import (
     AlertState,
@@ -183,11 +184,9 @@ def test_sparkline_scale_thresholds_gaps_and_history_span() -> None:
     assert "\x1b[" not in _sparkline(history, "7d", 7, "zero", False)
 
 
-async def test_compact_cli_snapshot(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
-) -> None:
-    view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
-    history = PaceHistory(
+@pytest.fixture
+def history() -> PaceHistory:
+    return PaceHistory(
         generated_at=NOW,
         time_zone="UTC",
         currency="USD",
@@ -205,6 +204,15 @@ async def test_compact_cli_snapshot(
         ],
         issues=[],
     )
+
+
+async def test_compact_cli_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    snapshot: SnapshotAssertion,
+    history: PaceHistory,
+) -> None:
+    view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
 
     class Bus:
         async def connect(self) -> Bus:
@@ -226,6 +234,63 @@ async def test_compact_cli_snapshot(
     monkeypatch.setattr(cli, "_format_timestamp", lambda value: format_timestamp(value, now=NOW, tz=UTC))
     await cli._run("show", False)
     assert capsys.readouterr().out.rstrip("\n") == snapshot
+
+
+@pytest.mark.parametrize("daemon_available", [True, False])
+async def test_offline_cli_retains_allowance_and_history(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    history: PaceHistory,
+    daemon_available: bool,
+) -> None:
+    view = SpendView(generated_at=NOW, cards=[], spending=active_spending(sample_allowance())).model_dump(mode="json")
+    path = tmp_path / "view.json"
+    monkeypatch.setattr(cache, "view_cache_path", lambda: path)
+    if not daemon_available:
+        cache.write_cached_snapshot(path, view, pace_history=history)
+
+    class Bus:
+        async def connect(self) -> Bus:
+            if not daemon_available:
+                raise OSError("no session bus")
+            return self
+
+        def disconnect(self) -> None:
+            pass
+
+    async def call(_bus: object, member: str) -> list[str]:
+        if member == "GetPaceHistory":
+            return [json.dumps({**history.model_dump(mode="json"), "cached": True})]
+        assert member == "GetView"
+        return [json.dumps(view)]
+
+    async def prop(_bus: object, name: str) -> str:
+        return "error" if name == "Status" else "network down"
+
+    monkeypatch.setattr(cli, "MessageBus", Bus)
+    monkeypatch.setattr(cli, "_call", call)
+    monkeypatch.setattr(cli, "_property", prop)
+    await cli._run("show", False)
+    output = capsys.readouterr().out
+    assert "Offline · cached view from" in output.splitlines()[0]
+    assert "Available: $88" in output
+    assert "7d pace · last 7 days" in output
+    assert "Pace history cached from" in output
+    assert "\x1b[" not in output
+    assert ("network down" if daemon_available else "no session bus") in output
+    await cli._run("show", False, details=True, color=True)
+    output = capsys.readouterr().out
+    assert "\x1b[90m● Offline" in output
+    assert "Available: $88" in output
+    await cli._run("show", True)
+    result = capsys.readouterr()
+    assert json.loads(result.out) == view
+    assert "cached view from" in result.err
+    if not daemon_available:
+        path.write_text("not JSON")
+        with pytest.raises(OSError, match="no session bus"):
+            await cli._run("show", False)
 
 
 async def test_partial_cli_marks_incomplete_history_without_color(
