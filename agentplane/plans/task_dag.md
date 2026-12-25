@@ -1575,18 +1575,20 @@ pattern to other operations. Close without a rewrite if contention is no longer 
 
 ### `CENTRAL_SAMPLER_STREAM_LAG` — let the journal keep up with buffered provider events
 
-**Remeasure before further optimization.** In the [November 23 measurements](../sampler/docs/stream_latency.md),
-interrupt wakeups and shorter checkpoint locks reduced the
-median Qwen wire-to-projection delay from 69.21 s to 8.55 s. After snapshot reuse and lease
-coalescing, the median from parsed DONE to sampling result was 27 ms across three calls.
-That measures a different interval and leaves today's end-to-end lag unknown.
+**Remeasure before further optimization.** Repeat the [buffered replay](../debug/2026_11_23_sampler_stream_latency.md#buffered-replay-on-buildbuddy)
+on the [current SSE reader](../sampler/internal/providerio/sse.go). Vary context length.
+Compare Responses alone and alongside Qwen reasoning with export and interrupts active.
+Record first delta, transaction count, pool and write times and wire-to-projection p50/p95.
 
-Replay the same buffered stream on the current sampler. In a bounded staging sample, time the first
-delta, wire to journal commit, commit to History visibility, History to UI render and
-provider completion to the next tool dispatch. Retain wire-to-projection and
-completion-to-journal measurements for comparison. Close if the backlog
-is gone. Otherwise identify the remaining wait before changing batching or locking. Preserve
-ordered replay and rejection of stale writers.
+In a bounded staging sample, time first delta, wire to journal commit, commit to History
+visibility, History to UI render and provider completion to next tool dispatch.
+Compare [terminal lag](../debug/2026_11_23_sampler_stream_latency.md#provider-completion-versus-journal)
+and wire-to-projection on matched attempts. DONE-to-result alone misses earlier waits.
+
+**Exit.** Close if the backlog is gone. Otherwise locate the wait before changing batching
+or locking. Preserve raw evidence, ordered replay and reconnect behavior. Check idle lease
+expiry after a final delta, change ownership mid-stream and verify stale-writer rejection
+and what the successor and History readers observe.
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
