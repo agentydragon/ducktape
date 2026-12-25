@@ -113,6 +113,9 @@ watched status. The thread view's Resume Sandbox is the same change: it holds wh
 view of that Sandbox, and a refusal shows under the thread's header. Renaming the Thread reports
 there too; Attach and resume holds and reports beside its button.
 
+On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
+holds and reports in its own row, so revoking several bindings at once keeps each one's outcome.
+
 ## Sandbox status
 
 Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
