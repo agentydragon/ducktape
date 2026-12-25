@@ -115,23 +115,26 @@ result directly. Requests are limited to 1 MiB and results to 4 MiB. HTTP 409
 means the function was refused before dispatch. A timeout, lost connection or
 HTTP 502 can mean the operation already took effect. Attendant never replays it.
 
-## Read billing data for AIQuota
+## Delegate provider reads
 
-Set a distinct `ATTENDANT_BILLING_TOKEN` with the same length rules to enable
-these private GET routes. The default is disabled. Keep the bearer with the
-dashboard service and exclude `/proxy` from the public gateway.
+Set a distinct `ATTENDANT_READ_TOKEN` with the same length rules to enable
+`GET /proxy/{name}/{path}` on the private service. By default this endpoint is
+disabled. Exclude `/proxy` from the public gateway.
 
-- `/proxy/openai/v1/dashboard/billing/credit_grants`
-- `/proxy/openai-alt/v1/dashboard/billing/credit_grants`
-- `/proxy/anthropic/api/organizations`
-- `/proxy/anthropic/api/organizations/{uuid}/prepaid/credits`
+Attendant passes a credentialed GET Request to the installation's optional
+`read` method. For example, the [sample provider](example.ts) allows only
+`/items`. A call to `/proxy/shop/items` asks the shop installation to read
+`/items` on its configured API origin. The caller can supply only simple path
+segments. No query, caller headers or body pass through. The request disables
+redirects and caching and carries the per-call cancellation signal.
 
-The connection name selects the managed tab. Attendant calls its installed
-fetch with the fixed path, rejects query parameters and disables redirects.
-Only the page supplies credentials and request headers. Successful reads
-return the upstream JSON. Upstream errors retain the HTTP status and omit
-the response body. Billing reads queue behind other billing reads on the
-same profile and obey the usual pause, manual login and readiness checks.
+The provider must check the path before sending the request and return 403
+for any path it declines. An installation without `read` denies all reads.
+**Every read-token holder can read every path approved by any installation.**
+The provider must ensure successful responses contain only shareable JSON.
+Attendant relays HTTP 200 bodies verbatim and strips upstream error bodies.
+Reads queue behind other reads on the same profile and obey the usual
+pause, manual login and readiness checks.
 
 ## Attach a debugger
 
@@ -185,7 +188,7 @@ and click **Retry**. Remote sign-in has no access to a local USB security key.
 The gateway exposes the dashboard and desktop only. Call the `platforms`
 service inside the `attendant` namespace for the private bearer API. Use
 `platforms-owner` for CDP and `platforms-evaluation` for evaluation.
-Use the distinct billing bearer for AIQuota.
+Use the distinct read bearer for delegated provider reads.
 
 The cluster blocks nested user namespaces. This deployment runs Chrome with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default

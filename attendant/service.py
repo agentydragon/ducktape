@@ -74,25 +74,7 @@ class Evaluation(BaseModel):
     args: JsonValue = None
 
 
-_BILLING_PATHS = {
-    "openai": re.compile("v1/dashboard/billing/credit_grants"),
-    "openai-alt": re.compile("v1/dashboard/billing/credit_grants"),
-    "anthropic": re.compile(
-        "api/organizations(?:/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/prepaid/credits)?"
-    ),
-}
-
-# Leave decimal values in their original JSON representation for the quota reader.
-_BILLING_READ = """async path => {
-    const response = await attendant.fetch(path, {redirect: "error", cache: "no-store"});
-    if (!response.ok) return {status: response.status};
-    const body = await response.text();
-    JSON.parse(body);
-    return {status: response.status, body};
-}"""
-
-
-class BillingResult(BaseModel):
+class ReadResult(BaseModel):
     status: int = Field(strict=True, ge=200, le=599)
     body: str | None = None
 
@@ -105,7 +87,7 @@ def create_app(
     sandbox: bool,
     configs: dict[str, ConnectionConfig] | None = None,
     evaluation_token: str | None = None,
-    billing_token: str | None = None,
+    read_token: str | None = None,
     oidc: LoginConfig | None = None,
 ) -> Starlette:
     if not re.fullmatch(r"[!-~]{32,}", owner_token):
@@ -119,12 +101,12 @@ def create_app(
         evaluation_token == owner_token or not re.fullmatch(r"[!-~]{32,}", evaluation_token)
     ):
         raise ValueError("Expected a distinct evaluation token of at least 32 visible ASCII characters")
-    if billing_token is not None and (
-        billing_token in (owner_token, evaluation_token) or not re.fullmatch(r"[!-~]{32,}", billing_token)
+    if read_token is not None and (
+        read_token in (owner_token, evaluation_token) or not re.fullmatch(r"[!-~]{32,}", read_token)
     ):
-        raise ValueError("Expected a distinct billing token of at least 32 visible ASCII characters")
-    # AIQuota polls multiple accounts and organizations concurrently.
-    billing_locks = {name: asyncio.Lock() for name in profiles}
+        raise ValueError("Expected a distinct read token of at least 32 visible ASCII characters")
+    # Queue concurrent reads per profile, keeping arbitrary evaluations non-queueing.
+    read_locks = {name: asyncio.Lock() for name in profiles}
     connections = {}
     for name, cfg in (configs or {}).items():
         if not NAME.fullmatch(name) or cfg.profile not in profiles:
@@ -231,16 +213,14 @@ def create_app(
             with suppress(WebSocketDisconnect):
                 await client.close()
 
-    async def evaluate(request: Request, connection: Connection, *, billing_path: str | None = None) -> Response:
+    async def evaluate(request: Request, connection: Connection, *, read_path: str | None = None) -> Response:
         profile = profiles[connection.config.profile]
 
         def fail(error: str, status: int) -> Response:
             metrics.calls.labels(profile.name, connection.name, error).inc()
             return JSONResponse({"error": error}, status_code=status)
 
-        if billing_path is not None:
-            call = Evaluation(function=_BILLING_READ, args=billing_path)
-        else:
+        if read_path is None:
             try:
                 body = bytearray()
                 async for chunk in request.stream():
@@ -258,14 +238,17 @@ def create_app(
             return fail("busy", 409)
         profile.busy = True
         try:
-            result = await connection.evaluate(call.function, call.args)
+            if read_path is not None:
+                result = await connection.read(read_path)
+            else:
+                result = await connection.evaluate(call.function, call.args)
             if "error" in result:
                 error = result["error"]
                 return fail(error, 409 if error in ("session_changed", "not_ready") else 502)
             content = result["json"]
-            if billing_path is not None:
+            if read_path is not None:
                 try:
-                    upstream = BillingResult.model_validate_json(content)
+                    upstream = ReadResult.model_validate_json(content)
                 except ValidationError:
                     return fail("invalid_result", 502)
                 if upstream.status >= 400:
@@ -286,24 +269,23 @@ def create_app(
             return Response(status_code=404)
         return await evaluate(request, connection)
 
-    async def billing(request: Request) -> Response:
-        if billing_token is None:
+    async def read(request: Request) -> Response:
+        if read_token is None:
             return Response(status_code=404)
-        if code := denial(request, billing_token):
+        if code := denial(request, read_token):
             return Response(status_code=code)
         name, path = request.path_params["name"], request.path_params["path"]
         connection = connections.get(name)
-        allowed = _BILLING_PATHS.get(name)
-        if (
-            request.method != "GET"
-            or request.query_params
-            or connection is None
-            or allowed is None
-            or not allowed.fullmatch(path)
-        ):
+        if connection is None:
+            return Response(status_code=404)
+        if request.method != "GET" or request.scope["query_string"]:
             return Response(status_code=403)
-        async with billing_locks[connection.config.profile]:
-            return await evaluate(request, connection, billing_path="/" + path)
+        # Only simple path segments. Reject URL syntax and normalization before
+        # asking the provider whether it authorizes this read.
+        if not all(re.fullmatch(r"[a-zA-Z0-9_.~-]+", part) and part not in (".", "..") for part in path.split("/")):
+            return Response(status_code=403)
+        async with read_locks[connection.config.profile]:
+            return await evaluate(request, connection, read_path="/" + path)
 
     async def connection_action(request: Request) -> Response:
         action = request.path_params["action"]
@@ -376,7 +358,7 @@ def create_app(
         redoc_url=None,
         routes=[
             Route("/healthz", health),
-            Route("/proxy/{name}/{path:path}", billing),
+            Route("/proxy/{name}/{path:path}", read),
             Route("/metrics", scrape),
             Route("/profiles", bearer(status)),
             Route("/connections", bearer(connections_status)),
@@ -438,7 +420,7 @@ def main() -> None:
         oidc=owner_config(args.owner_origin, os.environ) if args.owner_origin else None,
         configs=load_connections(args.connections) if args.connections else None,
         evaluation_token=os.environ.pop("ATTENDANT_EVALUATION_TOKEN", None),
-        billing_token=os.environ.pop("ATTENDANT_BILLING_TOKEN", None),
+        read_token=os.environ.pop("ATTENDANT_READ_TOKEN", None),
     )
     uvicorn.run(app, host=args.host, port=args.port, access_log=False)
 
