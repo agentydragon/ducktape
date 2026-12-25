@@ -68,3 +68,26 @@ For the short speed samples run `--effort high --speed 1 4` once each with
 delta. The four-request rate includes it and sums tokens over wall time.
 Both count hidden reasoning. Look at all three samples before interpreting
 a small difference. The first includes any startup work left after readiness.
+
+## How much drafting helps Nano
+
+The [published coding comparison](survey.md) gives Nano 39K generated
+tokens per OpenCode task in one C++ workload. At 398 tok/s that is about
+98 s of generation. With drafting off it would take about 159 s.
+Short, low-context streams give a scale for the potential savings. They
+omit long-prompt work, scheduling, tool execution and any retries.
+
+| Peer mode, 2 GiB reserve               | Single tok/s | Four combined tok/s |
+| -------------------------------------- | -----------: | ------------------: |
+| [Default FP8, window 4](n4/launch.txt) |          398 |                 688 |
+| [FP8, window 3](n3/launch.txt)         |          389 |                 727 |
+| [FP8, window 2](n2/launch.txt)         |          336 |                 725 |
+| [FP8, drafting off](n0/launch.txt)     |          245 |                 559 |
+| [INT8, window 4](nint8/launch.txt)     |          368 |                 702 |
+
+Medians of three trials. Window 4 means one anchor plus up to three
+drafts. Compared with no drafting, the default gained 63% for one
+request and 23% for four together. Window 3 is worth keeping in mind
+for concurrent users. Its four-way samples ranged from 699 to 745 tok/s
+and the default's from 658 to 703. Keep the default given that overlap
+and the single-user result.
