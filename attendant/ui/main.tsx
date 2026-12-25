@@ -6,6 +6,7 @@ import {
   Container,
   Group,
   MantineProvider,
+  Modal,
   Paper,
   PasswordInput,
   Stack,
@@ -83,6 +84,7 @@ function App({ initial }: { initial: Dashboard | null }) {
   const [connections, setConnections] = useState(initial?.connections ?? {});
   const [error, setError] = useState("");
   const [refreshError, setRefreshError] = useState("");
+  const [confirmation, setConfirmation] = useState<{ profile: string; id: string }>();
   const [opening, setOpening] = useState<string>();
   const [viewer, setViewer] = useState<Viewer>();
   const close = useCallback(() => setViewer(undefined), []);
@@ -150,17 +152,6 @@ function App({ initial }: { initial: Dashboard | null }) {
       void act("", opening);
     }
   }, [opening, profiles, act]);
-
-  function manualLogin(profile: string, path: string) {
-    if (
-      !window.confirm(
-        `Restart Chrome and close all windows in ${profile}? Providers and debugging will stop until you finish signing in.`
-      )
-    )
-      return;
-    setOpening(profile);
-    void act(path);
-  }
 
   return (
     <Container size="xl" py="lg">
@@ -283,7 +274,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                             size="xs"
                             variant="light"
                             disabled={!p.ready || p.viewing || p.attached || p.busy}
-                            onClick={() => manualLogin(name, path + "manual-login")}
+                            onClick={() => setConfirmation({ profile: name, id })}
                           >
                             Manual sign-in
                           </Button>
@@ -317,6 +308,34 @@ function App({ initial }: { initial: Dashboard | null }) {
               </Stack>
             </Paper>
           ))}
+        <Modal
+          opened={!!confirmation}
+          onClose={() => setConfirmation(undefined)}
+          title="Restart Chrome for manual sign-in?"
+        >
+          {confirmation && (
+            <Stack>
+              <Text>
+                This closes all windows in {confirmation.profile}. Providers and debugging will stop until you finish
+                signing in to {confirmation.id}.
+              </Text>
+              <Group justify="end">
+                <Button variant="default" onClick={() => setConfirmation(undefined)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    setConfirmation(undefined);
+                    setOpening(confirmation.profile);
+                    void act(`/connections/${confirmation.id}/manual-login`);
+                  }}
+                >
+                  Restart for sign-in
+                </Button>
+              </Group>
+            </Stack>
+          )}
+        </Modal>
         {viewer && <Desktop key={viewer.ticket} viewer={viewer} close={close} />}
         {connected && (
           <Text size="sm" c="dimmed">

@@ -116,8 +116,8 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     desktop.goto("http://127.0.0.1:8080/")
     desktop.locator('input[name="token"]').fill(_TOKEN)
     desktop.get_by_role("button", name="Connect", exact=True).click()
-    desktop.once("dialog", lambda dialog: dialog.accept())
     desktop.get_by_role("button", name="Manual sign-in").click()
+    desktop.get_by_role("button", name="Restart for sign-in").click()
     desktop.get_by_text("primary · Desktop connected").wait_for(timeout=15000)
     assert client.get("/healthz").is_success
     _state(client, "manual_login")
