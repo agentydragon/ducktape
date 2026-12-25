@@ -68,7 +68,7 @@ def run (origin : String) (replay : StartupReplay) (path : System.FilePath)
   let parsed ← loadModule path
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") false []
-    (HostPromise.importMetaAbsentKeys promises)
+    (HostPromise.sharedMeta promises)
   let state ← IO.ofExcept (GraphState.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
   traceGraph state origin replay

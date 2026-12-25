@@ -103,9 +103,11 @@ def reservedResource? (baseUrl : Option String) (importer request : String) : Ex
 static linker cannot resolve. -/
 private partial def literalDynamicTargets (baseUrl : Option String) (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
-  let own ← if let .expr (.importCall (.literal l) _) := n then do
-      pure (← reservedResource? baseUrl importer (← ESTreeName.stringLiteral l)).toList
-    else pure []
+  let request ← match n with
+    | .expr (.importCall (.literal l) _) => some <$> ESTreeName.stringLiteral l
+    | .expr e => pure (ModuleInput.absoluteRequire? e)
+    | _ => pure none
+  let own := (← request.bindM (reservedResource? baseUrl importer)).toList
   return own ++ (← n.children.toList.flatMapM (literalDynamicTargets baseUrl importer))
 
 /-- Whether any original unit uses `import()` or `import.meta`, and the targets of

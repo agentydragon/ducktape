@@ -96,7 +96,7 @@ private theorem reads_stable {p : HostPromise} {ref : HostRef} {value : HostValu
         split at found
         · rename_i same; cases found; exact (beq_iff_eq.mp same) ▸ h.2 (by simpa using mutable)
         · contradiction
-  | importMetaAbsent key | unreplacedBinding name identity =>
+  | importMetaAbsent key | importMetaAbsoluteRequire | unreplacedBinding name identity =>
     simp only [HostPromise.reads, List.lookup_cons, List.lookup_nil] at found
     split at found
     · rename_i same; cases found; exact (beq_iff_eq.mp same) ▸ h

@@ -1269,6 +1269,17 @@ js_test(
 )
 
 js_test(
+    name = "import_meta_require_test",
+    data = [
+        "fixtures/import_meta_require/entry.mjs",
+        "fixtures/import_meta_require/run.mjs",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "tests/publication/import_meta_require_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "check_move.mjs",

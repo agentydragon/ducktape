@@ -94,7 +94,7 @@ inductive HostRef where
   | property (receiver key : String)
   /-- `import.meta.<key>`: one observation for every module, so lowering it is
   faithful only under a promise that makes every module's read agree
-  (`HostPromise.importMetaAbsent`). -/
+  (`HostPromise.importMetaAbsent`, `HostPromise.importMetaAbsoluteRequire`). -/
   | importMeta (key : String)
   deriving DecidableEq, Repr
 

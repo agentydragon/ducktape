@@ -48,14 +48,15 @@ private def hoisted (f : ESTree.Function) : Except String OpaqueHoist := do
   return (name, arity, if f.generator then .generator f.async else if f.async then .asyncFn else .ordinary true)
 
 /-- Lower executable module-body units. Static import and export syntax belongs to the module linker.
-The traversal includes references from deferred code, even when the initial world step never calls it. -/
-def unit (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List Name) := none) :
+The traversal includes references from deferred code, even when the initial world step never calls it.
+A unit may contain the uses of `import.meta` in `shared`: the world runs it the same from any module. -/
+def unit (origin : Nat) (s : ESTree.Stmt) (loaderNames : Option (List Name) := none) (shared : List SharedMeta := []) :
     Except String Stmt := do
   if let some why := Lower.outsideModel (.statement s) then
     throw why
   if
       OpaqueContext.needsOpaqueContext (.stmt s) (wholeUnit := true) (moduleLocationChecked :=
-        loaderNames.isSome) then
+        loaderNames.isSome) (shared := shared) then
     throw "opaque unit requires source-module or method context"
   let kind := (ESTree.Node.stmt s).type
   unless

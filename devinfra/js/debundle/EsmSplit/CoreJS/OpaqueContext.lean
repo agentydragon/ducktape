@@ -79,8 +79,8 @@ private structure ContextQuery where
   privates : List String
   /-- The module location available to concrete lowering. -/
   location : Option ModuleInput.Location := none
-  /-- Keys of import.meta known absent under the host contract. -/
-  absent : List String := []
+  /-- Uses of `import.meta` that the host promises make the same in every module. -/
+  shared : List SharedMeta := []
   /-- The caller lowers every function that owns a `new.target` concretely, binding the `new.target` it was invoked
   with. The world protocol does not carry one into deferred bodies. -/
   loweredNewTarget : Bool := false
@@ -106,7 +106,7 @@ fields, static blocks and computed keys have no such function. -/
 private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned : Bool) (ctor : CtorState)
     (site : SuperSite) (n : Node) : Option ContextFailure := Id.run do
   if let .expr e := n then
-    if (ModuleInput.absentImportMetaKey? q.absent e).isSome then return none
+    if ModuleInput.isSharedMeta q.shared e then return none
   if let (some location, .expr e) := (q.location, n) then
     if (ModuleInput.literalImportSpecifier e).isSome || ModuleInput.isImportMetaUrl e ||
         (location.staticResolve && (ModuleInput.resolvedMetaTarget location.path e).isSome) then
@@ -167,12 +167,12 @@ private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned :
 retained, a direct super call within the body of its own derived constructor retains its class.
 `superMembers` admits `super.x` and `super[k]` for a caller whose lowering gives each method
 its home object. Direct eval can refer to cells absent from the static capture list in either case. -/
-def needsContext (n : Node) (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
+def needsContext (n : Node) (privates : List String) (location : Option ModuleInput.Location) (shared : List SharedMeta)
     (newTarget derived : Bool)
     (checkPrivateNames wholeUnit moduleLocationChecked superMembers loweredNewTarget : Bool) : Bool :=
   let query (wholeUnit moduleLocationChecked : Bool) : ContextQuery :=
     { checkPrivateNames, wholeUnit, moduleLocationChecked, retainedSuperMembers := superMembers, privates,
-      loweredNewTarget, location, absent }
+      loweredNewTarget, location, shared }
   (opaqueContext? (query false false) newTarget derived false .none .other n).isSome &&
     (!wholeUnit ||
       (opaqueContext? (query true moduleLocationChecked) newTarget derived false .none .other n).isSome)
@@ -181,16 +181,16 @@ def needsContext (n : Node) (privates : List String) (location : Option ModuleIn
 `location` admits the location reads that lower concretely at that module path . -/
 def needsOpaqueContext (n : Node)
     (checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget : Bool := false)
-    (location : Option ModuleInput.Location := none) (absent : List String := []) : Bool :=
-  needsContext n [] location absent false false checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget
+    (location : Option ModuleInput.Location := none) (shared : List SharedMeta := []) : Bool :=
+  needsContext n [] location shared false false checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget
 
 /-- A deferred callable retains its home object, but the world receives neither the derived receiver
 cell nor the enclosing function's new.target cell. -/
 def deferredBody? (n : Node) (privates : List String) (location : Option ModuleInput.Location)
-    (absent : List String) (newTarget derived checkPrivateNames : Bool) : Option ContextFailure :=
+    (shared : List SharedMeta) (newTarget derived checkPrivateNames : Bool) : Option ContextFailure :=
   let query : ContextQuery :=
     { checkPrivateNames, wholeUnit := false, moduleLocationChecked := false, retainedSuperMembers := true,
-      privates, location, absent }
+      privates, location, shared }
   opaqueContext? query newTarget derived false .none .other n
 
 end CoreJS.OpaqueContext

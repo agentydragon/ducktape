@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Host.SharedMeta
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import EsmSplit.CoreJS.StableIntrinsicDescriptor
@@ -26,6 +27,10 @@ inductive HostPromise where
   read (`HostRef.importMeta`) is faithful. HTML's `HostGetImportMetaProperties`
   provides only `url` and `resolve`. -/
   | importMetaAbsent (key : String)
+  /-- In every module, reading `import.meta.require` has no effects, and calling it with an absolute
+  path does the same. One host read (`HostRef.importMeta`) stands for the callee of such a call. Nothing else
+  about the function is promised, not even that two modules get the same object. -/
+  | importMetaAbsoluteRequire
   /-- Reading the global binding `name` returns the host value `identity` and has
   no observable effects throughout initialization. -/
   | unreplacedBinding (name identity : String)
@@ -45,6 +50,7 @@ def id : HostPromise → String
   | .observations name _ => name
   | .intrinsic d => d.id
   | .importMetaAbsent key => s!"import-meta-absent-{key}"
+  | .importMetaAbsoluteRequire => "import-meta-absolute-require"
   | .unreplacedBinding name _ => s!"unreplaced-{name}"
   | .nativeArrayIteration => "native-array-iteration"
   | .objectPrototypeOwnAbsent key => s!"object-prototype-own-absent:{key}"
@@ -57,6 +63,7 @@ def Satisfied : HostPromise → World → Prop
   | .observations _ facts, w => facts.Satisfied w
   | .intrinsic d, w => d.Satisfied w
   | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
+  | .importMetaAbsoluteRequire, w => w.StableRead (.importMeta "require") (.identity "import.meta.require")
   | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
   | .nativeArrayIteration, w =>
     w.sealedBy arrayProto = some "native-array-iteration" ∧
@@ -84,6 +91,7 @@ def observationEvidence (facts : HostPremises) :
     else return ⟨fun w h => ⟨binding w h, fun bad => False.elim (constant bad)⟩⟩
   | .unreplacedBinding n id => readEvidence facts (.binding n) (.identity id)
   | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
+  | .importMetaAbsoluteRequire => readEvidence facts (.importMeta "require") (.identity "import.meta.require")
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => none
 
 def methodPromises : List HostPromise :=
@@ -135,6 +143,8 @@ def text : HostPromise → String
   | .intrinsic d => d.assumption
   | .importMetaAbsent key =>
     s!"import-meta-absent-{key}: Throughout the run, no module's import.meta object has an own property {key}; its prototype is null (ECMA-262), so import.meta.{key} evaluates to undefined with no observable effects in every module. HTML hosts provide only url and resolve."
+  | .importMetaAbsoluteRequire =>
+    "import-meta-absolute-require: Throughout the run, reading import.meta.require has no observable effects in any module, and calling import.meta.require(path) with an absolute path does the same whichever module calls it: it loads the same file, returns the same value or throws the same error, and does not tell the loaded code who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in module.parent. Browsers and Node.js have no such function."
   | .unreplacedBinding name identity =>
     s!"unreplaced-{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
   | .nativeArrayIteration =>
@@ -168,7 +178,7 @@ theorem intrinsics_worlds {ps : List HostPromise} {w : World} (h : Worlds ps w) 
   | intrinsic d' =>
     cases found
     exact closure_worlds h _ hp
-  | importMetaAbsent _ | unreplacedBinding _ _ | nativeArrayIteration
+  | importMetaAbsent _ | importMetaAbsoluteRequire | unreplacedBinding _ _ | nativeArrayIteration
   | objectPrototypeOwnAbsent _ | observations _ _ => cases found
 
 /-- Stable intrinsics given as promises hold where the intrinsics do. -/
@@ -179,10 +189,11 @@ theorem ofIntrinsics_worlds {ds : List StableIntrinsic} {w : World} (h : StableI
   obtain ⟨d, hd, rfl⟩ := hp
   exact h d hd
 
-/-- The `import.meta` keys some promise in `ps` makes absent in every module. -/
-def importMetaAbsentKeys (ps : List HostPromise) : List String :=
+/-- The uses of `import.meta` that some promise in `ps` makes the same in every module. -/
+def sharedMeta (ps : List HostPromise) : List SharedMeta :=
   (closure ps).filterMap fun
-    | .importMetaAbsent key => some key
+    | .importMetaAbsent key => some (.absentKey key)
+    | .importMetaAbsoluteRequire => some .absoluteRequire
     | _ => none
 
 /-- The stable read results stated by a promise. -/
@@ -192,6 +203,7 @@ def reads : HostPromise → List (HostRef × HostValue)
     (.binding d.binding.name, .identity d.binding.identity.handle) ::
       (if d.constant then [] else [(.property d.binding.identity.handle d.property.key, d.property.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
+  | .importMetaAbsoluteRequire => [(.importMeta "require", .identity "import.meta.require")]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
   | .nativeArrayIteration | .objectPrototypeOwnAbsent _ => []
 
@@ -272,7 +284,8 @@ def typeofRequireUndefined :=
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
+  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .importMetaAbsent "env",
+    .importMetaAbsoluteRequire, .nativeArrayIteration,
     .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=

@@ -35,29 +35,29 @@ private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except 
     else throw s!"output import depth {chain.length} exceeds --max-import-depth {limit}: {" → ".intercalate chain}"
 
 def _root_.Debundle.Checker.OutputLayout.publish (layout : OutputLayout) (out work : System.FilePath)
-    (maxImportDepth : Option Nat) (absentKeys : List String)
+    (maxImportDepth : Option Nat) (sharedMeta : List CoreJS.SharedMeta)
     (emptyMap staticResolve : Bool) (frameMap : Option (IO.Ref (Option Json)))
     (post : Readback → Except String CoreJS.Program → Prop)
     (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) →
-      GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap staticResolve (layout.restoredFiles tree))
+      GraphRealization.VerifiedDecode tree (layout.physical sharedMeta emptyMap staticResolve (layout.restoredFiles tree))
         layout.standIns layout.program layout.literalWriter actual →
       Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap staticResolve (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
+    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical sharedMeta emptyMap staticResolve (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
       (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
-        (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap staticResolve))) := do
+        (some layout.nodes) layout.pinned layout.standIns sharedMeta emptyMap staticResolve))) := do
   let program := layout.program
   let parts := layout.parts
   let nodes := layout.nodes
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let check (tree : Readback) (actual : Except String CoreJS.Program)
-      (read : GraphRealization.VerifiedDecode tree (layout.physical absentKeys emptyMap staticResolve (layout.restoredFiles tree))
+      (read : GraphRealization.VerifiedDecode tree (layout.physical sharedMeta emptyMap staticResolve (layout.restoredFiles tree))
         layout.standIns program layout.literalWriter actual) :
       Except String (PLift (∃ t, LiteralWriterRoute.Accounted t.writtenImports
-        (layout.physical absentKeys emptyMap staticResolve (layout.restoredFiles t)) program layout.literalWriter ∧
-        post t (layout.decode absentKeys emptyMap staticResolve (layout.restoredFiles t)))) := do
+        (layout.physical sharedMeta emptyMap staticResolve (layout.restoredFiles t)) program layout.literalWriter ∧
+        post t (layout.decode sharedMeta emptyMap staticResolve (layout.restoredFiles t)))) := do
     let ⟨evidence⟩ ← checkReadback tree actual read
     return ⟨tree, read.writes, (congrArg (post tree) read.finished).mp evidence⟩
-  let result ← layout.stage out work absentKeys emptyMap staticResolve check frameMap.isSome fun tree files => do
+  let result ← layout.stage out work sharedMeta emptyMap staticResolve check frameMap.isSome fun tree files => do
     if let some sink := frameMap then
       sink.set (some (← FrameMap.build parts nodes layout.pinned program tree files staticResolve))
   IO.ofExcept result

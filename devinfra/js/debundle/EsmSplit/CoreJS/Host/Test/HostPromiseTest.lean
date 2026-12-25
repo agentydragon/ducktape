@@ -317,7 +317,7 @@ def main : IO Unit := do
   refuses (base.add (.intrinsic other)) "contradicts `ecmascript`" "contradiction"
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
-  require (HostPromise.importMetaAbsentKeys both.given == ["env"]) "absent keys"
+  require (HostPromise.sharedMeta both.given == [.absentKey "env"]) "absent keys"
   require (HostPromise.intrinsics both.given ==
       [.standardMathPI, .unreplacedSymbol, .objectDefineProperty, .objectDefineProperties, .mathMin])
     "implied intrinsics"

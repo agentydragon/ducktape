@@ -492,10 +492,10 @@ private structure Lowering where
   /-- The path of the module a unit stays in when its `import()` requests and `import.meta.url` reads lower
   concretely: each literal request that resolves from it, and each non-optional `import.meta.url` read. -/
   location : Option ModuleInput.Location := none
-  /-- The `import.meta` keys that a host promise makes absent in every module (`HostPromise.importMetaAbsent`),
-  for a module whose metadata object no code can reach otherwise (`ModuleLocation.importMetaSealed`). A read
-  `import.meta.<key>` lowers to the host read `HostRef.importMeta key`, the same in every module. -/
-  absent : List String := []
+  /-- The uses of `import.meta` that a host promise makes the same in every module (`HostPromise.sharedMeta`),
+  for a module whose metadata object no code can reach otherwise (`ModuleLocation.importMetaSealed`). The read
+  in `import.meta.<key>` lowers to `HostRef.importMeta key`. -/
+  shared : List SharedMeta := []
   /-- `this` is the derived constructor's receiver cell: inside an arrow written before the superclass call.
   Directly in the statements before it, `beforeSuper` says so. -/
   derivedThis : Bool := false
@@ -719,7 +719,7 @@ private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. `newTarget` and `derived` say
 what `new.target` and `this` read in the function, as in `deferredBody?`. -/
-private def deferredFunction (privates : List String) (location : Option ModuleInput.Location) (absent : List String)
+private def deferredFunction (privates : List String) (location : Option ModuleInput.Location) (shared : List SharedMeta)
     (newTarget derived : Bool)
     (f : ESTree.Function)
     (kind : FuncKind) (name : DisplayName) (self : Bool) (arity : Nat) (reason : String)
@@ -738,7 +738,7 @@ private def deferredFunction (privates : List String) (location : Option ModuleI
       s!"cannot retain {label} definition{location}: {why}"
     else reason
   let node := Node.expr (.function_ f)
-  if let some context := deferredBody? node privates location absent newTarget derived checkPrivateNames then
+  if let some context := deferredBody? node privates location shared newTarget derived checkPrivateNames then
     let refusalReason := refusal s!"syntax requires lexical or module context ({context})"
     match context with
     | .importExpression => .error (.caused .unsupportedLinkedExpressionImport refusalReason)
@@ -909,7 +909,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | .this_ =>
     return if cx.derivedThis || cx.beforeSuper then .var derivedReceiverName else .this
   | .member m =>
-    if let some key := ModuleInput.absentImportMetaKey? cx.absent e then
+    if let some key := ModuleInput.absentImportMetaKey? cx.shared e then
       -- The same host read in every module (`HostRef.importMeta`); a promise fixes its result.
       return .prim (.importMeta key) []
     if let some location := cx.location then
@@ -1171,6 +1171,9 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       throw "unsupported optional call"
     let lower := linkedExprScoped cx scope (.fixed "")
     let args := arguments.toList
+    if cx.shared.contains .absoluteRequire then
+      if let some path := ModuleInput.absoluteRequire? e then
+        return .call (.prim (.importMeta SharedMeta.absoluteRequire.key) []) [.str path]
     if let some location := cx.location then
       if location.staticResolve then
         if let some target := ModuleInput.resolvedMetaTarget location.path e then
@@ -1280,7 +1283,7 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   -- What `new.target` and `this` read inside `f`, before and after it prepares its `new.target`.
   let inner (prepared : Bool) : Lowering := if arrow then cx.arrow else cx.ordinaryFunction prepared
   let needsContext (prepared : Bool) :=
-    needsContext node cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis true false false false false
+    needsContext node cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis true false false false false
   let async := f.async
   let parameters := f.params
   let tags := parameters.map patternType
@@ -1290,15 +1293,15 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   if cx.profile == .nodeRecording && f.site.any (·.scripted) then
     if async || generator || needsContext prepared then
       throw "scripted callable requires unsupported invocation or lexical context"
-    return .complete (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f kind name self arity "scripted callable" (scripted := true))
+    return .complete (← deferredFunction cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis f kind name self arity "scripted callable" (scripted := true))
   if generator then
     if async then
       return .complete
           (←
-            deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
+            deferredFunction cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis f .asyncGenerator name self arity
                 "async generator invocation requires asynchronous suspension semantics")
     return .complete
-        (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
+        (← deferredFunction cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis f .generator name self arity "generator parameter binding runs code"
             (suspends := tags.all (· == "Identifier")))
   if async then
     let asyncKind := if arrow then FuncKind.asyncArrow else FuncKind.asyncFn
@@ -1319,10 +1322,10 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
           if functions.Nodup &&
               !functions.any (fun x => params.contains x || (varNamesOf stmts).contains x) then
             return .complete (.mk name asyncKind self params stmts)
-    return .complete (← deferredFunction cx.privates cx.location cx.absent (inner prepared).newTarget (inner prepared).derivedThis f asyncKind name self arity "async invocation requires Promise semantics")
+    return .complete (← deferredFunction cx.privates cx.location cx.shared (inner prepared).newTarget (inner prepared).derivedThis f asyncKind name self arity "async invocation requires Promise semantics")
   -- An ordinary function reads its own `new.target` from here on.
   let cxf := inner true
-  let deferPattern := deferredFunction cx.privates cx.location cx.absent (inner true).newTarget (inner true).derivedThis f kind name self arity (checkPrivateNames := true)
+  let deferPattern := deferredFunction cx.privates cx.location cx.shared (inner true).newTarget (inner true).derivedThis f kind name self arity (checkPrivateNames := true)
   let hasDefaults := tags.contains "AssignmentPattern" || parameters.any hasObjectParameterDefault
   let mut rest : Option Name := none
   let mut slots : Array Name := #[]
@@ -1439,7 +1442,7 @@ private partial def linkedFunctionParts (cx : Lowering) (kind : FuncKind) (name 
   if let .error reason := lowered then
     return .complete
         (←
-          deferredFunction cx.privates cx.location cx.absent (inner true).newTarget (inner true).derivedThis f kind name self arity reason.reason (checkPrivateNames :=
+          deferredFunction cx.privates cx.location cx.shared (inner true).newTarget (inner true).derivedThis f kind name self arity reason.reason (checkPrivateNames :=
               hasDefaults || kind == .method || kind == .classCtor))
   let stmts ← lowered
   let functions := (funDecls stmts).map Func.name
@@ -2164,9 +2167,9 @@ end
 Function declarations initialize their cells at link time. `location` is as for `Lowering.location`. -/
 def linkedDeclaration (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.Declaration)
     (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
-    (absent : List String := []) : Except LoweringError (List Name × Stmt) := do
+    (shared : List SharedMeta := []) : Except LoweringError (List Name × Stmt) := do
   (validateLabelTargets [] (.ofDeclaration d)).mapError LoweringError.unclassified
-  let cx : Lowering := { profile, imports, declaring, location, absent }
+  let cx : Lowering := { profile, imports, declaring, location, shared }
   match d with
   | .function_ f =>
     let some id := f.id | throw "expected an identifier"
@@ -2189,18 +2192,18 @@ source identifier can name: an anonymous function is hoisted, an anonymous class
 are initialized where they stand, and an anonymous definition is named `default`. -/
 def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat) (d : ESTree.DefaultExport)
     (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
-    (absent : List String := []) : Except LoweringError (Name × Stmt) := do
-  let cx : Lowering := { profile, imports, declaring, location, absent }
+    (shared : List SharedMeta := []) : Except LoweringError (Name × Stmt) := do
+  let cx : Lowering := { profile, imports, declaring, location, shared }
   match d with
   | .function_ f =>
     if f.id.isSome then
-      let ([name], s) ← linkedDeclaration imports declaring (.function_ f) profile location absent
+      let ([name], s) ← linkedDeclaration imports declaring (.function_ f) profile location shared
         | throw "expected one default binding"
       return (name, s)
     return ("default", .funDecl (← linkedFunction cx .normal (.fixed "default") false f (declaration := true)))
   | .class_ c =>
     if c.id.isSome then
-      let ([name], s) ← linkedDeclaration imports declaring (.class_ c) profile location absent
+      let ([name], s) ← linkedDeclaration imports declaring (.class_ c) profile location shared
         | throw "expected one default binding"
       return (name, s)
     return ("default", .decl .let_ "default" (← linkedClassScoped cx ⟨false, false⟩ (.fixed "default") c))
@@ -2210,11 +2213,11 @@ def linkedDefaultExport (imports : List Name) (declaring : Std.HashMap Name Nat)
 /-- A top-level executable statement of the linked fragment. `location` is as for `Lowering.location`. -/
 def linkedUnit (imports : List Name) (declaring : Std.HashMap Name Nat) (s : ESTree.Stmt)
     (profile : HostProfile := .empty) (location : Option ModuleInput.Location := none)
-    (absent : List String := []) : Except LoweringError Stmt := do
+    (shared : List SharedMeta := []) : Except LoweringError Stmt := do
   (validateLabelTargets [] (.stmt s)).mapError LoweringError.unclassified
   if let .declaration d := s then
-    return (← linkedDeclaration imports declaring d profile location absent).2
-  linkedStatement { profile, imports, declaring, location, absent } .module s
+    return (← linkedDeclaration imports declaring d profile location shared).2
+  linkedStatement { profile, imports, declaring, location, shared } .module s
 
 def unit (item : ESTree.ModuleItem) : Except String (Option Stmt × List (Name × Name)) := do
   match item with

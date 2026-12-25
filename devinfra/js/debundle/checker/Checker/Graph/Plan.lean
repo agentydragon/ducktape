@@ -57,12 +57,12 @@ structure GraphPart where
   An entry the module does not read is a bare import. Planning keeps them, and
   `GraphState.settle` refuses a layout whose dependencies a list does not cover. -/
   declared : Std.HashMap String (List String) := {}
-  /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
-  absent : List String := []
+  /-- The uses of `import.meta` here that a host promise makes the same in every module (`ModuleLocation.sealedMeta`). -/
+  shared : List SharedMeta := []
   emptyMap : Bool := false
   staticResolve : Bool := false
   literalOrigin : Option LiteralWriterRoute.Origin := none
-  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap, staticResolve⟩ absent) := none
+  selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap, staticResolve⟩ shared) := none
 
 @[expose] def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap, part.staticResolve⟩
@@ -127,8 +127,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
           | throw s!"graph unit {id} is outside module base {part.base.toNat} and its {part.file.nodes.size} source units"
         if part.file.nodes[ordinal.toNat]?.any fun node =>
             let n := ESTree.Node.ofModuleItem node.item
-            ModuleLocation.dependent part.absent n &&
-              !(ModuleLocation.relocatable part.absent part.location n && !stmt matches .opaque ..) then
+            ModuleLocation.dependent part.shared n &&
+              !(ModuleLocation.relocatable part.shared part.location n && !stmt matches .opaque ..) then
           throw s!"unit {ordinal.toNat} uses import() or import.meta and must stay in {part.file.name}"
   return modules
 
@@ -166,7 +166,7 @@ def DeclaredPart.select (draft : DeclaredPart) (part : GraphPart) (k : Nat) (r :
   r.checkUnits (fun id => do
     let some (owner, stmt) := draft.rows[id]? | throw s!"unknown source unit {id}"
     unless owner == r.source do throw s!"source unit {id} belongs to `{owner}`, not `{r.source}`"
-    return stmt) part.location (some part.file.nodes) part.absent part.selectionRows
+    return stmt) part.location (some part.file.nodes) part.shared part.selectionRows
   let rows := r.units.foldl (fun rows id => rows.modify id fun (_, stmt) => (r.target, stmt)) draft.rows
   return { draft with rows, requests := draft.requests.push (k, r) }
 

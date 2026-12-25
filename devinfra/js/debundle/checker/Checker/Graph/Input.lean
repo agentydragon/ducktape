@@ -26,9 +26,9 @@ structure GraphInput where
   standIns : List String := []
   /-- `import()` and `import.meta` uses supplied by the stand-in summaries. -/
   standInUses : LocationUses := {}
-  /-- The `import.meta` keys the host promises make absent (`HostPromise.importMetaAbsentKeys`); each module
-  decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
-  absentKeys : List String := []
+  /-- The uses of `import.meta` that the host promises make the same in every module (`HostPromise.sharedMeta`);
+  each module decodes with them if its own code cannot change them (`ModuleLocation.sealedMeta`). -/
+  sharedMeta : List SharedMeta := []
   emptyMap : Bool := false
   staticResolve : Bool := false
   /-- The absolute URL path the entry's directory is served at, before and after the change. -/
@@ -51,7 +51,7 @@ def GraphInput.finishLowering (input : GraphInput) (entry : String) : GraphInput
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
-    input.absentKeys input.emptyMap input.staticResolve input.profile).mapError
+    input.sharedMeta input.emptyMap input.staticResolve input.profile).mapError
     fun why => s!"{file.name}: {why}"
   return { input with
     files := input.files.push (file, original, sites),

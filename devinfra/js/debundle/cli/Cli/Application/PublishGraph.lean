@@ -36,14 +36,14 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
       graph.val.layout.installed graph.val.startupDisplay) :
       StartupEntry context false graph.val.checked.program context.normalStartup
   | staged (graph : ReportedGraph context) (selected : context.deployment.startup? = none)
-      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
+      (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (emptyMap staticResolve : Bool)
       (read : ∃ files input initial ops tree,
         Publication false input initial graph.val ops tree (output.val.decode keys emptyMap staticResolve files)) :
       StartupEntry context true output.val.program context.normalStartup
   | replay (graph : ReportedGraph context) {d : WindowDeployment} (selected : context.deployment.startup? = some d)
       (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
         graph.val.templates graph.val.startupDisplay)
-      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
+      (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (emptyMap staticResolve : Bool)
       (both : ∃ files, let actual := output.val.decode keys emptyMap staticResolve files
         (∃ input initial ops tree, Publication false input initial graph.val ops tree actual) ∧ startup.Verified actual) :
       StartupEntry context true output.val.program (startup.report (output.val.decode keys emptyMap staticResolve) (by
@@ -53,7 +53,7 @@ inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Js
 /-- Without a startup check. A stand-in input has no file-level placement claim,
 so only `--equivalence-only`, which refuses stand-ins, promises one. -/
 inductive PreviewEntry (context : CheckContext) : CoreJS.Program → Prop where
-  | staged (graph : ReportedGraph context) (output : OutputLayout.For graph.val) (keys : List String) (emptyMap staticResolve : Bool)
+  | staged (graph : ReportedGraph context) (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (emptyMap staticResolve : Bool)
       (files : ∃ files, let actual := output.val.decode keys emptyMap staticResolve files
         graph.val.Published true actual ∧ (context.goal = .equivalence →
           ∃ input initial ops tree, Publication true input initial graph.val ops tree actual)) :
@@ -95,20 +95,20 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
   let report := checked.property
   let parts ← IO.ofExcept (graphOutputParts state parsed comments)
   let output := graphOutput input state parts
-  let absentKeys := input.absentKeys
+  let sharedMeta := input.sharedMeta
   let emptyMap := input.emptyMap
   let staticResolve := input.staticResolve
   let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.goal.skipStartup actual → post actual) :
-      IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap staticResolve files
+      IO (PLift (∃ files, let actual := layout.decode sharedMeta emptyMap staticResolve files
         state.Published sink.goal.skipStartup actual ∧ (sink.goal ≠ .preview →
           ∃ tree, Publication sink.goal.skipStartup input initial state accepted tree actual) ∧ post actual)) := do
-    let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth absentKeys emptyMap staticResolve sink.frameMap
+    let ⟨both⟩ ← timedStage "publish" fun _ => layout.publish out work maxImportDepth sharedMeta emptyMap staticResolve sink.frameMap
       (StageEvidence state sink.goal.skipStartup selection post)
       fun tree actual read => do
         let ⟨agreed, verified⟩ ← selected tree actual read.decoded (fun full => by
-          simpa only [layout, output, graphOutput, state, OutputLayout.physical, absentKeys, emptyMap, staticResolve,
+          simpa only [layout, output, graphOutput, state, OutputLayout.physical, sharedMeta, emptyMap, staticResolve,
             GraphRealization.FullDecode, GraphRealization.physical, full, ↓reduceIte] using read) report
         return ⟨agreed, verified.publish, verify verified⟩
     return ⟨by
@@ -120,11 +120,11 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
         evidence.published⟩⟩
   have strictGoal (strict : sink.goal.skipStartup = false) : sink.goal ≠ .preview := fun h => by
     rw [h] at strict; contradiction
-  have preview {post : Except String CoreJS.Program → Prop} (staged : ∃ files, let actual := layout.decode absentKeys emptyMap staticResolve files
+  have preview {post : Except String CoreJS.Program → Prop} (staged : ∃ files, let actual := layout.decode sharedMeta emptyMap staticResolve files
       state.Published sink.goal.skipStartup actual ∧ (sink.goal ≠ .preview →
         ∃ tree, Publication sink.goal.skipStartup input initial state accepted tree actual) ∧ post actual)
       (mode : sink.goal.skipStartup = true) : PreviewEntry sink.toCheckContext layout.program :=
-    .staged checked output absentKeys emptyMap staticResolve (by
+    .staged checked output sharedMeta emptyMap staticResolve (by
       obtain ⟨files, published, whole, _⟩ := staged
       rw [mode] at published whole
       refine ⟨files, published, fun equivalence => ?_⟩
@@ -140,17 +140,17 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     let startup ← state.boundedDeploymentStartup d sink.budgetMs source
     let ⟨published⟩ ← stage startup.Verified fun read => startup.readback read.decoded
     return ⟨layout.program, fun mode _ => preview (post := startup.Verified) published mode, fun strict =>
-      ⟨startup.report (layout.decode absentKeys emptyMap staticResolve) (by
+      ⟨startup.report (layout.decode sharedMeta emptyMap staticResolve) (by
         obtain ⟨files, _, _, verified⟩ := published
         exact ⟨files, verified⟩),
-        .replay checked selectedDeployment startup output absentKeys emptyMap staticResolve (by
+        .replay checked selectedDeployment startup output sharedMeta emptyMap staticResolve (by
           obtain ⟨files, _, whole, verified⟩ := published
           obtain ⟨tree, publication⟩ := whole (strictGoal strict)
           exact ⟨files, ⟨input, initial, accepted, tree, strict ▸ publication⟩, verified⟩)⟩⟩
   | none =>
     let ⟨published⟩ ← stage (fun _ => True) fun _ => trivial
     return ⟨layout.program, fun mode _ => preview (post := fun _ => True) published mode, fun strict =>
-      ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap staticResolve (by
+      ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output sharedMeta emptyMap staticResolve (by
         obtain ⟨files, _, whole, _⟩ := published
         obtain ⟨tree, publication⟩ := whole (strictGoal strict)
         exact ⟨files, input, initial, accepted, tree, strict ▸ publication⟩)⟩⟩

@@ -46,13 +46,13 @@ def pinned (input : GraphInput) : List String := input.files.toList.map fun (fil
 def physical (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodePhysical (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap input.staticResolve
+    input.sharedMeta input.emptyMap input.staticResolve
 
 @[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap input.staticResolve
+    input.sharedMeta input.emptyMap input.staticResolve
 
 /-- A body rank counts only executable statements. The slot indexes the
 physical declaration units, including import and export metadata. -/

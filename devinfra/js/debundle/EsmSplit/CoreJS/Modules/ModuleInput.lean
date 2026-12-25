@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Host.SharedMeta
 public import EsmSplit.CoreJS.Lowering.ESTreeName
 public import EsmSplit.ModulePath
 
@@ -129,10 +130,23 @@ def isImportMeta : ESTree.Expr → Bool
   | _ => false
 
 /-- The key read by `import.meta.<key>` when it is known to be absent from the module metadata. -/
-def absentImportMetaKey? (absent : List String) : ESTree.Expr → Option String
+def absentImportMetaKey? (shared : List SharedMeta) : ESTree.Expr → Option String
   | .member { object, property := .identifier p, optional := false } =>
-    if isImportMeta object && absent.contains p.name then some p.name else none
+    if isImportMeta object && shared.contains (.absentKey p.name) then some p.name else none
   | _ => none
+
+/-- The path loaded by `import.meta.require("/<path>")`. -/
+def absoluteRequire? : ESTree.Expr → Option String
+  | .call (.member { object, property := .identifier p, optional := false }) #[.expr (.literal l)] false => do
+    guard (isImportMeta object && p.name == SharedMeta.absoluteRequire.key)
+    let path ← (ESTreeName.stringLiteral l).toOption
+    guard (path.startsWith "/")
+    return path
+  | _ => none
+
+/-- Whether `e` is a use of `import.meta` that `shared` makes the same in every module. -/
+def isSharedMeta (shared : List SharedMeta) (e : ESTree.Expr) : Bool :=
+  (absentImportMetaKey? shared e).isSome || (shared.contains .absoluteRequire && (absoluteRequire? e).isSome)
 
 def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Unit := do
   unless attributes.isEmpty do
