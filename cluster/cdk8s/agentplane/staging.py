@@ -745,6 +745,14 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
+def _chat_auto_compact_tokens(route: Route) -> int:
+    if route in QWEN4_CHAT_ROUTES:
+        return QWEN4_AUTO_COMPACT_TOKENS
+    if isinstance(limits := route.model.limits, TokenLimits):
+        return limits.max_input_tokens * 9 // 10
+    return 192 * 1024  # Flash-Next
+
+
 def _chat_compaction_max_tokens(route: Route) -> int:
     # Reasoning shares this budget with the summary, so a route's full output ceiling applies.
     # TabbyAPI Flash-Next routes declare no limits; keep their original 8,192-token cap.
@@ -887,7 +895,7 @@ def environment() -> Environment:
                     provider_model=route.id,
                     response_header_timeout=(
                         duration_pb2.Duration(seconds=900)
-                        if route in QWEN4_CHAT_ROUTES
+                        if route in QWEN4_CHAT_ROUTES or route.upstream.provider == Provider.BASALT
                         else duration_pb2.Duration(seconds=360)
                         if route.upstream.provider == Provider.TABBYAPI
                         else None
@@ -895,10 +903,10 @@ def environment() -> Environment:
                     api="chat_completions",
                     exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
                     reasoning_efforts=sorted({"", *route.reasoning_efforts}),
-                    auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
+                    auto_compact_tokens=_chat_auto_compact_tokens(route),
                     chat_compaction=sampler_config.ChatCompaction(
                         max_tokens=_chat_compaction_max_tokens(route),
-                        keep_recent_tokens=16_000,
+                        keep_recent_tokens=min(16_000, _chat_auto_compact_tokens(route) // 4),
                         summary_prompt_template=(
                             "Write a handoff for the assistant continuing this conversation. "
                             "Summarize the conversation preceding this request, including any earlier handoff.\n\n"
