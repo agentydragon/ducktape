@@ -17,17 +17,17 @@
       "size_bytes": 14584710912
     },
     "qwen4-35b-1": {
-      "local_file": "q4-00001-of-00002.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf?download=true",
       "sha256": "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30",
       "size_bytes": 17214963808
     },
     "qwen4-35b-2": {
-      "local_file": "q4-00002-of-00002.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf?download=true",
       "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
       "size_bytes": 11520258240
     },
     "muse-glimmer-model": {
-      "local_file": "muse.gguf",
+      "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
       "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
       "size_bytes": 15686273440
     },

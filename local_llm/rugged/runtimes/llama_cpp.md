@@ -89,28 +89,24 @@ A missing stamp or changed metadata triggers a fresh hash. To check for
 silent corruption that leaves metadata unchanged, remove the relevant
 `.verified` file and restart the provisioner.
 
-For the three downloadable artifacts, a cache miss
-runs the pinned `llama download` with retries and resumable files under
-`.staging/`. The other four come from `import/`. Verification precedes
-an atomic rename into `blobs/` in both cases. A bad local file stays in
-`import/` for inspection. Each failure is logged by artifact ID.
-The provisioner finishes checking the remaining entries before returning
-failure, so a bad cache entry or download cannot block a later import.
-The provisioner cannot read home directories.
+On a cache miss, `llama download` fetches six pinned files from Hugging Face.
+Downloads resume under `.staging/`. Keep `?download=true` on each
+[Qwen4 shard URL](../runs/2026_12_23_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings).
+With a bare numbered GGUF URL the downloader tries to fetch the whole set.
+The provisioner checks each shard independently. Adjacent numbered links
+let the router load both.
 
-For a fresh install, put the four files below in
-`/var/lib/rugged-llm/models/import/` as regular files owned by `ollama`
-with mode `0600`. Use temporary names until each copy completes. Run
+Only [Neutrino-2](../runs/2026_12_23_coding/README.md#0855--neutrino-2-inference-on-arc)
+needs a local import. On a fresh install, convert the packed model without
+the draft head. Stage it as a regular file owned by `ollama` with mode
+`0600` under `/var/lib/rugged-llm/models/import/`. Rename it to
+`neutrino-2-packed.gguf` once the copy completes. Run
 `sudo systemctl restart rugged-llama-model-provision` to retry immediately.
 
-- `q4-00001-of-00002.gguf` and `q4-00002-of-00002.gguf` are the two
-  [Qwen4 UD-IQ3_XXS shards](../runs/2026_12_23_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings).
-  The preset uses adjacent numbered links so llama.cpp finds both.
-- `muse.gguf` is the [Muse Glimmer 1.5 INT4 checkpoint](../runs/2026_12_23_coding/README.md#0140--muse-glimmer-15).
-- `neutrino-2-packed.gguf` is the packed conversion of the
-  [Neutrino-2 server weights](../runs/2026_12_23_coding/README.md#0855--neutrino-2-inference-on-arc).
-  Follow the linked conversion instructions for the packed model only.
-  This preset uses the measured configuration with drafting off.
+The provisioner verifies both downloads and imports before atomically
+moving them into `blobs/`. A bad local file stays in `import/` for inspection.
+It logs failures by artifact ID and checks the rest of the manifest before
+returning failure. It cannot read home directories.
 
 - A full cache hit needs no network. A cold cache needs network in the background.
   `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per
