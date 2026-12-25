@@ -14,11 +14,11 @@ from aiquota.render import human as render_human, tmux as render_tmux
 from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 from dashboard.desktop.bus import API_URL, BUS_ERRORS, QUOTA, StreamState, machine_token, require_desktop
 
-_CONFIG_OPTION = typer.Option(
-    None, "--config", "-c", help="Use an explicit AIQuota configuration instead of the desktop session"
+_CONFIG_OPTION = typer.Option(None, "--config", "-c", help="Read providers from a quota configuration file.")
+_DEBUG_OPTION = typer.Option(
+    False, "--debug", "--verbose", "-v", help="Print live provider responses to stderr. Requires --config."
 )
-_DEBUG_OPTION = typer.Option(False, "--debug", "--verbose", "-v", help="Dump live provider responses to stderr")
-_DETAILS_HELP = "Show full errors, grant amounts, pace, and burn schedule"
+_DETAILS_HELP = "Show full errors, grant amounts, pace and burn schedule."
 _DETAILS_OPTION = typer.Option(False, "--details", help=_DETAILS_HELP)
 
 app = typer.Typer(add_completion=False, invoke_without_command=True)
@@ -30,9 +30,9 @@ def main(
     config: Path | None = _CONFIG_OPTION,
     debug: bool = _DEBUG_OPTION,
     details: bool = _DETAILS_OPTION,
-    json_output: bool = typer.Option(False, "--json", help="Print the normalized view as JSON"),
+    json_output: bool = typer.Option(False, "--json", help="Print the quota view as JSON."),
 ) -> None:
-    """AI subscription quota tracker."""
+    """Show AI quotas, reset times and API balances."""
     if debug and not config:
         raise typer.BadParameter("--debug requires --config")
     if config:
@@ -94,12 +94,7 @@ def _view(ctx: typer.Context) -> AllQuotasView:
 
 @app.command()
 def fetch(ctx: typer.Context, details: bool = typer.Option(False, "--details", help=_DETAILS_HELP)) -> None:
-    """Fetch and display quota status in human-readable form (same info as the GNOME popup).
-
-    Forecasts extrapolate average usage since the window started.
-
-    The desktop daemon supplies the live view and caches the last reading.
-    """
+    """Show quotas with forecasts based on average usage so far."""
     view = _view(ctx)
     show_details = details or ctx.obj["details"]
     Console().print(render_human.render_view(view, details=show_details), highlight=False)
@@ -114,12 +109,7 @@ def tmux(ctx: typer.Context) -> None:
 
 @app.command(name="gnome-extension-json")
 def gnome_extension_json(ctx: typer.Context) -> None:
-    """Emit the normalized JSON view for command-line inspection.
-
-    Raw quota fields plus derived view-model bits (`currently_over_plan`,
-    `extra_status`) so the extension and the CLI can't drift on policy
-    decisions. See aiquota/AGENTS.md.
-    """
+    """Print the same quota view as --json."""
     view = _view(ctx)
     sys.stdout.write(view.model_dump_json(indent=2))
     sys.stdout.write("\n")

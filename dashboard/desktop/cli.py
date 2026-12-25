@@ -1,12 +1,12 @@
 """Unified terminal entry point. Both sections can be read independently."""
 
-import argparse
 import asyncio
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx
+import typer
 from dbus_fast.aio import MessageBus
 from rich.console import Console
 from rich.text import Text
@@ -99,22 +99,42 @@ async def _overview() -> None:
         raise SystemExit(1)
 
 
+app = typer.Typer(
+    add_completion=False, invoke_without_command=True, context_settings={"help_option_names": ["-h", "--help"]}
+)
+app.add_typer(quota.app, name="quota")
+app.command("spend")(spend.show)
+
+
+@app.callback()
+def overview(ctx: typer.Context) -> None:
+    """Show AI quotas and spending together. Choose a section for more detail."""
+    if ctx.invoked_subcommand is None:
+        asyncio.run(_overview())
+
+
+def _session_command(command: str) -> None:
+    try:
+        asyncio.run(_session(command))
+    except BUS_ERRORS as exc:
+        typer.echo(f"Dashboard session unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+@app.command()
+def login() -> None:
+    """Sign in to Dashboard in your browser for both sections."""
+    _session_command("login")
+
+
+@app.command()
+def status() -> None:
+    """Check the desktop connection for each section."""
+    _session_command("status")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Personal dashboard. Run dashboard quota --help or dashboard spend --help for options."
-    )
-    parser.add_argument("command", choices=("quota", "spend", "status", "login"), nargs="?")
-    command = parser.parse_args(sys.argv[1:2]).command
-    if command == "quota":
-        quota.app(args=sys.argv[2:], prog_name="dashboard quota")
-    elif command == "spend":
-        spend.main(sys.argv[2:])
-    else:
-        parser.parse_args()
-        try:
-            asyncio.run(_session(command) if command else _overview())
-        except BUS_ERRORS as exc:
-            parser.exit(1, f"dashboard: {exc}\n")
+    app(prog_name="dashboard")
 
 
 if __name__ == "__main__":

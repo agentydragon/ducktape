@@ -174,10 +174,39 @@ def test_no_desktop_fallback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Cap
             run(monkeypatch, command, "--json", code=1)
             result = capsys.readouterr()
             assert not result.out
+            assert result.err.startswith("Quota unavailable" if command == "quota" else "Spending unavailable")
             assert ("403" if token else "Invalid DASHBOARD_BEARER_TOKEN") in result.err
         run(monkeypatch, "login", code=1)
         run(monkeypatch, "spend", "status", code=1)
         assert len(api.calls) == (2 if token else 0)
+
+
+@pytest.mark.parametrize("args", [(), ("quota",), ("spend",)])
+def test_dashboard_help(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], args: tuple[str, ...]
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "110")
+    run(monkeypatch, *args, "--help")
+    output = capsys.readouterr().out
+    assert "Usage: " + " ".join(["dashboard", *args]) in output
+    if args:
+        assert "--json" in output
+        assert "--details" in output
+    else:
+        for command in ("quota", "spend", "login", "status"):
+            assert command in output
+
+
+def test_spend_arguments(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("DASHBOARD_BEARER_TOKEN", "test-token")
+    with respx.mock(base_url=API_URL) as api:
+        api.get("/api/spend/v2/view").respond(200, json=_SPENDING)
+        run(monkeypatch, "spend", "show", "--pace-window", "30d", "--history-days", "14", "--no-sparkline", "--json")
+        assert json.loads(capsys.readouterr().out) == _SPENDING
+        run(monkeypatch, "spend", "--history-days", "15", code=2)
+        assert "--history-days" in capsys.readouterr().err
+        assert len(api.calls) == 1
 
 
 if __name__ == "__main__":

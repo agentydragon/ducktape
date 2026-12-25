@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -10,9 +9,10 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import httpx
+import typer
 from babel.numbers import format_currency, get_currency_precision
 from dbus_fast.aio import MessageBus
 from dbus_fast.errors import DBusError
@@ -26,33 +26,6 @@ from finance.plaid.spend.pace_history_models import PaceHistory
 
 _call = SPEND.call
 _state = SPEND.state
-
-
-def _parser(prog: str | None = None) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog=prog, description="Read your current Plaid card spend and flexible allowance."
-    )
-    parser.add_argument(
-        "command",
-        nargs="?",
-        choices=("show", "status", "login"),
-        default="show",
-        help="show the current view (default), check the desktop client, or start sign-in",
-    )
-    parser.add_argument("--json", action="store_true", help="print the view as JSON")
-    parser.add_argument("--details", action="store_true", help="show the full allowance and card details")
-    parser.add_argument("--pace-window", choices=("7d", "30d"), default="7d", help="rolling average (default: 7d)")
-    parser.add_argument(
-        "--history-days", type=int, choices=(7, 14, 30), default=30, help="sparkline span (default: 30)"
-    )
-    parser.add_argument(
-        "--scale", choices=("zero", "auto"), default="zero", help="sparkline lower bound (default: zero)"
-    )
-    parser.add_argument("--no-sparkline", action="store_true", help="omit the pace history")
-    parser.add_argument(
-        "--color", choices=("auto", "always", "never"), default="auto", help="status and sparkline colors"
-    )
-    return parser
 
 
 def _format_money(minor_units: int | None, currency: str | None) -> str:
@@ -513,27 +486,41 @@ async def _run(
         print(_format_summary(view, state.status, state.error, window, reading.history_line, color=color))
 
 
-def main(args: list[str] | None = None) -> None:
-    options = _parser("dashboard spend" if args is not None else None).parse_args(args)
+def show(
+    command: Annotated[
+        Literal["show", "status", "login"], typer.Argument(help="Show spending, check the connection or sign in.")
+    ] = "show",
+    details: Annotated[bool, typer.Option("--details", help="Show full allowance and card details.")] = False,
+    json_output: Annotated[bool, typer.Option("--json", help="Print the spending view as JSON.")] = False,
+    pace_window: Annotated[Literal["7d", "30d"], typer.Option(help="Rolling average for daily spending.")] = "7d",
+    history_days: Annotated[Literal["7", "14", "30"], typer.Option(help="Days of spending history to plot.")] = "30",
+    scale: Annotated[Literal["zero", "auto"], typer.Option(help="Lower bound for the spending chart.")] = "zero",
+    no_sparkline: Annotated[bool, typer.Option("--no-sparkline", help="Hide the spending chart.")] = False,
+    color: Annotated[
+        Literal["auto", "always", "never"], typer.Option(help="Color status and sparkline output.")
+    ] = "auto",
+) -> None:
+    """Show card spending, available allowance and spending pace."""
     try:
-        color = options.color == "always" or (
-            options.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ
-        )
         asyncio.run(
             _run(
-                options.command,
-                options.json,
-                details=options.details,
-                window=options.pace_window,
-                history_days=options.history_days,
-                scale=options.scale,
-                show_sparkline=not options.no_sparkline,
-                color=color,
+                command,
+                json_output,
+                details=details,
+                window=pace_window,
+                history_days=int(history_days),
+                scale=scale,
+                show_sparkline=not no_sparkline,
+                color=color == "always" or (color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ),
             )
         )
     except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
-        print(f"plaid-spend: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
+        typer.echo(f"Spending unavailable: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+def main() -> None:
+    typer.run(show)
 
 
 if __name__ == "__main__":
