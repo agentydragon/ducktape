@@ -4,12 +4,12 @@
  * A stream that drops and comes back within seconds -- a network change, a server roll -- leaves its
  * page no worse off, and saying so on screen each time only teaches the reader to ignore it. So a
  * stream counts as degraded only once it has been off for `DEGRADED_AFTER_MS` without a break, and
- * the topbar shows a bar along its bottom edge for it; at `STALE_AFTER_MS` the bar turns amber. A stream that is
+ * the topbar shows a spinner for it; at `STALE_AFTER_MS` the spinner turns amber. A stream that is
  * connected but whose server-side source reports its watch unhealthy is stale at once, with the reason in
- * `stalled`. The bar is the only place any of this shows; the details are in its tooltip. It is out of
+ * `stalled`. The spinner is the only place any of this shows; the details are in its tooltip. It is out of
  * the topbar's flow, so showing or hiding it never moves anything.
  */
-import { Box, Tooltip } from "@mantine/core";
+import { Box, Loader, Tooltip } from "@mantine/core";
 import { type JSX, useEffect, useState, useSyncExternalStore } from "react";
 
 import { isoTime, timeAgo } from "../ui/format_time";
@@ -144,7 +144,7 @@ function describe({ name, connection, stalled }: StreamStatus): string {
   return parts.join(" · ");
 }
 
-/** Nothing while every stream is current; otherwise an indeterminate bar on the topbar's bottom edge, amber once one is stale, whose
+/** Nothing while every stream is current; otherwise a spinner, amber once one is stale, whose
  * tooltip names each stream that is not, since when and why. Every stream retries by itself. */
 export function ConnectionIndicator(): JSX.Element | null {
   const statuses = useSyncExternalStore(streamRegistry.subscribe, streamRegistry.getStatuses);
@@ -159,6 +159,7 @@ export function ConnectionIndicator(): JSX.Element | null {
       ))}
       multiline
       withArrow
+      position="bottom"
       events={{ hover: true, focus: true, touch: true }}
     >
       <Box
@@ -167,8 +168,10 @@ export function ConnectionIndicator(): JSX.Element | null {
         tabIndex={0}
         aria-label={lines.join("; ")}
         data-connection={standing}
-        className="agentplane-connection-bar"
-      />
+        className="agentplane-connection-indicator"
+      >
+        <Loader size="xs" color={standing === "stale" ? "yellow" : "var(--mantine-color-dimmed)"} />
+      </Box>
     </Tooltip>
   );
 }

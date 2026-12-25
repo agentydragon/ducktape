@@ -188,8 +188,10 @@ function AppRoutes(): JSX.Element {
                 <IconMenu2 size={18} />
               </ActionIcon>
               <div className="agentplane-topbar-title" ref={titleRef} />
-              <div className="agentplane-topbar-actions" ref={actionsRef} />
-              <ConnectionIndicator />
+              <div className="agentplane-topbar-trailing">
+                <ConnectionIndicator />
+                <div className="agentplane-topbar-actions" ref={actionsRef} />
+              </div>
             </div>
             <NewVersionNotice />
             {/* The sidebar carries the queue while it is open, and the Actions pages are the queue. */}
