@@ -4,9 +4,14 @@ let
   inherit (import ../../home/hosts/rugged-opencode-models.nix { inherit (pkgs) lib; })
     models
     selectModel
+    dispatch
     provider
     ;
   offlineProvider = "rugged-offline";
+  permission = effect: action: {
+    inherit action effect;
+    resource = "*";
+  };
   offlineConfigFor =
     key: model:
     builtins.toFile "rugged-opencode-offline-${key}.json" (
@@ -19,41 +24,15 @@ let
         agents.local-build = {
           steps = 20;
           permissions = [
-            {
-              action = "*";
-              resource = "*";
-              effect = "deny";
-            }
-            {
-              action = "read";
-              resource = "*";
-              effect = "allow";
-            }
-            {
-              action = "edit";
-              resource = "*";
-              effect = "allow";
-            }
-            {
-              action = "shell";
-              resource = "*";
-              effect = "allow";
-            }
-            {
-              action = "glob";
-              resource = "*";
-              effect = "allow";
-            }
-            {
-              action = "grep";
-              resource = "*";
-              effect = "allow";
-            }
-            {
-              action = "list";
-              resource = "*";
-              effect = "allow";
-            }
+            (permission "deny" "*")
+          ]
+          ++ map (permission "allow") [
+            "read"
+            "edit"
+            "shell"
+            "glob"
+            "grep"
+            "list"
           ];
         };
         providers.${offlineProvider} = provider // {
@@ -74,7 +53,6 @@ let
     ];
     text = ''
       ${selectModel (selector: ''selected_config="${offlineConfigs.${selector}}"'')}
-      selected_route="${offlineProvider}/$selected_model"
       backend_port="''${RUGGED_OPENCODE_BACKEND_PORT:-11436}"
       if [[ ! "$backend_port" =~ ^[0-9]+$ ]] || (( backend_port < 1 || backend_port > 65535 )); then
         echo "invalid RUGGED_OPENCODE_BACKEND_PORT: $backend_port" >&2
@@ -88,23 +66,12 @@ let
         "s|http://127.0.0.1:11436/v1|http://127.0.0.1:$backend_port/v1|g" \
         "$config_path"
 
-      set +e
-      case "''${1:-}" in
-        run|mini)
-          command="$1"
-          shift
-          ${pkgsUnstable.opencode}/bin/opencode --standalone "$command" --model "$selected_route" --agent local-build "$@"
-          ;;
-        ""|-*)
-          ${pkgsUnstable.opencode}/bin/opencode --standalone mini --model "$selected_route" --agent local-build "$@"
-          ;;
-        *)
-          ${pkgsUnstable.opencode}/bin/opencode --standalone "$@"
-          ;;
-      esac
-      result=$?
-      set -e
-      exit "$result"
+      ${dispatch {
+        inherit (pkgsUnstable) opencode;
+        providerName = offlineProvider;
+        standalone = true;
+        agent = "local-build";
+      }}
     '';
   };
 
@@ -181,11 +148,7 @@ let
       )
       # TODO: Consider optional network isolation that still permits the selected local backend.
       echo "Local OpenCode: using host loopback llama.cpp router port $backend_port; network access is not isolated." >&2
-      if "''${bwrap_args[@]}"; then
-        exit 0
-      else
-        exit "$?"
-      fi
+      exec "''${bwrap_args[@]}"
     '';
   };
 in

@@ -82,6 +82,30 @@ let
 in
 {
   inherit models selectModel;
+
+  # Only run and mini take the local model and optional agent. Forward other
+  # subcommands unchanged, including their own flags.
+  dispatch =
+    {
+      opencode,
+      providerName,
+      standalone ? false,
+      agent ? null,
+    }:
+    ''
+      case "''${1:-}" in
+        run|mini) command="$1"; shift ;;
+        ""|-*) command=mini ;;
+        *) command="" ;;
+      esac
+      if [[ -n "$command" ]]; then
+        set -- "$command" --model "${providerName}/$selected_model" ${
+          lib.optionalString (agent != null) "--agent ${lib.escapeShellArg agent}"
+        } "$@"
+      fi
+      exec ${opencode}/bin/opencode ${lib.optionalString standalone "--standalone"} "$@"
+    '';
+
   provider = {
     package = "aisdk:@ai-sdk/openai-compatible";
     name = "Rugged local llama.cpp router";
