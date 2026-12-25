@@ -683,8 +683,8 @@ Each named group uses one API shape. Chat Completions, Responses and Anthropic M
 members with matching connection, tool encoding and continuation settings. Other switches require the
 original route contract. See [the continuation rules](SPEC.md#model-changes). Standard routes
 reject manual compaction at admission and automatic compaction settings at startup.
-Portable compaction is not implemented. Provider compatibility still needs live validation;
-scripted tests establish the sampler's protocol and execution behavior.
+Portable compaction is not implemented. [Provider replay probes](x/context_compatibility/README.md)
+cover specific routes. Scripted tests establish the Sampler's protocol and execution behavior.
 
 Rollback: remove the app offerings and named central route, then disable the sampler's inbound
 allowlists. Preserve the sampler DB and History records. Reverting sampler code does not convert a
