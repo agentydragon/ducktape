@@ -34,8 +34,9 @@ export function LastSeen({
 
 function LastSeenLabel({ status }: { status: StreamStatus }): JSX.Element {
   useNow();
-  // A stalled stream is still connected, so its connection says nothing of when its data stopped moving.
-  const since = status.connection.phase === "live" ? null : status.connection.since;
+  // Only a dropped connection dates its data. A stalled stream is still connected, and one still connecting has
+  // not delivered what is shown (a cache did).
+  const since = status.connection.phase === "reconnecting" ? status.connection.since : null;
   return (
     <Tooltip label={streamDetail(status)} multiline events={{ hover: true, focus: true, touch: true }}>
       <Text size="xs" c="dimmed" tabIndex={0} className="agentplane-last-seen-label">

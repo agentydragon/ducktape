@@ -39,6 +39,7 @@ class Flag(StrEnum):
     THREAD_SYNC_RECONNECTING = "threadSyncReconnecting"
     THREAD_WINDOW_WAITING = "threadWindowWaiting"
     THREAD_CATCHING_UP = "threadCatchingUp"
+    THREAD_SAVED_CATCHING_UP = "threadSavedCatchingUp"
     THREAD_SYNC_UNAVAILABLE = "threadSyncUnavailable"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"

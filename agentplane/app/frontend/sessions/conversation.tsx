@@ -6,7 +6,6 @@ import {
 import {
   ActionIcon,
   Anchor,
-  Box,
   Button,
   Group,
   Menu,
@@ -24,7 +23,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useState } from "react";
+import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -39,6 +38,7 @@ import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
+import type { StreamConnection } from "../transport/stream_reader";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
 import { pendingSentMessage } from "./thread_cards";
 import {
@@ -522,18 +522,10 @@ function ConversationBody({
         items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
         onOpenDeliveryHistory={onOpenDeliveryHistory}
       />
-      {!history.caughtUp &&
-        !history.error &&
-        history.connection.phase !== "reconnecting" &&
-        (entities.length > 0 ? (
-          <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
-            Showing saved messages. Checking for updates…
-          </Text>
-        ) : (
-          <Box data-thread-catchup="true">
-            <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
-          </Box>
-        ))}
+      {/* A window catching up with nothing saved waits under its skeleton; saved rows show under Last seen. */}
+      {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && entities.length === 0 && (
+        <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
+      )}
       <Stack className="agentplane-thread-tail-activity" gap={0}>
         <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
         <ModelActivityHint
@@ -562,8 +554,13 @@ function ConversationBody({
 
   return (
     <RetainedDisclosureProvider>
-      <Stack style={{ flex: 1, minHeight: 0 }} data-projection-cursor={view?.revisionCursor.toString()}>
-        {stream === null ? (
+      <Stack
+        style={{ flex: 1, minHeight: 0 }}
+        data-projection-cursor={view?.revisionCursor.toString()}
+        data-thread-catchup={history.caughtUp || history.error ? undefined : "true"}
+      >
+        {/* With no rows yet, the history is its placeholder, and nothing in it was seen. */}
+        {stream === null || entities.length === 0 ? (
           historyView
         ) : (
           <LastSeen status={stream} fill>
@@ -762,8 +759,17 @@ function ConversationBody({
 export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
-  // A stopped window is not following the thread at all, and its alert says so.
-  const stream = useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
+  // A stopped window is not following the thread at all, and its alert says so. One still catching up is not current
+  // either: it stands as connecting from when its follow went live, so past the topbar's grace its rows read as last
+  // seen, as any stream's do while it connects.
+  const following = shown !== null && shown.error === null ? shown.connection : null;
+  const caughtUp = shown?.caughtUp ?? false;
+  const reported = useMemo(
+    (): StreamConnection | null =>
+      following?.phase === "live" && !caughtUp ? { phase: "connecting", since: following.since } : following,
+    [following, caughtUp]
+  );
+  const stream = useOptionalStreamStatus("Thread", reported);
   const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));
   if (waiting.threadId !== props.threadId) setWaiting({ threadId: props.threadId, since: streamRegistry.now() });
   if (!shown) {

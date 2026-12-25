@@ -15,6 +15,8 @@ export type FixtureSyncState =
   | "live"
   /** No row yet: a window opening without saved Events shows none until it has caught up. */
   | "catchingUp"
+  /** Every saved row, while the window that read them from the cache catches up. */
+  | "savedCatchingUp"
   /** Every row, while the stream that follows them is retried after `lastError`. */
   | "reconnecting"
   /** No window: opening the thread fails with `lastError` and is retried. */
@@ -59,7 +61,7 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
     return {
       window: {
         rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
-        caughtUp: shownState !== "catchingUp",
+        caughtUp: shownState !== "catchingUp" && shownState !== "savedCatchingUp",
         olderAvailable: false,
         loadingOlder: false,
         loadOlder: () => undefined,

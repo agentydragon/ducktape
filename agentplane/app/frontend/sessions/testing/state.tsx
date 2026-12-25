@@ -279,12 +279,15 @@ export function viewState({
 export function threadState({
   rows = [viewState()],
   caughtUp = true,
+  liveFor = 0,
   reconnectingFor = null,
   windowError = null,
   error = null,
 }: {
   rows?: ThreadEntity[];
   caughtUp?: boolean;
+  /** How long the thread's follow has been open, when its reads are not failing. */
+  liveFor?: number;
   /** How long the thread's reads have been failing, if they are. */
   reconnectingFor?: number | null;
   windowError?: string | null;
@@ -299,7 +302,7 @@ export function threadState({
       loadOlder: () => {},
       connection:
         reconnectingFor === null
-          ? { phase: "live", since: Date.now() }
+          ? { phase: "live", since: Date.now() - liveFor }
           : { phase: "reconnecting", since: Date.now() - reconnectingFor, attempt: 1, lastError: "HTTP 503" },
       error: windowError,
       retry: () => {},
