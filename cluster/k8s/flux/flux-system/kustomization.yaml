@@ -36,7 +36,8 @@ patches:
                       operator: DoesNotExist
   # source-controller's git clones and artifacts live in emptyDirs, on the node's ephemeral
   # disk. That is HDD on the OVH workers and wyrm2, where clones were the top `sda` user.
-  # Required: nodes whose ephemeral disk is NVMe (the OVH control planes, optiplex, rugged).
+  # Required: `storage.allegedly.works/tier=ssd`, the data-disk media label; on every node that
+  # carries it, the same disk backs /var (OVH control planes, optiplex, rugged).
   # Preferred: not a control plane, then not a roaming laptop. An offline laptop is tainted
   # out of service after 5 minutes (cluster/roaming_node_controller), which evicts this pod.
   - target:
@@ -50,12 +51,9 @@ patches:
             requiredDuringSchedulingIgnoredDuringExecution:
               nodeSelectorTerms:
                 - matchExpressions:
-                    - key: node-role.kubernetes.io/control-plane
-                      operator: Exists
-                - matchExpressions:
-                    - key: kubernetes.io/hostname
+                    - key: storage.allegedly.works/tier
                       operator: In
-                      values: [optiplex, rugged]
+                      values: [ssd]
             preferredDuringSchedulingIgnoredDuringExecution:
               - weight: 100
                 preference:
