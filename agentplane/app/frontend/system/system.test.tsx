@@ -18,6 +18,7 @@ import {
 import { MigrationService } from "../../../proto/migrations_pb";
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
+import { DEGRADED_AFTER_MS } from "../transport/stream_status";
 import type { CheckedComponentStatus } from "./system_status_client";
 import { SystemStatus } from "./system";
 
@@ -96,6 +97,17 @@ function sectionOf(container: HTMLElement, name: string): HTMLElement {
   return section;
 }
 
+/** Lets `ms` pass in steps, since React renders what a timer changed only as an `act` ends, and a placeholder
+ * re-arms its timer from that render. */
+async function elapse(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 100) await act(async () => vi.advanceTimersByTimeAsync(Math.min(100, left)));
+}
+
+/** What the placeholder in `container` says it waits for, or null when there is none. */
+function waitingIn(container: HTMLElement): string | null {
+  return container.querySelector('[role="status"][aria-busy="true"]')?.getAttribute("aria-label") ?? null;
+}
+
 function rowOf(container: HTMLElement, name: string): HTMLElement {
   const row = [...container.querySelectorAll("tbody tr")].find((candidate) => candidate.textContent?.includes(name));
   if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`);
@@ -121,10 +133,13 @@ it("replaces a health snapshot on the same stream", async () => {
   expect(container.textContent).not.toContain(DOWN.name);
 });
 
-it("reports a failed read instead of an empty list", async () => {
+it("stands in for the health checks until they arrive, through a refused read, instead of an empty list", async () => {
   initial = null;
   const container = await render();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("test upstream unavailable");
+  expect(waitingIn(container)).toBe("Waiting for Health checks");
+  expect(container.querySelector("table")).toBeNull();
+  await elapse(DEGRADED_AFTER_MS);
+  expect(container.textContent).toContain("Waiting for Health checks · 5 s");
 });
 
 it("shows each store's estimated blocks and disk size, and a store without a measurement", async () => {
@@ -155,7 +170,7 @@ function migrationsOf(container: HTMLElement, service = HISTORY.name): HTMLEleme
 it("shows History's schema version, why batches wait, and each migration's state", async () => {
   answer([HISTORY]);
   const view = await render();
-  expect(migrationsOf(view).textContent).toContain("Waiting for migration status");
+  expect(waitingIn(migrationsOf(view))).toBe("Waiting for History migrations");
   await act(async () =>
     migrationWatches[0]?.send({
       schemaVersion: 43n,
@@ -203,12 +218,16 @@ it("keeps the last status as Last seen while the watch reconnects, until the new
   expect(rowOf(migrationsOf(view), "test_backfill").textContent).toContain("Running");
 
   await act(async () => migrationWatches[0]?.drop());
-  expect(migrationsOf(view).textContent).toContain("Last seen migration status");
+  // A drop within the grace changes nothing on screen.
+  expect(migrationsOf(view).textContent).not.toContain("Last seen");
   expect(rowOf(migrationsOf(view), "test_backfill").textContent).toContain("Running");
 
+  // The new watch opening is not a new status: the outage runs on from the drop.
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
   expect(migrationWatches).toHaveLength(2);
-  expect(migrationsOf(view).textContent).toContain("Last seen migration status");
+  await act(async () => vi.advanceTimersByTimeAsync(DEGRADED_AFTER_MS - 1_000));
+  expect(migrationsOf(view).textContent).toContain("Last seen 5 s ago");
+  expect(rowOf(migrationsOf(view), "test_backfill").textContent).toContain("Running");
 
   await act(async () =>
     migrationWatches[1]?.send({
@@ -224,12 +243,13 @@ it("keeps the last status as Last seen while the watch reconnects, until the new
   expect(rowOf(section, "test_backfill").textContent).toContain("Finished");
 });
 
-it("says why there is no status when the first watch is refused", async () => {
+it("keeps waiting for a first status, named for its watch, when the first watch is refused", async () => {
   answer([HISTORY]);
   const view = await render();
   await act(async () => migrationWatches[0]?.refuse(Code.Unavailable, "test history unavailable"));
-  const alert = migrationsOf(view).querySelector('[role="alert"]');
-  expect(alert?.textContent).toContain("test history unavailable");
+  await elapse(DEGRADED_AFTER_MS);
+  expect(waitingIn(migrationsOf(view))).toBe("Waiting for History migrations");
+  expect(migrationsOf(view).textContent).toContain("Waiting for History migrations · 5 s");
 });
 
 it("shows Sampler's migrations from Sampler's own watch, in Sampler's section", async () => {
@@ -248,6 +268,6 @@ it("shows Sampler's migrations from Sampler's own watch, in Sampler's section", 
   const section = migrationsOf(view, sampler.name);
   const table = section.querySelector('table[aria-label="Sampler background migrations"]') as HTMLElement;
   expect(rowOf(table, "test_sampler_rewrite").textContent).toContain("Running");
-  expect(migrationsOf(view).textContent).toContain("Waiting for migration status");
+  expect(waitingIn(migrationsOf(view))).toBe("Waiting for History migrations");
   expect(migrationsOf(view).textContent).not.toContain("test_sampler_rewrite");
 });

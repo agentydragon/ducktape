@@ -61,6 +61,8 @@ class Flag(StrEnum):
     MCP_HEALTH_CHANGED = "mcpHealthChanged"
     IDENTITY_WATCH_UNAVAILABLE = "identityWatchUnavailable"
     IDENTITY_BINDINGS_UNAVAILABLE = "identityBindingsUnavailable"
+    # The health checks watch opens and sends nothing.
+    HEALTH_CHECKS_WAITING = "healthChecksWaiting"
 
 
 class Scene(StrEnum):

@@ -119,6 +119,15 @@ holds and reports in its own row, so revoking several bindings at once keeps eac
 New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
+## Waiting and stale content
+
+Until a watch sends its first value, a skeleton shaped like the content stands in for it. The skeleton shows
+nothing for the first 200 ms, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
+long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
+stopped, under a "Last seen" label saying when the watch was last current; tapping or hovering the label gives the
+watch's state, attempt and last error. The watch's next value restores it. Both waits are measured on the clock of
+the topbar's connection spinner, so they agree with its tooltip. The System page works this way.
+
 ## Sandbox status
 
 Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
@@ -426,7 +435,7 @@ its blocks and the block table's size on disk), its Goose schema version, why
 background migrations pause, and each background migration's state, rows updated and cursor. The
 migration data comes from that service's own `MigrationService.WatchMigrations` through the App's
 operator-only plain proxy.
-A dropped watch keeps the last status dimmed as "Last seen" until a new watch sends one.
+Health checks, journal storage and migrations each wait and go stale as § Waiting and stale content says.
 
 ## Policy binding status
 
