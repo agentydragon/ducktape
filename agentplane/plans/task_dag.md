@@ -375,11 +375,10 @@ reaches the running turn.
 
 ### `SESSION_CLOSE_SUBSCRIPTIONS` — cancel subscriptions on close
 
-**Implemented; concurrency coverage remains.** Close and archive cancel live watches and append one
-summary under the admission lock ([#24743](https://github.com/agentydragon/ducktape/pull/24743);
-[Dispatcher README](../controlplane/session_dispatcher/README.md)); create, update and decide refuse a closed
-Session. **Exit:** tests for subscription creation and renewal racing a close, a service restart
-during close, and a quick reopen followed by a new subscription that must survive.
+**Unscheduled tests.** Race subscription creation and renewal against
+[close and archive](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state).
+Restart the service during close. Check one cancellation summary and prove
+a new subscription created just after reopen survives. [#24743](https://github.com/agentydragon/ducktape/pull/24743).
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
@@ -2507,8 +2506,8 @@ in the same Session. Agentplane owns the Session and its continuation records, s
 them through archive and check the required bindings before admitting the next turn. Could Codex
 and Claude offer the same operation when their native continuation state is still available?
 
-Archive follows the [subscription cancellation plan](#session_close_subscriptions--cancel-subscriptions-on-close).
-Unread entries survive. Unarchive alone leaves admission closed and the summary pending until reopen.
+Preserve [cancellation on archive](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-admission-state),
+unread entries and the pending summary through unarchive until explicit reopen.
 Consider Sessions sharing an Environment and Sessions with zero attachments alongside
 [Session and inbox lifetime](#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes).
 
@@ -3012,7 +3011,7 @@ flowchart LR
     SAMPLER_BLOCK_CAUSE_DESIGN[Decision: persist or derive evidence for remaining blocks]
     SAMPLER_ADMIN_API_DESIGN[Decision: authority for residual recovery and compaction]
     SESSION_AND_INBOX_LIFETIME[Decision: Session and inbox lifetimes after environment deletion]
-    MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: remove the notice-scan band-aid at the root fix]
+    MAILBOX_NOTICE_DELETED_ENVIRONMENT[Blocked: resolve notices without a live placement]
     SANDBOX_DELETE_OPEN_SESSIONS[Decision, not released: Sandbox deletion with open Sessions]
     SESSION_HISTORY_PRESENTATION[Blocked: Session history and environment presentation]
     TURN_STATE_PLACEMENT_DESIGN[Unscheduled: decide where turn states live]
@@ -3682,118 +3681,66 @@ not itself grant access or authorize implementation.
 
 ### `SESSION_AND_INBOX_LIFETIME` — decide Session and inbox lifetimes
 
-[Session lifecycle](session_lifecycle.md) walks through today's Session states and proposes stopped
-Sessions with derived restartability; its open questions feed this decision.
+**Decision before implementation.** Refresh the
+[original contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#3-session_and_inbox_lifetime-what-outlives-an-environment-and-explicit-deletion)
+and [explicit deletion draft](https://github.com/agentydragon/ducktape/pull/15436)
+against [Dispatcher states](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states).
+Review [Stop, Restart and reconciliation](session_lifecycle.md) for native and
+central Sessions, including [managed agents](persistent_agents.md#authority-wake-and-lifetime).
 
-Managed-agent edits, removal, environment loss and recovery are consolidated in
-[persistent agents](persistent_agents.md#authority-wake-and-lifetime); the wider central/deletion
-decision below retains its existing owner and gate.
+- **Environment loss.** Retain the Session, inbox, subscriptions, receipts and
+  History. Continue authorized collection. Reconcile stranded notices and
+  provider subscriptions with no runnable placement or owner (operator, 2026-11-21).
+  Preserve unattended wake and central notifications with zero attachments.
+  Distinguish suspension, temporary unavailability and deletion.
+- **Absent Identity.** Restrict inspection and administration to human operators
+  through an authenticated entry point and explicitly privileged services. Scope
+  reconciliation separately. Keep UID-pinned access until coordinated cutover.
+  Under the selected name-based model, an authorized same-name replacement
+  represents the same principal but inherits neither credentials nor in-flight fences.
+- **Stop and archive.** Preserve web Stop and Restart (operator, 2026-12-05)
+  and cancellation with a summary on reopen (2026-12-12). Decide which retained
+  Sessions still block cleanup or rebinding (see #15444 and #15445). Archive
+  alone cannot prove settlement. Keep History.
+- **Explicit Session deletion.** Specify retention, disposal, retries and failure
+  handling for Dispatcher mailboxes, notices and subscriptions, GitHub source
+  progress, History handoff and bounded watch reconnect if receipts expire.
+  Cover races with reattachment, UID replacement and commands of uncertain
+  outcome. Preserve unread data, exact UID fences and recovery without replay.
+  Coordinate with `SESSION_DATA_OWNERSHIP_DESIGN`.
 
-**Decision.** The draft in [#15436](https://github.com/agentydragon/ducktape/pull/15436) proposes
-explicit Session deletion through the Dispatcher. Refresh the
-[lifetime contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#3-session_and_inbox_lifetime-what-outlives-an-environment-and-explicit-deletion)
-against current dispatch and storage before review. The Dispatcher retains the Session row, exact
-placement and accepted command evidence after the required Environment is deleted. It now owns the
-mailbox, notices and subscription records. The GitHub observation service (formerly Notifications)
-owns provider matching and source progress. Explicit Session deletion must define what each owner
-retains or retires. App archive is a separate operation.
+**Exit** — reviewed [lifetime and authority contract](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion)
+with owners and cross-service failure behavior for `SESSION_LIFETIME_IMPLEMENTATION`
+and `CENTRAL_SESSION_NOTIFICATIONS`. Independent native addressing cleanup can proceed.
 
-#15444 treats every retained Session naming an Identity as a cleanup reference, including one on
-the deleted Sandbox; #15445 refuses a rebind when any retained Session on that Sandbox names a
-different Identity incarnation. Without a terminal Session projection or deletion API these checks
-can conservatively prevent cleanup or rebinding. Settle which retained Sessions still constrain
-each action and how they are retired in this lifetime decision and `SESSION_LIFETIME_IMPLEMENTATION`;
-do not treat app archive as finish or discard retained History to unblock either action.
+### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — resolve notices without a live placement
 
-The selected policy is to retain the inbox and subscriptions through Environment deletion and
-continue collecting authorized entries while delivery is unavailable. The operator asked on
-2026-11-21 to revisit stranded notifications when a required Environment is permanently gone.
-Review how Dispatcher handles notices without a runnable placement, and whether the operator can
-retire or reconcile provider subscriptions when an owner is absent. The Dispatcher owns mailbox
-delivery ([mailbox contract](../controlplane/session_dispatcher/dispatcher/README.md)).
-Preserve unread entries and History. Environment-free central Sessions must keep receiving
-notifications with zero attachments. Coordinate the decision with
-`SESSION_LIFETIME_IMPLEMENTATION` and `CENTRAL_SESSION_NOTIFICATIONS`.
+**Blocked on `SESSION_AND_INBOX_LIFETIME`.** On 2026-12-05 both staging
+replicas logged `mailbox notices unavailable; retrying` every 5 s. A deleted
+Sandbox's Session still collected mail. Enqueue hit the UID fence on every scan.
+[Skipping deleted placements](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+stopped the loop ([#22195](https://github.com/agentydragon/ducktape/pull/22195)).
+The operator requested a durable fix.
 
-While a Session's recorded `Identity` is absent, the operator's direction is human-operator-only
-inspection and administration through an operator-authenticated entry point, such as the app, and
-explicitly privileged service credentials. Under the selected name-based principal model, an
-authorized same-name replacement is the same principal; its new UID must not inherit stale
-credentials or in-flight operation fences. Current implemented UID-pinned access remains until the
-coordinated contract cutover.
-Define the precise backend permissions and narrowly scoped service reconciliation separately.
-Decide the owning signals and reconciliation, pending messages and subscriptions, History handoff,
-and explicit-deletion, reattachment and same-name-replacement races. Preserve exact UID fences,
-unread data, no-replay recovery and authorized unattended wake; suspension and temporary
-unavailability are not Session deletion. Environment deletion already preserves accepted commands
-and receipts. Decide what command evidence remains readable after explicit Session deletion and how
-a bounded watch reconnects if receipts expire. Coordinate data ownership and store boundaries with
-`SESSION_DATA_OWNERSHIP_DESIGN`. See the [Session and inbox lifetime discussion](session_environment_model.md#decision-session-and-inbox-lifetimes-after-environment-deletion).
-
-**Stopped Sessions (operator, 2026-12-05).** "I've already proposed having a state of a session
-where we retain it but don't allow further messages unless restarted, and we iirc also unsub it.
-There would be probably more to wire up if we do a proper session _deletion_ beyond that."
-"Generally the stopped state and restart should be possible to do from the web ui". Today the
-thread menu's Close Session and Reopen Session call Dispatcher `CloseSession`/`ReopenSession`.
-Close refuses commands, mailbox appends and acknowledgements, holds the queue, interrupts the turn
-and stops notices. Reopen restores admission. Sandbox deletion does not close the Session.
-Dispatcher archive marks the Session and closes admission without deleting the Session or History.
-
-- **Decided by the operator, 2026-12-12.** [Cancel subscriptions on close](#session_close_subscriptions--cancel-subscriptions-on-close)
-  and tell the agent what was cancelled on reopen. The agent can create new subscriptions as needed.
-- **Open: stop state and Crossplane reconciliation.** "Stopping / starting state and xpln
-  reconciliation. I guess we might wanna think about that too". When the operator stops a Session,
-  or a Session whose subscriptions are declared, does the reconciler restart or resubscribe it, or
-  does the declaration carry the desired run state? Options:
-  [question 4](session_lifecycle.md#4-stop-and-start-versus-crossplane-reconciliation).
-
-**Exit:** a reviewed lifecycle and authority contract for both Session kinds, with owners and
-cross-service failure behavior identified before implementing central Session inbox lifetime changes.
-This decision does not block independently safe native-only addressing cleanup.
-
-### `MAILBOX_NOTICE_DELETED_ENVIRONMENT` — remove the notice-scan band-aid at the root fix
-
-**Band-aid in place; root fix waits on `SESSION_AND_INBOX_LIFETIME`.** Found 2026-12-05: both staging
-Sessions replicas logged `mailbox notices unavailable; retrying` every 5 s for a Session whose Sandbox
-was deleted while its admission stayed open. `EndSandbox` sets `environment_deleted_at` but leaves
-admission open, and appends check only admission, so entries keep arriving; the notice enqueue failed
-the deleted-Sandbox fence and the worker rescanned. The operator (2026-12-05) asked to "Stop the
-mailbox notice retry loop for now narrowly with Todo to solve it at the root later and get rid of the
-current bandaid".
-
-The band-aid: `PrepareDueMailboxNotices` skips Sessions with `environment_deleted_at` set. Their
-entries stay readable and unannounced, and `WatchMailboxStatus` still reports them due with no notice
-coming.
-
-Root fix, proposed in [Session lifecycle](session_lifecycle.md#a-deleted-sandbox-stops-its-sessions):
-`EndSandbox` also closes admission, which the scan already skips, and a separate data PR closes
-Sessions already open on a deleted Sandbox. That ends collection after deletion, so it waits for the
-operator's answer on subscriptions. **Exit:** the root fix lands, no Session is open on a deleted
-Sandbox, and the `environment_deleted_at` filter is gone from the notice scan.
+Decide what status and delivery to promise during detachment, after handoff
+and after permanent loss. Preserve authorized collection, readable entries
+and order. Prove no repeated enqueue against a dead UID, including after
+restart. Remove the scan exclusion only when another rule guarantees this.
+An open detached Session may still accept recoverable input.
 
 ### `SANDBOX_DELETE_OPEN_SESSIONS` — what deleting a Sandbox does to its open Sessions
 
-**Wanted by the operator (2026-12-05), not released to build:** "it would be good to make it either
-impossible or hard to delete a sandbox while it has open sessions", then "Or maybe deleting it should
-cascade? Idk. Tbd. It might be a similar question to identities." Today nothing checks: deletion
-fails the Sessions' queued commands and leaves their admission open (`MAILBOX_NOTICE_DELETED_ENVIRONMENT`).
-Open Session means admission open. **Open decision**, not to be asked yet:
+**Operator, 2026-12-05. Hold for later, including asking for a decision.**
+The [app check](session_lifecycle.md#deleting-a-sandbox-with-open-sessions)
+leaves backend policy open. Compare with `RECORD_COLOCATION_DESIGN` and
+the live-use rule in `LINKED_DELETE_RULES`.
 
-- **Block (impossible):** open Sessions block the delete, the way claims block Identity deletion.
-  EnvironmentService refuses with `FAILED_PRECONDITION` naming them until each is closed. Needs the
-  Dispatcher's open Sessions visible to Environments without racing a concurrent `CreateSession`
-  (claims, or a fenced check at delete time).
-- **Explicit cascade:** refuse by default unless the caller requests that deletion stop open Sessions.
-- **Default cascade:** deleting the Sandbox stops its Sessions by default.
-
-The frontend decides whether to ask for confirmation. An explicit cascade request tells the
-service what to do with dependent Sessions, regardless of whether the caller showed a prompt.
-
-This is the Identity question in `RECORD_COLOCATION_DESIGN` (blocking claims, revoke-style delete
-with an advisory impact preview, or foreign keys) applied to Sandboxes; decide them together, under
-the live-use rule of `LINKED_DELETE_RULES`. Either cascade leaves its Sessions in the stopped
-state of `SESSION_AND_INBOX_LIFETIME`.
-Facts bearing on it and the `EndSandbox` backstop: [question 5](session_lifecycle.md#5-deleting-a-sandbox-with-open-sessions).
+- Block deletion. EnvironmentService returns `FAILED_PRECONDITION` naming
+  open Sessions. Serialize the check with creation, reopen and handoff.
+- Require an explicit cascade request to stop them. Frontend confirmation
+  alone conveys no instruction to the service.
+- Stop them by default. Assess loss of recovery, queued input and collection
+  under both cascades against `SESSION_AND_INBOX_LIFETIME`.
 
 ### `SESSION_HISTORY_PRESENTATION` — represent Sessions without a required Sandbox
 
@@ -4120,14 +4067,13 @@ to that model and retire divergent paths.
 
 ### `ENVIRONMENT_DECLARATIONS` — declare Environments through Crossplane
 
-**Unscheduled.** Sandbox records have been EnvironmentService rows in the `environments` database
-since 2026-12-05 ([Environments](../controlplane/environments/README.md)); Git declares none today. The operator,
-2026-12-05: "The move of those templates - and probably environments too - should come with xplane
+**Unscheduled.** Git declares no [Environments](../controlplane/environments/README.md)
+today. The operator, 2026-12-05: "The move of those templates - and probably environments too - should come with xplane
 CRs that configure them in DB, that's how the current ones should be managed". Templates have their
 kind. Add an Environment kind to `crossplane-provider-agentplane` that writes through the
 EnvironmentService API, beside API-created Environments. Preserve existing Environment UIDs:
 Dispatcher placement, queued work and History use them. Whether the declaration carries run state is
-[Session lifecycle question 4](session_lifecycle.md#4-stop-and-start-versus-crossplane-reconciliation).
+[open](session_lifecycle.md#stop-and-start-versus-crossplane-reconciliation).
 If registration shares a database with Identity, a reference could replace the Sandbox claim
 (`IDENTITY_CLAIMS_RETIRE`).
 

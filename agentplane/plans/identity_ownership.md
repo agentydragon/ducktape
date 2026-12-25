@@ -253,11 +253,13 @@ race. An attach that races a rebind names the old incarnation, and the use-time 
 
 ### Stopped Sessions
 
-A stopped Session keeps its Identity reference (name and UID of the incarnation it ran as). The
-reference does not block deleting the Identity ([section 3](#3-deleting-an-identity)), so deleting an
-Identity never touches Sessions. Resuming a Session whose referenced incarnation is gone is refused until
-an explicit rebind, even if a same-name successor exists: a successor has a new UID and may be a
-different principal. This is decision 4's resume path. Past turns keep the Identity they ran as.
+**Decision 4 under UID pinning.** Release the claim only after
+[settlement](session_lifecycle.md#what-must-stop-settle), retaining the
+name and UID for attribution. Refuse restart after Identity loss until
+an explicit rebind, even with a same-name successor. Preserve past turns.
+
+[Current claim selection](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
+still protects closed Sessions on live placements.
 
 ### Hosted Sessions today
 
