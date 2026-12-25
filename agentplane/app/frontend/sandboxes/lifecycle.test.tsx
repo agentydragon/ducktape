@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
 import { MantineProvider } from "@mantine/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import {
   SessionSchema,
   SessionStatus_Admission as Admission,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { createAppQueryClient } from "../transport/query";
 import { ConfirmDelete } from "./lifecycle";
 
 const mocks = vi.hoisted(() => ({
@@ -57,18 +59,21 @@ async function mountConfirmation(identityUid: string | undefined) {
   document.body.append(container);
   const root = createRoot(container);
   const onDeleted = vi.fn();
+  const queryClient = createAppQueryClient();
   const render = async () =>
     act(async () =>
       root.render(
-        <MantineProvider defaultColorScheme="auto">
-          <ConfirmDelete
-            target={target}
-            identityName="reader"
-            identityUid={identityUid}
-            onCancel={vi.fn()}
-            onDeleted={onDeleted}
-          />
-        </MantineProvider>
+        <QueryClientProvider client={queryClient}>
+          <MantineProvider defaultColorScheme="auto">
+            <ConfirmDelete
+              target={target}
+              identityName="reader"
+              identityUid={identityUid}
+              onCancel={vi.fn()}
+              onDeleted={onDeleted}
+            />
+          </MantineProvider>
+        </QueryClientProvider>
       )
     );
   await render();

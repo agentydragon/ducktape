@@ -11,6 +11,7 @@ import {
   Title,
   VisuallyHidden,
 } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../../util/frontend/markdown";
@@ -22,6 +23,7 @@ import type { MailboxSubscription } from "../../../controlplane/session_dispatch
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { TopbarTitle } from "../shell/topbar";
 import { interruptTurn } from "./client";
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
@@ -268,8 +270,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const [editBody, setEditBody] = useState("");
   const [edit, setEdit] = useState<Message | null>(null);
   const [prior, setPrior] = useState<Message | null>(null);
-  const [savingEdit, setSavingEdit] = useState(false);
-  const sending = drafts.posting || savingEdit;
+  const editChange = itemMutation("authored-message", edit?.messageId ?? "", "edit", "Save message edit");
+  const saveEdit = useMutation({
+    ...editChange,
+    mutationFn: ({ key, text, target }: { key: string; text: string; target: Message }) =>
+      publish(id, key, text, target),
+  });
+  const editProgress = useMutationProgress(editChange.mutationKey);
+  const sending = drafts.posting || editProgress.pending;
   const [error, setError] = useState("");
   const editKey = useRef("");
   const body = edit ? editBody : (drafts.editor?.text ?? "");
@@ -308,20 +316,17 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     setError("");
   }
   async function send() {
-    if (edit) setSavingEdit(true);
     setError("");
     try {
       if (edit) {
         editKey.current ||= crypto.randomUUID();
-        await publish(id, editKey.current, body, edit);
+        await saveEdit.mutateAsync({ key: editKey.current, text: body, target: edit });
         updateEdit("", null);
       } else {
         await drafts.post((revisionId, text) => publish(id, revisionId, text, null));
       }
     } catch (e) {
       setError(displayableError(e));
-    } finally {
-      if (edit) setSavingEdit(false);
     }
   }
   async function previous(m: Message) {
@@ -517,6 +522,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                 }
                 canSend={canSend}
                 sending={sending}
+                sendRef={editProgress.shownBy}
                 label={edit ? "Save edit" : "Send"}
                 onSend={() => void send()}
               />

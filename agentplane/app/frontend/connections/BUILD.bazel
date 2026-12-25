@@ -41,10 +41,12 @@ ts_library(
     deps = [
         ":connection_service_client",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:query",
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/ui:placeholder",

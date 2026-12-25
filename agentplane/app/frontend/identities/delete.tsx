@@ -4,9 +4,11 @@
  * WorkloadCredentials, one of the references the controller refuses on.
  */
 import { Alert, Button, Group, List, Modal, Stack, Text } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { Identity } from "../../../policy/v1/policy_service_pb";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { SuspensePlaceholder } from "../ui/placeholder";
 import {
   checkIdentityDelete,
@@ -64,9 +66,21 @@ export function ConfirmIdentityDelete({
 }): JSX.Element {
   const [check, setCheck] = useState<DeleteCheck | null>(null);
   const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
-  const [pending, setPending] = useState(false);
   const name = identity.identity?.name ?? "";
   const uid = identity.identity?.uid;
+  const change = itemMutation("identity", uid ?? "", "delete", `Delete ${name}`);
+  // Refusals come back as outcomes; the delete itself never throws.
+  const removal = useMutation({
+    ...change,
+    mutationFn: () => deleteIdentity(identity),
+    onSuccess: (result) => {
+      if (result.case === "deleted") {
+        onClose();
+        onDeleted();
+      } else setOutcome(result);
+    },
+  });
+  const progress = useMutationProgress(change.mutationKey);
   // Re-check per opening and per incarnation, not on every watch update of the same Identity.
   const latest = useRef(identity);
   latest.current = identity;
@@ -82,15 +96,6 @@ export function ConfirmIdentityDelete({
       active = false;
     };
   }, [opened, uid]);
-  async function remove(): Promise<void> {
-    setPending(true);
-    const result = await deleteIdentity(identity);
-    setPending(false);
-    if (result.case === "deleted") {
-      onClose();
-      onDeleted();
-    } else setOutcome(result);
-  }
   const refusal: DeleteRefusal | null =
     outcome?.case === "deleted" ? null : (outcome ?? (check?.case === "allowed" ? null : check));
   return (
@@ -107,10 +112,11 @@ export function ConfirmIdentityDelete({
             Cancel
           </Button>
           <Button
+            ref={progress.shownBy}
             color="red"
-            loading={pending}
+            loading={progress.pending}
             disabled={check?.case !== "allowed" || outcome !== null}
-            onClick={() => void remove()}
+            onClick={() => removal.mutate()}
           >
             Delete
           </Button>

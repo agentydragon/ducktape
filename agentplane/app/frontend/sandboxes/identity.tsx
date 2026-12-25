@@ -1,9 +1,11 @@
 import { Alert, Anchor, Button, Select, Stack, Text, Title } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ConnectError } from "@connectrpc/connect";
 
 import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { LastSeen } from "../ui/last_seen";
@@ -12,6 +14,7 @@ import type {
   EnvironmentDescriptor,
   GetEnvironmentIdentityRecordResponse,
 } from "../../../controlplane/environments/v1/environment_service_pb";
+import type { Identity } from "../../../proto/identity_pb";
 import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
 import { type EnvironmentRef, setEnvironmentIdentity } from "./client";
@@ -41,8 +44,16 @@ export function EnvironmentIdentity({
   );
   const boundUid = sandbox.identityName ? sandbox.identityUid || UNVERIFIED_BINDING : null;
   const [selection, setSelection] = useState<string | null>(boundUid);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const change = itemMutation("sandbox", uid, "identity", `Change identity of ${sandboxName}`);
+  const identityChange = useMutation({
+    ...change,
+    mutationFn: ({ target, identity }: { target: EnvironmentRef; identity: Pick<Identity, "name" | "uid"> | null }) =>
+      setEnvironmentIdentity(target, identity),
+    onError: (reason) => setSaveError(apiMessage(reason)),
+  });
+  const progress = useMutationProgress(change.mutationKey);
+  const saving = progress.pending;
   const identities = useIdentities();
   const options = (identities.identities ?? []).flatMap(({ identity }) =>
     identity?.name && identity.uid ? [{ value: identity.uid, label: identity.name, disabled: false }] : []
@@ -60,17 +71,10 @@ export function EnvironmentIdentity({
     setSelection(boundUid);
   }, [boundUid, uid]);
 
-  async function save(): Promise<void> {
+  function save(): void {
     if (!current || !target || !stopped || saving || !changed || unavailable || !identities.current) return;
-    setSaving(true);
     setSaveError(null);
-    try {
-      await setEnvironmentIdentity(target, selectedIdentity ?? null);
-    } catch (reason: unknown) {
-      setSaveError(apiMessage(reason));
-    } finally {
-      setSaving(false);
-    }
+    identityChange.mutate({ target, identity: selectedIdentity ?? null });
   }
 
   const follow = useMemo(
@@ -125,11 +129,12 @@ export function EnvironmentIdentity({
             </Alert>
           )}
           <Button
+            ref={progress.shownBy}
             size="sm"
             style={{ alignSelf: "flex-start" }}
             disabled={!current || !target || !identities.current || !changed || unavailable}
             loading={saving}
-            onClick={() => void save()}
+            onClick={save}
           >
             Change identity
           </Button>

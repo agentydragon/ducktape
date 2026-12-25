@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import { MessageSchema, ThreadSchema, type Message, type Thread } from "../../..
 import { liveStream } from "../testing/stream_status";
 import { mountWithTopbar } from "../testing/topbar";
 import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";
+import { createAppQueryClient } from "../transport/query";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";
 import { AuthoredRoute } from "./authored";
 import { pendingThread } from "./authored_client";
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   messages: [] as FrameHandlers<{ thread: Thread; messages: Message[] }>[],
   delivery: [] as (FrameHandlers<WatchSubscriptionsResponse> & { onOpen?: () => void })[],
   setup: vi.fn<() => Promise<void>>(),
+  publish: vi.fn<typeof AuthoredClientModule.publish>(),
 }));
 vi.mock("./authored_client", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthoredClientModule>()),
@@ -32,6 +35,7 @@ vi.mock("./authored_client", async (importOriginal) => ({
     return () => {};
   },
   setupThread: mocks.setup,
+  publish: mocks.publish,
 }));
 // The messenger's only Connect watch is its Thread's subscriptions.
 vi.mock("../transport/connect", async (importOriginal) => ({
@@ -79,11 +83,13 @@ afterEach(async () => {
 
 async function render(): Promise<View> {
   return mountWithTopbar(
-    <MemoryRouter initialEntries={[`/t/${THREAD_ID}?session=${SESSION_ID}`]}>
-      <Routes>
-        <Route path="/t/:id" element={<AuthoredRoute />} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter initialEntries={[`/t/${THREAD_ID}?session=${SESSION_ID}`]}>
+        <Routes>
+          <Route path="/t/:id" element={<AuthoredRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -208,4 +214,25 @@ it("says the Thread has no subscription only once its watch has caught up withou
   await deliverSubscription("none");
   expect(waitingFor(view, "title")).toEqual([]);
   expect(view.container.textContent).toContain("No subscription");
+});
+
+it("holds Save edit while the edit is sent, then leaves editing", async () => {
+  let saved = (): void => {};
+  mocks.publish.mockReturnValue(new Promise<void>((resolve) => (saved = resolve)));
+  const view = await render();
+  await deliverMessages(LIVE, "A fake message to edit");
+  await act(async () => editButton(view).click());
+  const save = view.container.querySelector<HTMLButtonElement>('button[aria-label="Save edit"]')!;
+  await act(async () => save.click());
+  expect(mocks.publish).toHaveBeenCalledWith(
+    THREAD_ID,
+    expect.any(String),
+    "A fake message to edit",
+    expect.objectContaining({ messageId: "fake-message-0" })
+  );
+  expect(save.hasAttribute("data-loading")).toBe(true);
+
+  await act(async () => saved());
+  expect(view.container.querySelector('button[aria-label="Save edit"]')).toBeNull();
+  expect(view.container.querySelector('button[aria-label="Send"]')?.hasAttribute("data-loading")).toBe(false);
 });

@@ -140,7 +140,11 @@ export function ConfirmDelete({
   onCancel: () => void;
   onDeleted: () => void;
 }): JSX.Element {
-  const [pending, setPending] = useState(false);
+  const change = itemMutation("sandbox", target.uid, "delete", `Delete ${target.name}`);
+  // Each step reports its own refusal or failure in the dialog; the mutations only say that one is running.
+  const removal = useMutation({ ...change, mutationFn: confirm });
+  const retry = useMutation({ ...change, mutationFn: retryIdentityDelete });
+  const { pending, shownBy } = useMutationProgress(change.mutationKey);
   const [sandboxDeleted, setSandboxDeleted] = useState(false);
   const [selected, setSelected] = useState(false);
   // No Identity currently carries the agreed app-minted origin marker, so cleanup starts off.
@@ -255,8 +259,7 @@ export function ConfirmDelete({
   }, []);
 
   async function confirm(): Promise<void> {
-    if (pending || !canDeleteEnvironment) return;
-    setPending(true);
+    if (!canDeleteEnvironment) return;
     setFailure(null);
     try {
       const listed = await listIdentitySessions();
@@ -282,14 +285,11 @@ export function ConfirmDelete({
       onDeleted();
     } catch (reason: unknown) {
       setFailure(displayableError(reason));
-    } finally {
-      setPending(false);
     }
   }
 
   async function retryIdentityDelete(): Promise<void> {
-    if (pending || !deletingIdentity) return;
-    setPending(true);
+    if (!deletingIdentity) return;
     try {
       checkIdentity(deletingIdentity, false, await listIdentitySessions());
       const result = await deleteIdentity(deletingIdentity);
@@ -297,8 +297,6 @@ export function ConfirmDelete({
       else setOutcome(result);
     } catch (reason: unknown) {
       setOutcome({ case: "failed", error: displayableError(reason) });
-    } finally {
-      setPending(false);
     }
   }
 
@@ -397,8 +395,11 @@ export function ConfirmDelete({
             {sandboxDeleted ? "Done" : "Cancel"}
           </Button>
           <Button
+            ref={shownBy}
             color="red"
-            onClick={() => void (sandboxDeleted ? retryIdentityDelete() : confirm())}
+            onClick={() => {
+              if (!pending) (sandboxDeleted ? retry : removal).mutate();
+            }}
             loading={pending}
             disabled={sandboxDeleted ? !deletingIdentity : !canDeleteEnvironment}
           >
