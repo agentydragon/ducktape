@@ -40,6 +40,7 @@ from gnome.testing.session import (
 
 pytest_plugins = ("gnome.testing.fixtures",)
 
+_GALLERY_TITLE = "Dashboard GNOME spending menu and preferences"
 _SETTINGS_SCHEMA = "org.gnome.shell.extensions.plaid-spend"
 _FIXTURE_NAMES = (
     "ready_allowance",
@@ -359,9 +360,7 @@ def _allowance_menu_text(session: GnomeSession, view: SpendView) -> str:
 
 @pytest.fixture
 def capture_menu(session: GnomeSession, test_outputs: BoundTestOutputs) -> GnomeMenuCapture:
-    return GnomeMenuCapture(
-        session, test_outputs, title="Plaid Spend GNOME extension", layout_debug=layout_debug_enabled()
-    )
+    return GnomeMenuCapture(session, test_outputs, title=_GALLERY_TITLE, layout_debug=layout_debug_enabled())
 
 
 @pytest.mark.parametrize(
@@ -773,7 +772,7 @@ def test_preferences_window_opens(
         data=session.screenshot(),
         suffix="png",
         label="panel preferences",
-        title="Dashboard preferences",
+        title=_GALLERY_TITLE,
     )
     disabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
     panel_settings({"panel-visible": ["status", "balance", "sparkline"]})
@@ -789,7 +788,7 @@ def test_preferences_window_opens(
         data=session.screenshot(),
         suffix="png",
         label="panel preferences with sparkline enabled",
-        title="Dashboard preferences",
+        title=_GALLERY_TITLE,
     )
 
 
