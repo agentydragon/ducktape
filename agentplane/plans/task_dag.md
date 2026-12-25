@@ -28,7 +28,7 @@ The operator listed these directions without ranking them.
   PolicyService stores Identities, policy sets, bindings and
   [workload registrations](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
   in PostgreSQL. Sandbox records now share the Sessions database in the
-  [published Environment schema](environment_database.md).
+  [published Environment schema](../controlplane/session_dispatcher/README.md#schema-changes).
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Test selection has a concrete experiment.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -42,10 +42,7 @@ Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispa
 The longer-term goal remains reliable long-running agents, including independently addressable
 child Sessions. See the [release decisions](#release-decisions) before dispatch.
 
-[Sessions and Runtime Gateway](service_and_storage_boundaries.md#which-deployment-routes-a-session)
-deploy separately. Sessions hosts dispatch, Environment management and the elected
-Kubernetes controller. Runtime Gateway serves HarnessHost, Executor and controller
-lifecycle calls and streams observations. Harness recovery can proceed independently.
+Harness recovery can proceed independently of [Session routing](service_and_storage_boundaries.md#which-deployment-routes-a-session).
 
 **Quality bar for every selected outcome:** sound domain models, clear ownership/lifetimes and
 maintainability are acceptance criteria. Review the affected domain contract before implementing
@@ -4694,11 +4691,6 @@ the log. Verify the History Service reconnects with no data movement. Update the
 
 ## 17. Two binaries and the Go layout
 
-### Control plane migration
-
-Staging completed the [management, controller and database handoffs](control_plane_rollout.md).
-Preserve the continuity gates for changes to the combined deployment.
-
 ### Stored data cutovers
 
 Use the [migration census](migration_census.md) to check remaining rows. Record counts alongside
@@ -4725,7 +4717,7 @@ Status from the staging inventory and GitHub, 2026-12-22 11:21 UTC:
 
 ### Typed Environment storage
 
-Keep the existing Environment UIDs and the [control plane continuity checks](control_plane_rollout.md).
+Keep the existing Environment UIDs and the [control plane continuity checks](../controlplane/README.md#rollout-with-active-sessions).
 The [record granularity decision](#environment_record_granularity--reconsider-the-environment-records-granularity)
 addresses which resources have independent lifetimes and can proceed separately.
 
@@ -4760,24 +4752,13 @@ Both running staging sandboxes still used the legacy launch path on 2026-12-22 a
 
 ### Existing Go layout work
 
-Sessions now hosts both components of the [original pair](../docs/adr_two_binaries.md). The
-[Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) holds the
-evidence and line-level steps for every track below; its stages are ordered by certainty. Stages 1,
-2 and 4 are done. The Nov 22 [published plan](https://github.com/agentydragon/ducktape/blob/gh-pages/agentplane-organization/go-plan.json)
-has empty `ready_filesystem_moves` and `next_prs` lists. Its follow-on inventory accounts for
-the execution backend rename in [#19100](https://github.com/agentydragon/ducktape/pull/19100).
-The remaining opportunities have specific gates.
+Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) for evidence and line-level steps.
 
 - For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
   and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
   the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
   History journals and the protobuf wire-name migration each retain their own decision.
-- In the [test architecture report](https://agentydragon.github.io/ducktape/agentplane-test-architecture/),
-  the required KubeVirt suite still included App at the evidence revision.
-  [#19148](https://github.com/agentydragon/ducktape/pull/19148) has since removed that dependency.
-  Replay representative App schema, shared-renderer, native-provider and guest-only changes against
-  the current selector before splitting another fixture. Measure matched warm and cold required
-  feedback in the [existing qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
+- Before another fixture split, check whether the [December selector replay](../../devinfra/ci/debug/system_test_feedback/selector_fanout_2026_12_12.md) still covers the proposed change. Measure matched warm and cold required feedback in the [qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
 
 | Plan stage                      | DAG node                                                              |
 | ------------------------------- | --------------------------------------------------------------------- |
