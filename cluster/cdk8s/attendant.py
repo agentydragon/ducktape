@@ -40,6 +40,11 @@ _CONFIG = Config(
             login_url=AnyHttpUrl("https://platform.openai.com/login"),
             api_base=AnyHttpUrl("https://api.openai.com/"),
         ),
+        "chatgpt": ProviderConfig(
+            module=Path("/providers/chatgpt.js"),
+            url=AnyHttpUrl("https://chatgpt.com/"),
+            api_base=AnyHttpUrl("https://chatgpt.com/"),
+        ),
         "anthropic": ProviderConfig(
             module=Path("/providers/anthropic.js"),
             url=AnyHttpUrl("https://platform.claude.com/settings/billing"),
@@ -50,6 +55,7 @@ _CONFIG = Config(
     connections={
         # Allow the first interactive sign-in before opening a managed tab.
         "openai": ConnectionConfig(provider="openai", profile="openai-main", enabled=False),
+        "chatgpt": ConnectionConfig(provider="chatgpt", profile="openai-main", enabled=False, allow_query=True),
         "openai-alt": ConnectionConfig(provider="openai", profile="alternate"),
         "anthropic": ConnectionConfig(provider="anthropic", profile="primary"),
     },

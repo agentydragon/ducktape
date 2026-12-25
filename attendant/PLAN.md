@@ -122,6 +122,8 @@ Actual logins and credential renewal need separate verification.
   256 MiB per profile, whichever comes first. Exclude owner windows and login
   flows, separate recordings from logs and metrics, mark truncation and
   provide deletion. Recordings can contain reusable credentials.
-- Try ChatGPT conversation pagination and token renewal next. Revisit local
-  session import only if a login warrants the platform-specific work. Keep
+- Verify live ChatGPT pagination and session renewal alongside OpenAI Platform
+  on `openai-main`. Sign in before enabling ChatGPT and check both identities.
+  Resetting the shared profile clears both logins.
+- Revisit local session import only if a login warrants the platform-specific work. Keep
   incompatible adapters under `x/` in Gaffer until ported or retired.
