@@ -1,35 +1,20 @@
 # Cluster Roadmap
 
-**Status**: OVH/Kimsufi Talos control-plane and worker nodes, plus NixOS/Proxmox
-workers and roaming laptops. Cilium Gateway API, Route 53 DNS automation,
-Authentik SSO. Authentik runs on CloudNativePG `piraeus-ssd-local`.
-
 Standing decisions and invariants: <decisions.md>.
 
 ## TODO: external dead-man's switch for the paging path
 
-Nothing in-cluster can reliably tell you that in-cluster alerting is dead. On
-2026-08-05 ntfy delivery failed for 23h (`HTTP 429 code 42908`, free daily quota
-exhausted by alerts firing on deliberately-suspended Flux objects — fixed in #3795).
-`AlertmanagerFailedToSendAlerts` fired for the whole outage and could not report it,
-because the broken thing _was_ alert delivery. Every Alertmanager-health alert has
-that same circularity, which is why none of them are worth routing to ntfy on their
-own.
-
-The construction that does work: `Watchdog` already fires continuously by design and
-routes to `"null"`. Point it at an external service such as healthchecks.io or Better
-Stack that alerts when the heartbeat **stops** arriving. Costs zero ntfy messages and
-is the only signal that survives the pager itself failing.
-
-Deliberately not done as part of the alert-routing work in #3792/#3795/#3798: it needs
-an external account and an egress path, which is a different kind of decision than
-editing a route.
+- [ ] Send the continuous `Watchdog` signal (currently routed to `null`) to an
+      external service such as healthchecks.io or Better Stack, and alert on missed
+      heartbeats. In-cluster alerts cannot report a broken delivery path: on
+      2026-08-05 ntfy rejected delivery for 23 hours after its daily quota was
+      exhausted (fixed in #3795). This needs an external account and egress path.
 
 ## Next Actions
 
-- [ ] **Recover CDviz's database and collector.** Investigate the full CNPG
-      volumes and failed retention jobs, preserve the database, and restore
-      the collector after the database has safe free space.
+- [ ] **Validate CDviz DB headroom, retention jobs and ingestion.** Confirm current
+      free space is adequate, verify the retention jobs complete successfully, and
+      confirm the collector is ingesting.
 - [ ] **Investigate Langfuse Valkey latency and worker timeouts.** Its master
       shares the `ovh-ns103656` HDD with SeaweedFS; observe disk latency,
       Valkey fsync delays and worker socket timeouts while SeaweedFS vacuum is
@@ -60,45 +45,16 @@ editing a route.
       retain or retire the role through a reviewed state transition without
       removing the protection from persistent auth. Then review a full plan,
       including the obsolete Nebula certificate-generation state records.
-- [ ] **Add ReplicationSource for SeaweedFS-backed PVCs** holding
-      non-regeneratable state. The named
-      `grocy-{sf,vallejo}` workloads use PVC-to-PVC `rsyncTLS`;
-      Home Assistant also has a Restic `ReplicationSource` to SeaweedFS.
-      GitLab's Toolbox archives and CNPG backups (`gitlab-{backups,db-backups}`)
-      also sit in SeaweedFS S3 in the same cluster, with no independent copy.
-      The earlier Forgejo loss was
-      survivable only because nothing had been pushed yet, not because we had a
-      backup. Destination choice is non-trivial: copying between PVCs on the same
-      SeaweedFS cluster doesn't protect against
-      the failure mode we just hit (defeats the grocy pattern when
-      the primary is already on SeaweedFS). `local-path-proxmox` was unavailable
-      during that incident; reassess it against the current Piraeus storage
-      design. Off-cluster object storage (B2 / R2 / OVH Object Storage) remains
-      an option and overlaps with the observability-backend decision below.
-- [ ] **Convert PVC backups to snapshot/retention, not Direct rsync.**
-      Current `grocy-{sf,vallejo}` volsync configs use
-      `copyMethod: Direct` rsync into a single destination PVC. When the
-      source PVC ends up empty for any reason — fresh reprovision after a
-      node rename, a wipe, accidental delete-and-recreate — the next
-      scheduled sync **overwrites the only good backup with the empty
-      source**, with no prior version retained. Almost happened to
-      grocy-vallejo on 2026-06-03 during the
-      `talos-kimsufi-worker-1`→`ovh-ns103711` rename: the rename
-      half-attached `/var/mnt/seaweedfs-data`, the `grocy-config-ovh` PVC
-      re-provisioned empty, and only the orphan pre-rename local-path dir
-      under
-      `/var/mnt/seaweedfs-data/local-path/pvc-0f9e70aa-…_grocy-vallejo_grocy-config-ovh/`
-      saved us — both the 06:29 UTC scheduled backup and the home-dir
-      precautionary copy had already captured the empty state. Two
-      candidate fixes: (1) `copyMethod: Snapshot` with a
-      `VolumeSnapshotClass` and retain N snapshots — volsync's native
-      pattern, but needs the CSI driver to support snapshots, which
-      `seaweedfs-csi` may not; (2) **Restic** to off-cluster object
-      storage (B2/R2/OVH) with a proper retention policy (e.g. keep 7
-      daily, 4 weekly, 6 monthly) — Restic dedupes so retention is cheap,
-      and a source going empty only adds a new snapshot, not destroys
-      old ones. Overlaps with the off-cluster object-storage decision in
-      the items above.
+- [ ] **Create retained off-site copies for GitLab archives and Grocy backups.**
+      GitLab Toolbox archives live in SeaweedFS; copy them beyond its OVH failure
+      domain (B2, R2 or OVH Object Storage). Grocy's current `rsyncTLS` backup uses
+      `copyMethod: Direct` with one destination PVC (`cdk8s/grocy/app.py`). During the
+      2026-06-03 `grocy-vallejo` reprovision, both scheduled and precautionary copies
+      captured an empty source; earlier data survived only in an orphaned local-path
+      directory. Use versioned retention so an empty source cannot replace the last
+      usable restore point. A second PVC in the same failure domain is not offsite.
+      See <lessons_learned/2026_06_02_seaweedfs_volume_loss_ovh_rename.md> and the
+      <plans/cluster_backups_to_gdrive.md> Restic/Drive design.
 - [ ] **Decide whether observability storage stays on SeaweedFS**. Loki,
       Mimir, and Tempo all lost data in the rename. If those backends are
       supposed to survive node-rotation incidents, they should live on
@@ -108,26 +64,15 @@ editing a route.
       static `nebula-mesh.json`, so a node rename stops requiring edits to a fixed
       list of files.
 - [ ] **Test CNPG full self-recovery from node failure** in a controlled setup.
-      During the 2026-06-02 OVH node renames we deleted
-      hostname-pinned replica PVCs after node drains. Mixed observations:
-      the now-retired `airlock-db` self-recovered to 2/2 in ~70min; `atuin-db`, `plaid-mcp-db`,
-      `props-db`, `forgejo-db` got stuck for 2+ hours in
-      `instances=2 ready=1, STATUS=Waiting for the instances to become active`
-      with replacement pods Pending and PVC never recreated, until manually
-      `kubectl delete pod`'d (which prompted CNPG to rebuild fresh in ~5min).
-      Hypothesis: operator was startup-probe-thrashing during pilot 4 cleanup
-      (6 restarts in 54m); a partial reconcile created the Pod manifest but
-      never got to creating the PVC before the next restart. Worth reproducing
-      without API server pressure: kill one CNPG replica's PVC + pod cleanly,
-      observe self-heal vs needing nudging.
+      The 2026-06-02 node renames had mixed results: `airlock-db` recovered to 2/2 in
+      about 70 minutes, while `atuin-db`, `plaid-mcp-db`, `props-db` and `forgejo-db`
+      stayed at 1/2 for over two hours with replacement Pods Pending and replica PVCs
+      absent. Manual pod recreation triggered a fresh recovery in about five minutes.
+      Suspected: the operator restarted six times in 54 minutes during pilot-4 cleanup,
+      interrupting reconciliation after Pod creation but before PVC creation. Unconfirmed;
+      reproduce without API-server pressure.
 - [ ] **Restore SDR kustomization** — add or unsuspend the SDR Flux Kustomization in the
       central cdk8s chart once the radio hardware is set up at the new place.
-- [ ] **Set up offsite tofu-state backup** — the Proxmox-pinned `pg_dump` CronJob
-      (`cluster/k8s/tofu-state/backup/`) was deleted 2026-06-02: it couldn't run with
-      wyrm2/Proxmox down and only wrote to a `local-path-proxmox` PVC (same failure
-      domain as the DB, not actually offsite). `tofu-state-db-ovh` now has barman-cloud
-      backups in SeaweedFS (`cdk8s/cnpg/backup.py`), which share the OVH failure domain;
-      the off-site copy is the CNPG Backup Strategy item below.
 - [ ] Repoint Talos containerd mirrors (`machine.registries.mirrors` in
       `terraform/main/infrastructure.tf`) at `oci-cache`; machine-config changes reboot nodes,
       so use the maintenance procedure in <../k8s/oci-cache/README.md> § Node-level pull-through.
@@ -158,11 +103,10 @@ editing a route.
       (falls back to `localhost:15432` port-forward)
 
 - [ ] Finish Authentik provider ownership consolidation
-      ([#987](https://github.com/agentydragon/ducktape/issues/987)). The original
-      blueprint `!Env` secret-rotation incident is resolved: no active provider client
-      secret uses that path. Move the remaining application providers to Terraform while
-      preserving each backend's supported authentication model. Retain identity-aware
-      proxy providers for backends without native OIDC; migrate Proxmox to native OIDC.
+      ([#987](https://github.com/agentydragon/ducktape/issues/987)): move the remaining
+      application providers to Terraform while preserving each backend's supported
+      authentication model. Keep identity-aware proxy providers for backends without
+      native OIDC.
 - [ ] Authentik cache/channels offload: design a Redis-based replacement for the current
       Postgres-backed cache/channels path (`django_postgres_cache`,
       `django_channels_postgres`) without regressing single-node-failure resilience on the
@@ -179,6 +123,8 @@ editing a route.
       `cluster/k8s/TODO.md` (see `debug/atlas/gpu_lockup_20260718/followups.md` #4).
 - [ ] Roaming laptops: resume and restrictive-NAT checks, then alert routing cleanup.
       <plans/roaming_nodes.md>
+- [ ] Finish the file-sync evaluation and choose a storage target before deployment:
+      <plans/file_sync_evaluation.md>.
 - [ ] Enable roaming-tolerant workloads on rugged (`grocy`, `props`/`props-registry`).
       `proxmox-proxy` likely belongs on `optiplex` rather than a roaming laptop —
       decide placement before moving it.
@@ -190,19 +136,11 @@ editing a route.
       and set evidence-based `minAllowed`/`maxAllowed` policies where useful.
       Decide separately whether noncritical workloads should use `Initial`; consider a
       descheduler only if measured post-right-sizing placement still needs rebalancing.
-- Loki + SeaweedFS S3 (MinIO retired 2026-05; Loki/Tempo/Mimir all point at the
-  SeaweedFS S3 gateway on OVH):
+- Observability follow-ups:
   - [ ] **Host log capture**: Talos service and kernel logs reach Loki through
         `alloy-talos`, independent of `talosctl`
-        (<../cdk8s/monitoring/docs/alloy.md>). Each line carries only `node`; add
-        `boot_id`, `talos_service` and `source` labels so a wedge's last boot can be
-        selected without `| json`. Talos buffers about 5000 lines per service, so a
-        wedge that also cuts the network still loses its final lines.
-  - [ ] **Off-site backup of log history**: replicate the OVH SeaweedFS
-        buckets to a second location (Cloudflare R2, AWS S3, or a second
-        SeaweedFS instance on Proxmox) for disaster recovery. Overlaps with
-        the "Decide whether observability storage stays on SeaweedFS"
-        followup above.
+        (<../cdk8s/monitoring/docs/alloy.md>). Add `boot_id`, `talos_service` and
+        `source` labels to select a boot's last logs without parsing each line.
   - [ ] **Split Loki write path by region**: Proxmox node logs write to a
         Proxmox-local object store, OVH node logs write to OVH SeaweedFS.
         Avoids cross-site traffic for log ingestion. Grafana queries both.
@@ -227,16 +165,6 @@ editing a route.
       rotator-issued short-lived token. Keep the current static bearer until the
       rotator handoff is designed.
 
-## Legacy VPS Decommission
-
-The standalone Ansible-managed VPS was deleted after `agentydragon.com`, `www`, and
-`adgn.link` moved to the cluster. Syncthing is intentionally retired. This supersedes
-the old host-side cleanup checklist; it does not refer to the separate Talos VPS nodes.
-
-### File Sync (Syncthing Replacement)
-
-See <plans/file_sync_evaluation.md>.
-
 ## Operational Hardening
 
 ### Kyverno GitOps Enforcement
@@ -249,39 +177,14 @@ Deployed in Audit mode (`require-gitops` ValidatingPolicy, 3 admission-controlle
 
 ### Flux HelmRelease Drift Detection
 
-By default Flux's helm-controller only runs `helm upgrade` when an HR's spec
-changes, not on the periodic interval. A hand-edit like
-`kubectl scale deployment ... --replicas=0` is invisible to it — the Helm
-release is still recorded as "deployed" with the right values, the deployment
-object still exists, so nothing looks drifted. Hit on 2026-05-24 when
-`grafana-operator` had been hand-scaled to 0 for ~10 days without Flux
-restoring it; grafana-deployment then sat at 0/0 because the operator
-wasn't reconciling.
+- [ ] Audit which HelmReleases are safe for `spec.driftDetection.mode: enabled`.
+      Keep it off where another controller legitimately mutates Helm-managed fields
+      (for example HPA/VPA scaling, sidecar injection, or security defaults).
 
-Per-HR opt-in fix:
+### Cilium Mutual Authentication
 
-    spec:
-      driftDetection:
-        mode: enabled
-
-Enabled on `grafana-operator` (2026-05-24).
-
-- [ ] Audit which HRs are safe to enable wider — anything where another
-      controller legitimately mutates Helm-managed resources (HPA scaling,
-      sidecar injectors, security defaulters, VPA on `Auto` mode) will
-      fight drift correction and should stay off.
-
-### Cilium Mutual Auth (SPIRE) -- Paused
-
-SPIRE disabled — times out on Talos bootstrap. Nebula provides inter-node encryption.
-
-- [ ] Investigate SPIRE timeout on Talos
-- [ ] Once working: test-mode CiliumNetworkPolicies, then promote
-
-### Firewall Hardening
-
-Cilium host ingress policies cover the Talos nodes. Outstanding source-spoofing,
-IPv6 and public Kubernetes API work is tracked in Next Actions above.
+- [ ] Investigate the SPIRE timeout on Talos bootstrap; if resolved, test Cilium mutual
+      authentication policies before enabling them.
 
 ### OpenTofu State Backend
 
@@ -299,33 +202,27 @@ State backend record: <decisions.md> § "OpenTofu State Backend".
 
 ### etcd Backup
 
-Deploy [talos-backup](https://github.com/siderolabs/talos-backup) CronJob with age
-encryption to S3.
+- [ ] Deploy [talos-backup](https://github.com/siderolabs/talos-backup) with age
+      encryption to S3.
 
 ### CNPG Backup Strategy
 
-Single-instance Proxmox CNPG clusters — firecrawl, inventree, tandoor — rely on
-Proxmox ZFS for local reliability (checksums, snapshots); all three are currently
-parked (suspended Flux Kustomizations). Off-site disaster recovery needed:
+Scope: single-instance Proxmox CNPG clusters (`firecrawl`, `inventree`, `tandoor`) and
+SeaweedFS-hosted backups. `matrix-db` and `props-db` are outside this gap after moving
+to 2-instance OVH-HA clusters (<cnpg_conventions.md> § Current Compliance).
 
-(`matrix-db` and `props-db` moved to 2-instance OVH-HA clusters — see
-<cnpg_conventions.md> § Current Compliance — so they're no longer part of this
-Proxmox-only gap.)
-
-- [ ] Set up a `pg_dump` CronJob pattern for Proxmox CNPG clusters, writing dumps to
-      OVH-hosted PVC or object storage. No such CronJob exists today — the one
-      precedent (tofu-state's) was deleted 2026-06-02; see "Set up offsite tofu-state
-      backup" in Next Actions.
+- [ ] Set up and restore-test a `pg_dump` pattern for single-instance Proxmox CNPG
+      clusters, writing to OVH-hosted storage or object storage.
 - [ ] Extend barman-cloud backups (`cdk8s/cnpg/backup.py`) to the clusters still
       without them. `seaweedfs-filer-db-ssd` cannot back up into
       the SeaweedFS it is the filer of, so it waits for an off-site store.
-- [ ] Off-site copy of the CNPG backups: every `CnpgBackup` writes to SeaweedFS on the
-      same OVH nodes as the databases, so losing SeaweedFS loses the backups too.
+- [ ] Copy SeaweedFS-hosted CNPG backups outside the OVH failure domain and test a
+      restore from that copy.
 - [ ] Verify Proxmox ZFS auto-snapshot schedule covers CNPG data directories
 
 ### CiliumNetworkPolicy Rollout
 
-Most services lack network policies. Goal: default-deny per namespace.
+- [ ] Continue default-deny coverage with the remaining namespaces below.
 
 **Priority 2 -- Application services**:
 
@@ -337,111 +234,50 @@ Most services lack network policies. Goal: default-deny per namespace.
 
 ### Pod Security Standards
 
-Apply `restricted` PSS labels to app namespaces. System namespaces keep `privileged`.
-Start `warn`, promote to `enforce`.
+- [ ] Apply `restricted` PSS labels to app namespaces, starting in `warn` and promoting
+      to `enforce`; keep system namespaces `privileged`.
 
-### Scheduling Priorities
+### Scheduling and stateful workload resilience
 
-Motivated by 2026-03-17 OOM cascade. Deploy PriorityClasses: `system-critical`
-(DNS/ingress/Authentik), `important` (GitLab/monitoring), `batch`
-(OpenClaw/props/BuildBuddy). Plus Descheduler, PDBs, ResourceQuota + LimitRange.
+The June 2026 SeaweedFS eviction and DNS race is documented in
+<lessons_learned/2026_06_19_seaweedfs_descheduler_dns_race_crashloop.md>. Finish its
+remaining follow-ups:
 
-**TODO (basic-infra reliability sweep)**: do a deliberate pass over the core
-stateful/infra workloads and check whether more tuning is warranted — don't wait
-for the next incident. Surfaced by the 2026-06-19 SeaweedFS descheduler→DNS
-crash-loop (see <lessons_learned/2026_06_19_seaweedfs_descheduler_dns_race_crashloop.md>),
-which exposed cluster-wide BestEffort hygiene gaps:
-
-- **BestEffort is cluster-wide, not SeaweedFS-only.** Every operator-managed
-  stateful pod with no resource config is BestEffort — notably **all CNPG DB
-  pods** (props-db, langfuse-db, authentik, grafana, matrix, …) and the
-  CNPG operator itself. They survive the descheduler only via CNPG's auto-PDB;
-  they're still first OOM/node-pressure victims. Decide on a CNPG `resources`
-  convention (see <cnpg_conventions.md>) so DBs leave BestEffort.
-- **Generalize the `stateful-infra` PriorityClass** (added for SeaweedFS in
-  `cdk8s/stateful_infra.py`, value 1_000_000) into the tiered
-  set above, and apply it to the stateful workloads that need it.
-- **Review the descheduler config** (`cdk8s/descheduler.py`):
-  `LowNodeUtilization` is metrics/usage-based and evicts BestEffort first;
-  consider `ignorePvcPods` and/or requests-based utilization so transient CPU
-  bursts (e.g. a runaway agent) don't trigger eviction of stateful pods.
-- **SeaweedFS DNS init-wait (deferred §E in the RCA note):** the operator binds
-  `-ip=<self-FQDN>` and fatal-crashes if it doesn't resolve at startup; an
-  init-wait sidecar would harden against _involuntary_ restarts (node crash,
-  OOM, drains) that the QoS/PDB fix doesn't cover.
-
-Broaden from there: walk the rest of basic infra (CNI, CoreDNS HA, storage
-provisioners, control-plane etcd, ingress) and note anywhere a single transient
-fault can cascade.
-
-### VPA + Goldilocks
-
-VPA deployed (`generated/vpa/`). Goldilocks auto-creates VPAs cluster-wide.
-Default mode "Off" (recommendation-only). Enable per namespace.
-
-CPU limits policy for cold-start-heavy workloads:
-<decisions.md> § "CPU limits policy (VPA)".
+- [ ] Set a CNPG resource-request convention so database pods leave BestEffort
+      (<cnpg_conventions.md>).
+- [ ] Generalize the existing `stateful-infra` PriorityClass where needed.
+- [ ] Review `cdk8s/descheduler.py`; measure before changing utilization or PVC filters.
+- [ ] Add SeaweedFS self-FQDN init-wait protection for involuntary restarts.
 
 ### SLO Definitions
 
-Deploy Pyrra or Sloth. Targets: ingress 99.5%, DNS 99.9%, Authentik 99.5%.
+- [ ] Define and deploy SLOs for ingress (99.5%), DNS (99.9%) and Authentik (99.5%).
 
-### GUI for Terraform/OpenTofu
+### Tooling evaluations
 
-Evaluate a web UI for managing cluster infrastructure via TF/OpenTofu — plan/apply from
-a dashboard instead of CLI. Candidates: Spacelift (SaaS), env0, Atlantis (self-hosted,
-PR-based), Terrateam, Scalr, or the OpenTofu-native options. Self-hosted preferred.
+- [ ] Decide whether cluster OpenTofu needs a web UI; compare self-hosted options against
+      requirements for plan review, apply permissions and state access. Candidates:
+      Atlantis, Terrateam, Scalr, Spacelift, env0 and OpenTofu-native tools.
+- [ ] Evaluate Tekton or Argo Workflows if Git-writing maintenance CronJobs need shared
+      retry, dependency and failure-inspection behavior.
 
-### Tekton / Argo Workflows for in-cluster CI
+## Deferred ideas
 
-Evaluate Tekton Pipelines or Argo Workflows for in-cluster automations that need
-to write back to git (e.g., JWT rotation, secret rotation, image pin updates).
-Currently these are ad-hoc CronJobs with sparse clones and `git push`. A
-lightweight workflow engine would give structured retries, DAG dependencies,
-artifact passing, and a UI for debugging failed runs.
-
-## Future Directions
-
-### GPU: DRA
-
-DRA replaces device plugins for GPU exposure. Still beta.
-See <https://docs.siderolabs.com/kubernetes-guides/advanced-guides/dynamic-resource-allocation>
-
-### GPU: KubeRay, Kueue
-
-KubeRay for distributed ML, Kueue for job quota management on GPU node.
-
-### Shared Docker Daemon for CI Container Tests
-
-Container integration tests spend ~46s per run loading OCI images (376MB total:
-mitmproxy 254MB, two custom ~118MB images sharing a 113MB Python interpreter layer)
-into Docker on disposable RBE Firecracker VMs. A persistent Docker daemon with cached
-layers would make subsequent loads near-instant.
-
-- [ ] Drop bazelisk wrapper in favor of `bb` CLI (embeds bazelisk + reads `BUILDBUDDY_API_KEY`)
-
-### Self-Hosted Bazel Remote Cache
-
-Legacy VPS cache removed. If needed again, deploy in-cluster on Proxmox storage.
-
-### Service Mesh
-
-Not needed while Cilium mutual auth + Gateway API suffice. Options if needed:
-Cilium Service Mesh (eBPF L7, no sidecars) or Istio ambient mode.
-
-### Database HA
-
-CNPG is 2-instance primary+standby. Low priority -- survives single-node failure.
-
-### Future Services
-
-- [ ] Jellyfin, \*arr stack, Paperless-ngx, File sync
-
-### Low Priority
-
-- `BackendTLSPolicy` for internal HTTPS (blocked on [cilium#31352](https://github.com/cilium/cilium/issues/31352))
-- Nix cache signing key -> GitOps Terraform writing a SOPS secret
-- RWX shared storage: the longer-term goal in <plans/piraeus_production.md>
+- Shared Docker daemon for RBE image-layer reuse; the old measurement was ~46 s to load
+  376 MB on disposable VMs and needs refreshing. The related CLI task is to drop the
+  Bazelisk wrapper for BuildBuddy's `bb` CLI (which embeds bazelisk and reads
+  `BUILDBUDDY_API_KEY`).
+- Self-hosted Bazel remote cache on Proxmox storage if the hosted service becomes
+  insufficient.
+- Cilium Service Mesh or Istio ambient if Cilium mutual authentication and Gateway API
+  prove insufficient; further CNPG HA beyond primary/standby.
+- Future services: Jellyfin, the *arr stack and possible Paperless-ngx revival. File sync
+  is tracked above.
+- Automate `attic-cache-keys` SOPS Secret creation/rotation through GitOps Terraform.
+- Revisit `BackendTLSPolicy` for internal HTTPS in light of
+  [Cilium issue #31352](https://github.com/cilium/cilium/issues/31352); the kube-api
+  proxy currently uses nginx (<lessons_learned/2026_04_25_kubeapi_backend_tls.md>).
+- RWX shared Piraeus storage: <plans/piraeus_production.md>.
 
 ## Related Documentation
 
