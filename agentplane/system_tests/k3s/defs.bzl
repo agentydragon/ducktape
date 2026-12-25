@@ -14,9 +14,11 @@ K3S_EXEC_PROPERTIES = {
 # in py_test.env would also enable persistence under local Bazel execution.
 K3S_PERSISTENCE_PROPERTIES = {
     "test.env-overrides": "AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1",
-    "test.allow-remote-snapshots": "true",
-    # Leave remote-snapshot-save-policy unset: forced saves overload BuildBuddy's snapshot infrastructure.
-    "test.snapshot-read-policy": "newest",
+    # Local-only trial after the December 2026 XCR restore failures. See debug/retained_baseline/firecracker_xcr.md
+    # and https://github.com/agentydragon/ducktape/actions/runs/48953790843/attempts/1
+    # Keep local K3s reuse but exclude cross-host restores while we test the CPU compatibility hypothesis.
+    # Revisit after comparing restore failures, cold starts and setup latency against remote reuse.
+    "test.allow-remote-snapshots": "false",
 }
 
 # Where a KVM test runs. Its size is not defaulted here: each KVM suite declares test.EstimatedCPU,
