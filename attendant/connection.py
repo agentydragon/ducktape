@@ -183,11 +183,17 @@ class Connection:
                     await handle.dispose()
 
     async def evaluate(self, function: str, args: JsonValue) -> dict[str, str]:
+        # Only the trusted caller supplies code. Arguments always travel as data.
+        script = "(host, input) => host.run((attendant, args) => (" + function + "\n)(args), input)"
+        return await self._dispatch(script, args)
+
+    async def read(self, path: str) -> dict[str, str]:
+        return await self._dispatch("(host, input) => host.read(input)", path)
+
+    async def _dispatch(self, script: str, args: JsonValue) -> dict[str, str]:
         handle = self.handle
         if not self.enabled or self.state != "ready" or handle is None:
             return {"error": "not_ready"}
-        # Only the trusted caller supplies code. Arguments always travel as data.
-        script = "(host, input) => host.run((attendant, args) => (" + function + "\n)(args), input)"
         params = {
             "args": args,
             "account": self.account,
