@@ -7,6 +7,7 @@ import {
   Group,
   MantineProvider,
   Modal,
+  NativeSelect,
   Paper,
   PasswordInput,
   Stack,
@@ -56,7 +57,17 @@ interface Viewer {
   ticket: string;
 }
 
-function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
+interface DesktopProps {
+  viewer: Viewer;
+  close: () => void;
+  providers: [string, Connection][];
+  manual: boolean;
+  act: (path: string) => Promise<void>;
+}
+
+function Desktop({ viewer, close, providers, manual, act }: DesktopProps) {
+  const [selection, setSelection] = useState("");
+  const selected = providers.find(([id]) => id === selection) ?? providers[0];
   const screen = useRef<HTMLDivElement>(null);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
@@ -73,8 +84,8 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
     };
   }, [viewer, close]);
   return (
-    <Stack gap="xs">
-      <Group>
+    <Stack gap="xs" role="region" aria-label={`${viewer.profile} desktop`}>
+      <Group justify="space-between" gap="xs">
         <Text fw={600}>
           {viewer.profile} · {connected ? "Desktop connected" : "Connecting…"}
         </Text>
@@ -82,6 +93,45 @@ function Desktop({ viewer, close }: { viewer: Viewer; close: () => void }) {
           Exit desktop
         </Button>
       </Group>
+      {connected && !manual && (
+        <Group gap="xs" role="group" aria-label="Browser controls">
+          {selected && (
+            <>
+              <NativeSelect
+                aria-label="Provider"
+                size="xs"
+                data={providers.map(([id]) => id)}
+                value={selected[0]}
+                onChange={(event) => setSelection(event.currentTarget.value)}
+              />
+              <Button
+                leftSection={<IconLogin size={16} aria-hidden="true" />}
+                size="xs"
+                onClick={() => void act(`/connections/${selected[0]}/login`)}
+              >
+                Open login page
+              </Button>
+              <Button
+                leftSection={<IconFocus2 size={16} aria-hidden="true" />}
+                size="xs"
+                variant="default"
+                disabled={!selected[1].enabled}
+                onClick={() => void act(`/connections/${selected[0]}/focus`)}
+              >
+                Focus tab
+              </Button>
+            </>
+          )}
+          <Button
+            leftSection={<IconWindow size={16} aria-hidden="true" />}
+            size="xs"
+            variant="default"
+            onClick={() => void act(`/profiles/${viewer.profile}/window`)}
+          >
+            New window
+          </Button>
+        </Group>
+      )}
       <div ref={screen} style={{ width: "100%", height: "min(70vh, 800px)", background: "#151619" }} />
     </Stack>
   );
@@ -223,37 +273,31 @@ function App({ initial }: { initial: Dashboard | null }) {
           </form>
         )}
         {connected &&
-          Object.entries(profiles).map(([name, p]) => (
-            <Paper key={name} withBorder p="md">
-              <Stack gap="sm">
-                <Group>
-                  <Title order={2} size="h4">
-                    {name}
-                  </Title>
-                  <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Online" : "Starting"}</Badge>
-                  {p.attached && <Text size="sm">CDP attached</Text>}
-                  {p.busy && <Text size="sm">Request in flight</Text>}
-                  {p.manualLogin && <Text size="sm">Manual sign-in for {p.manualLogin}</Text>}
-                  <Button
-                    leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
-                    size="xs"
-                    variant="light"
-                    disabled={!p.ready || p.viewing}
-                    onClick={() => void act("", name)}
-                  >
-                    Open desktop
-                  </Button>
-                  {!p.manualLogin && (
-                    <>
+          Object.entries(profiles).map(([name, p]) => {
+            const providers = Object.entries(connections).filter(([, c]) => c.profile === name);
+            return (
+              <Paper key={name} withBorder p="md">
+                <Stack gap="sm">
+                  <Group>
+                    <Title order={2} size="h4">
+                      {name}
+                    </Title>
+                    <Badge color={p.ready ? "teal" : "gray"}>{p.ready ? "Online" : "Starting"}</Badge>
+                    {p.attached && <Text size="sm">CDP attached</Text>}
+                    {p.busy && <Text size="sm">Request in flight</Text>}
+                    {p.manualLogin && <Text size="sm">Manual sign-in for {p.manualLogin}</Text>}
+                    {viewer?.profile !== name && (
                       <Button
-                        leftSection={<IconWindow size={16} aria-hidden="true" />}
+                        leftSection={<IconDeviceDesktop size={16} aria-hidden="true" />}
                         size="xs"
-                        variant="default"
-                        disabled={!p.ready}
-                        onClick={() => void act(`/profiles/${name}/window`, name)}
+                        variant="light"
+                        disabled={!p.ready || p.viewing}
+                        onClick={() => void act("", name)}
                       >
-                        New window
+                        Open desktop
                       </Button>
+                    )}
+                    {!p.manualLogin && (
                       <Group gap="xs" wrap="nowrap" role="group" aria-label={`${name} requests`}>
                         <Text size="sm">{p.paused ? "Requests paused" : "Requests enabled"}</Text>
                         <Button
@@ -271,31 +315,28 @@ function App({ initial }: { initial: Dashboard | null }) {
                           {p.paused ? "Resume" : "Pause"} requests
                         </Button>
                       </Group>
-                    </>
-                  )}
-                </Group>
-                {p.manualLogin ? (
-                  <Text size="sm">
-                    {p.viewing
-                      ? "Sign in on the desktop. Providers resume automatically after you leave."
-                      : p.resumeIn != null
-                        ? `Providers resume in ${p.resumeIn}s. Reopen the desktop to continue signing in.`
-                        : "Restarting Chrome…"}
-                  </Text>
-                ) : (
-                  <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th>Provider</Table.Th>
-                        <Table.Th>Status</Table.Th>
-                        <Table.Th>Account</Table.Th>
-                        <Table.Th>Actions</Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {Object.entries(connections)
-                        .filter(([, c]) => c.profile === name)
-                        .map(([id, c]) => {
+                    )}
+                  </Group>
+                  {p.manualLogin ? (
+                    <Text size="sm">
+                      {p.viewing
+                        ? "Sign in on the desktop. Providers resume automatically after you leave."
+                        : p.resumeIn != null
+                          ? `Providers resume in ${p.resumeIn}s. Reopen the desktop to continue signing in.`
+                          : "Restarting Chrome…"}
+                    </Text>
+                  ) : (
+                    <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Provider</Table.Th>
+                          <Table.Th>Status</Table.Th>
+                          <Table.Th>Account</Table.Th>
+                          <Table.Th>Actions</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {providers.map(([id, c]) => {
                           const path = `/connections/${id}/`;
                           return (
                             <Table.Tr key={id}>
@@ -314,14 +355,6 @@ function App({ initial }: { initial: Dashboard | null }) {
                               <Table.Td>
                                 <Group gap={6}>
                                   <Button
-                                    leftSection={<IconLogin size={16} aria-hidden="true" />}
-                                    size="xs"
-                                    disabled={!p.ready}
-                                    onClick={() => void act(path + "login", name)}
-                                  >
-                                    Sign in
-                                  </Button>
-                                  <Button
                                     leftSection={<IconUserCircle size={16} aria-hidden="true" />}
                                     size="xs"
                                     variant="light"
@@ -339,15 +372,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                                   >
                                     Retry
                                   </Button>
-                                  <Button
-                                    leftSection={<IconFocus2 size={16} aria-hidden="true" />}
-                                    size="xs"
-                                    variant="default"
-                                    disabled={!c.enabled}
-                                    onClick={() => void act(path + "focus", name)}
-                                  >
-                                    Focus tab
-                                  </Button>
+
                                   <Button
                                     leftSection={<IconPower size={16} aria-hidden="true" />}
                                     size="xs"
@@ -361,12 +386,23 @@ function App({ initial }: { initial: Dashboard | null }) {
                             </Table.Tr>
                           );
                         })}
-                    </Table.Tbody>
-                  </Table>
-                )}
-              </Stack>
-            </Paper>
-          ))}
+                      </Table.Tbody>
+                    </Table>
+                  )}
+                  {viewer?.profile === name && (
+                    <Desktop
+                      key={viewer.ticket}
+                      viewer={viewer}
+                      close={close}
+                      providers={providers}
+                      manual={!!p.manualLogin}
+                      act={act}
+                    />
+                  )}
+                </Stack>
+              </Paper>
+            );
+          })}
         <Modal
           opened={!!confirmation}
           onClose={() => setConfirmation(undefined)}
@@ -400,7 +436,6 @@ function App({ initial }: { initial: Dashboard | null }) {
             </Stack>
           )}
         </Modal>
-        {viewer && <Desktop key={viewer.ticket} viewer={viewer} close={close} />}
         {connected && (
           <Text size="sm" c="dimmed">
             Windows share a login. Pause requests and wait for active calls to finish before switching accounts.
