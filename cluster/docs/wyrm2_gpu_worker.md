@@ -86,8 +86,12 @@ Built on the `k8s-worker` NixOS module (`nix/nixos/modules/k8s-worker.nix`) with
 - **Partial GPU detach**: Could expose only 1 GPU to k8s (via device plugin config
   file `NVIDIA_VISIBLE_DEVICES` filter) and keep 1 for desktop. Adds complexity;
   probably not worth it vs the clean taint-toggle approach.
+- **Dynamic Resource Allocation (DRA)**: evaluate for GPU assignment when the
+  Kubernetes and NVIDIA stack supports the needed workflow. See the
+  [Talos DRA guide](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/dynamic-resource-allocation).
+- **Distributed and queued GPU work**: evaluate KubeRay and Kueue for distributed
+  inference/training and job quota management.
 
 ## Related
 
 - <roaming_laptop_worker.md> — NixOS k8s-worker module design and testing
-- Cluster plan entries: <plan.md> § "Future Directions" (GPU: DRA; GPU: KubeRay, Kueue)
