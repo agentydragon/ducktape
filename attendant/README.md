@@ -161,6 +161,10 @@ counting shared pages more than once. CPU sampling can miss short-lived processe
 
 ## Write a provider
 
+**Keep Attendant core provider-independent.** Put platform URLs, allowed
+paths, authentication details and response validation in provider code or
+configuration. The runtime manages browsers, lifecycle and request dispatch.
+
 Default-export an async `install` function matching [`Install`](provider.ts) from
 `//attendant:provider`. Its result supplies a stream of session observations and
 optionally overrides credentialed browser fetch. Compile TypeScript before mounting

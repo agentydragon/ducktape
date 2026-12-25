@@ -104,7 +104,7 @@ async def test_provider_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         assert (await api.get(path)).status_code == 401
         for key in ("o", "e"):
             assert (await api.get(path, headers={"Authorization": "Bearer " + key * 32})).status_code == 403
-        assert (await api.post("/connections/openai/evaluate", headers=headers)).status_code == 403
+        assert (await api.post("/connections/shop/evaluate", headers=headers)).status_code == 403
         assert (await api.get("/connections", headers=headers)).status_code == 403
         assert (await api.post(path, headers=headers)).status_code == 405
         assert (await api.head(path, headers=headers)).status_code == 403
