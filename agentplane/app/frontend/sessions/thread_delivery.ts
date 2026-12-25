@@ -16,7 +16,7 @@ const EMPTY_LOCAL: LocalCommandSnapshot = {
   commands: [],
   inputEchoes: [],
   error: null,
-  dispatchWatchError: null,
+  dispatchWatch: null,
   dispatchWatchCoverageLost: false,
 };
 

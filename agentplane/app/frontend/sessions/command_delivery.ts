@@ -185,7 +185,7 @@ export function useThreadCommands(
   const watched = watchedIds.join(",");
   useEffect(() => {
     if (watched === "") {
-      store.setDispatchWatchError(null);
+      store.setDispatchWatch(null);
       return;
     }
     return watchDispatches(store, threadId, watched.split(","));

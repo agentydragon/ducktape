@@ -123,6 +123,7 @@ ts_library(
         "//:node_modules/@connectrpc/connect",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:session_dispatcher_client",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -311,6 +312,7 @@ ts_library(
     deps = [
         ":client",
         "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/transport:stream_reader",
         "//agentplane/controlplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_log_pb",

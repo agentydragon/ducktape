@@ -5,14 +5,13 @@ import {
   DispatchSchema,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { followConnect } from "../transport/connect";
+import type { StreamConnection } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { canonicalDispatchCommandIds, type LocalCommands } from "./local_commands";
 
 /** `DispatchFilter.command_ids`' bound; the commands past it go unwatched. */
 const MAX_WATCHED_COMMANDS = 1000;
 
-/** Clean EOF also ends a normal watch lease. Give the first retry time to catch up. */
-const CLEAN_CLOSE_GRACE_MS = 3_000;
 const INITIAL_CATCH_UP_TIMEOUT_MS = 60_000;
 
 async function saveCursor(
@@ -35,11 +34,16 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
   // cursors: if the stream ends partway through, the next connection must repeat the snapshot.
   let snapshotPending = resumeToken === null;
   let held = new Set<string>();
-  let cleanCloseTimer: number | undefined;
-  const clearCleanCloseTimer = () => {
-    window.clearTimeout(cleanCloseTimer);
-    cleanCloseTimer = undefined;
+  // A connection is current only once it applies a CaughtUp: until then it stands as connecting, and an outage's
+  // clock runs on from the drop. The topbar's grace absorbs a lease renewal's clean close.
+  let caughtUp = false;
+  let confirmed = false;
+  let reported: StreamConnection = { phase: "connecting", since: Date.now() };
+  const report = (connection: StreamConnection) => {
+    reported = connection;
+    store.setDispatchWatch({ connection, confirmed });
   };
+  report(reported);
   const stopWatch = followConnect(
     (options) =>
       sessionDispatcherClient.watchDispatches(
@@ -95,8 +99,10 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
             await saveCursor(store, sessionId, asked, checkpoint);
             resumeToken = checkpoint;
             snapshotPending = false;
-            clearCleanCloseTimer();
-            store.setDispatchWatchError(null);
+            if (!caughtUp) {
+              caughtUp = confirmed = true;
+              report({ phase: "live", since: Date.now() });
+            }
           } else {
             throw new Error("Dispatcher returned a watch frame without a result");
           }
@@ -106,15 +112,11 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
         }
       },
       onConnection: (connection) => {
-        if (connection.phase !== "reconnecting") return;
-        if (connection.lastError !== null) {
-          clearCleanCloseTimer();
-          store.setDispatchWatchError(connection.lastError);
-        } else if (store.getSnapshot().dispatchWatchError === null) {
-          cleanCloseTimer ??= window.setTimeout(
-            () => store.setDispatchWatchError("The Dispatcher closed the stream."),
-            CLEAN_CLOSE_GRACE_MS
-          );
+        if (connection.phase === "reconnecting") {
+          caughtUp = false;
+          report({ ...connection, since: reported.phase === "live" ? connection.since : reported.since });
+        } else if (!caughtUp && reported.phase !== "connecting") {
+          report({ phase: "connecting", since: reported.since });
         }
       },
       onError: (reason) => {
@@ -127,8 +129,5 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
       },
     }
   );
-  return () => {
-    stopWatch();
-    clearCleanCloseTimer();
-  };
+  return stopWatch;
 }

@@ -753,19 +753,20 @@ async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture
 
 @DESKTOP_AND_MOBILE
 async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A stored queued command whose Dispatcher watch is out past the grace: dimmed under an undated Last seen."""
     await app.remember_dispatch()
     await app.set_flag(Flag.DISPATCH_WATCH_UNAVAILABLE)
+    await app.age_outage(6000)
     await app.mount_thread(RUNNING_THREAD)
     page = view.page
-    alert = page.get_by_role("alert").filter(has_text="Command delivery updates disconnected")
     queued = page.locator('[data-command-id="queued-dispatch"] [data-stage="queued"]')
-    await expect(alert).to_contain_text("Queued or delivering states may be out of date")
-    await expect(alert).to_contain_text("Dispatcher temporarily unavailable")
+    kept = page.locator('.agentplane-last-seen[data-stale="true"]').filter(has=queued)
+    await expect(kept.locator(".agentplane-last-seen-label")).to_have_text("Last seen")
     await expect(queued).to_be_visible()
     await view.capture(name="dispatch_watch_disconnected")
 
     await app.set_flag(Flag.DISPATCH_WATCH_UNAVAILABLE, on=False)
-    await expect(alert).to_have_count(0)
+    await expect(kept).to_have_count(0, timeout=15000)
     await expect(queued).to_be_visible()
     await view.capture(name="dispatch_watch_recovered")
 
