@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+import { create } from "@bufbuild/protobuf";
+import { act } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { cleanupMounted } from "../../../../util/frontend/testing/react";
+import {
+  WatchSubscriptionsResponseSchema,
+  type WatchSubscriptionsResponse,
+} from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { MessageSchema, ThreadSchema, type Message, type Thread } from "../../../thread_service/api/threads/threads_pb";
+import { liveStream } from "../testing/stream_status";
+import { mountWithTopbar } from "../testing/topbar";
+import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";
+import { DEGRADED_AFTER_MS } from "../transport/stream_status";
+import { AuthoredRoute } from "./authored";
+import { pendingThread } from "./authored_client";
+import type * as AuthoredClientModule from "./authored_client";
+import type * as ComposerDraftsModule from "./composer_drafts";
+import type * as ConnectModule from "../transport/connect";
+
+const mocks = vi.hoisted(() => ({
+  messages: [] as FrameHandlers<{ thread: Thread; messages: Message[] }>[],
+  delivery: [] as (FrameHandlers<WatchSubscriptionsResponse> & { onOpen?: () => void })[],
+  setup: vi.fn<() => Promise<void>>(),
+}));
+vi.mock("./authored_client", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthoredClientModule>()),
+  followMessages: (_id: string, _limit: number, handlers: (typeof mocks.messages)[number]) => {
+    mocks.messages.push(handlers);
+    return () => {};
+  },
+  setupThread: mocks.setup,
+}));
+// The messenger's only Connect watch is its Thread's subscriptions.
+vi.mock("../transport/connect", async (importOriginal) => ({
+  ...(await importOriginal<typeof ConnectModule>()),
+  followConnect: (_open: unknown, handlers: (typeof mocks.delivery)[number]) => {
+    mocks.delivery.push(handlers);
+    return () => {};
+  },
+}));
+vi.mock("./live", () => ({
+  useRequiredThreadsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
+}));
+vi.mock("./composer_drafts", async (importOriginal) => ({
+  ...(await importOriginal<typeof ComposerDraftsModule>()),
+  useComposerDrafts: (): ComposerDraftsModule.ComposerDraftState => ({
+    drafts: [],
+    editor: null,
+    notice: null,
+    problem: null,
+    pendingSync: null,
+    verified: true,
+    posting: false,
+    post: vi.fn(),
+    pickerOpen: false,
+    setPickerOpen: vi.fn(),
+    open: vi.fn(),
+    change: vi.fn(),
+    sent: vi.fn(),
+  }),
+}));
+
+const THREAD_ID = "fake-authored-thread";
+const SESSION_ID = "fake-attached-session";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  mocks.messages.length = 0;
+  mocks.delivery.length = 0;
+});
+afterEach(async () => {
+  await cleanupMounted();
+  vi.useRealTimers();
+  sessionStorage.clear();
+});
+
+async function render(): Promise<View> {
+  return mountWithTopbar(
+    <MemoryRouter initialEntries={[`/t/${THREAD_ID}?session=${SESSION_ID}`]}>
+      <Routes>
+        <Route path="/t/:id" element={<AuthoredRoute />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+interface View {
+  container: HTMLElement;
+  title: HTMLElement;
+}
+
+/** What the page's skeletons wait for: in the topbar title, or elsewhere on the page. */
+function waitingFor({ container, title }: View, where: "page" | "title"): (string | null)[] {
+  return [...container.querySelectorAll('[role="status"][aria-busy="true"]')]
+    .filter((node) => title.contains(node) === (where === "title"))
+    .map((node) => node.getAttribute("aria-label"));
+}
+
+function editButton({ container }: View): HTMLButtonElement {
+  return container.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!;
+}
+
+const LIVE: StreamConnection = { phase: "live", since: 0 };
+function outage(): StreamConnection {
+  return { phase: "reconnecting", since: Date.now(), attempt: 1, lastError: "fake watch failure" };
+}
+
+async function deliverMessages(connection: StreamConnection, ...bodies: string[]): Promise<void> {
+  const handlers = mocks.messages.at(-1)!;
+  await act(async () => {
+    handlers.onConnection(connection);
+    if (connection.phase === "live")
+      await handlers.onFrame({
+        thread: create(ThreadSchema, { threadId: THREAD_ID, agent: { name: "fake-agent" } }),
+        messages: bodies.map((body, index) =>
+          create(MessageSchema, { messageId: `fake-message-${index}`, position: BigInt(index + 1), revision: 1n, body })
+        ),
+      });
+  });
+}
+
+/** The subscription watch opens, sends this Thread's subscription (if `accepted` is not "none"), and catches up. */
+async function deliverSubscription(accepted: boolean | undefined | "none"): Promise<void> {
+  const handlers = mocks.delivery.at(-1)!;
+  await act(async () => {
+    handlers.onOpen?.();
+    handlers.onConnection(LIVE);
+    if (accepted !== "none")
+      await handlers.onFrame(
+        create(WatchSubscriptionsResponseSchema, {
+          frame: {
+            case: "upsert",
+            value: {
+              subscriptionId: "fake-subscription",
+              sessionId: SESSION_ID,
+              source: { provider: { case: "threads", value: { threadId: THREAD_ID } } },
+              accepted,
+            },
+          },
+        })
+      );
+    await handlers.onFrame(create(WatchSubscriptionsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
+  });
+}
+
+/** Whether the messages or the subscription's state show as Last seen; undefined where nothing is shown. */
+function lastSeen({ container }: View, of: "messages" | "subscription"): string | null | undefined {
+  const fill = of === "messages" ? '[data-fill="true"]' : '[data-fill="false"]';
+  return container.querySelector(`.agentplane-last-seen${fill}`)?.getAttribute("data-stale");
+}
+
+it("waits for its setup, then its messages and subscription, under skeletons rather than an empty state", async () => {
+  sessionStorage.setItem(pendingThread(SESSION_ID), THREAD_ID);
+  let finish = (): void => {};
+  mocks.setup.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  const view = await render();
+  expect(waitingFor(view, "page")).toEqual(["Waiting for Thread setup"]);
+  expect(waitingFor(view, "title")).toEqual(["Waiting for Thread delivery"]);
+
+  await act(async () => finish());
+  expect(waitingFor(view, "page")).toEqual(["Waiting for Thread messages"]);
+  expect(view.container.textContent).not.toMatch(/subscription/i);
+
+  await deliverMessages(LIVE, "A fake first message");
+  await deliverSubscription(true);
+  expect(waitingFor(view, "page")).toEqual([]);
+  expect(waitingFor(view, "title")).toEqual([]);
+  expect(view.container.textContent).toContain("A fake first message");
+  expect(lastSeen(view, "subscription")).toBeUndefined();
+});
+
+it("keeps its messages and subscription state under Last seen through an outage, until both watches catch up", async () => {
+  const view = await render();
+  await deliverMessages(LIVE, "A fake message kept through the outage");
+  await deliverSubscription(undefined);
+  expect(view.container.textContent).toContain("Waiting for notifications");
+  expect(editButton(view).disabled).toBe(false);
+
+  await deliverMessages(outage());
+  await act(async () => mocks.delivery.at(-1)!.onConnection(outage()));
+  // Controls wait for a current read at once; the content dims only after the topbar's grace.
+  expect(editButton(view).disabled).toBe(true);
+  expect(lastSeen(view, "messages")).toBe("false");
+  await act(async () => vi.advanceTimersByTimeAsync(DEGRADED_AFTER_MS));
+  expect(lastSeen(view, "messages")).toBe("true");
+  expect(lastSeen(view, "subscription")).toBe("true");
+  expect(view.container.textContent).toContain("A fake message kept through the outage");
+  expect(view.container.textContent).toContain("Waiting for notifications");
+
+  // The subscription was accepted while its watch was out.
+  await deliverSubscription(true);
+  await deliverMessages(LIVE, "A fake message kept through the outage");
+  expect(lastSeen(view, "messages")).toBe("false");
+  expect(lastSeen(view, "subscription")).toBeUndefined();
+  expect(view.container.textContent).not.toContain("Waiting for notifications");
+  expect(editButton(view).disabled).toBe(false);
+});
+
+it("says the Thread has no subscription only once its watch has caught up without one", async () => {
+  const view = await render();
+  await deliverMessages(LIVE);
+  expect(waitingFor(view, "title")).toEqual(["Waiting for Thread delivery"]);
+  expect(view.container.textContent).not.toContain("No subscription");
+
+  await deliverSubscription("none");
+  expect(waitingFor(view, "title")).toEqual([]);
+  expect(view.container.textContent).toContain("No subscription");
+});
