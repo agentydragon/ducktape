@@ -34,3 +34,45 @@ patches:
                   matchExpressions:
                     - key: node-role.kubernetes.io/control-plane
                       operator: DoesNotExist
+  # source-controller's git clones and artifacts live in emptyDirs, on the node's ephemeral
+  # disk. That is HDD on the OVH workers and wyrm2, where clones were the top `sda` user.
+  # Required: nodes whose ephemeral disk is NVMe (the OVH control planes, optiplex, rugged).
+  # Preferred: not a control plane, then not a roaming laptop. An offline laptop is tainted
+  # out of service after 5 minutes (cluster/roaming_node_controller), which evicts this pod.
+  - target:
+      kind: Deployment
+      name: source-controller
+    patch: |
+      - op: replace
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: Exists
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: [optiplex, rugged]
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: DoesNotExist
+              - weight: 50
+                preference:
+                  matchExpressions:
+                    - key: node-role.kubernetes.io/roaming
+                      operator: DoesNotExist
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule
+          - key: node-role.kubernetes.io/roaming
+            operator: Exists
+            effect: NoSchedule
