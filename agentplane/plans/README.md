@@ -87,9 +87,8 @@ The operator listed the directions without ranking them.
   GitHub notifications and the App
 - [Event storage in PostgreSQL](event_compaction_policy.md) — candidate layouts and profiles for
   retained journal values, feeding `JOURNAL_STORAGE_DESIGN`
-- [Storage representations and compression](storage_representations.md) — active historical HTTP
-  body migration and WAL investigation, alongside broader content ownership, deduplication,
-  compression and metadata design
+- [Storage representations](storage_representations.md) — journal ownership and storage experiments, WAL, body sharing and [staging measurements](../debug/storage/README.md)
+
 - [Sampler journal retention](sampler_journal_retention.md) — proposed ownership transfer for
   exported events, with replay and recovery gates before local reclamation
 - [Scoped Session reads](scoped_session_reads.md) — held broader cross-principal read policy

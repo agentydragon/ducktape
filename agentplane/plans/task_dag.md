@@ -2856,13 +2856,11 @@ flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
     SAMPLER_JOURNAL_AUDIT[Ready: read-only exact journal coverage and exclusions]
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
-    JOURNAL_TABLE_SQUEEZE[In flight: rewrite both journal tables online with pg_squeeze]
     SAMPLER_JOURNAL_AUDIT -->|verified coverage and exclusions| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
     BACKUP_RESTORE_HOLD -. no protection or deletion .-> SAMPLER_JOURNAL_PRUNE_TRIAL
     PROVIDER_DIAGNOSTICS_DESIGN[Decision: owners and lifetimes of parsed provider records]
     LANGFUSE_ATTEMPT_LINKS[Unscheduled design: link Session model calls to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
-    SAMPLER_RESULT_DEDUP[Rewrite stored provider responses to summaries]
     CENTRAL_DELTA_SETTLEMENT[Unscheduled: drop central Sessions' completed streamed deltas]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
@@ -2931,14 +2929,12 @@ records and completed intents remain open. Distinguish reconstructed requests fr
 
 Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 now. Use the [evidence inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes)
-and Langfuse coverage for final review. Record what Claude Code, Codex
+and Langfuse coverage for final review.
+[Measure remaining fragmented results](storage_representations.md#verify-provider-evidence).
+Record what Claude Code, Codex
 and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
 work, and which records must survive for continuation and recovery. Decide the lifetime of
 completed intents separately from their diagnostic payloads.
-
-### `SAMPLER_RESULT_DEDUP` — rewrite stored provider responses to summaries
-
-Run the [summary rewrites](storage_representations.md#minimize-completed-results) on existing rows, then `VACUUM FULL` of `sampler_event_block` when staging is idle. Keep failed, interrupted and unknown outcomes distinct under the [recording policy](../docs/adr_provider_recording.md).
 
 ### `CENTRAL_DELTA_SETTLEMENT` — consider dropping central Sessions' streamed deltas
 
@@ -3012,16 +3008,6 @@ lifts the hold and the [restore, reader, rollback and proof checks](sampler_jour
 pass. Keep at least 4,096 entries locally for [one idle Session](../sampler/README.md#reclaim-one-protected-journal-page).
 Verify exact History replay, export and continuation after the trial. Measure WAL and space
 reuse before considering a wider prune. This task does not re-enable backups.
-
-### `JOURNAL_TABLE_SQUEEZE` — return emptied journal space to the disk
-
-**In flight.** Return the [space freed by HTTP and Code Mode cleanup](../debug/storage/README.md#after-the-journal-rewrites-december-20) without holding an exclusive lock for the whole rewrite.
-
-1. Verify [PostgreSQL 18.7 and the extension mount](../../cluster/cdk8s/agentplane/pg_squeeze.py) on both instances, [preload and extension](../../cluster/cdk8s/agentplane/database.py) in `central_sampler` and `sandbox_service`. Confirm which tables still need rewriting.
-2. Run `squeeze.squeeze_table` one table at a time, `sampler_event_block` before `session_event_block`. Bound the final swap with `squeeze.max_xlock_time`. Budget space for a copy of live rows plus WAL. Watch the slot against `max_slot_wal_keep_size`. Exclude the rewrite from steady-state WAL and export measurements.
-
-**Exit:** both tables rewritten. Record their sizes, free space on both instances, WAL, replica
-lag and the final lock time in the [census](../debug/storage/README.md).
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 

@@ -13,7 +13,7 @@ Reduce physical bytes per retained event and per turn. Bring the operator a meas
 
 ## Journal operations
 
-- Follow [`JOURNAL_TABLE_SQUEEZE`](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk) to reclaim [space left by cleanup](../debug/storage/README.md#after-the-journal-rewrites-december-20). Verify filesystem recovery separately from reusable pages. Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation) separately for deleted archive objects.
+- Check [SeaweedFS reclamation](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation) separately for deleted archive objects.
 - Repeat the [read-only prefix audit](task_dag.md#sampler_journal_audit--verify-exported-prefixes) with a 4,096-entry tail after [HTTP cleanup](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup). Compare exact entries and all recovery dependencies. Checkpoint agreement alone cannot establish [reclaimability](sampler_journal_retention.md).
 - Extend the [25-minute WAL control](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry) over representative traffic and checkpoints, excluding migrations. Check `pg_stat_wal` and `pg_stat_statements` deltas, resets and evictions. Attribute WAL by database, operation and relation per hour and event. Report residuals, full-page images, replication, table and TOAST growth separately.
 - For [short appends](../debug/storage/2026_12_14_wal.md#why-ordinary-rows-still-churn), stratify by size and kind. Include ordinary inserts, packing deletes, block writes, Session lock time, append latency and actual stored size of compressible frames. Use [matched controls](task_dag.md#sampler_export_coalescing_trial--deferred-staging-experiment) before tuning batching. Watch exporter memory, acknowledgements and quiet Session delay.
@@ -28,11 +28,9 @@ Reduce physical bytes per retained event and per turn. Bring the operator a meas
 - Verify writable volumes, pool headroom, fresh base and WAL continuity through a full cycle. Time isolated restores at both ends of the intended window before revisiting reclamation gates.
 - Before any Langfuse cutoff proposal, inventory both object layouts by age, check retry, replay and trace dependencies, and test retrieval after expiry on a disposable project. Exclude exports and media.
 
-## Remove redundant response capture
+## Verify provider evidence
 
-### Minimize completed results
-
-Run the [Sampler](../sampler/README.md#provider-http-diagnostics) and [History](../history_service/README.md#runner-ingress) summary migrations after all writers use summaries. Suspend repacking during block passes to avoid merging across a cursor. Count records left whole (including split fragments). Keep failure evidence. Coordinate physical reclamation with the journal rewrite and its space budget. Measure actual block and intent savings against the [provider inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api).
+Count multi-fragment records left whole after the [summary migrations](../debug/storage/README.md#december-25). Measure their compressed block and intent costs against the [provider inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api). Keep failed, interrupted and unknown outcomes distinct.
 
 - Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost reply. Distinguish settled and pending work. Check sampling and compaction separately, including retry ancestry, signed or encrypted items, crash recovery, partial streams, tool outcomes, aggregate usage and source links.
 - Check [transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go) and adapter errors with a credential-free raw-only marker, malformed streams and incomplete SSE tails. Verify marker absence from journals, results and projections under the [recording policy](../docs/adr_provider_recording.md). Replay a historical fragment against its digest and reject changed bytes at the same cursor.
@@ -72,5 +70,4 @@ Start within one owner. Before any cross-service reference, decide ownership, au
   WAL/archive pressure and physical replica lag; logical sync health alone is insufficient.
 - Demonstrate physical savings and acceptable read/write costs on representative reasoning,
   tool-output and webhook workloads. Verify live rollout and existing-data conversion separately;
-  ordinary vacuum makes space reusable, while returning relation space to disk needs a separately
-  planned rewrite or full vacuum.
+  distinguish reusable pages from space returned to the filesystem.

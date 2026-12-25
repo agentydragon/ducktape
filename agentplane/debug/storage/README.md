@@ -6,15 +6,28 @@
 
 **Backup hold.** Staging backups disabled and deleted December 17, 2026 ([#25426](https://github.com/agentydragon/ducktape/pull/25426)). Repack WAL (~170 GiB/day) filled the OVH HDD pools even at one day of retention. [Staging config](../../../cluster/cdk8s/agentplane/staging.py) sets `wal_archive=False`. No re-enable or Sampler journal deletion under the [operator hold](../../plans/task_dag.md#backup_restore_hold--respect-the-current-backup-disablement).
 
+## December 25
+
+Staging, 22:31 UTC, following the operator-reported vacuum. Read-only `postgres-3` replica, replay timestamp within 0.2 s of each sample. `pg_total_relation_size` includes indexes and TOAST. Compare with [December 20](#after-the-journal-rewrites-december-20).
+
+| Database          | Block table           | Dec 20 GiB | Dec 25 GiB | Database GiB, Dec 25 |
+| ----------------- | --------------------- | ---------: | ---------: | -------------------: |
+| `central_sampler` | `sampler_event_block` |       58.9 |      13.37 |                24.32 |
+| `sandbox_service` | `session_event_block` |       63.3 |      21.10 |                59.66 |
+
+Available on `/var/lib/postgresql/data` — 145.4 GiB primary, 149.0 GiB replica (`df -B1`). These snapshots include intervening writes and migrations. Both `squeeze.log` tables were empty.
+
+**Response summaries.** [Migration counters](../../postgres/background/README.md#observing), pass 1, `pass_skipped = 0` throughout. [Sampler](../../sampler/migrations/background.go) reported `rows_done` of 96 events, 764,546 blocks and 290,710 intents, last finish December 24 03:29 UTC. [History](../../history_service/internal/migrations/background.go) reported 182 rows and 555,155 blocks, last finish December 24 08:21 UTC. These counters cannot count [fragmented objects deliberately left whole](../../sampler/README.md#provider-http-diagnostics).
+
 ## December 22
 
 Staging block census — all APB v1 with sizes, 6,891,901 History and 2,682,717 Sampler. [Writer and repack checks](../../journal/eventblock/rollout.md).
 
-Sampled Sampler journal blocks — final Responses objects accounted for 35% of bytes, `response.created` and `response.in_progress` echoes another 21.5%. [Summary rewrites](../../plans/storage_representations.md#minimize-completed-results) target existing rows. The [November audit deduplication](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md) removed duplicate event arrays.
+Sampled Sampler journal blocks — final Responses objects accounted for 35% of bytes, `response.created` and `response.in_progress` echoes another 21.5%. The [November audit deduplication](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md) removed duplicate event arrays.
 
 ## After the journal rewrites, December 20
 
-19:42 UTC, primary. Emptying [Code Mode host frames](../../sampler/README.md#code-mode-host-frames) cut stored journal payload from 38.4 to 5.2 GiB in Sampler (2,334,768 frames) and 42.9 to 9.9 GiB in History (2,345,128). File sizes below still include reusable space. [Physical reclamation](../../plans/task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk) requires a separate rewrite.
+19:42 UTC, primary. Emptying [Code Mode host frames](../../sampler/README.md#code-mode-host-frames) cut stored journal payload from 38.4 to 5.2 GiB in Sampler (2,334,768 frames) and 42.9 to 9.9 GiB in History (2,345,128). File sizes below still included reusable space. See [December 25](#december-25) for sizes after vacuum.
 
 | Table                                 | GiB, with TOAST and indexes | TOAST | Heap | Indexes |
 | ------------------------------------- | --------------------------: | ----: | ---: | ------: |
