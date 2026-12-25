@@ -1,0 +1,113 @@
+// Draft: agentplane/sampler/plans/code_mode_isolates.md.
+syntax = "proto3";
+
+package agentplane.code_mode;
+
+import "agentplane/code_mode/calls.proto";
+
+service CodeModeSupervisor {
+  // One stream per cell attachment. Disconnecting does not cancel execution.
+  rpc Run(stream SamplerFrame) returns (stream SupervisorFrame);
+}
+
+message SamplerFrame {
+  oneof frame {
+    // Exactly one of Start or Attach must open the stream.
+    Start start = 1;
+    Attach attach = 2;
+    Ack ack = 3;
+    Reply reply = 4;
+    Cancel cancel = 5;
+  }
+}
+
+message Binding {
+  string session_id = 1;
+  string cell_id = 2;
+  string supervisor_incarnation = 3;
+  // Validate the sampler's authority before fencing any previous stream.
+  uint64 lease_generation = 4;
+}
+
+// A retry of the same assignment must never spawn a second isolate.
+message Start {
+  Binding binding = 1;
+  string source = 2;
+  string catalog_revision = 3;
+  // Supply on cache miss. Revisions are scoped to the Session.
+  optional bytes enabled_tools_json = 4;
+  CellLimits limits = 5;
+}
+
+// The supervisor enforces local ceilings even if a requested limit is absent.
+message CellLimits {
+  optional uint64 heap_bytes = 1;
+  optional uint64 output_bytes = 2;
+  optional uint64 wall_time_ms = 3;
+}
+
+// Never creates a cell. Resume after the last contiguous durable event.
+message Attach {
+  Binding binding = 1;
+  uint64 committed_through = 2;
+}
+
+// Cumulative. Acknowledging a Call records its intent; only Reply settles it.
+message Ack {
+  uint64 through_seq = 1;
+}
+
+message Cancel {
+  string reason = 1;
+}
+
+message SupervisorFrame {
+  oneof frame {
+    Attached attached = 1; // First response on either path.
+    Event event = 2;
+  }
+}
+
+message Attached {
+  // Calls still awaiting Reply, even if their events were acknowledged.
+  repeated uint64 pending_call_ids = 1;
+}
+
+message Event {
+  // Starts at one and continues across attachments. Finished is final.
+  uint64 seq = 1;
+  oneof payload {
+    Output output = 2;
+    Yield yield_signal = 3;
+    Call call = 4;
+    Finished finished = 5;
+  }
+}
+
+message Output {
+  string media_type = 1;
+  bytes data = 2;
+}
+
+// Wake the current observer without terminating the isolate.
+message Yield {}
+
+message Finished {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_SUCCEEDED = 1;
+    STATUS_FAILED = 2;
+    STATUS_CANCELLED = 3;
+    STATUS_INTERRUPTED = 4;
+  }
+  enum InterruptionReason {
+    INTERRUPTION_REASON_UNSPECIFIED = 0;
+    INTERRUPTION_REASON_DRAIN_DEADLINE = 1;
+    INTERRUPTION_REASON_WORKER_LOST = 2;
+  }
+  Status status = 1;
+  string error = 2;
+  // Set only for STATUS_INTERRUPTED. Earlier output remains readable as
+  // partial output; committed writes and external effects are not rolled back.
+  InterruptionReason interruption_reason = 3;
+}

@@ -1,0 +1,52 @@
+// Draft: agentplane/sampler/plans/code_mode_isolates.md.
+syntax = "proto3";
+
+package agentplane.code_mode;
+
+// The supervisor allocates a unique ID per call within a cell. The sampler
+// derives Session and caller identity from the binding, never from JS.
+message Call {
+  uint64 call_id = 1;
+  oneof request {
+    Load load = 2;
+    Store store = 3;
+    InvokeTool invoke_tool = 4;
+    Notify notify = 5;
+  }
+}
+
+message Load {
+  string key = 1;
+}
+
+message Store {
+  string key = 1;
+  // Opaque to the sampler. Load must return these exact bytes.
+  bytes value = 2;
+}
+
+message InvokeTool {
+  string namespace = 1;
+  string name = 2;
+  bytes arguments_json = 3;
+}
+
+message Notify {
+  string text = 1;
+}
+
+// A replay returns the recorded result for this cell and call ID.
+message Reply {
+  uint64 call_id = 1;
+  oneof result {
+    bytes tool_result_json = 2; // InvokeTool.
+    MissingKey missing_key = 3;
+    Committed committed = 4; // Store or Notify.
+    string error = 5;
+    string outcome_unknown = 6;
+    bytes stored_value = 7; // Load. Empty bytes are distinct from MissingKey.
+  }
+}
+
+message MissingKey {}
+message Committed {}
