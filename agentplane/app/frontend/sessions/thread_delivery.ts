@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { DispatchWorksetItem } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { NO_ISSUES, useCommandNoticeAttention, type NoticeAttention } from "./command_notice_attention";
 import { watchCommandOwnership } from "./command_ownership";
 import {
@@ -23,6 +24,8 @@ const EMPTY_LOCAL: LocalCommandSnapshot = {
 export interface ThreadDeliveryState {
   sessionId: string;
   workset: WorksetView;
+  /** How the workset's watch stands, reported once for the Session; null without a watch. */
+  worksetStream: StreamStatus | null;
   local: LocalCommandSnapshot;
   store: LocalCommands;
   attention: NoticeAttention;
@@ -51,6 +54,7 @@ export function useDispatchWorkset(sessionId: string | null): WorksetView {
 /** Mounted once for the selected Session, including while its History is loading. */
 export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): ThreadDeliveryState {
   const workset = useDispatchWorkset(worksetEnabled ? sessionId : null);
+  const worksetStream = useOptionalStreamStatus("Session commands", workset.stream);
   const store = useMemo(() => new LocalCommands(sessionId), [sessionId]);
   const local = useSyncExternalStore(store.subscribe, store.getSnapshot, () => EMPTY_LOCAL);
   const readReceipts = useCallback<ReadDispatchReceipts>(
@@ -74,5 +78,5 @@ export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): T
     archiveIssues,
     savedIssues.error
   );
-  return { sessionId, workset, local, store, attention, readReceipts, registerArchiveIssues };
+  return { sessionId, workset, worksetStream, local, store, attention, readReceipts, registerArchiveIssues };
 }

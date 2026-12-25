@@ -2393,21 +2393,29 @@ it("reads a full legacy reason by command ID and retains the view across expired
   await act(async () => buttonIn(panel, "Show full reason")?.click());
   expect(receiptBatchRequests.at(-1)?.commandIds).toEqual([row.commandId]);
   expect(panel.textContent).toContain(reason);
-  await act(async () => watch.refuse(Code.OutOfRange, "coverage expired"));
-  expect(container.textContent).toContain("Showing the last delivery update while reconnecting.");
-  expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
-  expect(panel.textContent).toContain(reason);
-  await act(async () => window.dispatchEvent(new Event("online")));
-  await settleOutbox();
+  const kept = () => pendingRow(container, row.commandId).closest('.agentplane-last-seen[data-stale="true"]');
+  expect(kept()).toBeNull();
+  const clock = streamRegistry.now;
+  streamRegistry.now = () => Date.now() + DEGRADED_AFTER_MS;
+  try {
+    await act(async () => watch.refuse(Code.OutOfRange, "coverage expired"));
+    await vi.waitFor(() => expect(kept()?.textContent).toMatch(/^Last seen \d+ s ago/));
+    expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
+    expect(panel.textContent).toContain(reason);
+    await act(async () => window.dispatchEvent(new Event("online")));
+    await settleOutbox();
 
-  const replacement = await selectedWorksetWatch(watch);
-  expect(replacement.request.resumeToken).toBe("");
-  await act(async () =>
-    replacement.send(worksetFrame({ workset: { sessionId: THREAD.metadata.threadId }, resumeToken: "fresh" }))
-  );
-  expect(container.textContent).not.toContain(reason);
-  expect(container.textContent).not.toContain("while reconnecting");
-  expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
+    const replacement = await selectedWorksetWatch(watch);
+    expect(replacement.request.resumeToken).toBe("");
+    await act(async () =>
+      replacement.send(worksetFrame({ workset: { sessionId: THREAD.metadata.threadId }, resumeToken: "fresh" }))
+    );
+    expect(container.textContent).not.toContain(reason);
+    expect(container.querySelector('.agentplane-last-seen[data-stale="true"]')).toBeNull();
+    expect(container.textContent).toContain("Some earlier delivery receipts may have expired.");
+  } finally {
+    streamRegistry.now = clock;
+  }
 });
 
 it("replaces a queued Dispatcher receipt with the failure its stream reports", async () => {

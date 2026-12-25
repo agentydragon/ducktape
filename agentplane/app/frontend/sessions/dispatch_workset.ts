@@ -10,6 +10,7 @@ import {
 import { displayableError } from "../transport/client";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
+import type { StreamConnection } from "../transport/stream_reader";
 import { batchGetDispatches } from "./client";
 
 const LEASE_RENEWAL_GRACE_MS = 3_000;
@@ -20,11 +21,21 @@ export interface WorksetView {
   snapshot: DispatchWorkset | null;
   /** Lifetime of the connection that supplied this snapshot, including clean lease renewal. */
   connection: AbortSignal | null;
+  /** The watch's connection, as the topbar reports it; null without a watch. */
+  stream: StreamConnection | null;
+  /** Whether the snapshot may be out of date, for what acts on it: set at once on an error, and after a lease
+   * renewal's grace on a clean close. */
   stale: boolean;
   coverageLost: boolean;
 }
 
-export const EMPTY_WORKSET: WorksetView = { snapshot: null, connection: null, stale: false, coverageLost: false };
+export const EMPTY_WORKSET: WorksetView = {
+  snapshot: null,
+  connection: null,
+  stream: null,
+  stale: false,
+  coverageLost: false,
+};
 
 export function worksetItemFromReceipt(row: Dispatch): DispatchWorksetItem {
   return create(DispatchWorksetItemSchema, {
@@ -118,6 +129,7 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
         update({ ...view, snapshot: frame.frame.value, connection: connectionScope.signal, stale: false });
       },
       onConnection: (connection) => {
+        update({ ...view, stream: connection });
         if (connection.phase !== "reconnecting") return;
         connectionScope?.abort();
         connectionScope = undefined;
