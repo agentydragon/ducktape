@@ -16,6 +16,7 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import loki_endpoints
+from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Port, ServiceRef
@@ -27,51 +28,11 @@ PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/loki-read-proxy-image-pins"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/loki-read-proxy:unset"
 SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=80), target_port=8080)
 
-# Namespaces an *anonymous* request may query. A request carrying a Kubernetes bearer token
-# ignores this list: its namespaces are authorized by the token's RBAC instead.
-# //cluster/cdk8s:test_agent_rbac asserts that every namespace classified for log reads in
-# cluster/cdk8s/namespace_access.py is included here. csi-proxmox and cpap-sync remain
-# separately reviewed Haku-only exceptions from the original proxy policy.
-NAMESPACE_ALLOWLIST = (
-    # keep-sorted start
-    "activitywatch",
-    "agentplane-staging",
-    "airlock",
-    "analytics",
-    "authentik",
-    "cert-manager",
-    "cli-proxy-api",
-    "clickhouse",
-    "cnpg-system",
-    "cpap-sync",
-    "csi-proxmox",
-    "docker-ci",
-    "external-dns",
-    "flux-system",
-    "gatus",
-    "grocy-sf",
-    "grocy-vallejo",
-    "ha-mcp",
-    "haku-gitlab-ci",
-    "kube-system",
-    "kyverno",
-    "litellm",
-    "llm-archive",
-    "loki",
-    "monitoring",
-    "nix-cache",
-    "node-feature-discovery",
-    "nvidia-device-plugin",
-    "oci-cache",
-    "ollama",
-    "piraeus-datastore",
-    "props",
-    "proxmox-proxy",
-    "seaweedfs",
-    "study-casino",
-    "tana-mcp",
-    "valkey-system",
-    # keep-sorted end
+# Namespaces an *anonymous* request may query: exactly those classified for log reads. A
+# request carrying a Kubernetes bearer token ignores this list: its namespaces are authorized
+# by the token's RBAC instead.
+NAMESPACE_ALLOWLIST = sorted(
+    namespace for namespace, readable in NAMESPACE_DIAGNOSTICS.items() if readable is AgentReadable.LOGS
 )
 
 

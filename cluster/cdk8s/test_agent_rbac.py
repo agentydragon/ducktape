@@ -10,7 +10,7 @@ import pytest
 import pytest_bazel
 from cdk8s import App
 
-from cluster.cdk8s import agent_namespace_rbac, agent_rbac_base, agent_shared_rbac, ducktape_flux, loki_read_proxy
+from cluster.cdk8s import agent_namespace_rbac, agent_rbac_base, agent_shared_rbac, ducktape_flux
 from cluster.cdk8s.agent_rbac_test_support import BoundRole, Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import egress, mounted_settings, staging
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
@@ -163,13 +163,6 @@ def test_namespace_diagnostics_cover_static_and_managed_bindings(
             and role.name in {"agent-readable-namespace-metadata", "agent-readable-namespace-logs"}
         }
         assert managed == namespace_readers, preset
-
-
-def test_agent_readable_log_namespaces_are_in_loki_anonymous_allowlist() -> None:
-    expected = {
-        namespace for namespace, classification in NAMESPACE_DIAGNOSTICS.items() if classification is AgentReadable.LOGS
-    }
-    assert expected <= set(loki_read_proxy.NAMESPACE_ALLOWLIST)
 
 
 @pytest.mark.parametrize(

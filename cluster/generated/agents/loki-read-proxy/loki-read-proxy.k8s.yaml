@@ -31,7 +31,7 @@ spec:
       containers:
         - env:
             - name: NAMESPACE_ALLOWLIST
-              value: activitywatch,agentplane-staging,airlock,analytics,authentik,cert-manager,cli-proxy-api,clickhouse,cnpg-system,cpap-sync,csi-proxmox,docker-ci,external-dns,flux-system,gatus,grocy-sf,grocy-vallejo,ha-mcp,haku-gitlab-ci,kube-system,kyverno,litellm,llm-archive,loki,monitoring,nix-cache,node-feature-discovery,nvidia-device-plugin,oci-cache,ollama,piraeus-datastore,props,proxmox-proxy,seaweedfs,study-casino,tana-mcp,valkey-system
+              value: activitywatch,agentplane-staging,airlock,authentik,cert-manager,cli-proxy-api,clickhouse,cnpg-system,external-dns,flux-system,gatus,grocy-sf,grocy-vallejo,ha-mcp,haku-gitlab-ci,kyverno,litellm,llm-archive,loki,monitoring,nix-cache,node-feature-discovery,nvidia-device-plugin,oci-cache,ollama,piraeus-datastore,proxmox-proxy,seaweedfs,study-casino,tana-mcp,valkey-system
             - name: UPSTREAM_URL
               value: http://loki-read.loki.svc.cluster.local:3100
             - name: KUBERNETES_CA_FILE
