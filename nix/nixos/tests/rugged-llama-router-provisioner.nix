@@ -5,26 +5,11 @@
 
 let
   flake = builtins.getFlake "path:${toString ../../..}";
-  pkgs = flake.nixosConfigurations.rugged.pkgs;
-  provisioner = pkgs.writeShellApplication {
-    name = "provision-rugged-llama-router-models";
-    runtimeInputs = [
-      flake.packages.${pkgs.stdenv.hostPlatform.system}.llama-router
-      pkgs.coreutils
-      pkgs.jq
-    ];
-    text = builtins.readFile ../hosts/rugged/provision_llama_router_models.sh;
-  };
+  inherit (flake.nixosConfigurations.rugged) config pkgs;
+  inherit (config.systemd.services.rugged-llama-model-provision.serviceConfig) ExecStart;
+  provisioner = builtins.head (pkgs.lib.splitString " " ExecStart);
 in
-pkgs.runCommand "rugged-llama-router-provisioner-test"
-  {
-    nativeBuildInputs = [
-      provisioner
-      pkgs.python3
-    ];
-  }
-  ''
-    python3 ${./test_rugged_llama_router_provisioner.py} \
-      ${provisioner}/bin/provision-rugged-llama-router-models
-    touch "$out"
-  ''
+pkgs.runCommand "rugged-llama-router-provisioner-test" { } ''
+  ${pkgs.python3}/bin/python3 ${./test_rugged_llama_router_provisioner.py} ${provisioner}
+  touch "$out"
+''

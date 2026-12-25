@@ -59,7 +59,7 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
                 return
             self.wfile.write(payload)
             return
-        payload = b"incorrect payload length matches\n" if self.path == "/wrong" else self.content
+        payload = self.content
         self.send_response(http.HTTPStatus.OK)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -189,41 +189,40 @@ def main() -> None:
                 f"llama.cpp did not resume the interrupted transfer: {FixtureHandler.range_requests}",
             )
 
-            # A failed integrity check cannot publish a blob.
-            wrong_store = root / "wrong-store"
-            wrong_manifest = root / "wrong-manifest.json"
-            wrong_digest = "0" * 64 if digest != "0" * 64 else "1" * 64
-            write_manifest(
-                wrong_manifest,
-                {
-                    "wrong-model": artifact(
-                        f"{base_url}/wrong/sha256:{wrong_digest}", FixtureHandler.content, digest=wrong_digest
-                    )
-                },
-            )
-            result = run_provisioner(helper, wrong_manifest, wrong_store)
-            require(result.returncode != 0, "wrong digest was accepted")
-            require(not (wrong_store / "blobs" / f"sha256-{wrong_digest}").exists(), "wrong digest reached final cache")
-
-            # A later network failure leaves a previously valid cache object unchanged.
+            # Failures anywhere in the manifest must leave independent imports usable.
+            failure_store = root / "failure-store"
             failure_manifest = root / "failure-manifest.json"
-            missing_digest = "f" * 64 if digest != "f" * 64 else "e" * 64
+            blobs = failure_store / "blobs"
+            blobs.mkdir(parents=True)
+            cached = blobs / f"sha256-{digest}"
+            cached.write_bytes(FixtureHandler.content)
+            corrupt = blobs / f"sha256-{'a' * 64}"
+            corrupt.write_bytes(b"X" * len(FixtureHandler.content))
+            later = failure_store / "import" / "later.gguf"
+            later.parent.mkdir()
+            later.write_bytes(b"later")
+            later_digest = hashlib.sha256(later.read_bytes()).hexdigest()
             write_manifest(
                 failure_manifest,
                 {
-                    "cached-model": artifact(f"{base_url}/unused", FixtureHandler.content),
-                    "missing-model": artifact(f"{base_url}/missing", b"missing fixture", digest=missing_digest),
+                    "cached": artifact(f"{base_url}/unused", FixtureHandler.content),
+                    "corrupt": artifact(f"{base_url}/unused", FixtureHandler.content, digest="a" * 64),
+                    "wrong": artifact(f"{base_url}/download", FixtureHandler.content, digest="b" * 64),
+                    "unavailable": artifact(f"{base_url}/missing", b"missing fixture"),
+                    "absent": {"local_file": "absent.gguf", "sha256": "c" * 64, "size_bytes": 1},
+                    "later": {"local_file": later.name, "sha256": later_digest, "size_bytes": later.stat().st_size},
                 },
             )
-            failure_store = root / "failure-store"
-            failure_store_target = failure_store / "blobs" / f"sha256-{digest}"
-            failure_store_target.parent.mkdir(parents=True)
-            failure_store_target.write_bytes(FixtureHandler.content)
             result = run_provisioner(helper, failure_manifest, failure_store)
-            require(result.returncode != 0, "HTTP 404 was treated as successful provisioning")
-            require(
-                failure_store_target.read_bytes() == FixtureHandler.content, "failed fetch changed valid cache data"
-            )
+            require(result.returncode != 0, "partial provisioning reported success")
+            for name in ("corrupt", "wrong", "unavailable", "absent"):
+                require(f"Failed: {name}" in result.stderr.splitlines(), f"{name}: {result.stderr}")
+            require("/unused" not in FixtureHandler.counts, "cached blob fetched again")
+            require(cached.read_bytes() == FixtureHandler.content, "valid cached blob changed")
+            require(corrupt.read_bytes() == b"X" * len(FixtureHandler.content), "corrupt blob lost before inspection")
+            published = blobs / f"sha256-{later_digest}"
+            require(published.read_bytes() == b"later", "earlier failures blocked a valid import")
+            require(set(blobs.iterdir()) == {cached, corrupt, published}, "invalid artifact published")
 
             # A complete bad leftover partial is discarded, then replaced by a verified llama.cpp download.
             recovery_store = root / "recovery-store"
