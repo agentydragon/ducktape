@@ -10,10 +10,12 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
-**Partial recovery.** Selecting QMI attach profile 4 temporarily got
+**Still unresolved.** Selecting QMI attach profile 4 briefly allowed
 [roaming registration on Telekom.de](#temporary-qmi-attach-selector).
-A repeat timed out. Neither trial verified internet access.
-Profile 1 is restored. Keep the US configuration available. Do not repeat the rejected MBIM write.
+A repeat timed out. [Manual Telekom selection](#manual-telekom-selection)
+also timed out with both profiles. No test verified cellular internet
+access. Automatic selection and profile 1 are restored. Keep the US
+configuration available. Do not repeat the rejected MBIM write.
 The modem lists `DUMMY` for both roaming contexts. The actual APN in
 the failed registration requests is still unknown.
 
@@ -192,6 +194,36 @@ Read back both lists and verify the tables after recovery. The
 single registration makes profile 4 worth investigating, but the
 timeouts leave network selection and radio conditions unresolved.
 Do not persist this selector or assume it works in the US.
+
+### Manual Telekom selection
+
+With Rugged stationary at the hotel, a temporary NetworkManager
+connection requested only Telekom.de (`gsm.network-id=26201`). It
+kept the saved profile's data APN (`h2g2`), IPv4 settings and MTU.
+The initial LTE sample at 09:11:46 PST showed RSRP −106 dBm,
+RSRQ −12 dB and SNR 1.6 dB. No comparable signal sample was
+available during the second attempt.
+
+| QMI attach profile      | Registration started | ModemManager timeout |
+| ----------------------- | -------------------- | -------------------- |
+| 1 (`fast.t-mobile.com`) | 09:11:46             | 09:12:46             |
+| 4 (`h2g2`)              | 09:12:49             | 09:13:49             |
+
+Both attempts reached step 6 of 10 (registration). Every MBIM
+sample showed manual selection of 262-01, deregistered and detached,
+with no reported network error. The provider ID here identifies the
+requested network. Neither attempt reached the HTTPS check or produced
+a fresh code-27 rejection. These timeouts cannot distinguish the APNs
+or establish which one the network received.
+
+At 09:13:51 the script selected profile 1 and requested automatic
+registration. It exited with an error when the first readback window
+expired. The request used a D-Bus call without waiting for a reply,
+so its exit status cannot establish that ModemManager accepted it.
+Autoconnect resumed at 09:14:18. At 09:17:50 the independent recovery
+service verified automatic selection, current 1, no pending list and
+exact matches for all four snapshots. The temporary connection was
+gone and both WWAN and device autoconnect were enabled.
 
 ### Next checks
 
