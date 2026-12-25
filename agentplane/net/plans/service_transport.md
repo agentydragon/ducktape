@@ -48,6 +48,19 @@ Facts below come from `origin/devel` and the live `agentplane-staging` ConfigMap
    Caller allowlists stay in settings because they grant authority.
 4. "Workload" stays reserved for Agentplane Environments; services get other names (see [Naming](#naming)).
 5. Sampler's model `Connection` uses the same `Transport`, with a rule tying the URL scheme to the arm.
+6. Go refuses `mutual_tls` without the service's own `identity` (former Q2, option A). Python producers don't check
+   it.
+7. Multi-role binaries keep one `ServiceIdentity` per role: the Session Dispatcher (`session-dispatcher`, `sessions`)
+   and Environments (`sandbox-controller`, `runtime-proxy`) (former Q3).
+8. The `Service` enum drops `environments` and `runner-gateway`. It keeps `system-test-runtime-proxy-reader`, named
+   and commented as test-only, because peer fields are typed by this enum (former Q4).
+9. MCP edge reads docs over `mutual_tls`. Go refuses `plaintext` to a non-loopback host in production settings, as
+   `Sampler.DirectExecutor` does; tests stay on loopback (former Q5).
+10. Settings keyed by caller become `repeated {Service service; …}` with a CEL uniqueness rule: Policy Controller's
+    `claim_owner_kinds` and `workload_reader_scopes` (former Q6).
+11. Code and mount paths are renamed during the roll. Renaming the `agentplane-workload` issuer, CA Secret, Bundle and
+    `*-workload` Certificates is a separate rollout after it (former Q7).
+12. `ServicePeer.request_timeout` is optional; each reading field documents its default (former Q8).
 
 ## Proposal
 
@@ -136,6 +149,7 @@ enum Service {
   SERVICE_POLICY_CONTROLLER = 13 [(spiffe_path) = "policy-controller"];
   SERVICE_CENTRAL_SAMPLER = 14 [(spiffe_path) = "central-sampler"];
   SERVICE_CROSSPLANE_PROVIDER_AGENTPLANE = 15 [(spiffe_path) = "crossplane-provider-agentplane"];
+  // Test-only: system tests read runtime-proxy state under this identity. No production Certificate carries it.
   SERVICE_SYSTEM_TEST_RUNTIME_PROXY_READER = 16 [(spiffe_path) = "system-test-runtime-proxy-reader"];
 }
 ```
@@ -156,7 +170,7 @@ settings free of SPIFFE spelling. A new service is one enum value plus its Certi
 can't name an identity the binary doesn't know, which is already true today: `IsServiceURI` rejects any other URI.
 
 `live staging` carries 15 distinct service URIs on Certificates. Two values in today's Go list, `environments` and
-`runner-gateway`, appear on no Certificate. Q4 asks whether they get enum values.
+`runner-gateway`, appear on no Certificate; the enum drops them (decision 8).
 
 ### Where identities live in Go
 
@@ -194,7 +208,7 @@ policy, err := svidclient.Dial(s.GetPolicyService(), id, serviceid.PolicyControl
 - **Binaries with two roles.** The Session Dispatcher serves as `session-dispatcher` but dials as `sessions`, from a
   second Certificate (`sessions-client-workload`). Environments serves and dials as `sandbox-controller`, and also
   dials Runners as `runtime-proxy` from a third leaf (`environments-runtime-proxy-client-workload`). An SVID carries
-  one URI, so these need two `ServiceIdentity` fields. Each role's self constant sits beside its field. See Q3.
+  one URI, so these need two `ServiceIdentity` fields. Each role's self constant sits beside its field (decision 7).
 
 ### Server side and the shared `Listener`
 
@@ -242,7 +256,8 @@ service's expand step below, together with its peers.
 | Every `Transport` names exactly one arm                                        | `(buf.validate.oneof).required`                                                                                                      |
 | Every peer has a `Transport`                                                   | `required` on each `transport` field. This is the S1 fix: no peer can be missing its transport.                                      |
 | URL scheme agrees with the arm                                                 | CEL on each URL peer: `has(this.transport.plaintext) ? this.url.startsWith('http://') : this.url.startsWith('https://')`             |
-| `mutual_tls` needs a `ServiceIdentity`                                         | Go: `servicetransport` refuses at startup (see Q2 for a CEL variant)                                                                 |
+| `mutual_tls` needs a `ServiceIdentity`                                         | Go: `servicetransport` refuses at startup (decision 6)                                                                               |
+| `plaintext` only to loopback in production settings                            | Go: `servicetransport` refuses a non-loopback host (decision 9)                                                                      |
 | Self identity matches the certificate                                          | Go, at `Open`                                                                                                                        |
 | Peer server identity                                                           | Go: the dialing call site passes it                                                                                                  |
 | Caller allowlists name known services                                          | `repeated Service`, `defined_only`, `not_in: [0]`, `unique`                                                                          |
@@ -383,8 +398,8 @@ agentplane.net.transport.ServicePeer policy_service = 34 [(buf.validate.field).r
 ```
 
 Today `rpc.spiffe` is required, so `operator_services` needs no client-CA rule. With `rpc.transport`, the rule becomes
-`size(operator_services) > 0 implies has(rpc.transport.mutual_tls)`. Staging would write `docs: {url: http://docs…:8080, transport: {plaintext:
-{}}}`. That keeps today's behaviour, but now explicitly. Q5 asks whether docs should move to `mutual_tls` on 8443.
+`size(operator_services) > 0 implies has(rpc.transport.mutual_tls)`. Staging writes `docs: {url: https://docs…:8443, transport: {mutual_tls:
+{}}}` (decision 9).
 
 #### Sampler
 
@@ -473,17 +488,45 @@ Go: `servicetransport.Open(s.GetIdentity(), serviceid.Notifications)`, then
 
 The pattern is the same for each:
 
-| Service                                                                           | Peers that become `ServicePeer`                                                                                                 | Notes                                                                                                                                            |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Action Service                                                                    | `policy_service`, 7 `ServicePeer`s (dispatcher, history, delegation and service variants, environment)                          | allowlists `service_readers`, `operator_services`, `connection_delegation_service` become `Service`                                              |
-| Session Dispatcher                                                                | `policy_service`, `gateway_tls`, `central_sampler`, `handoff_history`                                                           | two identities (Q3); `dispatcher_service_callers` becomes `Service`                                                                              |
-| Environments                                                                      | `policy_service`, `runner_gateway_tls` (dials its own Service; server `sandbox-controller`), Runtime gateway `environments_tls` | Runner control uses `peertls.Security`, see below                                                                                                |
-| Policy Controller                                                                 | `kubernetes.environment_service`                                                                                                | allowlists and `claim_owner_kinds` / `workload_reader_scopes` keys become `Service`, which needs a map with enum keys or a repeated message (Q6) |
-| History, LLM ingress, Egress                                                      | `policy_service` only                                                                                                           | —                                                                                                                                                |
-| Crossplane provider (`cluster/providers/agentplane/…/policyservice/config.proto`) | its PolicyService peer                                                                                                          | outside `agentplane/`, same roll                                                                                                                 |
+| Service                                                                           | Peers that become `ServicePeer`                                                                                                 | Notes                                                                                                                                        |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Action Service                                                                    | `policy_service`, 7 `ServicePeer`s (dispatcher, history, delegation and service variants, environment)                          | allowlists `service_readers`, `operator_services`, `connection_delegation_service` become `Service`                                          |
+| Session Dispatcher                                                                | `policy_service`, `gateway_tls`, `central_sampler`, `handoff_history`                                                           | two identities (decision 7); `dispatcher_service_callers` becomes `Service`                                                                  |
+| Environments                                                                      | `policy_service`, `runner_gateway_tls` (dials its own Service; server `sandbox-controller`), Runtime gateway `environments_tls` | Runner control uses `peertls.Security`, see below                                                                                            |
+| Policy Controller                                                                 | `kubernetes.environment_service`                                                                                                | allowlists and `claim_owner_kinds` / `workload_reader_scopes` keys become `Service`: a repeated message with a uniqueness rule (decision 10) |
+| History, LLM ingress, Egress                                                      | `policy_service` only                                                                                                           | —                                                                                                                                            |
+| Crossplane provider (`cluster/providers/agentplane/…/policyservice/config.proto`) | its PolicyService peer                                                                                                          | outside `agentplane/`, same roll                                                                                                             |
 
 `PolicyServicePeer` becomes a plain `ServicePeer`. Its `policy_service.caller_svid` and `policy_service.server_uri`
 rules go.
+
+Policy Controller's caller-keyed maps can't take enum keys, so they become repeated messages with a uniqueness rule
+(decision 10):
+
+```proto
+message ClaimOwner {
+  agentplane.net.transport.Service service = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  ClaimOwnerKind kind = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+}
+message WorkloadReaderScope {
+  agentplane.net.transport.Service service = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  repeated string namespaces = 2;
+}
+
+// Replace claim_owner_kinds = 20 and workload_reader_scopes = 21 through the usual roll.
+repeated ClaimOwner claim_owners_by_service = 22;
+repeated WorkloadReaderScope workload_reader_scopes_by_service = 23;
+option (buf.validate.message).cel = {
+  id: "settings.claim_owner_unique"
+  expression: "this.claim_owners_by_service.map(o, o.service).unique()"
+};
+option (buf.validate.message).cel = {
+  id: "settings.workload_reader_scope_unique"
+  expression: "this.workload_reader_scopes_by_service.map(s, s.service).unique()"
+};
+```
+
+The new field names are placeholders: the old names can't be reused until step 3 reserves them.
 
 **Out of scope:** the Sandbox side. These are the Environment Runtime's `peertls.Security`/`TLS`, the egress sidecar's
 routes, and `ingress.svid.server_uri`. Their readers ship in Sandbox images, so each roll also waits for old Sandboxes
@@ -577,7 +620,7 @@ The shared CA is a special case. The `agentplane-workload` ClusterIssuer, the `a
 `workload_certificate_admission.py` all issue or admit both service leaves and Environment SVIDs. In staging, the
 `svid-*` Certificates of Environments come from the same issuer. So neither "workload" nor "service" is right for it.
 Proposal: "Agentplane CA" (`agentplane-ca`, `agentplane-ca-bundle`). Renaming the issuer and Bundle means re-issuing
-every leaf, which Q7 asks about.
+every leaf, so it is a separate rollout after the roll (decision 11).
 
 Not renamed: SPIFFE's own "Workload API" (`workload_api_socket`, `workloadapi`, `workload_source.go`), which is the
 upstream term. Also not renamed: everything that already means Environments (`workloadid`, `WorkloadCredential`,
@@ -615,33 +658,12 @@ reader image. Step 3 reserves the old fields and deletes the fallback, once step
    - Code renames (Python modules, Go functions, comments) can land any time in their own PRs.
    - Mount-path renames ride on step 3: the producer writes new paths and the Deployment mounts both, or swaps in one
      render.
-   - Certificate and Secret renames are a separate decision (Q7).
+   - Certificate and Secret renames are a separate rollout after the roll (decision 11).
 
 **What can't share a PR:** a service's expand and its producer change. The gate between them is a running image.
 
 ## Open questions for the owner
 
-- **Q1. Names.** `agentplane/net/transport.proto`, package `agentplane.net.transport`, messages `Transport`,
-  `ServiceIdentity`, `ServicePeer`, `UrlPeer`, enum `Service`. Alternatives: put them in `peertls` (mixes old and
+- **Q1. Names (punted; build with these names for now).** `agentplane/net/transport.proto`, package
+  `agentplane.net.transport`, messages `Transport`, `ServiceIdentity`, `ServicePeer`, `UrlPeer`, enum `Service`. Alternatives: put them in `peertls` (mixes old and
   new during the roll), or name the arms `mtls` / `server_tls` / `insecure` (matching `peertls.Security`).
-- **Q2. Where to require `identity`.** Option A: Go refuses `mutual_tls` without an identity, as proposed. That is
-  simple and generic, but Python producers can't catch it. Option B: per-service CEL listing that service's
-  peers, e.g. `has(this.identity) || ![this.history, this.actions].exists(p, has(p.transport.mutual_tls))`. Python
-  catches it, but each schema needs its own rule. Option C: make `identity` always required, and give tests fixture
-  paths that are only opened if some `mutual_tls` peer needs them.
-- **Q3. Multi-role binaries.** The Session Dispatcher (serves as `session-dispatcher`, dials as `sessions`) and
-  Environments (`sandbox-controller`, plus `runtime-proxy` for Runner control) need two `ServiceIdentity` fields each.
-  Keep the role split (it follows the planned binary split), or collapse the dispatcher to one identity?
-- **Q4. Enum contents.** Drop `environments` and `runner-gateway`, which no Certificate carries? Keep the test-only
-  `system-test-runtime-proxy-reader` in the production enum, or give test identities their own enum?
-- **Q5. Plaintext in the cluster.** MCP edge reads docs over plaintext today, although docs serves its certificate on 8443. Keep `plaintext` (made explicit), or move it to `mutual_tls`? More generally, should `plaintext` be allowed
-  outside loopback in production settings, or only for tests? `Sampler.DirectExecutor` already restricts itself to
-  loopback in Go.
-- **Q6. Enum-keyed maps.** Proto maps can't have enum keys. Policy Controller's `claim_owner_kinds` and
-  `workload_reader_scopes` are keyed by caller SPIFFE ID today. Use `repeated {Service service; …}` with a uniqueness
-  rule, or keep string keys with a CEL rule that checks them against the enum?
-- **Q7. CA and Certificate renames.** Rename the `agentplane-workload` issuer, CA Secret and Bundle to `agentplane-ca`,
-  and the `*-workload` Certificates to `*-service`? Every leaf is re-issued, and trust-manager has to publish both
-  bundles during the swap. Or rename only code and paths, and leave cluster object names alone?
-- **Q8. `ServicePeer.request_timeout`.** Keep it optional, with each reading field documenting its default? Or require
-  it everywhere, as Action Service's `ServicePeer` does today?
