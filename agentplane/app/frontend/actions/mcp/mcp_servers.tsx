@@ -1,10 +1,11 @@
 import { Alert, Badge, Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
-import { type JSX, type ReactNode, useState } from "react";
+import { type JSX, type ReactNode } from "react";
 import { toJson } from "@bufbuild/protobuf";
+import { useMutation } from "@tanstack/react-query";
 import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useWatchCollection, type CollectionConfig } from "../../transport/watch_collection";
 
-import { displayableError } from "../../transport/client";
+import { itemMutation, useMutationProgress } from "../../transport/query";
 import {
   InputSchemaValidationStatus,
   McpLifecycle,
@@ -188,36 +189,63 @@ function HealthDetail({ health }: { health: McpHealth }): JSX.Element | null {
   );
 }
 
+/** Link and Disconnect for one oauth-linked server, with that server's own changes in flight and latest failure. */
+function LinkageButtons({
+  linkage,
+  disabled,
+  onDisconnected,
+}: {
+  linkage: McpServerLinkage;
+  disabled: boolean;
+  onDisconnected: (updated: McpServerLinkage) => void;
+}): JSX.Element {
+  const linkChange = itemMutation("mcp-server", linkage.serverId, "link");
+  const link = useMutation({
+    ...linkChange,
+    mutationFn: () => startMcpLinkage(linkage.serverId, linkage.scopes),
+    onSuccess: (authorizationUrl) => window.location.assign(authorizationUrl),
+  });
+  const disconnectChange = itemMutation("mcp-server", linkage.serverId, "disconnect");
+  const disconnect = useMutation({
+    ...disconnectChange,
+    mutationFn: () => disconnectMcpLinkage(linkage.serverId),
+    onSuccess: onDisconnected,
+  });
+  const server = useMutationProgress(["mcp-server", linkage.serverId]);
+  const linkProgress = useMutationProgress(linkChange.mutationKey);
+  const disconnecting = useMutationProgress(disconnectChange.mutationKey).pending;
+  // A successful link is leaving for the provider's consent page.
+  const linking = linkProgress.pending || linkProgress.status === "success";
+  return (
+    <>
+      {server.error !== null && (
+        <Text size="sm" c="red" role="alert" mt="sm" style={{ overflowWrap: "anywhere" }}>
+          {server.error}
+        </Text>
+      )}
+      <Group justify="flex-end" mt="sm">
+        <Button loading={linking} disabled={disabled || server.pending || linking} onClick={() => link.mutate()}>
+          {linkage.status === McpLinkageStatus.LINKED ? "Reconnect" : "Link account"}
+        </Button>
+        {linkage.status === McpLinkageStatus.LINKED && (
+          <Button
+            color="red"
+            variant="light"
+            loading={disconnecting}
+            disabled={disabled || server.pending || linking}
+            onClick={() => disconnect.mutate()}
+          >
+            Disconnect
+          </Button>
+        )}
+      </Group>
+    </>
+  );
+}
+
 export function McpServers(): JSX.Element {
   const linkages = useWatchCollection(LINKAGES, followMcpLinkages);
   const health = useWatchCollection(GROUPS, followMcpActionGroups);
-  const [busy, setBusy] = useState<{ serverId: string; operation: "link" | "disconnect" } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function link(linkage: McpServerLinkage): Promise<void> {
-    setBusy({ serverId: linkage.serverId, operation: "link" });
-    setError(null);
-    try {
-      const authorizationUrl = await startMcpLinkage(linkage.serverId, linkage.scopes);
-      window.location.assign(authorizationUrl);
-    } catch (failure) {
-      setError(displayableError(failure));
-      setBusy(null);
-    }
-  }
-
-  async function disconnect(linkage: McpServerLinkage): Promise<void> {
-    setBusy({ serverId: linkage.serverId, operation: "disconnect" });
-    setError(null);
-    try {
-      const updated = await disconnectMcpLinkage(linkage.serverId);
-      linkages.replace(updated);
-    } catch (failure) {
-      setError(displayableError(failure));
-    } finally {
-      setBusy(null);
-    }
-  }
 
   const loading = linkages.items === null || health.items === null;
   // Rows keep the Action Service's group order.
@@ -235,7 +263,6 @@ export function McpServers(): JSX.Element {
       {health.connection.phase === "reconnecting" && (
         <Text role="status">MCP health stream disconnected; showing last known state. Reconnecting…</Text>
       )}
-      {error && <Alert color="red">{error}</Alert>}
       {loading && <Text role="status">Loading MCP servers…</Text>}
       {rows.map((row) => (
         <Paper key={rowKey(row)} data-mcp-server={rowKey(row)} withBorder p="md">
@@ -267,26 +294,7 @@ export function McpServers(): JSX.Element {
                   row.linkage.refreshFailure !== undefined &&
                   row.group.health?.reason === McpUnavailableReason.LINKAGE_UNAVAILABLE
                 ) && <HealthDetail health={row.group.health} />}
-              <Group justify="flex-end" mt="sm">
-                <Button
-                  loading={busy?.serverId === row.linkage.serverId && busy.operation === "link"}
-                  disabled={loading || busy !== null}
-                  onClick={() => void link(row.linkage)}
-                >
-                  {row.linkage.status === McpLinkageStatus.LINKED ? "Reconnect" : "Link account"}
-                </Button>
-                {row.linkage.status === McpLinkageStatus.LINKED && (
-                  <Button
-                    color="red"
-                    variant="light"
-                    loading={busy?.serverId === row.linkage.serverId && busy.operation === "disconnect"}
-                    disabled={loading || busy !== null}
-                    onClick={() => void disconnect(row.linkage)}
-                  >
-                    Disconnect
-                  </Button>
-                )}
-              </Group>
+              <LinkageButtons linkage={row.linkage} disabled={loading} onDisconnected={linkages.replace} />
             </>
           ) : (
             <>

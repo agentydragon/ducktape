@@ -1,12 +1,5 @@
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
-import {
-  queryOptions,
-  type QueryClient,
-  useIsMutating,
-  useMutation,
-  useMutationState,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCheck, IconX } from "../ui/icons";
 import {
   createContext,
@@ -20,7 +13,6 @@ import {
   useState,
 } from "react";
 
-import { displayableError } from "../transport/client";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import {
   useWatchCollection,
@@ -28,6 +20,7 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
+import { itemMutation, useMutationProgress } from "../transport/query";
 import { ActionCall } from "./call";
 import {
   ActionState,
@@ -233,23 +226,15 @@ export function useActionDecision(request: ActionRequest): {
 } {
   const actions = useContext(ActionRequestsContext);
   if (actions === null) throw new Error("Action decisions require an ActionRequestsProvider.");
-  const { applyDecision } = actions;
-  const mutationKey = ["action-request", request.id, "decide"];
+  const change = itemMutation("action-request", request.id, "decide");
   const { mutate } = useMutation({
-    mutationKey,
-    // Two decisions on one request run in order; decisions on different requests run at once.
-    scope: { id: `action-request/${request.id}` },
+    ...change,
     mutationFn: ({ version, verdict }: { version: bigint; verdict: Verdict }) =>
       decideActionById(request.id, version, verdict),
-    onSuccess: applyDecision,
+    onSuccess: actions.applyDecision,
   });
-  const deciding = useIsMutating({ mutationKey }) > 0;
-  const latest = useMutationState({ filters: { mutationKey }, select: (mutation) => mutation.state }).at(-1);
-  return {
-    deciding,
-    error: latest?.status === "error" ? displayableError(latest.error) : null,
-    decide: (verdict) => mutate({ version: request.version, verdict }),
-  };
+  const { pending, error } = useMutationProgress(change.mutationKey);
+  return { deciding: pending, error, decide: (verdict) => mutate({ version: request.version, verdict }) };
 }
 
 /** `ActionDecisionButtons` for `request`, with its own decision's progress, and its failure beneath them. */
