@@ -1860,3 +1860,113 @@ the unpruned Unsloth file, so a comparison measures the complete packs.
 Shard 1 is 5.19 GB smaller than the unpruned first shard. Shard 2
 matches the verified local embedding file by size and SHA-256. Only
 metadata was fetched. See the [experiment plan](PLAN.md#december-25-priorities).
+
+### 04:52–05:01 PST · Qwen4 single-token MTP
+
+The local Qwen4 GGUF includes a multi-token prediction head. Nix
+b13676 used it with `--spec-type draft-mtp`, `--spec-draft-n-max 1`,
+`--spec-draft-n-min 1` and `--spec-draft-p-min 0`. Keep the main model on
+Arc, 512/512 batches, Q4_0 K/V, lazy CPU embeddings, direct loading,
+startup cache advice and the same memory stops as the
+[fresh 128k run](#04020416--fresh-128k-code-after-clearing-the-slot).
+For this first screen allocate 32,768 positions. All samples were
+on AC, performance, 27 W MMIO PL1. Run one-token MTP first, then
+`--spec-type none`, then three-token MTP.
+
+Use direct streaming requests with thinking enabled, temperature zero
+and seed 753. Each server passed the file-read tool check. A 506-token
+prompt generated 128 tokens at 29.60, 23.68 and 28.02 tokens/s in
+run order. The three-token trial accepted 79 of 143 draft tokens
+on this prompt, then stopped at 24.94% full host memory PSI during
+the next prefill. The one-token trial accepted 57 of 69.
+
+For the next three requests, take 4,096 tokens of `llama-model.cpp`,
+then append 96 and 480 tokens of the OpenCode Nix module. Ask for
+binary search in Python with type annotations and tests on each turn.
+Replay the preceding assistant output, including reasoning. Each sample
+used all 160 tokens for reasoning. Report the first reasoning token
+and total wall time separately. Load time is excluded.
+
+| New tokens | First token, off / MTP | Total, off / MTP | Decode tok/s, off / MTP | Accepted / drafted |
+| ---------: | ---------------------: | ---------------: | ----------------------: | -----------------: |
+|      4,123 |        15.37 / 19.60 s |  24.51 / 25.14 s |           17.39 / 28.70 |            71 / 88 |
+|  127 / 126 |          1.05 / 1.59 s |    8.10 / 7.26 s |           22.52 / 28.06 |            68 / 90 |
+|  510 / 511 |          2.59 / 2.56 s |    9.60 / 7.81 s |           22.66 / 30.30 |            75 / 84 |
+
+The first code request reused 13 tokens in both runs. The two
+follow-ups kept at least 4,295 tokens. One-token MTP improved cached
+decode by 25% and 34%. Slower prefill erased the gain on the first
+code request. Sampled GPU active memory including the desktop peaked
+at 17.74 GiB with MTP and 16.83 GiB without. These are single runs
+under varying host pressure. The short output caps leave time to a
+complete code answer unmeasured.
+
+At 139,264 positions with one-token MTP, the draft KV and indexer
+buffers were 272 and 68 MiB. The last reported progress was 10,253
+of 16,427 input tokens before the host guard stopped the run at 25.17%
+full PSI and 5.33 GiB available. Sampled peak GPU active was 18.93 GiB.
+
+### 05:01–05:20 · Neutrino-2 build preparation
+
+Verified the port's flake and 12 patch blobs against the
+[pinned Git tree](https://github.com/danslo/neutrino2-vulkan/tree/b2f73316b31148bb974b6c102c0ff1600ea58b9e).
+Applied the shader changes in flake order. All 13 compute shaders
+compiled with `glslc --target-env=vulkan1.3 -O` and passed
+`spirv-val --target-env vulkan1.3`. This checks the shader binaries.
+Device execution and comparison against the CPU reference are separate.
+
+The local Nix store has the 1.1.1 binary and build dependencies.
+The isolated headless build needs the 26.5 MiB source archive.
+The first Nix fetch timed out. A resumable transfer made progress.
+Two short tests against the Muse GGUF reached redirects without
+returning model bytes. A separate 16-second Cloudflare check
+received 54,800 bytes. Defer multi-gigabyte transfers.
+
+### 05:25–05:34 · Qwen4 drafting at 16k
+
+Repeat the [16k code workload](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+with 139,264 positions and the [MTP settings](#04520501-pst--qwen4-single-token-mtp)
+above. Set `--spec-draft-type-k q4_0` and `--spec-draft-type-v q4_0`.
+The two draft buffers shrank from 272 + 68 to 76.50 + 19.12 MiB.
+Run one-token drafts, three-token drafts and drafting off in that
+order. Use the same user inputs and replay each run's own replies.
+All three runs completed on AC at performance, 27 W MMIO PL1.
+Each request generated 96 tokens. First measures time to first
+reasoning token. A dash under Visible means reasoning used the
+whole budget.
+
+| MTP limit |  Input | Cached |    New | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s | Accepted / drafted |
+| --------- | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: | -----------------: |
+| Off       | 16,427 |      0 | 16,427 |     68.84 |           — |     73.36 |        238.67 |        21.01 |                  — |
+| Off       | 16,652 | 16,522 |    130 |      1.15 |           — |      9.44 |        113.41 |        11.46 |                  — |
+| Off       | 17,261 | 16,747 |    514 |      2.92 |        6.68 |      7.39 |        176.66 |        21.22 |                  — |
+| 1         | 16,427 |      0 | 16,427 |     75.37 |           — |     78.99 |        217.99 |        26.20 |            44 / 51 |
+| 1         | 16,652 | 16,522 |    130 |      1.21 |           — |      4.74 |        107.53 |        26.96 |            44 / 50 |
+| 1         | 17,261 | 16,747 |    514 |      2.87 |        6.17 |      6.35 |        179.19 |        27.31 |            41 / 53 |
+| 3         | 16,427 |      0 | 16,427 |     79.63 |           — |     86.32 |        206.33 |        14.20 |            61 / 99 |
+| 3         | 16,652 | 16,522 |    130 |      1.21 |        3.43 |      4.37 |        107.99 |        30.11 |            64 / 90 |
+| 3         | 17,260 | 16,747 |    513 |      2.90 |           — |      5.97 |        177.19 |        30.99 |            63 / 95 |
+
+Three-token drafts gave the fastest cached decode. Compared with
+the [earlier control](#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code)
+at 22.27 and 21.94 tokens/s, that is a 35% and 41% gain.
+The first short addition in the new control ran unusually slowly.
+Fresh requests favored drafting off. Peak GPU active memory including
+the desktop was 18.54 GiB with one-token drafts, 18.55 GiB with three
+and 17.89 GiB with drafting off. The different reasoning lengths
+and variable host load limit comparisons of visible latency.
+
+### 06:28–06:34 · Qwen4 64k attempt and pause
+
+With three-token drafts and the same allocation, a fresh request
+using 65,493 source tokens plus instructions and template reached
+50,701 tokens in the last progress report. The host guard stopped
+prefill at 26.84% full memory PSI with 5.53 GiB available. Peak GPU
+active memory was 18.75 GiB. No decode result or matched control
+at this depth. Retry with a smaller allocation before committing
+to a long-context MTP preset.
+
+The Neutrino-2 build source transfer stopped at 18,742,576 of
+27,819,849 compressed bytes. Resume from the Nix cache and verify
+the source against the pinned llama.cpp 1.1.1 hash before building.
+No new model weights were downloaded in this wave.

@@ -6,11 +6,13 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 04:16 PST
+## Status on December 25 at 06:34 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
-completed with both cached follow-ups. The benchmark server stopped
-and Rugged returned to balanced. No inference is queued.
+completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
+led on cached 16k turns. Memory pressure stopped the
+[64k attempt](README.md#06280634--qwen4-64k-attempt-and-pause).
+Experiments and transfers are paused.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -29,12 +31,17 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
 1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
    774.82 s to first reasoning. The two cached additions reached
    visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
+   Retry 64k with a 98,304-position slot and Q4_0 draft K/V.
+   Compare three-token MTP with drafting off. Track prefill time,
+   cached decode and visible latency on a longer generation.
+   Keep the pressure guard and record actual context occupancy.
 2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
    on a good connection.** It leads on both coding benchmarks. About
    4.74 GB remain if all cached chunks verify. Check fit and prefill
    before fetching its 1.88 GB DFlash-2 drafter.
 3. **Test [Neutrino-2](README.md#december-25) for speed and memory headroom.**
-   Build the pinned Vulkan port and check the packed kernels on Intel
+   [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed. Finish fetching the build source,
+   build the pinned Vulkan port and check the packed kernels on Intel
    before spending 4.93 GB on weights and draft. Keep experts resident.
    Verify tool parsing and cache reuse on a short request. Compare
    speculation off, `draft-dspark` alone and the port's default with

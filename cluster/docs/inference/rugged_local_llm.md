@@ -52,6 +52,13 @@ The GPU used up to 18.28 GiB including the desktop. The same Qwen4
 base model [runs on Wyrm2](runs/2026-12-23_rugged_coding/README.md#qwen4-compared-with-wyrm2)
 with different quantization and drafting.
 
+Qwen4’s [three-token drafts](runs/2026-12-23_rugged_coding/README.md#05250534--qwen4-drafting-at-16k)
+with Q4_0 draft K/V reached **30–31 tokens/s on cached 16k turns**.
+Fresh 16k requests finished faster with drafting off (73 s versus
+86 s for 96 output tokens). Keep drafting off as the reference for
+long sessions. [Memory pressure stopped the 64k MTP run](runs/2026-12-23_rugged_coding/README.md#06280634--qwen4-64k-attempt-and-pause)
+during prefill.
+
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
 short prompts and used about 15 GiB of shared memory for the GPU. A
