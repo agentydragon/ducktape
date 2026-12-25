@@ -48,8 +48,8 @@ finish cleanly? Skip expensive benchmark suites. No private inputs.
 
 - 11:52. [Basalt upgrade](https://github.com/agentydragon/ducktape/pull/27742)
   merged and [published](https://github.com/agentydragon/ducktape/actions/runs/51779395683).
-  Waiting for the automated image pin. Built Fermion 0.3.34. The first
-  TernaryNet build failed linking libcuda. Retrying with the toolkit stub
+  Built Fermion 0.3.34. The first
+  TernaryNet build failed linking libcuda. Rebuilt successfully with the toolkit stub
   in the linker's search path.
 
 - 11:57. [Image pin](https://github.com/agentydragon/ducktape/commit/c8ee6ce3eb4c155d39708d912e98851cae1418a9)
@@ -92,6 +92,28 @@ Zero preemptions. The final expert count was 9,843 of 10,240.
 Reproduce with `--sessions 4` on the probe. A single cold batch followed
 by short individual appends checks prefix residency. This does not measure
 four streams continuously decoding at 1M.
+
+### Neutrino-2
+
+**Budget one 1M conversation per 5090.** The [published context](https://huggingface.co/FermionResearch/Neutrino-2)
+is 131K. Fermion 0.3.34 accepts `--ctx 1M --kv compact --no-spec`.
+Automatic parallelism selected one slot on GPU 1. With CUDA visibility
+restricted to one card per process, both replicas completed the three-label
+retrieval and cached follow-up. Their reads overlapped for about 53 s.
+The CLI has no layer split or remote KV option. Each replica loads its
+own 4.80 GB checkpoint. Peak board memory includes display use on GPU 0.
+
+| GPU                      |    Prompt | Cold first delta | Cached first delta | Peak MiB |
+| ------------------------ | --------: | ---------------: | -----------------: | -------: |
+| [1](fer1m/probes.jsonl)  | 1,001,636 |         395.25 s |             2.19 s |   23,924 |
+| [0](fer1m0/probes.jsonl) | 1,002,087 |         399.80 s |             2.86 s |   25,175 |
+
+Forcing [two slots on GPU 0](fer1m2/config) started at 1M.
+One cold input already left just 748 MiB free and memory was still growing.
+Stopped at that point to protect the display. This establishes pressure,
+not an OOM. No claim that a second full slot works. The short lookup
+passed on GPU 1. A single 512-token decode measured 177 tok/s. At 1M,
+the two retrieval replies decoded at 68–70 tok/s including reasoning.
 
 ## Placement estimates before maintenance
 
