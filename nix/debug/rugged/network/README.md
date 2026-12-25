@@ -20,6 +20,8 @@ The initial APN used abroad is still unknown.
   (step 6 of 10). Telekom.de, Vodafone.de and O2 reported rejection code 27
   (`missing-or-unknown-apn`) on some attempts. The IPv4 forwarding warning
   followed the modem timeout. No cellular default route appeared in our samples.
+- From 06:40 to 06:52:45 PST, ModemManager logged one more code-27
+  rejection on 262-01 and eight on 262-03.
 - The [Fi profile](../../../nixos/hosts/rugged/foxconn-wwan.nix) and loaded
   NetworkManager connection set the data APN to `h2g2`, allow roaming and leave
   the initial LTE attachment APN to the modem. Provider lookup was off.
@@ -28,6 +30,11 @@ The initial APN used abroad is still unknown.
   `0A010503` and initial bearer settings `fast.t-mobile.com` with `ipv4v6`.
   [Earlier US observations](../hw/foxflss_wwan.md#sim-identity-confirmed-2026-04-30)
   recorded the same APN and successful home registration.
+- At 07:00 PST, an unprivileged ModemManager query found modem 5 enabled and
+  powered on, with registration idle and recent signal quality 0%. The MBIM
+  device node was root-owned with mode `0600`. An unprivileged proxied MBIM
+  query timed out. Two hours of ModemManager logs showed no matching
+  permission or proxy errors. The cause of the timeout is unknown.
 - **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L3956-L3968)
   exposes the **home** entry through `mmcli`. That value cannot tell us what
   the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4283-L4294)
@@ -36,24 +43,37 @@ The initial APN used abroad is still unknown.
 
 ### Next checks
 
-1. Confirm international data eligibility and any suspension in the
-   [Fi account](https://support.google.com/fi/answer/6202294?hl=en).
-   NetworkManager allowing roaming only establishes the local policy.
-2. Use the existing MBIM proxy to query `--ms-query-lte-attach-configuration`
-   and `--ms-query-lte-attach-status` separately. Compare the home, partner
-   and non-partner entries, including APN, IP family, source and authentication.
-   Keep raw responses private. Correlate with registration and rejection logs
-   during automatic retries. A configured value alone cannot prove which APN
-   went over the air. If already set to `h2g2`, investigate provisioning first.
-3. Before any authorized write, establish persistence and how to restore and
-   verify the complete original configuration. [MBIM](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
-   submits all three entries together. Stop if the home entry cannot be
-   preserved or the original values cannot be restored.
-4. If the evidence warrants a trial, change only the relevant roaming APN to
-   `h2g2` and keep Wi-Fi as the default. Even a backup default route can
-   trigger [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
-   Check registration, data transfer bound to `wwan0`, reconnect and readback
-   of all entries. Restore and verify the baseline after the trial. A German
+1. Confirm the active plan and check the Fi account for any service suspension.
+   [Google lists international data](https://support.google.com/fi/answer/16892709?hl=en)
+   in over 200 destinations for Flexible and Unlimited Premium. Unlimited
+   Standard covers the US, Canada and Mexico. Unlimited Essentials excludes
+   international service. Google's [iPad data-only setup](https://support.google.com/fi/answer/6330195?hl=en-UM)
+   specifies `h2g2` for both Cellular Data and LTE Setup. Its applicability
+   to Rugged's modem is unconfirmed.
+2. Use `mbimcli -p -d /dev/wwan0mbim0` with each query separately.
+   - `--ms-query-lte-attach-configuration` reports the configured home,
+     partner and non-partner contexts. Compare APN, IP type, roaming condition,
+     source and authentication. Keep raw responses private.
+   - `--ms-query-lte-attach-info` (older alias `--ms-query-lte-attach-status`)
+     reports the current or last attachment. This can be empty after
+     deregistration. Correlate with rejections during automatic retries.
+     A configured value alone cannot prove which APN went over the air.
+     If the roaming entry already uses `h2g2`, check provisioning and
+     network selection first.
+3. Before any write, capture all three contexts and establish a complete
+   rollback. The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
+   requires all three entries in one request. If the change applies to the
+   current roaming condition, the modem should detach and reattach.
+   Runtime settings can be lost across SIM swaps. Persistence across a modem
+   restart is unknown. `restore-factory` loads the factory defaults for
+   the SIM. Stop unless the original runtime settings can be restored exactly.
+4. If provider evidence supports a trial and it is separately authorized,
+   prepare a complete three-context request from the captured baseline,
+   changing only the relevant roaming entry. Keep Wi-Fi as the default. Even
+   a backup default route can trigger [Rugged's Nebula
+   restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix). Check
+   registration, data transfer bound to `wwan0`, reconnect and readback of all
+   entries. Restore and verify the baseline after the trial. A German
    connection leaves US operation unverified until tested at home.
 
 ### Separate train connectivity problem
