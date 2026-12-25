@@ -258,6 +258,17 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - haku-state-gitlab-registry-pull
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - ledger-gitlab-claude
     resources:
       - secrets
