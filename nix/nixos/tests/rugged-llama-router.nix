@@ -49,6 +49,7 @@ let
   picker = import ../../home/hosts/rugged-opencode-models.nix { lib = nixosLib; };
   providers = rugged.home-manager.users.agentydragon.ducktape.opencode.providers;
   routerService = rugged.systemd.services.llama-cpp;
+  migration = rugged.systemd.services.rugged-llama-stage;
   provisionService = rugged.systemd.services.rugged-llama-model-provision;
 in
 {
@@ -72,7 +73,7 @@ in
         && routerService.serviceConfig.UMask == "0077"
         && rugged.users.users.ollama.isSystemUser
         && rugged.users.users.ollama.group == "ollama"
-        && rugged.users.users.ollama.home == "/var/lib/local-llm/ollama-upstream"
+        && rugged.users.users.ollama.home == "/var/lib/rugged-llm"
         && builtins.elem "render" rugged.users.users.ollama.extraGroups;
       router_preserves_state_and_cache_paths =
         nixosLib.hasInfix "rugged-llm/models" routerService.serviceConfig.StateDirectory
@@ -118,10 +119,26 @@ in
       starts_independently = builtins.elem "multi-user.target" provisionService.wantedBy;
       umask = provisionService.serviceConfig.UMask;
       explicit_tls_ca_bundle = nixosLib.hasInfix "/etc/ssl/certs/ca-bundle.crt" provisionService.environment.SSL_CERT_FILE;
-      import_mount = provisionService.serviceConfig.BindReadOnlyPaths;
-      exec_uses_pinned_manifest_and_optional_ollama_import =
-        builtins.match ".*/etc/llama-router/artifacts\\.json /var/lib/rugged-llm/models /var/lib/local-llm/ollama-upstream/models/blobs /run/rugged-llm-import.*" provisionService.serviceConfig.ExecStart
-        != null;
+      single_store =
+        provisionService.unitConfig.RequiresMountsFor == "/var/lib/rugged-llm/models"
+        && provisionService.serviceConfig.ProtectHome
+        && (provisionService.serviceConfig.BindReadOnlyPaths or [ ]) == [ ]
+        && nixosLib.hasSuffix " /etc/llama-router/artifacts.json /var/lib/rugged-llm/models" provisionService.serviceConfig.ExecStart;
+      one_time_migration =
+        builtins.elem "rugged-llama-model-provision.service" migration.before
+        && builtins.elem "rugged-llama-model-provision.service" migration.wantedBy
+        && migration.serviceConfig.User == "ollama"
+        && migration.serviceConfig.PrivateNetwork
+        &&
+          migration.serviceConfig.BindReadOnlyPaths
+          == [ "/home/agentydragon/.local/share/rugged-llm:/run/rugged-llm-import" ]
+        && migration.unitConfig.ConditionPathIsDirectory == "/home/agentydragon/.local/share/rugged-llm"
+        &&
+          migration.unitConfig.ConditionPathExists
+          == nixosLib.mapAttrsToList (_: a: "|!/var/lib/rugged-llm/models/blobs/sha256-${a.sha256}") (
+            nixosLib.filterAttrs (_: a: a ? local_file) pinnedManifest.artifacts
+          )
+        && nixosLib.hasSuffix " /var/lib/rugged-llm/models --stage-from /run/rugged-llm-import" migration.serviceConfig.ExecStart;
       has_no_network_online_dependency =
         !(builtins.elem "network-online.target" (provisionService.wants or [ ]))
         && !(builtins.elem "network-online.target" (provisionService.after or [ ]));
@@ -151,8 +168,8 @@ in
       starts_independently = true;
       umask = "0077";
       explicit_tls_ca_bundle = true;
-      import_mount = [ "-/home/agentydragon/.local/share/rugged-llm:/run/rugged-llm-import" ];
-      exec_uses_pinned_manifest_and_optional_ollama_import = true;
+      single_store = true;
+      one_time_migration = true;
       has_no_network_online_dependency = true;
       router_restarts_when_manifest_or_preset_changes = true;
       helper_change_restarts_provisioner = true;

@@ -300,21 +300,26 @@ which does not show ducktape's Bazel workflow works offline.
 
 Rugged enables `ducktape.localLlm.llamaRouter.enable`. The standard NixOS
 `llama-cpp.service` serves requests. Host overrides keep render group
-access and Vulkan JIT. A separate `rugged-llama-model-provision` service reads the versioned
-Nix-store manifest and verifies 16 pinned artifacts
-under `/var/lib/rugged-llm/models/blobs`, each pinned by SHA-256 and size. For the 12 downloadable files, a matching blob in the
-old Ollama cache is verified and hard-linked or copied; otherwise the pinned `llama download`
-fetches it (HTTP, retries, resumable staging), a small adapter verifies the digest, then promotes
-it atomically. Router presets point at the digest paths. Provisioner and router share the static
-`ollama` identity (router sees the store read-only). The manifest pins Ollama blobs by digest
-and Hugging Face files by repository revision. Weights and projectors stay outside the Nix store.
+access and Vulkan JIT. All managed weights and projectors live under
+`/var/lib/rugged-llm/models/`, outside the Nix store. Both services run as
+`ollama` and require the filesystem containing that directory. The router
+sees the model store read-only.
 
-The other four files come from `~/.local/share/rugged-llm/` on Rugged.
-The provisioner sees that directory read-only at `/run/rugged-llm-import`.
-It copies each missing file into private staging, verifies the
-[manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json) and publishes
-the verified copy. It never downloads these four files. For a fresh machine,
-stage the following readable files before activation.
+The background `rugged-llama-model-provision` service checks the
+[manifest](../../../nix/nixos/hosts/rugged/llama_router_artifacts.json)
+against `blobs/sha256-<digest>`. It verifies size and SHA-256 for all 16
+artifacts (103.28 GB). For the 12 downloadable artifacts, a cache miss
+runs the pinned `llama download` with retries and resumable files under
+`.staging/`. The other four come from `import/`. Verification precedes
+an atomic rename into `blobs/` in both cases. A bad local file stays in
+`import/` for inspection. A missing one does not block the other imports.
+The provisioner cannot read home directories and ignores the retired
+Ollama caches.
+
+For a fresh install, put the four files below in
+`/var/lib/rugged-llm/models/import/` as regular files owned by `ollama`
+with mode `0600`. Use temporary names until each copy completes. Run
+`sudo systemctl restart rugged-llama-model-provision` to retry immediately.
 
 - `q4-00001-of-00002.gguf` and `q4-00002-of-00002.gguf` are the two
   [Qwen4 UD-IQ3_XXS shards](runs/2026-12-23_rugged_coding/README.md#01230125--qwen4-resident-experts-and-lazy-embeddings).
@@ -324,6 +329,14 @@ stage the following readable files before activation.
   [Neutrino-2 server weights](runs/2026-12-23_rugged_coding/README.md#0855--neutrino-2-inference-on-arc).
   Follow the linked conversion instructions for the packed model only.
   This preset uses the measured configuration with drafting off.
+
+On the first switch with the December 25 files in `~/.local/share/rugged-llm/`,
+`rugged-llama-stage` sees that directory read-only and copies missing inputs
+into `import/` before provisioning. It uses copy-on-write where supported.
+The unit skips staging when all four blobs exist or the old directory is
+absent. Check `journalctl -u rugged-llama-model-provision -b` for all 16
+ready entries from the same successful run before retiring the old files.
+The router and provisioner no longer need those copies.
 
 - A full cache hit is reverified without network; a cold cache needs network in the background.
   `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per
