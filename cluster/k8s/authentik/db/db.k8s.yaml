@@ -38,3 +38,31 @@ spec:
     resizeInUseVolumes: false
     size: 8Gi
     storageClass: piraeus-ssd-local
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: goldilocks-cnpg
+  namespace: authentik
+rules:
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: goldilocks-cnpg
+  namespace: authentik
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: goldilocks-cnpg
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: goldilocks-controller
+    namespace: goldilocks

@@ -35,6 +35,7 @@ def _chart(app: App) -> Chart:
         initdb=cluster.same_owner_initdb("litellm"),
         wal_archive=True,
     )
+    cluster.goldilocks_access(chart, namespace=DATABASE.namespace)
     backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="3d")
     return chart
 

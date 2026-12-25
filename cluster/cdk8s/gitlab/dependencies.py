@@ -65,6 +65,7 @@ def _databases(chart: Chart) -> None:
         wal_archive=True,
         resources=cluster.resource_requests(cpu_millis=750, memory_mib=1280),
     )
+    cluster.goldilocks_access(chart, namespace=app.GITLAB_DB.namespace)
     backup.CnpgBackup(
         chart,
         "gitlab-backup",

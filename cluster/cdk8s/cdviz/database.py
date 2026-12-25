@@ -45,6 +45,7 @@ def chart(app: App) -> Chart:
         managed=ClusterSpecManaged(roles=roles),
         wal_archive=True,
     )
+    cluster.goldilocks_access(chart, namespace=config.DATABASE.namespace)
     cluster.Database(
         chart,
         "database",

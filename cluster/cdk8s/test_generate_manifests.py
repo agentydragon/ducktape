@@ -135,6 +135,36 @@ def worker_pool(documents: list[dict[str, Any]]) -> dict[str, Any]:
     return find_resource(documents, "VirtualMachinePool", "buildbuddy-kvm-worker", namespace="buildbuddy-executor")
 
 
+def test_goldilocks_cnpg_access_is_namespace_scoped(documents: list[dict[str, Any]]) -> None:
+    """One list-only grant per managed database namespace, regardless of Cluster count."""
+    databases = {
+        doc["metadata"]["namespace"]
+        for doc in documents
+        if doc["kind"] == "Cluster" and doc["apiVersion"].startswith("postgresql.cnpg.io/")
+    }
+    disabled = {
+        doc["metadata"]["name"]
+        for doc in documents
+        if doc["kind"] == "Namespace"
+        and doc["metadata"].get("labels", {}).get("goldilocks.fairwinds.com/enabled") == "false"
+    }
+    managed = databases - disabled
+    assert managed
+    name = "goldilocks-cnpg"
+    grants = [doc for doc in documents if doc.get("metadata", {}).get("name") == name]
+    assert sorted((doc["metadata"]["namespace"], doc["kind"]) for doc in grants) == sorted(
+        (ns, kind) for ns in managed for kind in ("Role", "RoleBinding")
+    )
+    for namespace in managed:
+        binding = find_resource(grants, "RoleBinding", name, namespace=namespace)
+        assert binding["subjects"] == [
+            {"apiGroup": "", "kind": "ServiceAccount", "name": "goldilocks-controller", "namespace": "goldilocks"}
+        ]
+        assert binding["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}
+        role = find_resource(grants, "Role", name, namespace=namespace)
+        assert role["rules"] == [{"apiGroups": ["postgresql.cnpg.io"], "resources": ["clusters"], "verbs": ["list"]}]
+
+
 def test_goldilocks_worker_access_is_list_only(documents: list[dict[str, Any]], worker_pool: dict[str, Any]) -> None:
     """Only the controller may use this namespace-local grant to follow worker pod owners."""
     namespace = worker_pool["metadata"]["namespace"]

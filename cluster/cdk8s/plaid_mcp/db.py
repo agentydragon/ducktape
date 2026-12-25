@@ -87,6 +87,7 @@ def _cluster(chart: Chart) -> None:
         initdb=cluster.same_owner_initdb(DATABASE),
         wal_archive=True,
     )
+    cluster.goldilocks_access(chart, namespace=POSTGRES.namespace)
     backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
 
 
