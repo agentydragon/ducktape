@@ -7,10 +7,8 @@
 **LiteRT-LM patch status rechecked**: 2026-09-13 against package version
 `0.17.0` (the current PyPI release checked, and the version pinned below).
 
-**Retirement update (2026-09-17)**: the old IPEX/Ollama container described in
-these June experiments was removed. The current
-[Arc module](../../../../nix/nixos/hosts/rugged/local_llm_arc.nix) configures upstream
-Ollama/Vulkan; the IPEX results below are historical. NPU driver evidence and the
+Rugged now uses the [llama.cpp router](../../../nixos/hosts/rugged/local_llm_router.nix)
+on Arc. The Ollama results below describe retired services. NPU driver evidence and the
 separate disabled llama.cpp service's acceptance boundary are in
 [the driver investigation](../../../../cluster/docs/inference/rugged_npu_driver.md).
 
@@ -372,8 +370,7 @@ layer backed by llama.cpp/ggml-style runtimes. For Gemma 4 here, that means
 GGUF/QAT model artifacts and Ollama's Vulkan backend rather than Google's
 `.litertlm` format.
 
-The June rugged service was the IPEX-LLM Ollama container then declared in
-<../../../../nix/nixos/hosts/rugged/local_llm_arc.nix>:
+The June Rugged service ran in the IPEX-LLM Ollama container.
 
 ```bash
 curl http://127.0.0.1:11434/api/version
@@ -383,16 +380,15 @@ curl http://127.0.0.1:11434/api/version
 Gemma 4 pulls fail there with "model requires newer Ollama".
 
 Pinned nixpkgs had Ollama `0.21.1`; nixpkgs master had `0.30.5`; upstream
-GitHub latest was `v0.30.6` at the time tested. Rugged now has a dedicated
-`nixpkgs-master` flake input wired through
-<../../../../nix/nixos/hosts/rugged/local_llm_arc.nix>. It runs upstream `ollama-vulkan` on
-`127.0.0.1:11436`; the June comparison also had IPEX/Ollama on `127.0.0.1:11434`.
+GitHub latest was `v0.30.6` at the time tested. The June
+comparison ran upstream `ollama-vulkan` on `127.0.0.1:11436` and
+IPEX/Ollama on `127.0.0.1:11434`.
 
 After `nix flake update` on 2026-06-05 local, refreshed `nixpkgs` still had
 Ollama `0.21.1` and refreshed `nixpkgs-unstable` had Ollama `0.24.0`. A
 temporary Ollama `0.24.0` server on `127.0.0.1:11437` rejected
 `gemma4:e2b-it-qat` with "requires a newer version of Ollama", so the
-`nixpkgs-master` pin is still needed for Gemma 4.
+`nixpkgs-master` pin was needed for Gemma 4 at the time.
 
 A temporary `0.30.5` Nix server could pull and run the smaller QAT model, but
 it saw CPU only in the ad-hoc test:
