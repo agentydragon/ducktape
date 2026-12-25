@@ -1,0 +1,24 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "frontier",
+    srcs = ["frontier.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "frontier_bin",
+    main_module = "x.goals.frontier",
+    deps = [":frontier"],
+)
+
+py_test(
+    name = "test_frontier",
+    srcs = ["test_frontier.py"],
+    deps = [
+        ":frontier",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
