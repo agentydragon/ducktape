@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { EffectivePolicySets, identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
+import type { StreamStatus } from "../transport/stream_status";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 
@@ -11,13 +12,24 @@ import { Placeholder } from "../ui/placeholder";
 export function EnvironmentIdentity({
   identityName,
   identityUid,
+  environmentStream,
 }: {
   /** Undefined while the environment is unavailable, null when its descriptor says it has no identity. */
   identityName: string | null | undefined;
   /** The descriptor's exact Identity incarnation. */
   identityUid: string | null | undefined;
+  /** The stream the descriptor comes from, named while the environment is unavailable. */
+  environmentStream: StreamStatus;
 }): JSX.Element {
-  if (identityName === undefined) return <Text role="status">Loading environment identity…</Text>;
+  if (identityName === undefined)
+    return (
+      <Placeholder
+        waitingFor={environmentStream.name}
+        since={environmentStream.connection.since}
+        shape="lines"
+        count={2}
+      />
+    );
   if (identityName === null) {
     return (
       <Stack component="section" aria-label="Environment identity" gap="xs">

@@ -143,6 +143,7 @@ import { setEnvironmentIdentity } from "../sandboxes/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
+import { liveStream } from "./stream_status";
 import rollout from "./realistic_rollout.json";
 import reportedRollout from "./reported_rollout.json";
 import {
@@ -1191,7 +1192,11 @@ const visualHarness = {
     mount(
       <HashRouter>
         <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity identityName={identityName} identityUid={identityUid} />
+          <EnvironmentIdentity
+            identityName={identityName}
+            identityUid={identityUid}
+            environmentStream={liveStream("Sandboxes")}
+          />
         </Paper>
       </HashRouter>
     );

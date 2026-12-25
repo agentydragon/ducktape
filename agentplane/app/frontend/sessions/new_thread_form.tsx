@@ -21,6 +21,7 @@ import type { ListModelsResponse } from "../../app_service_pb";
 import type { ThreadPreset } from "../../public_config_pb";
 import { effortSelectionForModel, harnessOptions, modelPicker } from "./model_catalog";
 import { displayableError } from "../transport/client";
+import type { StreamStatus } from "../transport/stream_status";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import type { EnvironmentRef } from "../sandboxes/client";
@@ -34,6 +35,7 @@ export function NewThreadForm({
   target,
   identityName,
   identityUid,
+  environmentStream,
   showIdentity,
   presetName,
   unavailableReason,
@@ -46,6 +48,8 @@ export function NewThreadForm({
   target: EnvironmentRef | null;
   identityName: string | null | undefined;
   identityUid: string | null | undefined;
+  /** The stream the Sandbox's descriptor comes from. */
+  environmentStream: StreamStatus;
   showIdentity: boolean;
   /** Undefined while the Sandbox observation is unavailable; null for a Sandbox with no preset. */
   presetName: string | null | undefined;
@@ -237,7 +241,11 @@ export function NewThreadForm({
         {showIdentity && (
           <>
             <Divider />
-            <EnvironmentIdentity identityName={identityName} identityUid={identityUid} />
+            <EnvironmentIdentity
+              identityName={identityName}
+              identityUid={identityUid}
+              environmentStream={environmentStream}
+            />
           </>
         )}
         {disabledReason && (

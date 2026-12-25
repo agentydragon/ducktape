@@ -12,7 +12,9 @@ import type {
   DispatchWorksetItem,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { displayableError } from "../transport/client";
+import { streamRegistry } from "../transport/stream_status";
 import { TopbarActions } from "../shell/topbar";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { listSessionDispatches, readThreadCommands, threadObservationEntry } from "./client";
 import { isDeliveryIssue, noticeKey } from "./command_notice_attention";
@@ -63,14 +65,13 @@ export function PagedHistory<T>({
     return () => controller.abort();
   }, [load, retry, revision, sessionId, token]);
   const loaded = result?.token === token && result.retry === retry && result.revision === revision ? result : null;
+  const read = `${token}/${retry}/${revision}`;
+  const [waiting, setWaiting] = useState(() => ({ read, since: streamRegistry.now() }));
+  if (waiting.read !== read) setWaiting({ read, since: streamRegistry.now() });
   const next = loaded?.page?.nextPageToken;
   return (
     <Stack gap="sm">
-      {!loaded && (
-        <Text role="status" size="sm">
-          Loading delivery history…
-        </Text>
-      )}
+      {!loaded && <Placeholder waitingFor="delivery history" since={waiting.since} shape="rows" count={3} />}
       {loaded?.error && (
         <Stack gap="xs" align="flex-start">
           <Text role="alert" size="sm">

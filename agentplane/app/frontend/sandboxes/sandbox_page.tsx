@@ -652,6 +652,7 @@ export function SandboxPage({
                 target={sandbox}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
+                environmentStream={statusStream}
                 showIdentity={launching}
                 presetName={sandbox ? (sandbox.configuration?.preset ?? null) : undefined}
                 unavailableReason={threadUnavailableReason}

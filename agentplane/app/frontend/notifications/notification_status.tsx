@@ -19,7 +19,10 @@ import {
   type MailboxStatus,
   type MailboxSubscription,
 } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { useOptionalStreamStatus, useStreamStatus } from "../transport/stream_status";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import type { StreamConnection } from "../transport/stream_reader";
 import {
   dispatcherSubscriptionState,
@@ -283,18 +286,20 @@ function InboxDetails({
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - now, MAX_TIMEOUT_MS));
     return () => window.clearTimeout(timer);
   }, [dispatcherSubscriptions, now]);
-  const connections = [
-    statusConnection,
-    ...(status ? [entriesConnection] : []),
-    ...(dispatcherNone ? [] : [dispatcherConnection]),
-  ];
-  const live = connections.filter((connection) => connection.phase === "live").length === connections.length;
-  const reconnecting = connections.some((connection) => connection.phase === "reconnecting");
+  const statusStream = useStreamStatus("Notification status", statusConnection);
+  const entriesStream = useOptionalStreamStatus("Inbox entries", status ? entriesConnection : null);
+  const subscriptionsStream = useOptionalStreamStatus(
+    "Notification subscriptions",
+    dispatcherNone ? null : dispatcherConnection
+  );
+  // The panel joins all three, so it is as current as the one furthest behind.
+  const behind =
+    [statusStream, entriesStream, subscriptionsStream].find(
+      (stream) => stream !== null && stream.standing !== "current"
+    ) ?? statusStream;
   if (status === null) return <Text size="sm">No inbox for Session {sessionId}.</Text>;
   if (!status)
-    return (
-      <Text size="sm">{reconnecting ? "Reconnecting to notification status…" : "Loading notification status…"}</Text>
-    );
+    return <Placeholder waitingFor={statusStream.name} since={statusStream.connection.since} shape="lines" count={3} />;
   const mailbox = status.mailbox;
   const acknowledged = mailbox?.acknowledged ?? BigInt(0);
   const covered = mailbox?.covered ?? BigInt(0);
@@ -315,133 +320,130 @@ function InboxDetails({
     notice !== undefined && !noticeFailed(status) && notice.state !== DeliveryState.RUNNER_ADMITTED;
   return (
     <Paper withBorder p="md">
-      <Stack gap="xs">
-        <Group justify="space-between">
-          <Text fw={600}>Session {sessionId}</Text>
-        </Group>
-        {!live && (
-          <Text size="xs" c="dimmed">
-            Disconnected; showing last snapshot
-          </Text>
-        )}
-        {notice && (
-          <Text size="sm">
-            Latest notice through {notice.throughCursor.toString()}: {words(DeliveryState[notice.state] ?? "unknown")}
-            {notice.reason && !noticeFailed(status) ? ` (${notice.reason})` : ""}
-          </Text>
-        )}
-        {noticeFailed(status) && (
-          <Text c="red" size="sm">
-            Delivery: {notice?.reason ?? words(DeliveryState[notice?.state ?? 0] ?? "unknown")}
-          </Text>
-        )}
-        {deliveryWaiting && requiredEnvironmentDeleted && (
-          <Text size="sm">
-            This Session&apos;s required Environment was deleted. Notifications remain in the inbox while delivery
-            waits; a same-name replacement cannot receive this Session&apos;s notice.
-          </Text>
-        )}
-        {ordered.length === 0 && unannounced > BigInt(0) && (
-          <Text size="sm">{unannounced.toString()} awaiting notice</Text>
-        )}
-        {status.wait !== MailboxNoticeWait.NONE && status.wait !== MailboxNoticeWait.UNSPECIFIED && (
-          <Text size="sm">
-            Notice: {words(MailboxNoticeWait[status.wait] ?? "unknown")}
-            {status.noticeDueAt ? ` · eligible ${time(status.noticeDueAt)}` : ""}
-          </Text>
-        )}
-        <Divider label={`Entries after acknowledgement · ${unacknowledged.toString()} not acknowledged`} />
-        {ordered.length === 0 && (
-          <Text size="sm" c="dimmed">
-            No unacknowledged entries
-          </Text>
-        )}
-        {ordered.map((entry, index) => {
-          const label = entryLabel(entry);
-          return (
-            <div key={entry.cursor.toString()}>
-              {entry.cursor > covered && (index === 0 || ordered[index - 1].cursor <= covered) && (
-                <Divider
-                  label={`Notice covered through #${covered.toString()} · ${unannounced.toString()} awaiting notice below`}
-                />
-              )}
-              <Group gap="xs" wrap="nowrap" align="flex-start" py={4}>
-                <Text size="xs" c="dimmed">
-                  #{entry.cursor.toString()}
-                </Text>
-                <Stack gap={0} style={{ flex: 1 }}>
-                  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {label.title}
+      <LastSeen status={behind}>
+        <Stack gap="xs">
+          <Group justify="space-between">
+            <Text fw={600}>Session {sessionId}</Text>
+          </Group>
+          {notice && (
+            <Text size="sm">
+              Latest notice through {notice.throughCursor.toString()}: {words(DeliveryState[notice.state] ?? "unknown")}
+              {notice.reason && !noticeFailed(status) ? ` (${notice.reason})` : ""}
+            </Text>
+          )}
+          {noticeFailed(status) && (
+            <Text c="red" size="sm">
+              Delivery: {notice?.reason ?? words(DeliveryState[notice?.state ?? 0] ?? "unknown")}
+            </Text>
+          )}
+          {deliveryWaiting && requiredEnvironmentDeleted && (
+            <Text size="sm">
+              This Session&apos;s required Environment was deleted. Notifications remain in the inbox while delivery
+              waits; a same-name replacement cannot receive this Session&apos;s notice.
+            </Text>
+          )}
+          {ordered.length === 0 && unannounced > BigInt(0) && (
+            <Text size="sm">{unannounced.toString()} awaiting notice</Text>
+          )}
+          {status.wait !== MailboxNoticeWait.NONE && status.wait !== MailboxNoticeWait.UNSPECIFIED && (
+            <Text size="sm">
+              Notice: {words(MailboxNoticeWait[status.wait] ?? "unknown")}
+              {status.noticeDueAt ? ` · eligible ${time(status.noticeDueAt)}` : ""}
+            </Text>
+          )}
+          <Divider label={`Entries after acknowledgement · ${unacknowledged.toString()} not acknowledged`} />
+          {ordered.length === 0 && (
+            <Text size="sm" c="dimmed">
+              No unacknowledged entries
+            </Text>
+          )}
+          {ordered.map((entry, index) => {
+            const label = entryLabel(entry);
+            return (
+              <div key={entry.cursor.toString()}>
+                {entry.cursor > covered && (index === 0 || ordered[index - 1].cursor <= covered) && (
+                  <Divider
+                    label={`Notice covered through #${covered.toString()} · ${unannounced.toString()} awaiting notice below`}
+                  />
+                )}
+                <Group gap="xs" wrap="nowrap" align="flex-start" py={4}>
+                  <Text size="xs" c="dimmed">
+                    #{entry.cursor.toString()}
                   </Text>
-                  {label.content !== "" && (
-                    <Text
-                      size="xs"
-                      c="dimmed"
-                      ff="monospace"
-                      style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
-                    >
-                      {label.content}
+                  <Stack gap={0} style={{ flex: 1 }}>
+                    <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+                      {label.title}
+                    </Text>
+                    {label.content !== "" && (
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        ff="monospace"
+                        style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+                      >
+                        {label.content}
+                      </Text>
+                    )}
+                  </Stack>
+                  <Text size="xs" c="dimmed">
+                    {iso(entry.createdAt) ? clockTime(iso(entry.createdAt)!) : ""}
+                  </Text>
+                </Group>
+              </div>
+            );
+          })}
+          {more && (
+            <Text size="xs" c="dimmed">
+              Showing the first {ENTRIES_SHOWN} entries after acknowledgement; more entries remain.
+            </Text>
+          )}
+          <Divider label="Subscriptions" />
+          {shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
+          {shownDispatcher.map(({ sub, state }) => {
+            const health = providerStatus.get(sub.subscriptionId);
+            return (
+              <Stack gap={2} key={`dispatcher/${sub.subscriptionId}`}>
+                <Text size="sm">
+                  {sourceLabel(sub.source)} · {state}
+                  {health && hasProviderStatus(state) && ` · ${subscriptionLabel(health)}`}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
+                </Text>
+                {hasProviderStatus(state) &&
+                  (health ? (
+                    <SourceHealth sub={health} />
+                  ) : (
+                    <Text size="xs" c="dimmed">
+                      Provider has not picked this up yet
+                    </Text>
+                  ))}
+              </Stack>
+            );
+          })}
+          <Accordion variant="contained" chevronPosition="right">
+            <Accordion.Item value="diagnostics">
+              <Accordion.Control>Inbox diagnostics</Accordion.Control>
+              <Accordion.Panel>
+                <Stack gap="xs">
+                  <Text size="xs" c="dimmed">
+                    Inbox {mailbox?.mailboxId}
+                  </Text>
+                  <Text size="sm">
+                    Cursors: latest {mailbox?.lastCursor.toString()} · notice-covered {covered.toString()} ·
+                    acknowledged {acknowledged.toString()}
+                  </Text>
+                  {status.noticeDueAt && (
+                    <Text size="xs" c="dimmed">
+                      Unannounced entries become due for a notice {time(status.noticeDueAt)}
                     </Text>
                   )}
                 </Stack>
-                <Text size="xs" c="dimmed">
-                  {iso(entry.createdAt) ? clockTime(iso(entry.createdAt)!) : ""}
-                </Text>
-              </Group>
-            </div>
-          );
-        })}
-        {more && (
-          <Text size="xs" c="dimmed">
-            Showing the first {ENTRIES_SHOWN} entries after acknowledgement; more entries remain.
-          </Text>
-        )}
-        <Divider label="Subscriptions" />
-        {shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
-        {shownDispatcher.map(({ sub, state }) => {
-          const health = providerStatus.get(sub.subscriptionId);
-          return (
-            <Stack gap={2} key={`dispatcher/${sub.subscriptionId}`}>
-              <Text size="sm">
-                {sourceLabel(sub.source)} · {state}
-                {health && hasProviderStatus(state) && ` · ${subscriptionLabel(health)}`}
-              </Text>
-              <Text size="xs" c="dimmed">
-                Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
-              </Text>
-              {hasProviderStatus(state) &&
-                (health ? (
-                  <SourceHealth sub={health} />
-                ) : (
-                  <Text size="xs" c="dimmed">
-                    Provider has not picked this up yet
-                  </Text>
-                ))}
-            </Stack>
-          );
-        })}
-        <Accordion variant="contained" chevronPosition="right">
-          <Accordion.Item value="diagnostics">
-            <Accordion.Control>Inbox diagnostics</Accordion.Control>
-            <Accordion.Panel>
-              <Stack gap="xs">
-                <Text size="xs" c="dimmed">
-                  Inbox {mailbox?.mailboxId}
-                </Text>
-                <Text size="sm">
-                  Cursors: latest {mailbox?.lastCursor.toString()} · notice-covered {covered.toString()} · acknowledged{" "}
-                  {acknowledged.toString()}
-                </Text>
-                {status.noticeDueAt && (
-                  <Text size="xs" c="dimmed">
-                    Unannounced entries become due for a notice {time(status.noticeDueAt)}
-                  </Text>
-                )}
-              </Stack>
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
-      </Stack>
+              </Accordion.Panel>
+            </Accordion.Item>
+          </Accordion>
+        </Stack>
+      </LastSeen>
     </Paper>
   );
 }
