@@ -8,6 +8,174 @@ reversible experiment.
 The [mobile network capture script](rugged_mobile_net_diag.sh) writes its
 local captures under `rugged-mobile-net-diag/` beside the script.
 
+## Google Fi registration failures while roaming in Germany (2026-12-25)
+
+**Open.** Preserve the working US configuration. Do not repeat the MBIM write below.
+The modem lists `DUMMY` for both roaming contexts. The actual APN in
+the failed registration requests is still unknown.
+
+### Evidence from Rugged
+
+- Between 04:00 and 05:18 PST, NetworkManager logged 36 failed activations of
+  Google Fi and one of the train Wi-Fi. ModemManager timed out at registration
+  (step 6 of 10). Telekom.de, Vodafone.de and O2 reported rejection code 27
+  (`missing-or-unknown-apn`) on some attempts. The IPv4 forwarding warning
+  followed the modem timeout. No cellular default route appeared in our samples.
+- From 06:40:40 to 06:47:24 PST, ModemManager logged one more code-27
+  rejection on 262-01 and eight on 262-03. From 06:53 to 07:29 PST,
+  16 more activations failed with registration timeouts. No explicit
+  code-27 rejection appeared in that second window. At 07:28:48 the
+  modem was enabled and idle with no operator and 0% recent signal.
+  A timeout alone does not identify an APN problem.
+- The [Fi profile](../../../nixos/hosts/rugged/foxconn-wwan.nix) and loaded
+  NetworkManager connection set the data APN to `h2g2`, allow roaming and leave
+  the initial LTE attachment APN to the modem. Provider lookup was off.
+  Rugged's provider database (20240407) had no `h2g2` entry.
+- ModemManager 1.24.2 reported carrier configuration `T-mobile` revision
+  `0A010503` and initial bearer settings `fast.t-mobile.com` with `ipv4v6`.
+  [Earlier US observations](../hw/foxflss_wwan.md#sim-identity-confirmed-2026-04-30)
+  recorded the same APN and successful home registration.
+- At 07:00 PST, an unprivileged ModemManager query found modem 5 enabled and
+  powered on, with registration idle and recent signal quality 0%. The MBIM
+  device node was root-owned with mode `0600`. An unprivileged proxied MBIM
+  query timed out. Two hours of ModemManager logs showed no matching
+  permission or proxy errors. The cause of the timeout is unknown.
+- **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4311-L4326)
+  exposes the **home** entry through `mmcli`. That value cannot tell us what
+  the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4678-L4695)
+  always targets home. The [default update mask](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.h#L64-L67)
+  also updates both roaming entries. Avoid a blanket
+  `gsm.initial-eps-bearer-apn` override as a roaming experiment.
+
+### What the modem reports after resume
+
+On modem 6, Telekom.de returned code 27 twice at 08:07:27 PST and
+Vodafone.de once at 08:09:20. Count reports, since two notifications at
+the same time may describe one attempt. At 08:17:22 the modem also
+reported code 11 (`plmn-not-allowed`) twice on 262-23 (1&1).
+Keep this network selection failure separate from the APN rejections.
+
+Privileged proxy queries at 08:12 and 08:14:58 returned the same three
+default LTE attachment contexts. All three had source `modem` and no
+authentication. The second query also confirmed no compression or
+credentials in the attachment contexts.
+
+| Roaming condition | IP type   | Access string       |
+| ----------------- | --------- | ------------------- |
+| Home              | `ipv4v6`  | `fast.t-mobile.com` |
+| Partner           | `default` | `DUMMY`             |
+| Non-partner       | `default` | `DUMMY`             |
+
+The second read caught automatic registration searching. MBIM reported
+detached packet service and no current attachment APN. The modem's
+provisioned data context allowed all roaming on `fast.t-mobile.com`.
+QMI over MBIM returned one current LTE attach profile ID (1), no
+pending list and a single enabled 3GPP profile (1) with that same
+APN and roaming allowed. The live QMI attach parameters query returned
+`InformationUnavailable`. Neither interface revealed what went over
+the air. NetworkManager's `h2g2` data APN is a separate setting.
+
+### Rejected MBIM change and additional QMI profiles
+
+At 08:20:33 PST a temporary trial checked the baseline above, armed a
+five-minute restore timer and sent all three contexts in one MBIM
+request. Only the non-partner entry differed (`h2g2`, source `user`).
+The modem returned `Failure`. The cleanup path read all three original
+entries back unchanged and disarmed the timer. It did not need to
+send another write. This readback **only covers MBIM attachment contexts**.
+
+At 08:22:21 QMI still reported default 3GPP profile 1, current LTE attach
+list `1` and no pending list. It supported up to 56 attach PDNs. Automatic
+network selection and roaming on any network were enabled. At 08:24:58
+the attach list was unchanged, but the 3GPP inventory had grown from
+one profile to four. Three new profiles had APN type `ia` (initial attach).
+The 08:28:53 capture confirmed these additions in both the MBIM
+**provisioned contexts** and QMI profile inventory. The separate MBIM
+**attachment contexts** still matched the original table.
+
+| QMI ID | APN                 | QMI APN type | MBIM provisioned IP | MBIM roaming       | MBIM source |
+| -----: | ------------------- | ------------ | ------------------- | ------------------ | ----------- |
+|      1 | `fast.t-mobile.com` | `default`    | `ipv4v6`            | `allow-all`        | `modem`     |
+|      2 | `h2g2`              | `ia`         | `default`           | `allow-all`        | `operator`  |
+|      3 | `fast.t-mobile.com` | `ia`         | `default`           | `home-and-partner` | `modem`     |
+|      4 | `h2g2`              | `ia`         | `ipv4v6`            | `allow-all`        | `modem`     |
+
+Rows follow the profile order and APNs in both inventories. QMI
+reported all four enabled, with PDP type `ipv4-or-ipv6` and roaming
+allowed. Treat the new profiles as a possible partial effect of the
+rejected request. The observations do not establish which operation
+created each profile. None of the three were selected in the sampled
+QMI attach list. They were left in place.
+
+At 08:25:29, MBIM reported registration denied and packet service
+detached on O2 (262-03) with `missing-or-unknown-apn`. ModemManager
+logged 11 code-27 reports on that network during the 08:24:58–08:28:22
+capture. Five-second samples showed registration returning to searching
+by 08:25:56. QMI reported only profile 1 in the current list and no
+pending list at roughly 30-second intervals. We still cannot tell
+whether the network would accept `h2g2` for initial attachment.
+
+### Next checks
+
+1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
+   for **Service outside the US** and the homepage for suspension
+   notices. [Fi supports data-only SIMs](https://support.google.com/fi/answer/6330195?hl=en-UM)
+   on Flexible and Unlimited Premium with coverage in over 200 countries
+   and regions. Compare the primary phone's cellular data with Rugged at
+   the same place and time. Use a tiny request. A [data speed limit](https://support.google.com/fi/answer/15938262)
+   can affect an established connection. It does not explain a registration
+   timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
+   Data and LTE Setup. Their applicability to Rugged is unconfirmed.
+2. [Read the three settings and current status](#read-the-lte-attachment-settings-locally)
+   during a retry. `--ms-query-lte-attach-info` (older alias
+   `--ms-query-lte-attach-status`) can return an empty APN after
+   deregistration. Compare with `qmicli -p --device-open-mbim -d /dev/wwan0mbim0`
+   using `--wds-get-lte-attach-parameters`, `--wds-get-lte-attach-pdn-list`
+   and `--wds-get-profile-list=3gpp` separately. Keep credentials private.
+3. Compare `mmcli -m <index> --3gpp-profile-manager-list` with the
+   full QMI profile list, default profile number, current and pending
+   attach lists and all MBIM contexts before and after any trial.
+   Remove a profile only with authorization, evidence of ownership and
+   confirmation that it is unused. Recheck both interfaces afterward.
+4. Keep Wi-Fi as the default. Even a backup cellular default route
+   can trigger [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
+   The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
+   requires all three entries together. `restore-factory` loads SIM
+   defaults and cannot guarantee recovery of the previous runtime state.
+   A successful German trial would still leave US service unverified.
+
+### Read the LTE attachment settings locally
+
+On Rugged, use the MBIM proxy alongside ModemManager. These queries
+work without internet. The filter keeps the fields needed to compare
+the three contexts and omits usernames and passwords. The filtered
+output is insufficient for rollback.
+
+```bash
+sudo -v && (
+  set -o pipefail
+  for query in --ms-query-lte-attach-configuration --ms-query-lte-attach-info; do
+    echo "$query"
+    timeout 20s sudo -n mbimcli -p -d /dev/wwan0mbim0 "$query" |
+      grep -E '^[[:space:]]*(Configuration [0-9]+|IP type|Roaming|Source|Access string|Compression|Auth protocol|Attach state|Network error):' ||
+        echo "Query failed or returned no matching fields" >&2
+  done
+)
+```
+
+### Separate train connectivity problem
+
+In a simultaneous minute of pings, the train gateway lost 2/60 replies.
+Google, Wyrm2 over Nebula and the mesh DNS server each lost 14/60. The
+route watcher made 30 checks and requested zero restarts in the window above.
+Nebula did stop at 04:56:35 and start again at 04:56:49. The cause is unknown.
+At 05:09:45 Wi-Fi lost its default DNS route, Nebula logged network unreachable,
+and Wi-Fi reconnected at 05:10:36. The loss extended beyond the mesh.
+
+For an existing Wyrm2 session, `mosh 10.42.0.20 -- tmux attach` avoids a mesh
+DNS lookup. An isolated Mosh/tmux session caught up after a ten-second client
+pause. Wi-Fi handoff remains untested.
+
 ## GitHub SSH delay with Wi-Fi and Google Fi connected (2026-07-13)
 
 ### Symptom
