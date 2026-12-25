@@ -5,8 +5,7 @@
 # output for the relevant code paths. Does NOT auto-recover — the wedge
 # must remain observable for the next forensic capture.
 #
-# See nix/debug/rugged/auto_rotate.md "Investigation log" for the components,
-# hypotheses, and instrumentation menu this module is implementing.
+# Capture limits and interpretation: nix/debug/rugged/auto_rotate/iio.md
 #
 # Output locations:
 # - /var/log/iio-watchdog.log      one line per 60s probe
