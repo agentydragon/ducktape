@@ -44,24 +44,15 @@ counting shared pages more than once. CPU sampling can miss short-lived processe
 
 ## Write a provider
 
-Export an object matching [`Provider`](provider.ts) from `//attendant:provider`.
-For example, suppose a cookie-authenticated endpoint returns 204 for a valid
-session and 401 after logout.
+Default-export an async `install` function matching [`Install`](provider.ts) from
+`//attendant:provider`. Its result supplies a stream of session observations and
+optionally overrides credentialed browser fetch.
 
-```ts
-import type { Provider, SessionCheck } from "./provider";
+[The example](example.ts) keeps the site's client in the installation closure.
+Its observer checks the account immediately, then reacts to site events. Each
+request carries its own cancellation signal. Retiring the installation stops
+both observation and outstanding requests that honor cancellation.
 
-export default {
-  async checkSession({ fetch }): Promise<SessionCheck> {
-    const { status } = await fetch("/session");
-    if (status === 204) return { state: "ready" };
-    if (status === 401) return { state: "sign_in_needed" };
-    throw new Error(`Unexpected session status ${status}`);
-  },
-} satisfies Provider;
-```
-
-[The checked example](example.ts) adds an authenticated read, a custom `fetch`
-and a `watch` subscription that requests a check when the site signals a change.
-Run `bbr build //attendant:example` to type-check it. The [design](PLAN.md)
-describes future provider execution and interactive login.
+Run `bbr test //attendant:example_test` to type-check the example and exercise
+its lifecycle with a synthetic client. The [design](PLAN.md) describes how
+Attendant will host providers and handle interactive login.

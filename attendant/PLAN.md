@@ -125,10 +125,10 @@ async ({ org }) => {
 ```
 
 `attendant.fetch(path, init)` resolves the path against the configured API base, constructs
-a browser `Request` and calls the provider's `fetch`. The response stays in the page until
-the caller selects what to return. Trusted evaluation code can also use the page directly.
-Browser origin and CORS rules still apply. Pass arguments as
-data. Serialize operations per profile initially. Reject a busy or paused profile before
+a browser `Request` and uses the current installation's fetch path. The response stays
+in the page until the caller selects what to return. Trusted evaluation code can also
+use the page directly. Browser origin and CORS rules still apply. Pass arguments as
+data. Serialize caller operations per profile initially. Reject a busy or paused profile before
 dispatch. Give each call a deadline and response size limit. On tab loss, timeout or
 disconnect after dispatch, treat effects as unknown. Never replay automatically. Retire a
 wedged tab before accepting more work and recheck the connection.
@@ -178,73 +178,77 @@ Closing the tunnel cannot undo debugger actions.
 
 ## JavaScript provider interface
 
-A provider module exports a plain object matching [`Provider`](provider.ts). Only
-`checkSession` is required. Gaffer-private supplies the application URL, API base,
-module and API notes. Plain JavaScript works. [The TypeScript example](example.ts)
-demonstrates all three methods against a fictional site.
+A provider module default-exports an async `install({ signal })` function matching
+[`Install`](provider.ts). Gaffer-private supplies the application URL, API base,
+module and API notes. Plain JavaScript works. Attendant calls `install` in the
+managed document's main JS world on an allowed application origin. Never install on
+owner pages or identity-provider popups.
+
+Each call returns an `Installation`. Its `observeSession()` and optional `fetch(request)`
+share the same closure. [The example](example.ts) acquires a site client once during
+setup. A site that replaces its client during renewal can instead look it up on each
+call. Keep state local to the installation, including when reinstalling in the same
+document.
 
 ### How does a page ask for attention?
 
-Install the optional `watch(requestCheck)` once in the managed document's main JS
-world, then run an initial check so we see an already-open dialog. A watcher can
-subscribe to an application event or observe a particular DOM transition. On a change,
-call `requestCheck()`. For example, when a challenge appears, `checkSession` can see
-it in the DOM and immediately return `challenge_required` without a network request.
-A watcher can also handle a known idle prompt locally. A click alone proves nothing
-about the login.
+Attendant consumes one async stream per installation. The provider yields the
+current session state promptly, including a challenge already visible at startup.
+It can then use site events, DOM observations, polling or a combination. Subscribe
+before reading so a change during the read can invalidate the result. For example,
+if a challenge opens during an account lookup, immediately yield
+`challenge_required` and discard the old response. A provider may also dismiss a
+known idle prompt. Verify the session before reporting success.
 
-Attendant schedules the check as soon as the profile is available. Coalesce bursts
-and rate-limit repeated hints. If a hint arrives during a check, discard that check's
-stale result and run one follow-up. Keep the last verified observation and mark it
-stale until rechecked. Never clear an alert, authorize a call or notify the owner
-based on a hint alone. Keep low-frequency checks for sites without events and for
-missed changes. A site-specific watcher never needs a polling loop.
+Use a cheap authenticated read or equivalent frontend evidence. A login page
+served as HTTP 200 fails verification. Return an account ID when available.
+Distinguish an outage from a login prompt. Unexpected response shapes or missing
+client APIs are integration failures.
 
-### How do checks and requests authenticate?
+Providers own polling intervals, retry limits and backoff. Share helpers for
+common polling and abortable waits. Retry only known-safe verification reads,
+within a bounded deadline. Report sign-in and challenge states without retrying.
+Attendant owns notifications, identity comparisons and supervision. It consumes
+the stream outside the caller request queue so waiting for a change never holds
+the profile lock.
 
-- **Check.** `checkSession({ fetch, signal })` inspects the frontend or makes a cheap
-  authenticated read. Its `fetch(path, init)` uses the connection's API base and
-  the same authentication path as `attendant.fetch`. A login page served as HTTP
-  200 fails verification. Return an account ID when available. Unexpected response
-  shapes or missing client APIs surface as integration failures.
-- **Fetch.** By default Attendant uses `window.fetch` with credentials included for
-  the configured API origin. A provider can implement `fetch(request)` to forward
-  the browser `Request` to the current site client or add application authentication.
-  Preserve the request signal, HTTP status and body. A thrown exception reports an
-  execution failure. The hook is the final transport and must avoid calling
-  `attendant.fetch` recursively. A check's own read does not trigger another check.
-  Page JS cannot assume access to a token held in a private closure. Report a blocked
-  integration if no usable in-page path exists. Requests must work with diagnostic
-  recording disabled.
+If the stream fails or ends unexpectedly, mark the observation stale. After the
+iterator settles, Attendant may start a fresh stream on the same installation.
+Use backoff for repeated failures. If setup or the initial observation hangs, or
+a pending read of the stream cannot be stopped, retire the installation. A quiet
+event stream alone says nothing about session health. When fresh evidence is
+required, wait for it or reinstall before admitting work.
 
-### Who decides when to retry?
+### How do requests authenticate?
 
-Both `checkSession` and `fetch` return promises. Attendant invokes each once per
-operation. A provider that knows a verification read is safe to repeat can retry
-it within the same check. For example, a site can briefly return 503 while it
-renews a session. Keep the attempt limit and delays in that provider's configuration.
-Default to one attempt. A shared helper can handle abortable waits. The provider
-decides which failures qualify. Report a login prompt or challenge immediately.
+For ordinary cookie authentication Attendant uses credentialed `window.fetch`
+for the configured API origin. An installation can override `fetch(request)` to
+use the site's client or add application authentication. Preserve the request
+signal, HTTP status and body. A thrown exception reports an execution failure.
+Avoid calling `attendant.fetch` recursively. Dispatch a caller request once,
+even if the provider might retry a similar read during verification.
 
-All attempts share one deadline. Once a check finishes, Attendant schedules the
-next observation and backs off during outages. An ordinary caller request gets
-one dispatch, even if the provider would retry a similar read during verification.
+Page JS cannot assume access to a token held in a private closure. Report a blocked
+integration if no in-page request path exists. Requests must work with diagnostic
+recording disabled.
 
 ### What gets cancelled?
 
-Attendant owns an installation per managed document on an allowed application
-origin. Each check and evaluation has its own deadline and cancellation. The host
-combines the installation lifetime, operation cancellation and any caller signal
-before handing a `Request` to the transport. A check's helper does this automatically.
-Use `context.signal` for other work within the check. Cancelling one request leaves
-its siblings and watcher alone. Cancelling the check stops all of its requests.
-Cancellation is cooperative and cannot undo a dispatched request.
+Attendant creates an abort controller before installation. Pass its signal to
+setup, listeners, verification reads and waits. The observer should release its
+own resources on iterator exit and respond to abort even while waiting for events.
+Restarting observation leaves the client and caller requests alive.
 
-Before exclusive takeover or replacement, invalidate the installation, abort its
-work and invoke the cleanup function returned by `watch` once. On navigation the old
-document can disappear before cleanup runs. Ignore callbacks and late results from
-retired installations in either case. Install afresh on Resume. Never install on
-owner pages or identity-provider popups.
+For each fetch, Attendant combines the installation signal, the operation deadline
+and any caller cancellation into `request.signal`. Cancelling a single request
+leaves its siblings and the observation stream alone. Cancellation is cooperative
+and cannot undo a dispatched request.
+
+Before exclusive takeover or replacement, stop admitting work, retire the
+installation and abort its controller. Ignore late setup completions, observations
+and fetch results. On navigation the old document may disappear before cleanup
+runs. Install afresh on Resume and verify the first observation before resuming
+caller traffic.
 
 Let the frontend renew its own credentials. Verify the intended account where the site
 exposes a stable identity. Require explicit owner confirmation to change that binding.
@@ -254,9 +258,8 @@ the signed-in account can access. An organization denying billing access does no
 ## When the owner needs to act
 
 Show profile availability, last verified account check, last successful useful request,
-latest failure and next action separately. Status reads use stored observations. Use
-ordinary traffic when it proves access, then a low-frequency check when idle. Back off on
-outages. Notify once on transition to sign-in, challenge or account mismatch with a link
+latest failure and next action separately. Status reads use stored observations.
+Notify once on transition to sign-in, challenge or account mismatch with a link
 to the affected profile. Clear the alert after verification. Distinguish integration
 failures from login problems. Keep the profile and last success through failed checks.
 
@@ -277,10 +280,10 @@ contain reusable credentials. Show capture state and provide a delete control.
 2. **Debug API.** Exercise cookie-only fetch and a provider using a rotating application
    client with recording disabled. Check cross-origin reads, listener cleanup on Resume,
    stalled calls, lost responses without replay and notification deduplication. Trigger a
-   challenge during an in-flight successful check and verify one fresh check wins. Cancel
-   one of two sibling fetches and verify the other completes. Retire the installation
-   and verify late hints and results are ignored. Cancel a check during retry backoff
-   and verify no further read occurs. Test recording eviction and
+   challenge during a verification read and verify the stale response is discarded.
+   Restart observation while a fetch runs. Cancel one of two sibling fetches and
+   verify the other completes. Retire an installation during retry backoff and
+   verify no further read occurs and late results are ignored. Test recording eviction and
    owner-only viewer and recording access. Connect directly with Playwright over CDP,
    verify denial with an evaluation bearer, attach to a running page, revoke access
    mid-session and confirm a subsequent provider read works without a fresh login.

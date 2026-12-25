@@ -39,10 +39,10 @@ const reactProjects = [
 ];
 const projectGlobs = [...reactProjects, "attendant/**"];
 
-// All React projects' .ts/.tsx get the shared TypeScript, React, and hooks rules.
+// Apply TypeScript and Vitest rules to all TS projects, and React rules to the UI projects.
 const tsFiles = projectGlobs.map((g) => `${g}/*.{ts,tsx}`);
 const reactFiles = reactProjects.map((g) => `${g}/*.{ts,tsx}`);
-const testFiles = reactProjects.map((g) => `${g}/*.test.{ts,tsx}`);
+const testFiles = projectGlobs.map((g) => `${g}/*.test.{ts,tsx}`);
 
 // Import ordering (the TS equivalent of ruff's isort) is intentionally OFF.
 // import/order crashes under Bazel: ranking an import calls getContextPackagePath,
