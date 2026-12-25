@@ -10,8 +10,9 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 
 ## Google Fi registration failures while roaming in Germany (2026-12-25)
 
-**Open.** Preserve the working US configuration. No modem settings changed.
-The initial APN used abroad is still unknown.
+**Open.** Preserve the working US configuration. Do not repeat the MBIM write below.
+The modem lists `DUMMY` for both roaming contexts. The actual APN in
+the failed registration requests is still unknown.
 
 ### Evidence from Rugged
 
@@ -39,11 +40,80 @@ The initial APN used abroad is still unknown.
   device node was root-owned with mode `0600`. An unprivileged proxied MBIM
   query timed out. Two hours of ModemManager logs showed no matching
   permission or proxy errors. The cause of the timeout is unknown.
-- **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L3956-L3968)
+- **Correction to the initial hypothesis.** The [MBIM implementation](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4311-L4326)
   exposes the **home** entry through `mmcli`. That value cannot tell us what
-  the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4283-L4294)
-  always targets home and can also update roaming entries. Avoid a blanket
+  the modem requested in Germany. The [setter](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.c#L4678-L4695)
+  always targets home. The [default update mask](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-broadband-modem-mbim.h#L64-L67)
+  also updates both roaming entries. Avoid a blanket
   `gsm.initial-eps-bearer-apn` override as a roaming experiment.
+
+### What the modem reports after resume
+
+On modem 6, Telekom.de returned code 27 twice at 08:07:27 PST and
+Vodafone.de once at 08:09:20. Count reports, since two notifications at
+the same time may describe one attempt. At 08:17:22 the modem also
+reported code 11 (`plmn-not-allowed`) twice on 262-23 (1&1).
+Keep this network selection failure separate from the APN rejections.
+
+Privileged proxy queries at 08:12 and 08:14:58 returned the same three
+default LTE attachment contexts. All three had source `modem` and no
+authentication. The second query also confirmed no compression or
+credentials in the attachment contexts.
+
+| Roaming condition | IP type   | Access string       |
+| ----------------- | --------- | ------------------- |
+| Home              | `ipv4v6`  | `fast.t-mobile.com` |
+| Partner           | `default` | `DUMMY`             |
+| Non-partner       | `default` | `DUMMY`             |
+
+The second read caught automatic registration searching. MBIM reported
+detached packet service and no current attachment APN. The modem's
+provisioned data context allowed all roaming on `fast.t-mobile.com`.
+QMI over MBIM returned one current LTE attach profile ID (1), no
+pending list and a single enabled 3GPP profile (1) with that same
+APN and roaming allowed. The live QMI attach parameters query returned
+`InformationUnavailable`. Neither interface revealed what went over
+the air. NetworkManager's `h2g2` data APN is a separate setting.
+
+### Rejected MBIM change and additional QMI profiles
+
+At 08:20:33 PST a temporary trial checked the baseline above, armed a
+five-minute restore timer and sent all three contexts in one MBIM
+request. Only the non-partner entry differed (`h2g2`, source `user`).
+The modem returned `Failure`. The cleanup path read all three original
+entries back unchanged and disarmed the timer. It did not need to
+send another write. This readback **only covers MBIM attachment contexts**.
+
+At 08:22:21 QMI still reported default 3GPP profile 1, current LTE attach
+list `1` and no pending list. It supported up to 56 attach PDNs. Automatic
+network selection and roaming on any network were enabled. At 08:24:58
+the attach list was unchanged, but the 3GPP inventory had grown from
+one profile to four. Three new profiles had APN type `ia` (initial attach).
+The 08:28:53 capture confirmed these additions in both the MBIM
+**provisioned contexts** and QMI profile inventory. The separate MBIM
+**attachment contexts** still matched the original table.
+
+| QMI ID | APN                 | QMI APN type | MBIM provisioned IP | MBIM roaming       | MBIM source |
+| -----: | ------------------- | ------------ | ------------------- | ------------------ | ----------- |
+|      1 | `fast.t-mobile.com` | `default`    | `ipv4v6`            | `allow-all`        | `modem`     |
+|      2 | `h2g2`              | `ia`         | `default`           | `allow-all`        | `operator`  |
+|      3 | `fast.t-mobile.com` | `ia`         | `default`           | `home-and-partner` | `modem`     |
+|      4 | `h2g2`              | `ia`         | `ipv4v6`            | `allow-all`        | `modem`     |
+
+Rows follow the profile order and APNs in both inventories. QMI
+reported all four enabled, with PDP type `ipv4-or-ipv6` and roaming
+allowed. Treat the new profiles as a possible partial effect of the
+rejected request. The observations do not establish which operation
+created each profile. None of the three were selected in the sampled
+QMI attach list. They were left in place.
+
+At 08:25:29, MBIM reported registration denied and packet service
+detached on O2 (262-03) with `missing-or-unknown-apn`. ModemManager
+logged 11 code-27 reports on that network during the 08:24:58–08:28:22
+capture. Five-second samples showed registration returning to searching
+by 08:25:56. QMI reported only profile 1 in the current list and no
+pending list at roughly 30-second intervals. We still cannot tell
+whether the network would accept `h2g2` for initial attachment.
 
 ### Next checks
 
@@ -56,31 +126,23 @@ The initial APN used abroad is still unknown.
    can affect an established connection. It does not explain a registration
    timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
    Data and LTE Setup. Their applicability to Rugged is unconfirmed.
-2. Use `mbimcli -p -d /dev/wwan0mbim0` with each query separately.
-   - `--ms-query-lte-attach-configuration` reports the configured home,
-     partner and non-partner contexts. Compare APN, IP type, roaming condition,
-     source and authentication. Keep raw responses private.
-   - `--ms-query-lte-attach-info` (older alias `--ms-query-lte-attach-status`)
-     reports the current or last attachment. This can be empty after
-     deregistration. Correlate with rejections during automatic retries.
-     A configured value alone cannot prove which APN went over the air.
-     If the roaming entry already uses `h2g2`, check provisioning and
-     network selection first.
-3. Before any write, capture all three contexts and establish a complete
-   rollback. The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
-   requires all three entries in one request. If the change applies to the
-   current roaming condition, the modem should detach and reattach.
-   Runtime settings can be lost across SIM swaps. Persistence across a modem
-   restart is unknown. `restore-factory` loads the factory defaults for
-   the SIM. Stop unless the original runtime settings can be restored exactly.
-4. If provider evidence supports a trial and it is separately authorized,
-   prepare a complete three-context request from the captured baseline,
-   changing only the relevant roaming entry. Keep Wi-Fi as the default. Even
-   a backup default route can trigger [Rugged's Nebula
-   restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix). Check
-   registration, data transfer bound to `wwan0`, reconnect and readback of all
-   entries. Restore and verify the baseline after the trial. A German
-   connection leaves US operation unverified until tested at home.
+2. [Read the three settings and current status](#read-the-lte-attachment-settings-locally)
+   during a retry. `--ms-query-lte-attach-info` (older alias
+   `--ms-query-lte-attach-status`) can return an empty APN after
+   deregistration. Compare with `qmicli -p --device-open-mbim -d /dev/wwan0mbim0`
+   using `--wds-get-lte-attach-parameters`, `--wds-get-lte-attach-pdn-list`
+   and `--wds-get-profile-list=3gpp` separately. Keep credentials private.
+3. Compare `mmcli -m <index> --3gpp-profile-manager-list` with the
+   full QMI profile list, default profile number, current and pending
+   attach lists and all MBIM contexts before and after any trial.
+   Remove a profile only with authorization, evidence of ownership and
+   confirmation that it is unused. Recheck both interfaces afterward.
+4. Keep Wi-Fi as the default. Even a backup cellular default route
+   can trigger [Rugged's Nebula restart](../../../nixos/hosts/rugged/nebula-underlay-refresh.nix).
+   The [MBIM specification](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-lte-attach-operations)
+   requires all three entries together. `restore-factory` loads SIM
+   defaults and cannot guarantee recovery of the previous runtime state.
+   A successful German trial would still leave US service unverified.
 
 ### Read the LTE attachment settings locally
 
