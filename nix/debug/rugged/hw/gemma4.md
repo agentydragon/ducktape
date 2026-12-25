@@ -112,17 +112,9 @@ Practical next sequence:
 - <../../../../nix/packages/litert-lm-serve-speculative-decoding.patch> locally patches
   `litert-lm serve` to expose `--enable-speculative-decoding=true` and pass it
   to `litert_lm.Engine(...)`.
-- <../../../../nix/home/hosts/rugged.nix> puts `ducktapePackages.litert-lm` on rugged's
-  user PATH and enables the rugged-only OpenCode provider.
-- The same NixOS module runs upstream `ollama-vulkan` from `nixpkgs-master` on
-  `127.0.0.1:11436`, with separate model storage under
-  `/var/lib/local-llm/ollama-upstream`.
-- That upstream Ollama service sets `OLLAMA_IGPU_ENABLE=1` so the integrated
-  Lunar Lake GPU is used, and `OLLAMA_CONTEXT_LENGTH=131072` so
-  OpenAI-compatible clients get the model's advertised context by default.
-- <../../../../nix/home/opencode/default.nix> exposes rugged-only OpenCode providers for
-  both local Gemma 4 server paths: provider `rugged` for upstream Ollama/Vulkan
-  and provider `rugged-litert` for LiteRT-LM serve.
+- <../../../../nix/home/hosts/rugged.nix> puts `ducktapePackages.litert-lm` on Rugged's
+  PATH. Gemma remains available through the router API and standalone LiteRT-LM.
+  The [local OpenCode picker](../../../home/hosts/rugged-opencode-models.nix) no longer includes Gemma.
 
 ## LiteRT-LM
 
@@ -466,56 +458,7 @@ run; the steady-state decode after load was still fine.
 `/api/generate` without `think:false` can return an empty visible `response`
 while still spending tokens; prefer `/api/chat` for quick manual checks.
 
-### OpenCode
-
-Rugged Home Manager enables two Gemma 4 OpenCode providers in
-<../../../../nix/home/opencode/default.nix>. After switching:
-
-```text
-/model
-```
-
-For the persistent upstream Ollama/Vulkan service on `127.0.0.1:11436`, select:
-
-```text
-rugged/gemma4:e2b-it-qat
-```
-
-Provider details:
-
-- base URL: `http://127.0.0.1:11436/v1`
-- provider: `@ai-sdk/openai-compatible`
-- model: `gemma4:e2b-it-qat`
-- context limit: `131072`
-
-For the manual LiteRT-LM server on `127.0.0.1:9379`, first import the model
-into the normal user registry if needed, then start:
-
-```bash
-litert-lm import \
-  --from-huggingface-repo litert-community/gemma-4-E2B-it-litert-lm \
-  gemma-4-E2B-it.litertlm \
-  gemma4-e2b-it
-
-litert-lm serve \
-  --host 127.0.0.1 \
-  --port 9379 \
-  --enable-speculative-decoding=true
-```
-
-Then select:
-
-```text
-rugged-litert/gemma4-e2b-it,gpu,32000
-```
-
-Provider details:
-
-- base URL: `http://127.0.0.1:9379/v1`
-- provider: `@ai-sdk/openai-compatible`
-- model: `gemma4-e2b-it,gpu,32000`
-- context limit: `32000`
-- MTP: enabled by the patched `litert-lm serve --enable-speculative-decoding=true`
+### Historical OpenCode results
 
 As of 2026-06-06 local, both rugged providers should be treated as experimental
 for OpenCode. Small direct prompts work. Ollama/Vulkan's first OpenCode request

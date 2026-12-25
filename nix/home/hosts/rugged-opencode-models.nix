@@ -1,85 +1,70 @@
 # The daily OpenCode provider and the on-demand evaluation package share this picker.
 { lib }:
 let
-  models = {
-    "qwen3-4b" = {
-      id = "qwen3:4b-instruct-2507-q4_K_M";
-      name = "Qwen3 4B | 32k | tools OK";
-      context = 32768;
-      output = 4096;
-      toolCall = true;
-    };
-    "gemma4-e2b" = {
-      id = "gemma4:e2b-it-qat";
-      name = "Gemma4 E2B QAT | 32k | tools OK";
-      context = 32768;
-      output = 8192;
-      toolCall = true;
-    };
-    "gemma4-e2b-long-128k-experimental" = {
-      id = "gemma4:e2b-it-qat-long-128k-b128";
-      name = "Gemma4 E2B QAT | 128k EXP | recall 1/3";
-      context = 131072;
-      output = 4096;
-      toolCall = true;
-    };
-    "qwen3.5-0.8b-long-256k-experimental" = {
-      id = "qwen3.5:0.8b-long-256k-b256";
-      name = "Qwen3.5 0.8B Q8 | 256k EXP | tools OK";
-      context = 262144;
-      output = 4096;
-      toolCall = true;
-    };
-    "qwen3.5-9b-128k" = {
-      id = "qwen3.5:9b-q4_K_M-128k";
-      name = "Qwen3.5 9B Q4 | 128k | slow prefill";
-      context = 139264;
-      output = 4096;
-      toolCall = true;
-      reasoningField = "reasoning_content";
-    };
-    "minicpm5-15b-160k" = {
-      id = "minicpm5:15b-a2.5b-q4_K_M-160k";
-      name = "MiniCPM5 15B-A2.5B Q4 | 160k EXP";
+  inherit (lib.importJSON ../../nixos/hosts/rugged/llama_router_artifacts.json) profiles;
+  models = lib.mapAttrs (_: entry: entry // { id = profiles.${entry.profile}.alias; }) {
+    minicpm5-15b-160k = {
+      profile = "rugged-minicpm5-15b-160k";
+      name = "MiniCPM5 15B-A2.5B Q4 | 160k";
       context = 163840;
       output = 8192;
-      toolCall = true;
+      reasoning = false;
     };
-    "flint11-40b-160k" = {
-      id = "flint:1.1-40b-a2.5b-ud-iq3_xxs-160k";
-      name = "Flint 1.1 40B-A2.5B IQ3 | 160k EXP";
+    flint11-40b-160k = {
+      profile = "rugged-flint11-40b-160k";
+      name = "Flint 1.1 40B-A2.5B IQ3 | 160k";
       context = 163840;
       output = 32768;
-      toolCall = true;
-      reasoningField = "reasoning_content";
+      reasoning = true;
     };
-    "gemma4-e4b" = {
-      id = "gemma4:e4b";
-      name = "Gemma4 E4B | 32k | tools OK";
+    qwen4-35b-128k = {
+      profile = "rugged-qwen4-35b-128k";
+      name = "Qwen4 35B-A3B IQ3 | 128k";
+      context = 139264;
+      output = 16384;
+      reasoning = true;
+    };
+    muse-glimmer-30b-32k = {
+      profile = "rugged-muse-glimmer-30b-32k";
+      name = "Muse Glimmer 1.5 30B INT4 | 32k";
       context = 32768;
+      output = 8192;
+      reasoning = true;
+    };
+    neutrino2-64k = {
+      profile = "rugged-neutrino2-64k";
+      name = "Neutrino-2 packed | 64k";
+      context = 65536;
+      output = 8192;
+      reasoning = true;
+    };
+    "qwen3.5-9b-128k" = {
+      profile = "rugged-qwen35-9b-128k";
+      name = "Qwen3.5 9B Q4 | 128k";
+      context = 139264;
       output = 4096;
-      toolCall = true;
+      reasoning = true;
     };
   };
-  providerModels = builtins.listToAttrs (
-    map (model: {
-      name = model.id;
-      value = {
-        inherit (model) name;
+  providerModels = lib.mapAttrs' (
+    _: entry:
+    lib.nameValuePair entry.id (
+      {
+        inherit (entry) name;
         capabilities = {
-          reasoning.supported = model ? reasoningField;
-          tools = model.toolCall;
+          reasoning.supported = entry.reasoning;
+          tools = true;
         };
-        limit = { inherit (model) context output; };
+        limit = { inherit (entry) context output; };
       }
-      // lib.optionalAttrs (model ? reasoningField) {
-        compatibility = { inherit (model) reasoningField; };
-      };
-    }) (builtins.attrValues models)
-  );
+      // lib.optionalAttrs entry.reasoning {
+        compatibility.reasoningField = "reasoning_content";
+      }
+    )
+  ) models;
 
   selectModel = extra: ''
-    case "''${RUGGED_OPENCODE_MODEL:-qwen3-4b}" in
+    case "''${RUGGED_OPENCODE_MODEL:-minicpm5-15b-160k}" in
       ${lib.concatStringsSep "\n" (
         lib.mapAttrsToList (selector: model: ''
           ${selector})
@@ -108,5 +93,4 @@ in
     };
     models = providerModels;
   };
-
 }

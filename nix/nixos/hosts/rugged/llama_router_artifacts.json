@@ -60,6 +60,26 @@
       "url": "https://huggingface.co/unsloth/flint-v1.1-GGUF/resolve/3a53d35c54c9cc25c24d535df4d262e10ab04b33/flint-v1.1-UD-IQ3_XXS.gguf",
       "sha256": "ed3bd0d02b69dcb4a9bef0b5dc523ce29287c3ecf3797b2186761e576c34915d",
       "size_bytes": 14584710912
+    },
+    "qwen4-35b-1": {
+      "local_file": "q4-00001-of-00002.gguf",
+      "sha256": "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30",
+      "size_bytes": 17214963808
+    },
+    "qwen4-35b-2": {
+      "local_file": "q4-00002-of-00002.gguf",
+      "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+      "size_bytes": 11520258240
+    },
+    "muse-glimmer-model": {
+      "local_file": "muse.gguf",
+      "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
+      "size_bytes": 15686273440
+    },
+    "neutrino2-model": {
+      "local_file": "neutrino-2-packed.gguf",
+      "sha256": "a32f4c73330097b03594ae6def004945e364fb3cb3b359a89084df1488abe1fc",
+      "size_bytes": 5230669216
     }
   },
   "profiles": {
@@ -106,6 +126,19 @@
     "rugged-flint11-40b-160k": {
       "alias": "flint:1.1-40b-a2.5b-ud-iq3_xxs-160k",
       "model_artifact": "flint11-40b-model"
+    },
+    "rugged-qwen4-35b-128k": {
+      "alias": "qwen4:35b-a3b-ud-iq3_xxs-128k",
+      "model_artifact": "qwen4-35b-1",
+      "second_shard": "qwen4-35b-2"
+    },
+    "rugged-muse-glimmer-30b-32k": {
+      "alias": "muse-glimmer:1.5-30b-int4-32k",
+      "model_artifact": "muse-glimmer-model"
+    },
+    "rugged-neutrino2-64k": {
+      "alias": "neutrino:2-packed-64k",
+      "model_artifact": "neutrino2-model"
     }
   }
 }

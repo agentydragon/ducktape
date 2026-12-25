@@ -82,7 +82,7 @@ def run_provisioner(helper: Path, manifest: Path, store: Path, ollama_blobs: Pat
     for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
         env.pop(name, None)
     return subprocess.run(
-        [str(helper), str(manifest), str(store), str(ollama_blobs)],
+        [str(helper), str(manifest), str(store), str(ollama_blobs), str(store.parent / "import")],
         check=False,
         capture_output=True,
         text=True,
@@ -126,6 +126,31 @@ def main() -> None:
             result = run_provisioner(helper, manifest, store, ollama_blobs)
             require(result.returncode == 0, f"verified cache hit failed: {result.stderr}")
             require(FixtureHandler.counts == before, "verified cache hit used the network")
+
+            # A converted GGUF has no download URL. Verify a private copy and
+            # reject both missing and incorrect local files without network I/O.
+            inbox = root / "import"
+            inbox.mkdir()
+            local_manifest = root / "local-manifest.json"
+            local_store = root / "local-store"
+            write_manifest(
+                local_manifest,
+                {"packed": {"local_file": "packed.gguf", "sha256": digest, "size_bytes": len(FixtureHandler.content)}},
+            )
+            result = run_provisioner(helper, local_manifest, local_store, ollama_blobs)
+            require(result.returncode != 0 and "packed.gguf" in result.stderr, "missing local import accepted")
+            local_file = inbox / "packed.gguf"
+            local_file.write_bytes(b"X" * len(FixtureHandler.content))
+            result = run_provisioner(helper, local_manifest, local_store, ollama_blobs)
+            local_target = local_store / "blobs" / f"sha256-{digest}"
+            require(result.returncode != 0 and not local_target.exists(), "incorrect local import published")
+            local_file.write_bytes(FixtureHandler.content)
+            result = run_provisioner(helper, local_manifest, local_store, ollama_blobs)
+            require(result.returncode == 0, f"local import failed: {result.stderr}")
+            local_file.write_bytes(b"changed")
+            require(local_target.read_bytes() == FixtureHandler.content, "published file aliases mutable import")
+            require(FixtureHandler.counts == before, "local import used the network")
+
             # Missing artifacts download through the real llama.cpp binary and verify before promotion.
             downloaded = root / "downloaded-store"
             download_manifest = root / "download-manifest.json"

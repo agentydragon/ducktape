@@ -39,6 +39,27 @@ let
     text = builtins.readFile ./provision_llama_router_models.sh;
   };
 
+  # llama.cpp resolves the second shard by name alongside the first.
+  # Only the links go in the Nix store. The provisioner verifies both blobs.
+  modelPath =
+    profile:
+    if profile ? second_shard then
+      let
+        shards = pkgs.linkFarm "rugged-qwen4-shards" [
+          {
+            name = "model-00001-of-00002.gguf";
+            path = artifactBlobPath profile.model_artifact;
+          }
+          {
+            name = "model-00002-of-00002.gguf";
+            path = artifactBlobPath profile.second_shard;
+          }
+        ];
+      in
+      "${shards}/model-00001-of-00002.gguf"
+    else
+      artifactBlobPath profile.model_artifact;
+
   profilePreset =
     section:
     let
@@ -47,7 +68,7 @@ let
     ''
       [${section}]
       alias = ${profile.alias}
-      model = ${artifactBlobPath profile.model_artifact}
+      model = ${modelPath profile}
       ${lib.optionalString (
         profile ? projector_artifact
       ) "mmproj = ${artifactBlobPath profile.projector_artifact}"}
@@ -57,6 +78,9 @@ let
   qwen9bProfile = "rugged-qwen35-9b-128k";
   miniCPMProfile = "rugged-minicpm5-15b-160k";
   flintProfile = "rugged-flint11-40b-160k";
+  qwen4Profile = "rugged-qwen4-35b-128k";
+  museProfile = "rugged-muse-glimmer-30b-32k";
+  neutrinoProfile = "rugged-neutrino2-64k";
   baseModelPresets = lib.concatMapStringsSep "\n" profilePreset (
     builtins.attrNames (
       builtins.removeAttrs artifactManifest.profiles [
@@ -65,6 +89,9 @@ let
         qwen9bProfile
         miniCPMProfile
         flintProfile
+        qwen4Profile
+        museProfile
+        neutrinoProfile
       ]
     )
   );
@@ -85,6 +112,21 @@ let
           '{%- if loop.index0 > ns.last_query_index %}' \
           '{%- if loop.index0 > ns.last_query_index or (preserve_thinking and reasoning_content) or (enable_thinking is defined and not enable_thinking) %}'
       '';
+
+  # These checkpoints were measured with direct I/O and no speculation.
+  reasoningPreset = section: context: kv: ''
+    ${profilePreset section}
+    ctx-size = ${toString context}
+    load-mode = dio
+    warmup = false
+    cache-ram = 0
+    ctx-checkpoints = 4
+    cache-type-k = ${kv}
+    cache-type-v = ${kv}
+    flash-attn = on
+    fit = off
+    reasoning = auto
+  '';
 
   modelPreset = pkgs.writeText "rugged-llama-router-models.ini" ''
     version = 1
@@ -141,21 +183,20 @@ let
     flash-attn = on
     fit = off
 
-    ${profilePreset flintProfile}
-    ctx-size = 163840
-    load-mode = dio
-    warmup = false
-    cache-ram = 0
-    ctx-checkpoints = 4
-    cache-type-k = q4_0
-    cache-type-v = q4_0
-    flash-attn = on
-    fit = off
-    reasoning = auto
+    ${reasoningPreset flintProfile 163840 "q4_0"}
     temp = 1.0
     top-p = 0.95
     top-k = 20
     min-p = 0
+
+    ${reasoningPreset qwen4Profile 139264 "q4_0"}
+    lazy-mode = on
+    override-tensor = per_layer_token_embd=CPU
+
+    ${reasoningPreset museProfile 32768 "q4_0"}
+
+    ${reasoningPreset neutrinoProfile 65536 "f16"}
+    reasoning-budget = 4096
   '';
 in
 {
@@ -205,13 +246,18 @@ in
           "/etc/llama-router/artifacts.json"
           modelStoreDir
           ollamaBlobsDir
+          "/run/rugged-llm-import"
         ];
         Restart = "on-failure";
         RestartSec = "5min";
         RuntimeMaxSec = "8h";
         TimeoutStopSec = "30s";
         ProtectSystem = "strict";
-        ProtectHome = true;
+        ProtectHome = "tmpfs";
+        # Make only the operator's GGUF inbox visible to the importer.
+        BindReadOnlyPaths = [
+          "-${config.users.users.agentydragon.home}/.local/share/rugged-llm:/run/rugged-llm-import"
+        ];
         PrivateTmp = true;
         NoNewPrivileges = true;
       };
