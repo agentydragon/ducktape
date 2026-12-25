@@ -202,7 +202,12 @@ and click **Retry**. Remote sign-in has no access to a local USB security key.
 The gateway exposes the dashboard and desktop only. Call the `platforms`
 service inside the `attendant` namespace for the private bearer API. Use
 `platforms-owner` for CDP and `platforms-evaluation` for evaluation.
-Use the internal gateway for delegated provider reads.
+The dashboard calls `billing.attendant.svc:8081` with `platforms-billing`.
+The [nginx sidecar](../cluster/cdk8s/attendant-nginx.conf.template) checks the
+original method and target before supplying the private `platforms-fetch`
+credential. Only the sidecar and Attendant need this unrestricted fetch token.
+The [deployment](../cluster/cdk8s/attendant.py) generates `attendant.yaml`.
+The provider image supplies only the JS modules used at runtime.
 
 The cluster blocks nested user namespaces. This deployment runs Chrome with
 `--no-sandbox` in a nonroot pod with its own user namespace, runtime-default
