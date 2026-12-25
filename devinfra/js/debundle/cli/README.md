@@ -1296,7 +1296,8 @@ With `--equivalence-only --static-import-meta-resolve`, a direct
 `import.meta.resolve("../entry.mjs")`. This preserves the base argument even
 if a replacement URL constructor inspects it. The unit may use
 `import.meta` only for direct, nonoptional reads of `.url`. The rest of its source
-module may also read `.resolve` that way. If the module does anything else
+module may also read `.resolve` that way, and `.require` under
+`--host-promise import-meta-absolute-require`. If the module does anything else
 with `import.meta`, such as writing to it or passing it to a function, its readers
 stay where they are. Other modules in the graph may use `import.meta` freely,
 because each module has [its own metadata object](https://tc39.es/ecma262/#sec-meta-properties).

@@ -115,6 +115,19 @@ test("another module's use of import.meta does not stop a read from moving", asy
   assert.deepEqual(result, [new URL("./child.mjs", entry).href, "child module"]);
 });
 
+test("a promised import.meta.require beside the read does not stop it from moving", async () => {
+  const promise = ["--host-promise", "import-meta-absolute-require"];
+  const { out } = run("entry-beside-require.mjs", [flag, ...promise, "--renames=off"], 0);
+  assert.match(readFileSync(path.join(out, "main/location.mjs"), "utf8"), /import\.meta\.resolve\(/);
+  copyFileSync(path.join(fixture, "child.mjs"), path.join(out, "child.mjs"));
+  const entry = pathToFileURL(path.join(out, "entry-beside-require.mjs")).href;
+  const { result, calls } = await observe(await import(entry));
+  assert.deepEqual(calls, [["./child.mjs", entry]]);
+  assert.deepEqual(result, [new URL("./child.mjs", entry).href, "child module"]);
+  const { verdict } = run("entry-beside-require.mjs", [flag, "--renames=off"], 1);
+  assert.equal(verdict.status, "rejected");
+});
+
 for (const entry of [
   "entry-mutation.mjs",
   "entry-escape.mjs",

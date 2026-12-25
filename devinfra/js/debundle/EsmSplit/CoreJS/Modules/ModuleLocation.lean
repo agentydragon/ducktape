@@ -96,9 +96,12 @@ def sealedMeta (shared : List SharedMeta) (nodes : Array ESTree.TopLevel) : List
   if nodes.all (importMetaSealed (shared.map (·.key)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) then shared else []
 
 /-- The location of the module `path` made of `nodes`. The static resolver contract applies to it only if no code
-in it can change what `import.meta.url` reads (`importMetaSealed`). -/
-def ofModule (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) : ModuleInput.Location :=
-  { path, emptyMap, staticResolve := staticResolve && nodes.all (importMetaSealed [] ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
+in it can change what `import.meta.url` reads (`importMetaSealed`). Reads of a key in `shared` are harmless: the
+host promises that they have no effect and that the runtime owns the function they return. -/
+def ofModule (shared : List SharedMeta) (path : String) (emptyMap staticResolve : Bool) (nodes : Array ESTree.TopLevel) :
+    ModuleInput.Location :=
+  { path, emptyMap
+    staticResolve := staticResolve && nodes.all (importMetaSealed (shared.map (·.key)) ∘ ESTree.Node.ofModuleItem ∘ (·.item)) }
 
 /-- Whether a parsed node contains `import()` or `import.meta` outside the uses that `shared` lists.
 By default this includes function bodies. Set `includeFunctionBodies := false` to inspect eager uses. -/

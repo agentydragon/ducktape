@@ -726,7 +726,7 @@ sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
     (pinned := false) (sharedMeta : List SharedMeta := []) (emptyMap := false) (staticResolve := false) : Except String Module := do
-  let location := ModuleLocation.ofModule name emptyMap staticResolve nodes
+  let location := ModuleLocation.ofModule sharedMeta name emptyMap staticResolve nodes
   let format :=
     if sourceNodes.isSome then BodyFormat.operations location pinned (ModuleLocation.sealedMeta sharedMeta nodes)
     else .linked
@@ -929,7 +929,7 @@ pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (sharedMeta : List SharedMeta)
     (emptyMap := false) (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations (ModuleLocation.ofModule name emptyMap staticResolve nodes) true (ModuleLocation.sealedMeta sharedMeta nodes)) profile
+  let parsed ← (parse (.operations (ModuleLocation.ofModule sharedMeta name emptyMap staticResolve nodes) true (ModuleLocation.sealedMeta sharedMeta nodes)) profile
     name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
