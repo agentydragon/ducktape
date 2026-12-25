@@ -1,8 +1,6 @@
 # BuildBuddy clarification draft — not sent
 
-We removed the forced `remote-snapshot-save-policy=always` setting from our outer Bazel runner and have PR #14121 removing the remaining override from hosted k3s test actions.
-
-Before we change the architecture, could you clarify:
+We removed `remote-snapshot-save-policy=always` from our outer Bazel runner and hosted K3s actions. We’d like to confirm how our hosted deployment handles saves before considering further changes.
 
 1. Which snapshot signal triggered the page: publication rate, chunk-upload bytes, storage/cardinality, diff-chain behavior, or something else? What operating budget should we target?
 2. Does our hosted deployment use the one-hour default write interval in upstream commit `e79378aab31f690ed0315e5f502e39b1db410e9a` for recyclable test actions with `allow-remote-snapshots=true` and no `GIT_BRANCH`? Are there organization or executor overrides?
