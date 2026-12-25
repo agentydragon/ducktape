@@ -1,13 +1,15 @@
-import { Badge, Box, Code, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Code, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { type JSX, type ReactNode, useId } from "react";
+import { type JSX, useId } from "react";
 
 import { followMigrations, type MigrationsBackend } from "../transport/migrations_client";
-import { useStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followJournal, followHealth, type CheckedComponentStatus } from "./system_status_client";
 import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app_service_pb";
 import type { BackgroundMigration, BackgroundPause, WatchMigrationsResponse } from "../../../proto/migrations_pb";
+import { LastSeen } from "../ui/last_seen";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { TopbarTitle } from "../shell/topbar";
 import "./system.css";
@@ -18,8 +20,7 @@ const REFRESH_SECONDS = 15;
 export function SystemStatus(): JSX.Element {
   const journal = useJournalStats();
   const { value: components, connection } = useWatchValue(followHealth);
-  useStreamStatus("Health checks", connection);
-  const error = connection.phase === "reconnecting" ? (connection.lastError ?? "Disconnected") : null;
+  const status = useStreamStatus("Health checks", connection);
   return (
     <Stack gap="lg">
       <TopbarTitle>
@@ -34,56 +35,48 @@ export function SystemStatus(): JSX.Element {
         <Text c="dimmed" size="sm">
           Whether each service the app depends on answers a health check. Refreshes every {REFRESH_SECONDS} seconds.
         </Text>
-        {error !== null && (
-          <Text c="red" size="sm" role="alert">
-            Could not read the system status: {error}
-            {components && " · Last seen"}
-          </Text>
-        )}
         {components === null ? (
-          error === null && (
-            <Text c="dimmed" size="sm">
-              Checking…
-            </Text>
-          )
+          <Placeholder waitingFor={status.name} since={connection.since} shape="rows" count={2} />
         ) : (
-          <Table opacity={connection.phase === "live" ? 1 : 0.6} className="agentplane-system-status-table">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Component</Table.Th>
-                <Table.Th>Status</Table.Th>
-                <Table.Th>Detail</Table.Th>
-                <Table.Th>Checked</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            {components.map((component) => (
-              <Table.Tbody key={component.name}>
+          <LastSeen status={status}>
+            <Table className="agentplane-system-status-table">
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td className="agentplane-system-status-component">{component.name}</Table.Td>
-                  <Table.Td className="agentplane-system-status-state">
-                    <span className="agentplane-system-status-mobile-label">Status: </span>
-                    <StateBadge state={component.state} />
-                  </Table.Td>
-                  <Table.Td
-                    className="agentplane-system-status-detail"
-                    data-empty={component.detail === undefined ? "true" : "false"}
-                    style={{ overflowWrap: "anywhere" }}
-                  >
-                    {component.detail !== undefined && (
-                      <>
-                        <span className="agentplane-system-status-mobile-label">Detail: </span>
-                        {component.detail}
-                      </>
-                    )}
-                  </Table.Td>
-                  <Table.Td className="agentplane-system-status-checked">
-                    <span className="agentplane-system-status-mobile-label">Checked: </span>
-                    <TimeAgo value={timestampDate(component.checkedAt)} />
-                  </Table.Td>
+                  <Table.Th>Component</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Detail</Table.Th>
+                  <Table.Th>Checked</Table.Th>
                 </Table.Tr>
-              </Table.Tbody>
-            ))}
-          </Table>
+              </Table.Thead>
+              {components.map((component) => (
+                <Table.Tbody key={component.name}>
+                  <Table.Tr>
+                    <Table.Td className="agentplane-system-status-component">{component.name}</Table.Td>
+                    <Table.Td className="agentplane-system-status-state">
+                      <span className="agentplane-system-status-mobile-label">Status: </span>
+                      <StateBadge state={component.state} />
+                    </Table.Td>
+                    <Table.Td
+                      className="agentplane-system-status-detail"
+                      data-empty={component.detail === undefined ? "true" : "false"}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {component.detail !== undefined && (
+                        <>
+                          <span className="agentplane-system-status-mobile-label">Detail: </span>
+                          {component.detail}
+                        </>
+                      )}
+                    </Table.Td>
+                    <Table.Td className="agentplane-system-status-checked">
+                      <span className="agentplane-system-status-mobile-label">Checked: </span>
+                      <TimeAgo value={timestampDate(component.checkedAt)} />
+                    </Table.Td>
+                  </Table.Tr>
+                </Table.Tbody>
+              ))}
+            </Table>
+          </LastSeen>
         )}
       </Stack>
       {components?.map((component) => {
@@ -154,19 +147,15 @@ function bytes(n: bigint): string {
   return `${tenths / 10n}.${tenths % 10n} ${units[unit]}`;
 }
 
-type JournalRead = { stats: GetJournalStatsResponse | undefined; error: string | undefined };
+type JournalRead = { stats: GetJournalStatsResponse | null; status: StreamStatus };
 function useJournalStats(): JournalRead {
-  const { value, connection } = useWatchValue(followJournal);
-  useStreamStatus("Journal storage", connection);
-  return {
-    stats: value ?? undefined,
-    error: connection.phase === "reconnecting" ? (connection.lastError ?? "Disconnected") : undefined,
-  };
+  const { value: stats, connection } = useWatchValue(followJournal);
+  return { stats, status: useStreamStatus("Journal storage", connection) };
 }
 
 function JournalStorage({
   store,
-  journal: { stats, error },
+  journal: { stats, status },
 }: {
   store: "sampler" | "history";
   journal: JournalRead;
@@ -178,30 +167,28 @@ function JournalStorage({
       <Title order={3} size="h6">
         Journal storage
       </Title>
-      {error !== undefined && (
-        <Text size="sm" c="red" role="alert">
-          Could not refresh journal storage: {error}
-          {stats && " · Last seen"}
-        </Text>
-      )}
-      {stats === undefined ? (
-        error === undefined && <Text size="sm">Loading journal storage…</Text>
-      ) : m === undefined || at === undefined ? (
-        <Text size="sm" c="dimmed">
-          No measurement available
-        </Text>
+      {stats === null ? (
+        <Placeholder waitingFor={status.name} since={status.connection.since} shape="lines" count={1} />
       ) : (
-        <>
-          <Text size="sm">
-            {m.sessions.toLocaleString()} sessions · about {m.estimatedBlocks.toLocaleString()} blocks ·{" "}
-            <span title={m.diskBytes.toLocaleString() + " bytes"}>{bytes(m.diskBytes)}</span> on disk · Measured{" "}
-            <TimeAgo value={at} />
-            {Date.now() - at.getTime() > 10 * 60_000 && " (stale)"}
-          </Text>
-          <Text size="xs" c="dimmed">
-            The block count is PostgreSQL&apos;s estimate. Disk size includes TOAST and indexes.
-          </Text>
-        </>
+        <LastSeen status={status}>
+          {m === undefined || at === undefined ? (
+            <Text size="sm" c="dimmed">
+              No measurement available
+            </Text>
+          ) : (
+            <Stack gap="xs">
+              <Text size="sm">
+                {m.sessions.toLocaleString()} sessions · about {m.estimatedBlocks.toLocaleString()} blocks ·{" "}
+                <span title={m.diskBytes.toLocaleString() + " bytes"}>{bytes(m.diskBytes)}</span> on disk · Measured{" "}
+                <TimeAgo value={at} />
+                {Date.now() - at.getTime() > 10 * 60_000 && " (stale)"}
+              </Text>
+              <Text size="xs" c="dimmed">
+                The block count is PostgreSQL&apos;s estimate. Disk size includes TOAST and indexes.
+              </Text>
+            </Stack>
+          )}
+        </LastSeen>
       )}
     </Stack>
   );
@@ -227,36 +214,20 @@ const FOLLOWS: Record<MigrationsBackend, MigrationsFollow> = {
 /** A service's schema version and background migrations, from that service's own watch. */
 function Migrations({ backend }: { backend: MigrationsBackend }): JSX.Element {
   const service = SERVICE_NAMES[backend];
-  const { value: status, connection } = useWatchValue(FOLLOWS[backend]);
-  useStreamStatus(`${service} migrations`, connection);
-  let body: ReactNode;
-  if (status === null)
-    body =
-      connection.phase === "reconnecting" ? (
-        <Text size="sm" c="red" role="alert">
-          Could not watch migrations: {connection.lastError ?? "the watch ended"}
-        </Text>
-      ) : (
-        <Text size="sm" c="dimmed">
-          Waiting for migration status…
-        </Text>
-      );
-  else if (connection.phase === "live") body = <MigrationStatus service={service} status={status} />;
-  else
-    body = (
-      <Box opacity={0.65}>
-        <Text size="sm" role="status">
-          Last seen migration status. Waiting for an update…
-        </Text>
-        <MigrationStatus service={service} status={status} />
-      </Box>
-    );
+  const { value: migrations, connection } = useWatchValue(FOLLOWS[backend]);
+  const status = useStreamStatus(`${service} migrations`, connection);
   return (
     <Stack gap="xs">
       <Title order={3} size="h6">
         Migrations
       </Title>
-      {body}
+      {migrations === null ? (
+        <Placeholder waitingFor={status.name} since={connection.since} shape="lines" count={2} />
+      ) : (
+        <LastSeen status={status}>
+          <MigrationStatus service={service} status={migrations} />
+        </LastSeen>
+      )}
     </Stack>
   );
 }

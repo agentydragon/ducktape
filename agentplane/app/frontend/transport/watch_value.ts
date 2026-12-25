@@ -31,7 +31,11 @@ export function useWatchValue<T>(
     const stop = follow({
       onOpen: () => {
         if (clearOnReconnect) setState({ key, value: null });
-        setConnection({ phase: "connecting", since: Date.now() });
+        // An opened response is not yet a current value: an outage, and its clock, run on until one arrives.
+        setConnection((previous) => ({
+          phase: "connecting",
+          since: previous.phase === "live" ? Date.now() : previous.since,
+        }));
       },
       onValue: (value) => {
         setState({ key, value });

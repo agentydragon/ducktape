@@ -423,7 +423,9 @@ async def test_thread_view_recording_contains_thread_scope_layouts(view: VisualP
 
 @DESKTOP_AND_MOBILE
 async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    """The System page shows each component's health, then each service's own tables under its name."""
+    """The System page shows each component's health, then each service's own tables under its name; History's
+    dropped migrations watch keeps its last status as Last seen."""
+    await app.age_outage(10000)
     await app.mount_app("/")
     await view.check(context="fixture ready")
     page = view.page
@@ -434,6 +436,8 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     await expect(sampler.get_by_role("table", name="Sampler background migrations")).to_contain_text("running_rewrite")
     history = page.get_by_role("region", name="History Service")
     await expect(history.get_by_role("table", name="History background migrations")).to_contain_text("running_backfill")
+    await expect(history.get_by_text("Last seen 10 s ago")).to_be_visible()
+    await expect(sampler.get_by_text(re.compile("Last seen"))).to_have_count(0)
     rows = page.locator(".agentplane-system-status-table > tbody > tr")
     healthy = rows.filter(has_text=re.compile("Sampler"))
     down = rows.filter(has_text=re.compile("History Service"))
@@ -444,6 +448,20 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
         await expect(down).to_have_css("display", "grid")
         table = page.locator(".agentplane-system-status-table")
         assert await table.evaluate("element => element.scrollWidth <= element.clientWidth")
+    await wait_for_stable(page)
+    await view.capture(target=page.locator("#app"))
+
+
+@MOBILE_ONLY
+async def test_system_status_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
+    """Health checks that have not answered stand in as a skeleton, named for them once the wait is past the grace."""
+    await app.set_flag(Flag.HEALTH_CHECKS_WAITING)
+    await app.age_outage(10000)
+    await app.mount_app("/system")
+    page = view.page
+    await expect(page.get_by_role("status", name="Waiting for Health checks")).to_contain_text(
+        "Waiting for Health checks · 10 s"
+    )
     await wait_for_stable(page)
     await view.capture(target=page.locator("#app"))
 

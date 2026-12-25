@@ -77,13 +77,18 @@ Follow react-query's mutation model and the records the services already watch; 
 
 Keep the observed value separate from whether its source is current. In every live status UI:
 
-- Before the first observation, use a neutral placeholder. A current source explicitly reporting
-  an unknown state is a different fact and may warrant an item-level warning.
+- Before the first observation, use a neutral placeholder: `Placeholder` (`ui/placeholder.tsx`), shaped like the
+  content and named for its stream as `useStreamStatus` reports it, never a “Loading X…” line or an inline error. A
+  current source explicitly reporting an unknown state is a different fact and may warrant an item-level warning.
 - On disconnect or partial replay, retain the last complete observation for the same identity and
-  target. Dim it, stop activity animations, and label it “Last seen” in accessible text and details.
-  Report shared connection trouble once through the topbar stream registry.
+  target. Wrap it in `LastSeen` (`ui/last_seen.tsx`) with the stream's `StreamStatus`: it dims it, stops activity
+  animations, and labels it “Last seen” in accessible text and details, once the topbar's grace has passed. No
+  hand-set opacity, reconnect banners or Alerts. Report shared connection trouble once through the topbar stream
+  registry.
 - Apply replacements, removals, and recoveries only on an authoritative read or the watch's
   checkpoint. A socket opening and the indicator's grace period are not evidence of freshness.
   Never reuse prior data across caller or target changes.
 - Gate controls on current evidence, independently of what is retained for display. Test the
   disconnect → partial replay → caught-up transition, including an actual change while offline.
+- Both pieces measure their thresholds on `streamRegistry.now`: specs drive it with fake timers, visual scenes with
+  `app.age_outage`.

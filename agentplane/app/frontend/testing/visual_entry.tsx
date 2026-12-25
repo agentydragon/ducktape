@@ -321,7 +321,8 @@ type Flag =
   | "mcpLinkageChanged"
   | "mcpHealthChanged"
   | "identityWatchUnavailable"
-  | "identityBindingsUnavailable";
+  | "identityBindingsUnavailable"
+  | "healthChecksWaiting";
 const retainedVolumes = [
   {
     request: {
@@ -452,25 +453,27 @@ registerRoutes(
   ),
   rpcRoute(AppService.method.watchSystemStatus, (_, signal) =>
     rpcWatch(
-      [
-        {
-          components: [
+      flags.has("healthChecksWaiting")
+        ? []
+        : [
             {
-              name: "Sampler",
-              journalStore: JournalStore.SAMPLER,
-              state: SystemComponentState.OK,
-              checkedAt: timestampAgo(4000),
-            },
-            {
-              name: "History Service",
-              journalStore: JournalStore.HISTORY,
-              state: SystemComponentState.DOWN,
-              detail: "UNAVAILABLE: connection refused",
-              checkedAt: timestampAgo(4000),
+              components: [
+                {
+                  name: "Sampler",
+                  journalStore: JournalStore.SAMPLER,
+                  state: SystemComponentState.OK,
+                  checkedAt: timestampAgo(4000),
+                },
+                {
+                  name: "History Service",
+                  journalStore: JournalStore.HISTORY,
+                  state: SystemComponentState.DOWN,
+                  detail: "UNAVAILABLE: connection refused",
+                  checkedAt: timestampAgo(4000),
+                },
+              ],
             },
           ],
-        },
-      ],
       signal
     )
   ),
