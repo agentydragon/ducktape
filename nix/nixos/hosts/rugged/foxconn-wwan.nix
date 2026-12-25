@@ -233,6 +233,18 @@ in
       };
       gsm = {
         apn = "h2g2";
+        # Request Fi's APN during LTE registration as well as data setup.
+        # The modem defaulted to fast.t-mobile.com. On Telekom.de we verified
+        # cellular HTTPS after attaching with h2g2 via QMI. See
+        # nix/debug/rugged/network/README.md for the MBIM and US checks.
+        initial-eps-bearer-apn = "h2g2";
+        # Fi uses no authentication. MBIM returns one method, and ModemManager
+        # compares it against the entire requested set. Leave only noauth.
+        initial-eps-bearer-refuse-pap = true;
+        initial-eps-bearer-refuse-chap = true;
+        initial-eps-bearer-refuse-mschap = true;
+        initial-eps-bearer-refuse-mschapv2 = true;
+        initial-eps-bearer-refuse-eap = true;
         # MTU 1200: conservative cap retained while the Fi PMTU investigation is
         # revalidated. Earlier DF-ping reports suggested a ~1228-byte ceiling
         # with missing ICMP feedback, but the preserved decisive failure was a
