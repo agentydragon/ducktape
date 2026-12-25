@@ -19,7 +19,7 @@ import type { Message, Thread } from "../../../thread_service/api/threads/thread
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { MailboxSubscription } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { useOptionalStreamStatus } from "../transport/stream_status";
+import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { TopbarTitle } from "../shell/topbar";
@@ -27,6 +27,7 @@ import { interruptTurn } from "./client";
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import "./authored.css";
 import { IconPencil } from "../ui/icons";
+import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useRequiredThreadsLive } from "./live";
@@ -89,7 +90,8 @@ export function ThreadIndex(): JSX.Element {
   const [after, setAfter] = useState("");
   const [items, setItems] = useState<{ thread: Thread; preview: string }[]>([]);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  // When the page being read was asked for; null once it is in.
+  const [waitingSince, setWaitingSince] = useState<number | null>(() => streamRegistry.now());
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -105,7 +107,7 @@ export function ThreadIndex(): JSX.Element {
       } catch (e) {
         if (live) setError(displayableError(e));
       } finally {
-        if (live) setLoading(false);
+        if (live) setWaitingSince(null);
       }
     })();
     return () => {
@@ -126,18 +128,31 @@ export function ThreadIndex(): JSX.Element {
         </Paper>
       ))}
       {error && <Text role="alert">{error}</Text>}
-      {loading ? (
-        <Text>Loading…</Text>
+      {waitingSince !== null && items.length === 0 ? (
+        <Placeholder
+          waitingFor="Authored Threads"
+          since={waitingSince}
+          shape="items"
+          count={3}
+          gap="md"
+          item={(width) => (
+            <Paper p="md" withBorder>
+              <SkeletonText size="md" width={width} />
+              <SkeletonText size="md" width="100%" />
+            </Paper>
+          )}
+        />
       ) : !last && !error ? (
         <Text>No authored Threads yet.</Text>
       ) : (
         last &&
         items.length % 10 === 0 &&
-        after !== last && (
+        (after !== last || waitingSince !== null) && (
           <Button
+            loading={waitingSince !== null}
             onClick={() => {
               setAfter(last);
-              setLoading(true);
+              setWaitingSince(streamRegistry.now());
             }}
           >
             More Threads
