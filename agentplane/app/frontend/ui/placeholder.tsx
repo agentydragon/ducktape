@@ -6,7 +6,7 @@
  * waited. Ages run on `streamRegistry.now`, like the topbar's.
  */
 import { Box, Skeleton, Stack, Text, Tooltip } from "@mantine/core";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useEffect, useReducer, useState } from "react";
 
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timeAgo } from "./format_time";
@@ -19,18 +19,16 @@ type PlaceholderShape = { shape: "lines" | "rows"; count: number } | { shape: "d
 
 /** The time now, re-rendering when the wait that began at `since` reaches `SHOW_AFTER_MS`, then every second. */
 function useWaitClock(since: number): number {
-  const [now, setNow] = useState(() => streamRegistry.now());
+  // Each firing re-renders and sets the next timer even when the clock has not moved, as a stepped-back or frozen
+  // clock leaves it: keeping the time in state would bail out of that render, and no timer would follow.
+  const [firings, fire] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    const waited = now - since;
+    const waited = streamRegistry.now() - since;
     const next = waited < SHOW_AFTER_MS ? SHOW_AFTER_MS : (Math.floor(waited / 1_000) + 1) * 1_000;
-    // Measured from the clock, not from `now`: a render can land later than the timer that asked for it.
-    const timer = window.setTimeout(
-      () => setNow(streamRegistry.now()),
-      Math.max(0, since + next - streamRegistry.now())
-    );
+    const timer = window.setTimeout(fire, Math.max(0, since + next - streamRegistry.now()));
     return () => window.clearTimeout(timer);
-  }, [now, since]);
-  return now;
+  }, [firings, since]);
+  return streamRegistry.now();
 }
 
 /** Stands in for content from `waitingFor` (as the topbar names it), awaited since `since` (epoch milliseconds). */
