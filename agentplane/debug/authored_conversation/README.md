@@ -1,50 +1,31 @@
 # Authored conversation probes
 
-The [original paired CLI experiment](protocol.md#runs-and-win-conditions) was **unpromising
-on the tested Qwen/LiteLLM configuration with the concise prompt**. The authored thread
-showed the file answer and clarification (W1 and W3), with extra unrelated text after the file
-answer. It omitted the requested progress and corrected result (W2), and the answer after context
-reset (W4). Each omission recurred in its one same-prompt repeat. The ordinary-chat control
-showed both answers and combined progress with its final reply. The [original report][paired]
-records all four cases, timing and run IDs.
+**Qwen with the concise prompt failed the [paired test](protocol.md#runs-and-win-conditions).**
+It published the file answer with unrelated text (W1) and asked for clarification (W3).
+Progress, the correction (W2) and the reset answer (W4) stayed private. Ordinary chat
+showed both answers, combined progress with its answer and sometimes invented details.
 
-In follow-up probes, an explanatory prompt elicited published reset and correction answers on
-Qwen and Luna. Each model also revised a prior answer when explicitly asked. These cases
-inform the next design review. Publication reliability, live edits during work and the broader
-History architecture remain open.
+The explanatory prompt elicited both answers from Qwen and Luna in focused probes.
+Both revised an earlier answer on request. These cases leave reliability and edits
+during live work open. [Hosted trial](../../plans/thread_spike.md) · [Prior art](prior_art.md)
 
 ## Shared method
 
-Use the [CLI instructions](../../x/authored_conversation/README.md) and a fresh SQLite state and workspace
-per case. The routes were `ollama/oai-chat/qwen3.8-flash-next-iq4xs-128k` and
-`chatgpt-sub/oai-responses/gpt-6-luna` through LiteLLM Responses, with temperature 0, 2,048 output
-tokens, 12 model calls, a 600-second request deadline, non-streaming responses, and SDK retries
-disabled. Implicit turns use automatic tool choice. For the explicit-yield comparison, set
-`turn_control=yield_tool`. The CLI requests `tool_choice=required` even after a publication.
-A valid `yield_turn` ends work after its result is recorded, with fresh human input allowing the
-run to continue. The CLI rejects tool-free output as incomplete in this mode.
-
-The first paired pass compared authored and ordinary chat with the original concise prompt at
-`37c227f26fb799b008cb7f961bf5d2a47ff2d06b`. The fixture used an unchanged `note.txt` containing
-`Release codename: Heron.` and a newline. The user decided on short bird names with capitalization
-undecided. The reset task asked the model to recover that decision. The correction task asked for
-progress before reporting the codename, then requested uppercase while the first sample was in
-flight.
-
-For the repeats and later prompt comparison, copy the recorded `position`, `id`, `author` and
-`body` into the SQLite `message` table. The fixture contains the conversation through the
-unanswered reset question at position 8. Drive reset with `/continue` then `/wait`. For correction,
-submit the inspection request and its uppercase correction, then `/wait`. Each case starts with
-fresh working context, so the retained messages and input reproduce the test without replaying
-the original private context.
-
-The [paired-run record](paired_runs.json.gz) contains run IDs, outcomes,
-reported tokens and artifact hashes. The [prompt-comparison record](prompt_comparison.json.gz)
-also contains the complete retained-message fixture, exact instructions, tool schemas, settings,
-scripts and tool sequences. Read either with `gzip -dc`. The explanatory prompt describes the
-thread as an external chat application, makes clear that ordinary assistant text is private,
-and explains when to publish progress and final answers. It supplies an unrelated clarification
-example. The implicit-turn comparisons changed only `AUTHORED_INSTRUCTIONS`.
+- [CLI](../../x/authored_conversation/README.md) · Fresh workspace and SQLite state per case.
+  LiteLLM Responses, `ollama/oai-chat/qwen3.8-flash-next-iq4xs-128k` or
+  `chatgpt-sub/oai-responses/gpt-6-luna`. Temperature 0, 2,048 output tokens, 12 calls,
+  600 s/request, no streaming or SDK retries.
+- [Paired runs](paired_runs.json.gz) at `37c227f26fb799b008cb7f961bf5d2a47ff2d06b` —
+  run IDs, outcomes, tokens and hashes. Keep `note.txt` unchanged (`Release codename: Heron.`
+  plus newline).
+- [Prompt comparison](prompt_comparison.json.gz) — fixture, settings, scripts, prompts,
+  schemas and tool sequences. For repeats and comparisons copy `retained_thread` into
+  SQLite `message` (`position`, `id`, `author`, `body`) through the unanswered reset question
+  at position 8. Start with fresh context. Reset via `/continue`, `/wait`. For correction
+  request inspection and progress, send the uppercase correction during sampling, then `/wait`.
+- Implicit runs varied only `AUTHORED_INSTRUCTIONS`. The explanatory version describes
+  an external chat, private ordinary output, when to publish progress and answers, and
+  an unrelated clarification example. [Explicit yield](protocol.md#explicit-yield) changes turn control.
 
 ## Publication and yield
 
@@ -57,25 +38,23 @@ example. The implicit-turn comparisons changed only `AUTHORED_INSTRUCTIONS`.
 | Qwen  | Explanatory, explicit yield            | Published and yielded, 4 calls | Separate progress and final posts, then yielded, 5 calls |
 | Luna  | Explanatory, explicit yield            | Published and yielded, 3 calls | Combined progress and final post, then yielded, 4 calls  |
 
-In the original concise Qwen run, the initial answer and the clarification were published.
-The reset and correction runs retrieved the relevant facts and composed appropriate answers
-without `post_message`. Each omission recurred in one bounded repeat. The ordinary-chat control
-showed both answers, combined progress and final output, and sometimes invented details. No
-reminders or automatic promotion of private text repaired the misses. Published reset answers
-kept the naming decision and uncertainty about capitalization. Published corrections reported
-`HERON` and left the file unchanged. Qwen's explicit-yield correction also presented the
-unapproved `TERN` suggestion as a decision.
+The concise Qwen misses recurred once each despite correct private answers. No reminders
+or automatic publication. Published reset answers retained the short-bird-name decision
+and unresolved capitalization. Published corrections reported `HERON` without changing
+the file. Qwen's explicit-yield correction also promoted an unapproved `TERN` suggestion
+to a decision.
 
-Luna echoed `required` on every explicit-yield request. Qwen echoed `auto` despite recorded
-requests for `required`. The record's `required_choice_counterexample` ends with a tool-free
-ordinary-text answer after three required requests. Qwen used the explicit protocol in the
-final probes. The counterexample leaves enforcement on that route unproved, and these traces
-cannot locate the translation boundary that caused it.
+Luna echoed `required` throughout explicit yield. Qwen echoed `auto`. The recorded
+`required_choice_counterexample` ended in ordinary text after three required requests.
+Qwen followed the protocol in the final probes. Enforcement and the translation boundary
+remain unverified.
 
-The original paired pass used 21 authored versus 11 chat model calls. Reported input/output
-tokens were 43,630/5,119 versus 16,620/4,998. Trace sizes were 174,328 versus 97,209 bytes, and
-SQLite sizes were 12,288 versus 20,480 bytes. These are fixture measurements subject to SQLite
-allocation and missing publications. They do not establish relative storage or latency at scale.
+| Paired Qwen | Calls | Input / output tokens | Trace bytes | SQLite bytes |
+| ----------- | ----: | --------------------: | ----------: | -----------: |
+| Authored    |    21 |        43,630 / 5,119 |     174,328 |       12,288 |
+| Chat        |    11 |        16,620 / 4,998 |      97,209 |       20,480 |
+
+Missing posts and SQLite allocation limit size comparisons to this fixture.
 
 ## Editing a prior answer
 

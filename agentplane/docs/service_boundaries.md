@@ -91,17 +91,18 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
-`app/internal/threads/` owns only the app's Thread metadata and its browser-facing API. The browser combines
-that metadata with History Service summaries; it does not own Sandbox reconciliation or connect
-directly to runners. Thread identities do not travel in Runner control-stream metadata.
+[`app/internal/threads/`](../app/internal/threads/) owns Session display metadata, drafts and notice acknowledgements.
+The browser combines that metadata with History summaries. The [Thread service](../thread_service/README.md)
+owns authored messages and membership. Thread IDs stay out of Runner control-stream metadata.
+The app neither reconciles Sandboxes nor connects directly to runners.
 
 ## Invariants
 
 - **One durable event log outside the runner:** the History Service's, written only through its ingress.
   The Dispatcher's command records are receipts of admission and delivery, not a second log.
-- **One Thread fold per side:** the browser folds the thread view from History's Events, and History's own
-  fold writes the rows Session summaries come from. No other service derives Thread state from Session
-  events, and the `app` database holds no raw Events or fold tables. Any fold table can be dropped and
+- **One Session fold per side.** The browser renders [Session activity](thread_view_sync.md)
+  from History events. History's fold writes the rows behind Session summaries. No other service
+  derives that view. The app database holds no raw Events or fold tables. Any fold table can be dropped and
   rebuilt from the raw log.
 - **One role per service, and a schema or database of its own.** No service reads another's tables.
   **Deviation:** services that

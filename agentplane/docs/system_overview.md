@@ -268,10 +268,9 @@ standalone, with no dependency on the backend services or the app: it polls a co
 embeds files through an embedding endpoint and owns its own PostgreSQL database
 ([indexing README](../x/indexing/README.md)).
 
-- **Sessions and Threads.** A Session is a runner's raw Event stream; a Thread is its conversation
-  view, folded by the History Service. Runners push Events to the History Service, the only way into
-  retained history. Separately, the staging Threads service stores explicitly authored messages
-  and revisions in its own database. It delivers changes to subscribed Sessions over mTLS.
+- **Session activity** enters History through runner export. The browser renders the
+  [Session view](thread_view_sync.md) from History events. [Authored Threads](#authored-threads)
+  store explicit posts and revisions independently of Sessions.
 - **Runner control uses native gRPC.** Every Environments proxy replica independently dials each current
   Runtime's private server using mTLS and opens a state watch. Its calls carry the live
   Sandbox UID, accepted workload Pod UID and observed Runtime boot ID. The Sandbox Controller's
@@ -669,8 +668,10 @@ their own traces directly there as well.
 
 ## Authored Threads
 
-The [Thread service](../thread_service/README.md) is available as a binary. These are its
-admission paths; deployment and browser wiring are pending.
+[Staging](../../cluster/cdk8s/agentplane/staging.py) enables the [Thread service](../thread_service/README.md).
+The [messenger](../app/frontend/sessions/authored_client.ts) connects through the app at
+`/upstream/threads`. [Session subscriptions](../controlplane/session_dispatcher/README.md#subscription-management)
+carry change notices. Messages stay in Threads.
 
 ```mermaid
 flowchart LR

@@ -20,7 +20,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 
 ## Communication and notifications
 
-- [Authored Thread trial](thread_spike.md) — compare explicit messages with diagnostic History. [CLI evidence](../debug/authored_conversation/README.md) and [prior art](thread_prior_art.md).
+- [Authored Thread trial](thread_spike.md) — compare explicit messages with diagnostic History. [CLI evidence](../debug/authored_conversation/README.md) and [prior art](../debug/authored_conversation/prior_art.md).
 - [Cross-agent authorization](multiagent_communication.md), [scoped Session reads](scoped_session_reads.md) and [History tags](sandbox_tags.md) — reconsider Sandbox-based proposals for independent Sessions. Broader transcript access remains on hold.
 - [Delegation workflows](session_delegation_workflows.md) — instruction composition, budgets and provisioning beyond [current tools](../action_service/session_delegation/README.md).
 - [Persistent agents and scheduled wake](persistent_agents.md) — deferred Flux declarations, Identity, placement and subscriptions.

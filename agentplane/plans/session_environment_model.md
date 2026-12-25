@@ -94,11 +94,10 @@ meanings. There is no separate Agent object that owns this sequence.
   An unavailable store makes continuation unavailable. Never substitute an empty store.
 - **Inbox.** Each Session has its own inbox. A [subscription needs a destination](service_and_storage_boundaries.md#which-records-have-independent-utility)
   even when the receiving Session has no attached Environment.
-- **Conversation.** An [authored conversation](../x/authored_conversation/README.md) is a
-  proposed thread that Sessions could read and write through message tools. Its authors
-  choose what to publish independently of each model's context window. The intended
-  relationship is many-to-many: a Session could participate in several conversations and
-  several Sessions could contribute to one. This is not a separate object in today's API.
+- **[Thread](../thread_service/README.md).** Participants choose what to publish independently of
+  model context. [Message tools](../action_service/threads/executor.go) act as the Identity.
+  Review [many-to-many navigation](../x/feedback/thread_feedback.md) for Sessions subscribed to
+  several Threads and Threads with several attached Sessions.
 - **Workspace.** Sessions in one Environment intentionally share its workspace mount.
   The Environment is today's workload isolation boundary. Separate Session IDs do not
   isolate their actions or files. The [storage and compute review](service_and_storage_boundaries.md#what-is-an-environment-across-backends)

@@ -32,9 +32,8 @@ The operator listed these directions without ranking them.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Test selection has a concrete experiment.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
-  The CLI already demonstrates both views. The next product experiment is a hosted Session using
-  an optional Thread attachment chosen at Session startup. Its messenger shows deliberate posts and
-  edits. History remains available for diagnosis.
+  Evaluate [the hosted trial](thread_spike.md) per harness. Keep explicit posts separate from
+  diagnostic History and support background Sessions without Threads.
 
 Concrete failures in ordinary Session use still warrant repair;
 the operator waived broad disruption exercises and assigned low priority to VM startup latency.
@@ -1336,7 +1335,6 @@ flowchart LR
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
-    AUTHORED_THREAD_DRAFTS[Unscheduled: recover unsent messages in authored Threads]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
@@ -1517,108 +1515,28 @@ environment and a central sampler with zero, one or multiple attached environmen
 shared-host/multiple-Session operation, environment loss and host restart. Include a data-preserving
 transition proposal. Recording the broader model does not dispatch a worker or authorize a live migration.
 
-### `AUTHORED_THREAD_DRAFTS` — recover unsent messages in authored Threads
-
-**Operator request, 2026-12-23; unscheduled.** Give the authored Thread composer the same
-autosave, recovery and Drafts picker as the [Sessions view](../app/frontend/sessions/composer.tsx).
-Keep drafts private to the author and scoped to the Thread so switching Sessions within a
-Thread preserves the message in progress.
-
-**Exit:** In a browser, type different messages in two Threads, switch between them and reload.
-Each composer restores its own text. A failed send leaves the draft available to retry.
-If the author keeps typing while a send is pending, success clears only the submitted revision.
-
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
-**Operator note, 2026-12-24; unscheduled.** "i suspect WatchThread might eventually need a more
-sophisticated streaming thing ... later we might want streaming like we do in history rpcs." Today
-the browser reads its window with `ReadThread` (newest pages of 50, up to its limit), then calls
-`WatchThread` after that read's `last_change`. Every later edit in the Thread arrives, and the
-browser drops those outside its window. Design one stream that opens with the requested window,
-then sends its changes, as `FollowSession`'s view does ([thread view sync](../docs/thread_view_sync.md)),
-and place it under [Watch or Follow](../docs/grpc_services.md#watch-and-follow-rpcs).
-
-**Exit:** Opening a Thread with many messages reads only its window, over one stream. A reconnect
-resumes without reading the window again.
+**Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../app/frontend/sessions/authored_client.ts)
+with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
+and compare [History sync](../docs/thread_view_sync.md). Verify opening a large Thread reads only
+that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
 
-**Decision, unscheduled; operator requested for later, 2026-10-30 PDT.** Explore a conversation
-that agents participate in through tools such as `send_message` and `edit_message`. Its messages
-need not mirror model context items or expose each reasoning/tool step as a work log. A Session
-could participate in such a thread alongside humans or other agents; a human participant is optional.
-Expose conversation operations through MCP so third-party harnesses can participate without changes
-to their binaries. Treat publishing a message, notifying a participant and waking an agent as
-separate concerns; incoming-message delivery and harness-specific notification support need design. The object is named a Thread ([naming ADR](../docs/adr_journal_and_thread.md)).
+**Operator review, unscheduled.** Should authored messages become the primary interface for
+participating Sessions? Decide per harness from the [trial](thread_spike.md). Measure missed
+replies and edits, recovery after delivery gaps and dependence on History for ordinary work.
 
-The [completed CLI experiment](../debug/authored_conversation/README.md) supplies interaction
-evidence for this review. Its original Qwen configuration missed publications after reset and
-correction. Later focused probes with an explanatory prompt improved publication on Qwen and
-Luna. The [CLI Thread and Trace views](../x/authored_conversation/README.md) already separate
-explicit posts and edits from model text, tool activity and diagnostic JSON.
+- Review participants, authorization, attribution, edit history, notification retries and
+  [navigation](../x/feedback/thread_feedback.md). Decide whether the [standalone service](../thread_service/README.md)
+  should stay independent. Keep membership and messages independent of Session lifetime.
+- Preserve standalone and background Sessions. Closing preserves continuation and execution
+  evidence. [Explicit Session deletion](service_and_storage_boundaries.md#delete-one-session-by-id)
+  must leave the Thread intact.
 
-**Operator direction, Nov 22.** Today the app folds Session History into a conversation-like view.
-The proposed messenger displays messages and revisions authored by the human and agent on a
-distinct Thread. The diagnostic view shows what the harness or model did, including tool calls and
-context items where captured. Give the two views independent entry points. A trace entry alone
-does not publish a message. Use the [hosted spike](thread_spike.md) to test whether users can
-follow real work through the messenger and still inspect History when a response goes missing.
-Prefer additive per-Session opt-in at startup, with a durable attachment to a Thread. Compare
-Agentplane tools with central sampler tools for reading, posting and editing. Exercise an enabled
-and a default Session side by side, including reconnect. The default Session continues through
-today’s History workflow. Selection of a tool path, changing the default UI and rewriting the
-journal format are separate decisions.
-
-**Operator direction, not a release (2026-11-17 13:21 UTC, among "things that are on top of my head
-right now as stuff i'd like to pursue sometime"):** "[...] together with "make a conversation-style
-object that the user and the llm are both operating on with operations like 'edit message', 'send
-message' etc, deliver notifiations of changes about it through inbox, give agent a bunch of prompts
-to that effect like we did in that small existing python spike in x/, have that be the primary
-interface or one of them". we could probably spike that with some feature flags attached. i think
-the "truthful model" would be to make "conversation" or "thread" or something objects which have
-their own ids, sessions can be attached to them as participants, potentially in the future threads
-can have more participants, user is a participant. and i might test-drive that by having a view i
-could open in frontend showing the attached thread(s). we could probably build it additively with
-feature flags adding it and if it seems to be working ok enough we could demote "history" from the
-main conversation-style interface of a session to just the diagnostic log that you go to for
-debugging or if you for some relatively unusual reason want to talk to the agent directly raw.
-assuming that it actually turns out agents can operate well in this mode." The object is a Thread
-under the naming ADR.
-
-**Decided, operator, 2026-11-17 13:29 UTC:** "i agree, i think Notifications would probably make
-sense as a natural home at least initially". The spike's scope is in
-[`thread_spike.md`](thread_spike.md); building it is not released.
-
-**Operator clarification, 2026-11-12:** authored threads are optional. Background agents can use
-other tools, inputs and outputs without a user-facing conversation object; the app can expose their
-relatively raw transcripts/logs. Do not make this component a prerequisite for running a Session.
-
-**Decided, 2026-12-14:** The Thread owns authored messages. Closing a Session preserves its
-continuation state and execution log. [Deleting it](service_and_storage_boundaries.md#delete-one-session-by-id)
-removes both while leaving the Thread available to other participants.
-
-Today's History conversation view is already a lossy
-projection and cannot resume a rollout; central-sampler evidence and native app-server observations
-also arrive at different levels of detail. Consider adding authored conversations and participant
-relationships alongside existing projected threads, with reasoning, tool calls and raw harness
-evidence accessible through a debug view. Keep the ability to retain harness evidence. Evaluate
-OTel/Langfuse as a possible destination, including fidelity and retention; do not assume ordinary
-telemetry replaces durable evidence or continuation state.
-
-**TODO (operator, 2026-11-12):** Follow the
-[storage representation and compression plan](storage_representations.md), including shared content
-across sampler request/response logs, History's native/semantic events and projected bodies.
-Co-sequence this storage work with the authored-conversation design: keep divergent harness activity
-as less user-visible diagnostic logs rather than forcing it into one conversation representation,
-and consider an explicit thread with the user that the agent communicates through. Decide content
-ownership/references, authorization, retention and replay/continuation requirements together before
-removing copies; this TODO selects neither a shared storage schema nor a trace destination.
-
-Exit: reviewed conversation/participant/message semantics, send/edit authorization and attribution,
-edit history and delivery/retry behavior, and an incremental migration/UX proposal. The spike puts
-the new entities in Notifications; whether they stay there is decided after it. Storage beyond the
-spike and the trace destination remain open. This design does not block current thread work or
-authorize implementation.
+Return an incremental UX and migration proposal. Changing defaults, tool access and
+[Journal storage](#journal_representation_design--history-as-stored-journals) require separate decisions.
 
 ### `STRUCTURED_TOOL_OUTPUT` — tool results as ordered text and image parts
 
@@ -3036,56 +2954,22 @@ block target, codec and level; publish aggregate measurements without event payl
 
 ### `JOURNAL_REPRESENTATION_DESIGN` — History as stored journals
 
-**Decision, unscheduled; operator, 2026-11-14 UTC:** "journals" sounds like where History should
-eventually go. Vocabulary is decided ([ADR](../docs/adr_journal_and_thread.md)): a Journal is what a
-harness or process emits, and a Thread is the messaging object agents and people act on
-([`AGENT_AUTHORED_CONVERSATIONS_DESIGN`](#agent_authored_conversations_design--conversations-agents-act-on-through-tools)).
+**Decision, unscheduled.** Retire the shared projection and its tables? Prefer verbatim
+harness journals and per-kind rendering on read. Implementation deferred December 23.
+Define the smallest common surface for inputs, turns, status and
+usage. Compare it with the existing stored projection. [Journal and Thread ADR](../docs/adr_journal_and_thread.md)
 
-Two separate problems:
-
-- **Size.** On staging the projection tables (about 1.3 GB) outweigh the raw events (about 1.0 GB),
-  and packed blocks and sampler capture keep several copies
-  ([storage representations](storage_representations.md)). Removing redundant sampler response
-  capture holds either way; sharing bodies between events and the projection waits on this node.
-- **Coercion.** The fold approximates Claude Code, Codex, sampler and process formats in one
-  materialized entity model instead of rendering each source on read.
-
-**Recommendation:** History stores each source's Journal verbatim with its kind; the app renders a
-journal view per kind at read time; the common surface keeps only what every source has (inputs,
-turn boundaries, status, usage). **Question for review:** retire the fold and its tables for
-per-kind rendering on read, and with what common surface?
-
-**Operator direction, not a release (2026-11-17 13:21 UTC, among "things that are on top of my head
-right now as stuff i'd like to pursue sometime"):** "then, making history more sane. making history
-ideally not pretend there's some harness-neutral format into which we translate all harness logs,
-and instead i guess either just expose harness logs as we get them, or do some basic folding of
-in-progress streaming on them. either giving readers those logs as they exist, or giivng the logs
-potentially viewed/projected into a neutral-ish format if needed at query time, rather than in
-persistence. and we could possibly also get rid of electric. basically, "the thing we store is the
-logs to the harness and we store them as they are and mostly display them as they are, they are
-basically logs for forensics/debugging, not a thing that you'd look at during everyday usage"". He
-couples it with the Thread in
-[`AGENT_AUTHORED_CONVERSATIONS_DESIGN`](#agent_authored_conversations_design--conversations-agents-act-on-through-tools):
-History stops being the main conversation-style view only if agents work well through a Thread.
-
-**Today:** the Runtime already journals every native frame verbatim as `Native`, both directions,
-beside the `Event`s its adapters derive ([interfaces](native_harness_interfaces.md#output)), and
-History's raw log keeps both; the fold persists the derived projection. So the verbatim logs exist;
-the per-kind journal view, read-time projection and fold retirement do not.
-
-**Operator direction, not a release (2026-12-23 22:44 UTC):** "eventually we should send into history
-basically _just_ the harness-specific events"; producing the normalized Events is part of the same
-"fold these N different harnesses into a roughly similar representation shape", "whether it happens
-in the history backend or if it happens inside the app frontend". Moving it all into one place
-"would be too big a project. let's keep that part for later". Meanwhile
-[thread sync](thread_sync/README.md) moves only the row fold, into the browser. 22:53 UTC: History
-still persists "this artificial format", "rather than computing on the fly / in a view or
-something, whihc is a little not great", and the new reads speak "a language that we might want to
-get rid of later".
-
-**Input side:** [`NATIVE_HARNESS_INTERFACES_DESIGN`](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime);
-the operator, 2026-11-16 06:58 UTC, calls the command translation "kinda the input side of the same
-thing".
+- Evaluate eliminating both [adapter normalization](native_harness_interfaces.md#output) and
+  persistent projection. The [browser fold](../docs/thread_view_sync.md) still uses normalized events.
+  Keep [input translation](#native_harness_interfaces_design--expose-native-harness-interfaces-past-the-runtime)
+  a separate choice.
+- Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections)
+  across events and projections, measure [retained copies](../debug/storage/README.md#inside-postgresql-december-19)
+  and decide representation, ownership, read authority, retention, replay and continuation.
+  Evaluate OTel/Langfuse for diagnostics against required fidelity and retention. Telemetry
+  alone cannot establish durable recovery.
+- Demote History for ordinary work only where the [Thread trial](thread_spike.md#history-while-threads-mature)
+  succeeds. Preserve standalone Session inspection and command reconciliation.
 
 ### `NATIVE_HARNESS_INTERFACES_DESIGN` — expose native harness interfaces past the Runtime
 
