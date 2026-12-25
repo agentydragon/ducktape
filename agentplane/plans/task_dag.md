@@ -2972,7 +2972,7 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-**Ready, read-only.** The [earlier comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+**Ready, read-only.** The [earlier comparison](../debug/storage/2026_12_19_cleanup.md#why-exact-matches-fell-short)
 found inline bodies on one side and matching digests on the other. With
 [HTTP cleanup verified](../debug/storage/2026_12_19_cleanup.md#http-body-cleanup),
 repeat the [exact audit](../sampler/docs/journal_audit.md) with a
