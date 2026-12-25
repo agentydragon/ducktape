@@ -83,8 +83,7 @@ The operator listed the directions without ranking them.
   follow-ups, browser error codes, attribution, and direct browser access as a later option
 - [Egress relay rename](egress_relay_rename.md) — deferred rollout for the relay binary,
   image, settings and template names
-- [JSON persistence](json_persistence.md) — the remaining JSONB columns and the payload work left in
-  GitHub notifications and the App
+- [JSON persistence](json_persistence.md) — caller-controlled text, webhook replay and the deferred no-fact marker change
 - [Event storage in PostgreSQL](event_compaction_policy.md) — candidate layouts and profiles for
   retained journal values, feeding `JOURNAL_STORAGE_DESIGN`
 - [Storage representations](storage_representations.md) — journal ownership and storage experiments, WAL, body sharing and [staging measurements](../debug/storage/README.md)

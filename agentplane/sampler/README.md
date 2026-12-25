@@ -90,8 +90,7 @@ Under the Session lock, recover each admission from the original event at its ad
 Verify the source, command ID, payload and reconstructed event before filling the missing fields.
 The migration fails on incomplete data. Only roll back to releases that write all three fields.
 
-For the effect payload backfill and JSONB column retirement, see the
-[rollout guide](docs/effect_json_rollout.md).
+See [effect recovery](docs/effect_json_rollout.md) for settlement nullness, retry suppression and the legacy column drop.
 
 For image rollback, check [provider intent requirements](SPEC.md#continuation-and-schema-compatibility),
 [sampling recovery](SPEC.md#sampling-recovery) and [journal packing and verification](#apb-v1-journal-repacking-and-verification).

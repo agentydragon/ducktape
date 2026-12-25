@@ -1675,18 +1675,7 @@ ordered replay and rejection of stale writers.
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-The [JSON persistence inventory](json_persistence.md) lists the remaining `jsonb` columns; the
-[delivery retention follow-up](json_persistence.md#github-notifications--remaining-payload-work)
-is deferred separately.
-
-**Remaining acceptance** — test the [remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
-for lossless storage and readback, including escaped NUL and lone surrogates. The current
-inventory identifies GitHub webhook bodies and derived facts as reachable through `jsonb` casts.
-
-**Exit:** each intended opaque JSON path preserves escaped NUL and lone surrogates through
-storage and readback, or rejects them at an explicit typed input boundary before persistence.
-Cover the behavior with deterministic tests. Keep exact-replay byte handling separate from parsed
-JSON documents.
+**Unscheduled.** Check [caller-controlled text](json_persistence.md#check-the-text-boundaries) and [GitHub fanout after body expiry](json_persistence.md#github-deliveries). Cover exact readback or typed rejection before persistence with deterministic tests. Include NUL and, for opaque JSON, lone surrogate escapes. Defer replacing the legacy no-fact marker separately.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 

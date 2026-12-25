@@ -187,10 +187,10 @@ retention, and indefinite body retention requires indefinite fact retention. The
 unknown-key warning and the defaults. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links.
-New deliveries retain the signed bytes in `raw_body` when enabled. Bodies copied from
+[New deliveries](internal/sqlcdb/ingest.sql) retain signed bytes in `raw_body` when enabled. Bodies copied from
 legacy JSONB contain normalized text and may no longer match the original digest.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
-expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact`
+expires up to 1000 bodies without backfilling. Matching skips receipts that predate compact facts. Their `fact_json`
 column contains JSON null. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
