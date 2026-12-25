@@ -117,6 +117,9 @@ there too; Attach and resume holds and reports beside its button.
 On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
 holds and reports in its own row, so revoking several bindings at once keeps each one's outcome.
 
+A button that holds stops taking clicks at once but spins only from 200 ms, so a change answered sooner leaves it
+looking as it was.
+
 New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
