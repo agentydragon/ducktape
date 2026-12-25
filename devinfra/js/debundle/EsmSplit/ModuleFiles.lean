@@ -49,18 +49,22 @@ private def readNative (path : System.FilePath) (collectConstructorOffsets : Boo
     return (parsed.resolved, some parsed.constructorOffsets)
   return (← NativeJs.readModule path identifierSpans, none)
 
-/-- Read each static request below `baseUrl` in module `name` as the relative request for the same file. The source
-text keeps its spelling, so an untouched module is still published byte for byte. -/
+/-- Read each static request and each literal `import()` below `baseUrl` in module `name` as the relative request for
+the same file. The source text keeps its spelling, so an untouched module is still published byte for byte. -/
 private def relativeRequests (baseUrl : Option String) (name : String) (program : ESTree.Program) : ESTree.Program :=
   let relative (source : ESTree.Literal) : ESTree.Literal :=
     match source.string?.bind (underBaseUrl? baseUrl) with
-    | some target => { value := some (.string (relativeUrlSpecifier name target)) }
+    | some target =>
+      let request := relativeUrlSpecifier name target
+      { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+        span := source.span }
     | none => source
+  let dynamic : ESTree.Map.Hooks Id := { importSpecifier := relative, function := pure, taggedQuasi := pure }
   { program with body := program.body.map fun top => { top with item := match top.item with
     | .import_ d => .import_ { d with source := relative d.source }
-    | .exportNamed d => .exportNamed { d with source := d.source.map relative }
+    | .exportNamed d@{ source := some source, .. } => .exportNamed { d with source := some (relative source) }
     | .exportAll d => .exportAll { d with source := relative d.source }
-    | item => item } }
+    | item => Id.run (ESTree.Map.moduleItem dynamic item) } }
 
 /-- Parse the file at `path`, which is module `name` of a graph served at `baseUrl` (`relativeRequests`). -/
 def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
