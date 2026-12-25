@@ -2874,7 +2874,7 @@ flowchart TD
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
     BACKUP_RESTORE_HOLD -. no protection or deletion .-> SAMPLER_JOURNAL_PRUNE_TRIAL
     PROVIDER_DIAGNOSTICS_DESIGN[Decision: owners and lifetimes of parsed provider records]
-    LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
+    LANGFUSE_ATTEMPT_LINKS[Unscheduled design: link Session model calls to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
     SAMPLER_RESULT_DEDUP[Rewrite stored provider responses to summaries]
     CENTRAL_DELTA_SETTLEMENT[Unscheduled: drop central Sessions' completed streamed deltas]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
@@ -2904,22 +2904,36 @@ not establish current backup coverage or recoverability. The current cleanup gua
 reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
 gated until the operator changes direction and fresh recovery evidence exists.
 
-### `LANGFUSE_ATTEMPT_LINKS` — open one Sampler attempt in Langfuse
+### `LANGFUSE_ATTEMPT_LINKS` — link a Session's model calls to Langfuse
 
-**Ready for evaluation. No prerequisites.** Starting from a Session or journal entry, can an
-authorized operator open the matching request and response in Langfuse? Compare extending the
-[Session search](../app/frontend/SPEC.md#langfuse-trace-links) with printing a link for an intent
-in the Sampler CLI. Check whether a metadata filter suffices or a direct link needs a trace ID.
-Use the [ingress attribution](../llm_ingress/README.md#trusted-central-session-attribution) under
-`attributes.litellm.metadata.spend_logs_metadata.agentplane`. Retries share `step_id`. Match
-`session_id` and `attempt_id` (the Sampler intent ID) and check `attempt_no`.
+**Unscheduled; design first.** Operator, 2026-12-25 18:15 UTC: the links need more design before
+work starts, and the feature is not urgent; the operator has not needed it so far. Today the
+operator asks agents, who query Langfuse's ClickHouse directly.
 
-**Exit.** Demonstrate that an attempt and its retry resolve separately, even when another Session
-shares the Identity. Record what a broken stream leaves visible and how to report an unavailable
-trace for a call rejected before LiteLLM, a route that bypasses it, or an expired trace. Respect
-Langfuse access controls and keep prompts and responses out of URLs. Recommend a link format
-and entry point. Bring [coverage gaps](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-to the diagnostics review without waiting for a UI rollout.
+Goal: from a Session or journal entry, an authorized operator opens the matching request and
+response in Langfuse. The app already links a Thread's Session to Langfuse traces filtered by
+Session ID ([Langfuse trace links](../app/frontend/SPEC.md#langfuse-trace-links)).
+
+**Open question: Sessions hosted by Claude Code and Codex.** The app lists them beside central
+Sampler Sessions, but only the Sampler sends per-request Agentplane attribution
+([ingress attribution](../llm_ingress/README.md#trusted-central-session-attribution)). Harness
+calls reach LiteLLM as workload calls with no verified Session. Decide how, or whether, those calls
+link to a Session. The harnesses' own session headers reach LiteLLM unscrubbed; the related
+decision on whether Langfuse Sessions mean Agentplane Sessions only is in the
+[Agentplane TODO](../TODO.md).
+
+For Sampler calls, attribution is under `attributes.litellm.metadata.spend_logs_metadata.agentplane`.
+Retries share `step_id`; match `session_id` and `attempt_id` (the Sampler intent ID) and check
+`attempt_no`. Compare extending the Session search with a Sampler CLI link, and check whether a
+metadata filter suffices or a direct link needs a trace ID.
+
+**Exit:** a reviewed design for both kinds of Session, then implementation nodes. It names the link
+format and entry point. An attempt and its retry resolve separately, even when another Session
+shares the Identity. It says what a broken stream leaves visible, and how to report an unavailable
+trace: a call rejected before LiteLLM, a route that bypasses it, or an expired trace. Links respect
+Langfuse access controls and keep prompts and responses out of URLs. Bring
+[coverage gaps](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness) to the
+diagnostics review without waiting for a UI rollout.
 
 ### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
 
