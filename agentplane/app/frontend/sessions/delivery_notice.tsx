@@ -1,4 +1,5 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 
 import { deliveryOperationLabel, deliveryStateLabel } from "./delivery_labels";
@@ -13,6 +14,34 @@ import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } 
 
 import type { ThreadDeliveryState } from "./thread_delivery";
 import { MAX_DISPATCH_BATCH } from "./client";
+import { itemMutation, useMutationProgress } from "../transport/query";
+
+/** Dismiss for one notice. It holds and reports only that notice's acknowledgement; others can be dismissed meanwhile. */
+export function DismissNotice<N extends Parameters<typeof noticeKey>[0]>({
+  notice,
+  acknowledge,
+  label,
+}: {
+  notice: N;
+  acknowledge: (notice: N) => Promise<void>;
+  label: string;
+}): JSX.Element {
+  const change = itemMutation("command-notice", noticeKey(notice), "acknowledge");
+  const { mutate } = useMutation({ ...change, mutationFn: () => acknowledge(notice) });
+  const { pending, error } = useMutationProgress(change.mutationKey);
+  return (
+    <>
+      <Button size="compact-xs" variant="subtle" loading={pending} onClick={() => mutate()} aria-label={label}>
+        Dismiss
+      </Button>
+      {error !== null && (
+        <Text size="xs" c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
+          {error}
+        </Text>
+      )}
+    </>
+  );
+}
 
 export function AcknowledgeDeliveryIssue({
   item,
@@ -22,18 +51,12 @@ export function AcknowledgeDeliveryIssue({
   attention: NoticeAttention;
 }): JSX.Element | null {
   if (!attention.canAcknowledge(item)) return null;
-  const saving = attention.pending === noticeKey(item);
   return (
-    <Button
-      size="compact-xs"
-      variant="subtle"
-      loading={saving}
-      disabled={attention.pending !== null && !saving}
-      onClick={() => attention.acknowledge(item)}
-      aria-label={`Dismiss delivery issue for command ${item.commandId}`}
-    >
-      Dismiss
-    </Button>
+    <DismissNotice
+      notice={item}
+      acknowledge={attention.acknowledge}
+      label={`Dismiss delivery issue for command ${item.commandId}`}
+    />
   );
 }
 

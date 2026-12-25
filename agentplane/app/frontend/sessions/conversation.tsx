@@ -440,9 +440,7 @@ function ConversationBody({
   const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
   const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
   const dismissedExecutionIds = new Set(
-    executionFailures
-      .filter((notice) => executionAttention.state(notice).acknowledged)
-      .map((notice) => notice.commandId)
+    executionFailures.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
   const rows = historyRows(
     entities
