@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The Nix package defines branches before including this file.
+# The Nix package defines branches and tag_opt before including this file.
 usage() {
   printf 'Usage: ducktape-clone-config {check|apply|apply-if-present} [directory]\n' >&2
   exit 2
 }
 
 [[ $# -ge 1 && $# -le 2 ]] || usage
-if ! declare -p branches >/dev/null 2>&1 || [[ ${#branches[@]} -eq 0 ]]; then
+if ! declare -p branches >/dev/null 2>&1 || [[ ${#branches[@]} -eq 0 || -z ${tag_opt:-} ]]; then
   printf 'Run the packaged ducktape-clone-config command, which provides the policy.\n' >&2
   exit 2
 fi
@@ -50,6 +50,7 @@ for branch in "${branches[@]}"; do
 done
 
 matches_policy() {
+  [[ $(git -C "$repo" config --get remote.origin.tagOpt) == "$tag_opt" ]] || return 1
   local -a actual
   mapfile -t actual < <(git -C "$repo" config --get-all remote.origin.fetch || :)
   [[ ${#actual[@]} -eq ${#expected[@]} ]] || return 1
@@ -65,16 +66,18 @@ fi
 
 if [[ $action == check ]]; then
   printf 'Ducktape clone fetch policy differs in %s.\nCurrent rules:\n' "$repo" >&2
-  git -C "$repo" config --show-origin --get-all remote.origin.fetch >&2 || :
+  git -C "$repo" config --show-origin --get-regexp '^remote\.origin\.(fetch|tagopt)$' >&2 || :
   printf 'Recommended rules:\n' >&2
-  printf '  %s\n' "${expected[@]}" >&2
+  printf '  remote.origin.tagOpt %s\n' "$tag_opt" >&2
+  printf '  remote.origin.fetch %s\n' "${expected[@]}" >&2
   printf 'Run: ducktape-clone-config apply %q\n' "$repo" >&2
   exit 1
 fi
 
 git -C "$repo" remote set-branches origin "${branches[@]}"
+git -C "$repo" config --local --replace-all remote.origin.tagOpt "$tag_opt"
 if ! matches_policy; then
-  printf 'Fetch policy still differs in %s; inspect git config --show-origin --get-all remote.origin.fetch for included settings.\n' "$repo" >&2
+  printf 'Fetch policy still differs in %s; inspect remote.origin.fetch and remote.origin.tagOpt with git config --show-origin.\n' "$repo" >&2
   exit 1
 fi
 printf 'Configured Ducktape fetch policy in %s\n' "$repo"

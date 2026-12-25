@@ -9,7 +9,7 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 
 config() {
-  bash -c 'script=$1; shift; branches=(devel); source "$script" "$@"' _ "$script" "$@"
+  bash -c 'script=$1; shift; branches=(devel); tag_opt=--no-tags; source "$script" "$@"' _ "$script" "$@"
 }
 
 # The source needs the policy supplied by the Nix package.
@@ -35,6 +35,7 @@ git -C "$root/writer" commit -q --allow-empty -m initial
 git -C "$root/writer" remote add origin "$root/origin.git"
 git -C "$root/writer" push -q origin devel HEAD:refs/heads/topic/old
 git clone -q "$root/origin.git" "$root/clone"
+git -C "$root/clone" tag release/existing
 git -C "$root/clone" remote set-url origin https://github.com/agentydragon/ducktape.git
 
 if config check "$root/clone"; then
@@ -46,15 +47,31 @@ config check "$root/clone"
 [[ $(git -C "$root/clone" config --local --get-all remote.origin.fetch) == '+refs/heads/devel:refs/remotes/origin/devel' ]]
 git -C "$root/clone" show-ref --verify --quiet refs/remotes/origin/topic/old
 
-# New branches are not fetched, while devel still advances.
+# A clone with the previous branch-only policy needs an update too.
+git -C "$root/clone" config --unset remote.origin.tagOpt
+if config check "$root/clone"; then
+  echo 'Missing tag policy unexpectedly passed check' >&2
+  exit 1
+fi
+config apply "$root/clone"
+[[ $(git -C "$root/clone" config --get remote.origin.tagOpt) == --no-tags ]]
+git -C "$root/clone" show-ref --verify --quiet refs/tags/release/existing
+
+# Advance devel with a release tag pointing at the new commit.
 git -C "$root/writer" commit -q --allow-empty -m next
-git -C "$root/writer" push -q origin devel HEAD:refs/heads/topic/new HEAD:refs/heads/release/new
+git -C "$root/writer" push -q origin devel HEAD:refs/heads/topic/new HEAD:refs/heads/release/new HEAD:refs/tags/release/new
 git -C "$root/clone" remote set-url origin "$root/origin.git"
 git -C "$root/clone" fetch -q origin
-git -C "$root/clone" remote set-url origin https://github.com/agentydragon/ducktape.git
 [[ $(git -C "$root/clone" rev-parse origin/devel) == "$(git -C "$root/writer" rev-parse devel)" ]]
-! git -C "$root/clone" show-ref --verify --quiet refs/remotes/origin/topic/new
-! git -C "$root/clone" show-ref --verify --quiet refs/remotes/origin/release/new
+for ref in refs/remotes/origin/topic/new refs/remotes/origin/release/new refs/tags/release/new; do
+  if git -C "$root/clone" show-ref --verify --quiet "$ref"; then
+    echo "Unexpectedly fetched $ref" >&2
+    exit 1
+  fi
+done
+git -C "$root/clone" fetch -q origin tag release/new
+git -C "$root/clone" show-ref --verify --quiet refs/tags/release/new
+git -C "$root/clone" remote set-url origin https://github.com/agentydragon/ducktape.git
 
 git -C "$root/clone" worktree add -q -b other "$root/worktree"
 config check "$root/worktree"
