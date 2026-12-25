@@ -174,6 +174,26 @@ assistant against the recipe's 18 SHA-256 digests. The server reported
 estimate does not establish that two independent 1M prompts fit.
 Docker exposed port 8000 on host loopback only.
 
+### A faster million-token read
+
+[Patched vLLM](v5/million.jsonl) delivered its first delta after
+**340.5 seconds** on the same 1,004,276-token synthetic input as
+[Basalt's earlier 666.0 s run](../round3/muse1m/high.jsonl). It reused
+128 tokens on the initial read and 1,004,224 of 1,004,384 on the follow-up.
+Both answers were exact. The second first delta took 326 ms versus 621 ms
+on Basalt. These times exclude startup. vLLM used low effort and NVFP4
+global KV. The earlier Basalt run used high effort and INT8 KV. The
+[low-effort dual-worker run](musepair/pair.jsonl) also took over 650 s
+on Basalt with similar lengths and different prompts. This estimates the
+benefit of a setup, without isolating the cause.
+
+    python3 ../probe.py --effort low --trial 310 --read 1027000 --read-output 8192 --append-output 4096 --timeout 1050
+
+Consider this build if Muse often ingests new long inputs. Keep Basalt
+for daily service pending a warm restart test with persistent compiler
+cache and a check on sustained reuse. vLLM left [1,314 MiB](v5/memory.csv)
+free on GPU 1. The same settings may crowd the desktop on GPU 0.
+
 ### Does changing Muse sampling fix short lookups?
 
 At 250,539 input tokens (trial 330, read target 256000), [high effort
