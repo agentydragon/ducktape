@@ -5,12 +5,10 @@ import sys
 
 import pytest
 import pytest_bazel
-import respx
 from dbus_fast import Message
 from dbus_fast.constants import MessageType
 
 from dashboard.cli import main
-from dashboard.client import API_URL
 from dashboard.dbus.session import BUS_NAME, QUOTA, SESSION, SPEND, SessionStatus, Snapshot
 
 _NOW = "2026-12-18T12:00:00Z"
@@ -214,42 +212,28 @@ def test_failed_sign_in_and_independent_recovery(
     assert "login" not in output
 
 
-def test_direct_views_and_partial_outage(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setenv("DASHBOARD_BEARER_TOKEN", "test-token")
-    with respx.mock(base_url=API_URL) as api:
-        quotas = api.get("/api/quota/v1/quotas").respond(200, json=_QUOTAS)
-        spend = api.get("/api/spend/v2/view").respond(200, json=_SPENDING)
-        run(monkeypatch, "aiquota", "--json")
-        assert json.loads(capsys.readouterr().out)["providers"] == []
-        run(monkeypatch, "spend", "--json")
-        assert json.loads(capsys.readouterr().out) == _SPENDING
-        assert quotas.calls.last.request.headers["authorization"] == "Bearer test-token"
-        assert spend.calls.last.request.headers["authorization"] == "Bearer test-token"
-        quotas.respond(503)
-        run(monkeypatch)
-        result = capsys.readouterr()
-        assert "503" in result.out
-        assert "Spending" in result.out
-
-
-@pytest.mark.parametrize("token", ["", "denied"])
-def test_no_desktop_fallback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], token: str) -> None:
+@pytest.mark.parametrize("token", ["", "private-machine-credential"])
+def test_retired_token_cannot_select_personal_data(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], token: str
+) -> None:
     monkeypatch.setenv("DASHBOARD_BEARER_TOKEN", token)
-    monkeypatch.setattr(main, "MessageBus", lambda: pytest.fail("unexpected bus connection"))
-    monkeypatch.setattr(main.spend, "MessageBus", main.MessageBus)
-    monkeypatch.setattr(main.quota, "MessageBus", main.MessageBus)
-    with respx.mock(base_url=API_URL, assert_all_called=False) as api:
-        api.get("/api/quota/v1/quotas").respond(403)
-        api.get("/api/spend/v2/view").respond(403)
-        for command in ("aiquota", "spend"):
-            run(monkeypatch, command, "--json", code=1)
-            result = capsys.readouterr()
-            assert not result.out
-            assert result.err.startswith("AI quotas unavailable" if command == "aiquota" else "Spending unavailable")
-            assert ("403" if token else "Invalid DASHBOARD_BEARER_TOKEN") in result.err
-        run(monkeypatch, "login", code=1)
-        run(monkeypatch, "status", code=1)
-        assert len(api.calls) == (2 if token else 0)
+    for module in (main, main.quota, main.spend):
+        monkeypatch.setattr(module, "MessageBus", lambda: pytest.fail("unexpected bus connection"))
+    for args in (
+        (),
+        ("--json",),
+        ("aiquota", "--json"),
+        ("aiquota", "tmux"),
+        ("spend", "--json"),
+        ("status",),
+        ("login",),
+        ("refresh",),
+        ("logout",),
+    ):
+        run(monkeypatch, *args, code=1)
+        result = capsys.readouterr()
+        assert not result.out
+        assert result.err.strip() == "Unset DASHBOARD_BEARER_TOKEN to use the Dashboard desktop session."
 
 
 @pytest.mark.parametrize("args", [(), ("aiquota",), ("spend",)])
@@ -273,15 +257,15 @@ def test_generic_quota_command_is_not_registered(monkeypatch: pytest.MonkeyPatch
     run(monkeypatch, "quota", code=2)
 
 
-def test_spend_arguments(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setenv("DASHBOARD_BEARER_TOKEN", "test-token")
-    with respx.mock(base_url=API_URL) as api:
-        api.get("/api/spend/v2/view").respond(200, json=_SPENDING)
-        run(monkeypatch, "spend", "--pace-window", "30d", "--history-days", "14", "--no-sparkline", "--json")
-        assert json.loads(capsys.readouterr().out) == _SPENDING
-        run(monkeypatch, "spend", "--history-days", "15", code=2)
-        assert "--history-days" in capsys.readouterr().err
-        assert len(api.calls) == 1
+def test_spend_arguments(
+    desktop: dict[str, tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desktop[QUOTA.path] = ("live", "", json.dumps(_QUOTAS))
+    desktop[SPEND.path] = ("live", "", json.dumps(_SPENDING))
+    run(monkeypatch, "spend", "--pace-window", "30d", "--history-days", "14", "--no-sparkline", "--json")
+    assert json.loads(capsys.readouterr().out) == _SPENDING
+    run(monkeypatch, "spend", "--history-days", "15", code=2)
+    assert "--history-days" in capsys.readouterr().err
 
 
 if __name__ == "__main__":

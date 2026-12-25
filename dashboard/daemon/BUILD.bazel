@@ -24,7 +24,6 @@ py_library(
     deps = [
         ":credentials",
         ":oauth",
-        "//dashboard:client",
         "//dashboard:health",
         "//dashboard/aiquota:models",
         "//dashboard/aiquota/render:view_model_lib",

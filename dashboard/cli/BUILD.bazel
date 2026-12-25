@@ -6,12 +6,10 @@ py_library(
     deps = [
         ":quota_text_lib",
         ":tmux_lib",
-        "//dashboard:client",
         "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/dbus:session",
         "@pypi//dbus_fast",
-        "@pypi//httpx",
         "@pypi//rich",
         "@pypi//typer",
     ],
@@ -21,7 +19,6 @@ py_library(
     name = "spend",
     srcs = ["spend.py"],
     deps = [
-        "//dashboard:client",
         "//dashboard/cache:files",
         "//dashboard/cache:spend",
         "//dashboard/dbus:session",
@@ -30,7 +27,6 @@ py_library(
         "//finance/plaid/spend:pace_history_models",
         "@pypi//babel",
         "@pypi//dbus_fast",
-        "@pypi//httpx",
         "@pypi//sparklines",
         "@pypi//typer",
     ],
@@ -44,10 +40,8 @@ py_library(
         ":quota",
         ":quota_text_lib",
         ":spend",
-        "//dashboard:client",
         "//dashboard/dbus:session",
         "@pypi//dbus_fast",
-        "@pypi//httpx",
         "@pypi//rich",
         "@pypi//typer",
     ],
@@ -66,12 +60,10 @@ py_test(
     deps = [
         ":main",
         "//:conftest",
-        "//dashboard:client",
         "//dashboard/dbus:session",
         "@pypi//dbus_fast",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//respx",
     ],
 )
 

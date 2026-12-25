@@ -6,13 +6,11 @@ import asyncio
 import json
 import os
 import sys
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
 
-import httpx
 import typer
 from babel.numbers import format_currency, get_currency_precision
 from dbus_fast.aio import MessageBus
@@ -21,7 +19,6 @@ from sparklines import sparklines
 
 from dashboard.cache import spend as spend_cache
 from dashboard.cache.files import timestamp
-from dashboard.client import HISTORY_PATH, SPENDING_PATH, get_snapshot, machine_client, machine_token
 from dashboard.dbus.session import BUS_ERRORS, SPEND, Snapshot, StreamState
 from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
@@ -356,30 +353,6 @@ class SpendingSnapshot:
         return SpendView.model_validate(self.raw) if self.raw.get("generated_at") is not None else None
 
 
-async def _direct(token: str, window: str, days: int, scale: str, sparkline: bool, color: bool) -> SpendingSnapshot:
-    """Headless machine credentials must never fall back to the desktop user's cache."""
-    async with machine_client(token) as http:
-        response = await get_snapshot(http, SPENDING_PATH)
-        view = SpendView.model_validate_json(response.content)
-        line = None
-        if sparkline and view.spending.status != "unconfigured":
-            try:
-                history = await get_snapshot(http, HISTORY_PATH)
-                line = _sparkline(PaceHistory.model_validate_json(history.content), window, days, scale, color)
-            except ValueError, httpx.HTTPError:
-                line = "Pace history unavailable"
-        return SpendingSnapshot(
-            response.json(),
-            StreamState(
-                status="live",
-                observed_at=view.observed_at.timestamp() if view.observed_at else 0,
-                generated_at=view.generated_at.timestamp(),
-                received_at=time.time(),
-            ),
-            line,
-        )
-
-
 def parse(snapshot: Snapshot) -> SpendingSnapshot:
     return SpendingSnapshot(json.loads(snapshot.spend), snapshot.session.spend)
 
@@ -408,8 +381,6 @@ async def read_snapshot(
     show_sparkline: bool = False,
     color: bool = False,
 ) -> SpendingSnapshot:
-    if token := machine_token():
-        return await _direct(token, window, history_days, scale, show_sparkline, color)
     bus = None
     snapshot = None
     try:
@@ -487,6 +458,6 @@ def show(
                 color=color == "always" or (color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ),
             )
         )
-    except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
+    except (*BUS_ERRORS, ValueError) as exc:
         typer.echo(f"Spending unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc

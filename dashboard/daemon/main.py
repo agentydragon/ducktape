@@ -23,7 +23,6 @@ from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache import spend as spend_cache
 from dashboard.cache.files import timestamp
 from dashboard.cache.quota import QuotaCache
-from dashboard.client import API_URL, HISTORY_PATH
 from dashboard.daemon.credentials import EphemeralTokenStore, SecretServiceTokenStore
 from dashboard.daemon.oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 from dashboard.dbus.session import (
@@ -44,6 +43,10 @@ from util.network_monitor import NetworkMonitor
 
 OIDC_ISSUER = os.environ.get("DASHBOARD_OIDC_ISSUER", "https://auth.allegedly.works/application/o/dashboard-desktop/")
 OIDC_CLIENT_ID = os.environ.get("DASHBOARD_OIDC_CLIENT_ID", "dashboard-desktop")
+
+API_URL = os.environ.get("DASHBOARD_API_URL", "https://dashboard.allegedly.works").rstrip("/")
+HISTORY_PATH = "/api/spend/v1/pace-history"
+
 
 if TYPE_CHECKING:
     DBusSnapshot = list[str]
