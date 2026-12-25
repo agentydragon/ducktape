@@ -138,7 +138,8 @@ locals {
 
   # Shared kube-apiserver config for all control plane nodes.
   api_server_config = {
-    certSANs = ["api.${var.cluster_domain}"]
+    certSANs    = ["api.${var.cluster_domain}"]
+    auditPolicy = local.kube_audit_policy
     extraArgs = {
       # Structured auth replaces the old --oidc-* flags; supports multiple issuers.
       "authentication-config" = "/etc/kubernetes/auth/auth-config.yaml"
