@@ -2,8 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountWithMantine } from "../../../../util/frontend/testing/react";
 
-import type { StreamStatus } from "../transport/stream_status";
-import { streamRegistry } from "../transport/stream_status";
+import { type StreamStatus, streamRegistry } from "../transport/stream_status";
 import { LastSeen } from "./last_seen";
 
 const clock = streamRegistry.now;
