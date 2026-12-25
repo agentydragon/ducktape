@@ -20,10 +20,9 @@ desktop programs read the [snapshot caches](cache/). Machine credentials
 use the [HTTP client](client.py) and bypass local user data.
 The browser and GNOME share [quota formatting](shared/presentation.ts).
 
-The `dashboard-desktop` wheel packages both Python programs. The extension ships
-as a separate ZIP in the same release. The [AI quota package](aiquota/) owns provider polling,
-history, models and presentation. The `aiquota` wheel supplies the shared models
-and formatting to the desktop programs.
+The `dashboard-desktop` wheel packages both Python programs and the
+[quota models and formatting](aiquota/) they share. Provider polling and
+history stay on the server. The extension ships as a separate ZIP in the same release.
 Spending policy and database access live in
 [finance/plaid/spend](../finance/plaid/spend/).
 
