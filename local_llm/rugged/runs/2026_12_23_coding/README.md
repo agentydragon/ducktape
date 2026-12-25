@@ -1,16 +1,17 @@
 # Rugged coding experiments, December 23–25, 2026
 
-See the [December 25 results](#december-25), [December 24 results](#december-24),
-[published coding evidence](#2046--published-coding-evidence) and
-[experiment plan](PLAN.md).
+## Index
 
-Times below are local to Rugged (PST). The goal is to
-choose a strong coding model that can finish verified edits over several
-OpenCode turns. Rank by coding ability, usable context and throughput.
-Measure response latency and prefix reuse at depth. Aim for 128k or
-more usable context. Power is a test control and secondary observation.
-See [Rugged local LLMs](../../README.md) for the installed
-profiles and previous qualification runs.
+- [Model selection](#1710-onward--model-selection)
+- [December 24 results](#december-24)
+- [December 25 results](#december-25)
+- [Published coding evidence](#2046--published-coding-evidence)
+- [Controls and interpretation](#controls-and-interpretation)
+
+Times are local to Rugged (PST). The goal was to find a model that can
+finish verified edits across OpenCode turns. Compare coding ability,
+usable context and throughput; treat power as a control. See
+[Rugged local LLMs](../../README.md) for current profiles and prior runs.
 
 ## 15:32–15:40 · Installed baseline
 
@@ -75,23 +76,9 @@ run one at a time on loopback. The first comparison uses the exact same
 9B GGUF and Mesa driver with the installed Nix binary and
 [upstream b13676](https://github.com/ggml-org/llama.cpp/releases/tag/b13676)
 (d5a02350c). The new build's first 4,081-token prompt took 8.09 s at
-batch 256. The installed binary took 13.69 s in the next run. Power and
-background load varied, so repeat under controlled profiles before
-choosing a build.
-
-- Compare batch size, K/V precision, context allocation, CPU threads,
-  flash attention, prompt cache bounds and speculation. Screen Intel
-  SYCL and OpenVINO on the same weights and check the actual device.
-- Recheck Qwen3 4B Instruct 2507 beyond the launcher's 32k context.
-  Test a forced JavaScript call and a second coding request that resumes
-  the session. Score the changes independently.
-- Compare newer coding models at laptop-sized quants. For sparse models,
-  compare resident weights with the [llama.cpp expert cache](https://github.com/ggml-org/llama.cpp/blob/b13676/docs/moe-cache.md)
-  and measure physical reads. [Wyrm2's fast Basalt run](../../../wyrm2/runs/2026_12_15_basalt_long_agents/README.md)
-  kept the experts resident. Faster startup from SSD and steady-state
-  expert reads answer different questions.
-- Measure long-context retrieval and cached follow-ups on the finalists.
-  Allocating a large context alone does not qualify it.
+batch 256. The installed binary took 13.69 s in the next run. Power
+and background load varied; later paired runs repeated the comparison
+under monitored conditions.
 
 ### Controls and interpretation
 
@@ -1859,7 +1846,7 @@ the unpruned Unsloth file, so a comparison measures the complete packs.
 
 Shard 1 is 5.19 GB smaller than the unpruned first shard. Shard 2
 matches the verified local embedding file by size and SHA-256. Only
-metadata was fetched. See the [experiment plan](PLAN.md#december-25-priorities).
+metadata was fetched; this pack was not run.
 
 ### 04:52–05:01 PST · Qwen4 single-token MTP
 
