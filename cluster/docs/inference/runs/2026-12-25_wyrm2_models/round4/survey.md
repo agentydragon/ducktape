@@ -36,11 +36,21 @@ the server can hold the live weights, scratch buffers and KV.
 
 - [Mistral 5 Flash EXL3](https://huggingface.co/Mia-AiLab/NemoChonk-Flash-422B-A24B-Preview-EXL3-1.75bpw)
   takes 95.2 GiB before the optional 6.07 GiB drafter. The attractive
-  single-Spark result assumes unified memory. The [config](https://huggingface.co/Mia-AiLab/NemoChonk-Flash-422B-A24B-Preview-EXL3-1.75bpw/blob/main/config.json)
-  selects ten experts per token. ExLlama's [documented CPU offload](https://github.com/turboderp-org/exllamav3/blob/v1.7.6/doc/env_vars.md#cpu-moe-offload)
-  covers up to eight. Verify this path before downloading 95 GiB. The
-  [other Flash stack](../README.md#mistral-5-flash-422b) managed 19 tok/s
-  and missed the tool call.
+  single-Spark result assumes unified memory. I tried its
+  [published config](https://huggingface.co/Mia-AiLab/NemoChonk-Flash-422B-A24B-Preview-EXL3-1.75bpw/blob/e9a3068882a512c9d595a1c2d8da082a2b7cd914/config.json)
+  in the TabbyAPI image used for [Muse](README.md). ExLlamaV3 1.7.6 failed at
+  [architecture selection](https://github.com/turboderp-org/exllamav3/blob/v1.7.6/exllamav3/model/config.py#L320)
+  with `Unknown architecture MistralLarge5ForCausalLM`, before reading
+  any shards. That rules out a drop-in trial with this server. The
+  [CPU offload check](https://github.com/turboderp-org/exllamav3/blob/v1.7.6/exllamav3/modules/block_sparse_mlp_cpu.py#L484-L492)
+  checks trellis bitrates, so selecting ten experts is insufficient
+  evidence to exclude CPU offload. The [earlier Flash stack](../README.md#mistral-5-flash-422b)
+  managed 19 tok/s and missed the tool call.
+  [WarpGrid's smaller pack](https://huggingface.co/cglab-org/NemoChonk-Flash-422B-Warp-EXL3-1.99bpw)
+  needs a runtime that understands variable expert widths. The
+  [TensorFold pack](https://huggingface.co/jayleaton/NemoChonk-Flash-422B-A24B-EXL3-TensorFold)
+  targets a single 96 GiB GPU. Neither published configuration matches
+  our two 32 GiB cards.
 - [MiniMax M2.7 REAP 139B](https://huggingface.co/dervig/m51Lab-MiniMax-M2.7-REAP-139B-A10B)
   is feasible on paper. The [IQ4_XS file](https://huggingface.co/mradermacher/m51Lab-MiniMax-M2.7-REAP-139B-A10B-i1-GGUF/tree/main)
   is 69.1 GiB. The pruning removed 40% of the experts. The card's JSON

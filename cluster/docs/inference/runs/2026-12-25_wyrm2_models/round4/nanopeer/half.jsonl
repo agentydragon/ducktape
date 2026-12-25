@@ -1,0 +1,3 @@
+{"case": "load0", "port": null, "start": 1798219617.299, "prompt": 512046, "cached": 0, "out": 384, "finish": "length", "seconds": 61.273, "ttft": 56.742, "tps": 84.5, "ok": false}
+{"case": "load1", "port": null, "start": 1798219617.304, "prompt": 512046, "cached": 0, "out": 110, "finish": "stop", "seconds": 115.112, "ttft": 112.825, "tps": 47.6, "ok": true}
+{"case": "load2", "port": null, "start": 1798219617.309, "prompt": 512046, "cached": 0, "out": 89, "finish": "stop", "seconds": 169.445, "ttft": 169.122, "tps": 272.4, "ok": true}

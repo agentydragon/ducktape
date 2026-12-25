@@ -68,3 +68,45 @@ reported 10,240 of 10,240 expert slots and no preemption.
   for Basalt. OpenCode 2.5.0 in standalone mode lists all three routes
   using the evaluated Wyrm2 Nix configuration from devel at `0a476d3290d`.
   This test leaves the installed profile unchanged.
+
+## Nano can resume two 1M conversations with host memory
+
+[Two independent reads](nano1m/pair.jsonl) of 1,000,046 tokens each
+returned the exact labels. The first streamed deltas came after 149.3 and
+289.9 seconds, excluding the [30 s startup](nano1m/launch.txt). One GPU
+handled the prefill while the peer held experts. CUDA reported no direct
+peer access and Basalt used the host for the exchange.
+
+All four warm continuations kept over 99.98% of their prompts. The
+bursts delivered **113 and 135 tok/s combined**. First deltas took
+284 ms and 3.55 s in the first burst, 2.81 s and 330 ms in the second.
+The oldest replay passed at 2.41 s. [Server telemetry](nano1m/observed18080.jsonl)
+showed parked data and a restore of 1,000,045 tokens in 449 ms.
+[Peak cgroup memory](nano1m/memory.csv) reached 46.5 of 52 GiB,
+including file cache. One parked entry took about 6.2 GiB. Treat two
+as a working point with host restores. Three at 1M remains untested.
+
+The [first three-way 512K check](nanopeer/half.jsonl) stopped before
+warm bursts because one response hit the 384-token output cap. That
+does not measure a capacity limit. For the subsequent Nano and Muse
+runs, raise the session load cap from 384 to 4,096 and the oldest replay
+cap from 256 to 2,048 in `sessions()` in [probe.py](../probe.py). The
+coding continuations still use exactly 256 tokens.
+
+    python3 ../probe.py --sessions 2 --trial 402 --session-words 1000000 --concurrent 2 --timeout 1050
+    python3 ../probe.py --sessions 3 --trial 645 --session-words 512000 --concurrent 2 --timeout 1050
+
+### Three 512K Nano histories
+
+On the [repeat with more reply room](nanothree/half.jsonl) all three
+labels and the replay passed. First deltas were 53.7, 108.0 and 161.5 s
+on cold reads. Both warm bursts hit all three prefixes, returning their
+first deltas in 0.94–3.55 s and delivering 176 then 175 tok/s overall.
+[Peak host memory](nanothree/memory.csv) was 39.2 GiB. GPU 0 kept
+2,047 MiB free and GPU 1 reached 896 MiB free.
+
+Use **three** as the demonstrated 512K Nano batch size. At two, the
+[earlier runs](../README.md#nano-with-a-larger-context) saw first deltas
+within 462 ms and 319 / 292 tok/s combined. At four, a missed prefix
+caused a 57 s wait. For interactive work, two may be preferable even when
+three fit.
