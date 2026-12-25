@@ -1,5 +1,7 @@
 # AIQuota follow-ups
 
+- Consider merging the AIQuota and [Plaid Spend](../finance/plaid/spend/desktop/README.md) GNOME extensions and desktop daemons. One extension could still expose separate top-bar buttons and menus. Evaluate a server-side merge separately, weighing shared infrastructure against credential isolation and the impact of an outage on both dashboards.
+
 - Add a way to request an on-demand history scrape without restarting the API. Fetch the available provider history and persist it to ClickHouse, and report failures or partial results to the requester. Decide how manual requests interact with scheduled and concurrent scrapes.
 
 - Store captured HTTP response bodies as bytes in ClickHouse instead of keeping them base64-encoded at rest. Choose a binary-safe insert format, retain the size, hash and truncation metadata, and migrate existing observations without losing data.

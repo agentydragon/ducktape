@@ -61,6 +61,14 @@
       <arg name="provider" type="s" direction="in"/>
       <arg name="text" type="s" direction="out"/>
     </method>
+    <method name="GetPanelTint">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="tint" type="s" direction="out"/>
+    </method>
+    <method name="GetPanelIconTint">
+      <arg name="provider" type="s" direction="in"/>
+      <arg name="tint" type="s" direction="out"/>
+    </method>
     <method name="GetPanelProviders">
       <arg name="providers" type="s" direction="out"/>
     </method>
