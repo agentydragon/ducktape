@@ -33,13 +33,9 @@ type Gate struct {
 	drain            context.CancelFunc
 }
 
-func NewGate(operators *operator.Verifier) *Gate {
-	return NewGateWithOperatorServices(operators, nil)
-}
-
-// NewGateWithOperatorServices admits exact service SVIDs as an additional TLS peer check. The operator's OIDC bearer
+// NewGate admits exact service SVIDs as an additional TLS peer check. The operator's OIDC bearer
 // remains required and supplies the authority for every protected method.
-func NewGateWithOperatorServices(operators *operator.Verifier, operatorServices []string) *Gate {
+func NewGate(operators *operator.Verifier, operatorServices []string) *Gate {
 	draining, drain := context.WithCancel(context.Background())
 	services := make(map[string]struct{}, len(operatorServices))
 	for _, service := range operatorServices {

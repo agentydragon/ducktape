@@ -87,13 +87,13 @@ The [service database inventory](system_overview.md#database-inventory) and
 
 The browser uses binary Connect for unary calls and server streams. The app calls backend
 services over native gRPC. The CLI calls those services directly with generated clients.
-MCP Edge also serves a [direct HTTP API](../mcp_edge/README.md) using gRPC-Gateway.
+No service serves a direct HTTP/JSON API.
 See [service boundaries](service_boundaries.md#http-and-grpc-boundaries) for the current contract.
 
 Resume cursors, reconnection and retention remain application responsibilities. Preserve
 authorization, error status, wait deadlines and cancellation across transports.
 
-The original October 2026 design chose gRPC-Gateway for browser calls too. The following
+The original October 2026 design chose gRPC-Gateway for browser calls. The following
 alternatives were considered at that time.
 
 - **Connect:** The early experiments (#7079, #7083) saw an open stream yield no frames;

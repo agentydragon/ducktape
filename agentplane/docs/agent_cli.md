@@ -130,7 +130,7 @@ look for an offered service profile and `agentplane guide /actions/session_deleg
 Left out on purpose:
 
 - **Following an Action by subscription,** and operator and cluster-internal routes. The CLI never calls
-  `/v1/operator/...` or the egress `/decisions` read side.
+  operator services such as `OperatorActionService` or `ConnectionService`, or the egress `/decisions` read side.
 - **Selecting rules by host, method or path.** `egress rules` prints the caller's view and `jq` selects
   from it; the matching semantics belong to the proxy, so a CLI-side matcher would be a second copy to
   drift.

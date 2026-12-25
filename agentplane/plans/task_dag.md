@@ -3177,7 +3177,7 @@ Decision nodes do not authorize runtime changes. Detailed code paths and alterna
 The original 2026-10-15 transport plan paired native gRPC with generated HTTP/JSON facades.
 The browser now uses binary Connect for unary calls and watches. The CLI and internal services
 use native gRPC. See [service boundaries](../docs/service_boundaries.md#http-and-grpc-boundaries)
-for the current rules on direct HTTP endpoints. The migration nodes below record the earlier plan.
+for the current rules. The migration nodes below record the earlier plan.
 
 ```mermaid
 flowchart LR
@@ -4007,19 +4007,19 @@ and archived counts under that model. [Address inventory](session_environment_mo
 One track per service. Tracks are independent except where an edge is drawn, and graph position
 claims no priority. Each migration keeps its own caller inventory, authorization and
 behavior-preservation review, tests, rollout and rollback plan; none is a repo-wide migration. The
-contract is [HTTP/JSON facades](../docs/grpc_services.md#httpjson-facades); what is still open is in
-[generated HTTP facades](grpc_http_facade.md). The order of the ports belongs to the Go rewrite.
+contract is [browser facades](../docs/grpc_services.md#browser-facades); what is still open is in
+[Connect facades](grpc_http_facade.md). The order of the ports belongs to the Go rewrite.
 
 ```mermaid
 flowchart LR
-    APP_API_GRPC_FACADE[Selected, unscheduled: uniform app gRPC APIs with generated HTTP facades]
+    APP_API_GRPC_FACADE[Selected, unscheduled: uniform app gRPC APIs with Connect facades]
     WEB_PUSH_SERVICE[Decision, unscheduled: Web Push as its own sender]
 ```
 
-### `APP_API_GRPC_FACADE` — uniform app gRPC APIs with generated HTTP facades
+### `APP_API_GRPC_FACADE` — uniform app gRPC APIs with Connect facades
 
 **Selected by the operator, 2026-10-31; unscheduled.** Migrate the app-owned browser APIs from
-handwritten HTTP contracts to protobuf-defined gRPC services with generated HTTP/JSON facades.
+handwritten HTTP contracts to protobuf-defined gRPC services with Connect facades.
 Generate TypeScript request/response messages and codecs from the same protos; remove the replaced
 OpenAPI-derived contracts, mirrored wire types and handwritten route implementations as callers move.
 UI-specific view models and adapters may remain.
@@ -4027,13 +4027,11 @@ UI-specific view models and adapters may remain.
 [AppService](../app/app_service.proto) owns the typed contracts for frontend configuration, System
 status, Sandbox form reads, Thread metadata, command-notice acknowledgements and Session creation.
 Sandbox policy grant/revoke uses the Policy facade, and runner diagnostics use the Environment facade.
-Inventory the remaining app routes, including the typed Thread metadata watch's HTTP adapter and the
-Sandbox console stream. Login/OAuth redirects, static assets, health
+Inventory the remaining app routes, including the Sandbox console stream. Login/OAuth redirects, static assets, health
 probes and OTLP telemetry use protocol-specific routes.
 
-Session-create follow-ups: type the override map while preserving omitted, null and empty semantics.
-The server uses grpc-gateway; the browser still spells out the URL. See
-[generated HTTP facades](grpc_http_facade.md#open).
+Session-create follow-up: type the override map while preserving omitted, null and empty semantics.
+See [Connect facades](grpc_http_facade.md#open).
 
 **Prerequisites:** no dependency on a service rename.
 Before each independently reviewable migration, identify the owning service and preserve the app's

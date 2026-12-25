@@ -79,7 +79,7 @@ The operator listed the directions without ranking them.
 - [Persistent agents and scheduled wake](persistent_agents.md) — declaring a managed agent
   (instructions, execution Identity, placement, subscriptions, notice cadence) as a Flux CR applied
   by a new reconciler; declaration path decided, remaining design unscheduled, nothing released
-- [Generated HTTP facades](grpc_http_facade.md) — remaining app contracts, Session-opening
+- [Connect facades](grpc_http_facade.md) — remaining app contracts, Session-opening
   follow-ups, browser error codes, attribution, and direct browser access as a later option
 - [Egress relay rename](egress_relay_rename.md) — deferred rollout for the relay binary,
   image, settings and template names

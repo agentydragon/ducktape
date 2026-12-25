@@ -54,18 +54,17 @@ forwards browser cookies or browser-supplied upstream credentials. Backend authe
 authorization still run on every RPC; the app neither replaces that authority nor turns a browser
 session into a backend dependency.
 
-A service does not acquire an HTTP facade merely because it serves gRPC. A facade needs an explicit
-direct HTTP-client contract independent of the browser app. The [`browser_access` method option](../proto/browser_access.proto)
+Services serve native gRPC and no direct HTTP/JSON endpoints. The browser's only facade is the App's
+Connect facade: the [`browser_access` method option](../proto/browser_access.proto)
 selects which RPCs the App exposes through Connect. The browser uses Dispatcher methods for
 mailboxes and subscriptions. The `agentplane notifications` CLI uses native gRPC. Agents and automation can use the Notifications CLI
 while the app is unavailable; the app remains a separate browser boundary and does not become a dependency
 for workload access.
 
-Use generated gateway handlers and protobuf messages instead of a handwritten HTTP-to-RPC
-transcoder or duplicate wire models. A language without a generated gateway may use small typed
-browser adapters over generated stubs. Each adapter preserves deadlines, cancellation, streaming
+Use generated Connect handlers and protobuf messages instead of a handwritten HTTP-to-RPC
+transcoder or duplicate wire models. The facade preserves deadlines, cancellation, streaming
 status and the backend's authorization, with no automatic mutation retries. See the
-[gRPC implementation pattern](grpc_services.md#httpjson-facades).
+[gRPC implementation pattern](grpc_services.md#browser-facades).
 
 OAuth endpoints and callbacks, webhooks, MCP, model APIs and telemetry protocols
 remain HTTP at their owning components. They are protocol endpoints, not alternate RPC transports.
