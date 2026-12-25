@@ -1,0 +1,6 @@
+load("//devinfra/python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "probe",
+    srcs = ["probe.py"],
+)
