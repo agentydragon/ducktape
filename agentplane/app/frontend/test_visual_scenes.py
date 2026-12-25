@@ -233,7 +233,10 @@ async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> No
     # The thread list's Sandbox marks wait on the same watch; the table's rows are the one status in a table body.
     rows = view.page.locator('tbody[role="status"][aria-label="Waiting for Sandboxes"]')
     await expect(rows).to_have_text(re.compile(r"^Waiting for Sandboxes · \d+ s$"))
-    await view.capture(target=view.page.locator("table").filter(has=rows))
+    table = view.page.locator("table").filter(has=rows)
+    # The table starts below the fold, in the page's scrolling pane.
+    await table.scroll_into_view_if_needed()
+    await view.capture(target=table)
 
 
 @DESKTOP_AND_MOBILE
