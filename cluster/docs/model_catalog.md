@@ -9,8 +9,7 @@ current work and dated deployment evidence live in [#9574](https://github.com/ag
 [`model_catalog`](../../model_catalog/README.md) supplies source declarations, named
 routes and lane policies without importing cdk8s. `cluster/cdk8s/agentplane/model_selections.py`
 owns cluster consumer selections; `cluster/cdk8s/litellm/upstreams.py` binds catalogue
-upstreams to deployment endpoints and credential references. Ollama's deployment
-selects source declarations from `model_catalog/ollama.py` for provisioning.
+upstreams to deployment endpoints and credential references.
 
 LiteLLM configuration projects `SERVED_ROUTES` and `HIDDEN_ALIASES` through those
 bindings. Token publication and the transitional `publish_limits` gate follow the

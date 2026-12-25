@@ -86,128 +86,13 @@ mv -nT --no-copy "$stage" "$dest"
 test ! -e "$stage"
 ```
 
-## Ollama provisioning
+## Retained storage
 
-Ollama is scaled to zero. Its direct API, embeddings, and other model routes
-are offline. To restore Ollama through GitOps, first disable the Basalt
-Deployment and its LiteLLM bindings. Wait for the serving pod to stop.
-Then restore the Ollama Deployment to one replica. Its existing claims,
-registry, and completed setup Job support that rollback.
+The namespace and Flux Kustomization keep the name `ollama`. The inactive
+`models` and `qwen38-iq4` PVCs hold the former registry and SSD shards.
+See the [archived provisioning notes](https://github.com/agentydragon/ducktape/blob/3c3c1ffe504/cluster/cdk8s/ollama/README.md#ollama-provisioning)
+and [inference history](../../docs/inference/README.md#earlier-wyrm2-deployments).
 
-`app.py` renders `setup-gpt-oss-v2.sh.j2` using the source declarations in
-`model_catalog/ollama.py` and packages the result as `setup-gpt-oss-v2.sh`.
-Those declarations also feed LiteLLM routing; provisioning does not depend on
-LiteLLM's route roster. Other ConfigMap inputs beside `app.py` are
-`link-ssd-models.sh` and the two shard manifests (`gpt-oss-scripts`), and the nginx
-bearer proxy's configuration (`auth-proxy`). `qwen38-chat-template.jinja` is
-not deployed; it is the derivation input below.
-
-## Deferred provisioning cleanup
-
-TODO([#9233](https://github.com/agentydragon/ducktape/issues/9233)): keep the current
-shell/Jinja executor for now. Revisit these options separately from the roster work:
-
-- A small one-shot image using the [official Python client](https://github.com/ollama/ollama-python):
-  reuse its create/pull calls and typed progress instead of writing HTTP/JSON parsing.
-  Generate configuration data, not executable source; check terminal success explicitly.
-- An [operator for an existing Ollama server](https://github.com/dmk/ollama-operator),
-  later: verify custom model/alias support and retention before adopting its pull/delete
-  lifecycle. Broader serving operators are a separate deployment decision.
-- [Ollama Helm](https://github.com/otwld/ollama-helm) supports declarative pull/create,
-  but uses templated shell in a serving-container startup hook. NixOS and Terraform
-  partial alternatives, plus the source-inspection findings, are recorded in the issue.
-
-No replacement is selected. Any image/Job change needs an explicit version/rerun plan
-for the immutable setup Job and the shared-volume constraint described below; no
-incidental provisioning, pruning, storage changes or consumer reactivation.
-
-## Direct bearer token
-
-ESO's `Password` generator creates `ollama/ollama-direct-token`, retained and not
-periodically rotated (`refreshInterval: 8760h`). Reflector copies it to
-`claude-sandbox`. Nginx reads it from an environment variable, so Reloader restarts
-Ollama when it changes; the Deployment uses `Recreate`, so a rotation interrupts
-service. Clients that cached the previous token must fetch the new value from
-`claude-sandbox/ollama-direct-token:token`.
-
-## SSD weights alongside HDD models
-
-The `models` PVC (`piraeus-hdd-local`) is Ollama's writable `/models` registry.
-`qwen38-iq4` (`piraeus-ssd-local`) holds the `UD-IQ4_XS` directory, mounted read-only
-at `/ssd-models`. Both are strict-local claims on wyrm2's Piraeus pools, which pins
-the consumers to wyrm2; the startup file checks make a missing model fail rather than
-serve an empty directory.
-
-The init container links digest-named blobs in `/models/blobs` to the three original
-SSD shards and the derived template shard. `qwen38-ssd-shards.tsv` pins the original
-SHA256 digests and lengths from the
-[verified download recipe](../../docs/inference/runs/2026-09-26_qwen38_capacity/README.md).
-Startup checks lengths, not hashes, and refuses to replace an existing file or a
-different link. The setup Job registers `qwen3.8-flash-next-iq4xs:latest` through
-`/api/create` without copying the weights. Ollama 0.34.4 calls `chtimes` on imported
-blobs, so registration fails against the serving API's read-only mount: the Job runs
-its own loopback-only Ollama API as a native sidecar, with the same HDD registry and a
-writable mount of only the IQ4 directory, no GPUs and no inference. Kubernetes stops
-the sidecar when setup finishes. Small manifests and other models stay on HDD; Ollama
-has one model root, so this is filesystem-managed placement, not a native per-model
-storage tier.
-
-The setup Job and the serving Pod both mount `models` on wyrm2. If the Job's Pod
-cannot mount it beside the serving Pod (the retired `lvm-proxmox-hdd` claim refused
-with `verifyMount: device already mounted`), pause the serving Deployment through
-GitOps, wait for the Job to complete, then restore one serving replica.
-The completed Job has no TTL: Flux keeps it until the Job's version is bumped, which
-is also how to rerun registration. It opts out of Reloader, which would delete its
-running Pod on a scripts ConfigMap update.
-
-`OLLAMA_NOPRUNE=true` keeps startup garbage collection from unlinking the external
-blobs before registration, so unused blobs need deliberate cleanup; do not remove SSD
-files while a manifest references them.
-
-## GPU placement
-
-One loaded model and one inference slot avoid concurrent KV-cache growth.
-`LLAMA_ARG_FIT_TARGET=4096,2048` leaves runtime allocation room on both GPUs plus
-desktop headroom; 2/0 GiB passed short requests but hit CUDA OOM on GPU1 during a
-145K-token prompt at 256K context. These are placement targets, not exclusive
-reservations, and differ from the host experiments' 8/2 GiB: record actual placement
-and headroom when comparing throughput. Vulkan discovery is off and CUDA uses PCI bus
-order. Startup logs sort GPUs by free memory and do not establish runner order; inspect
-the runner's `CUDA_VISIBLE_DEVICES` and physical GPU headroom after loading. Stop
-exclusive host experiments before resuming this Deployment. Serving acceptance,
-throughput and tool-call results:
-[2026-09-27 run](../../docs/inference/runs/2026-09-27_ollama_ssd/README.md).
-
-When Ollama serving is restored and the corresponding LiteLLM routes are configured,
-the 256K routes can use
-`qwen3.8-flash-next-iq4xs-256k:latest`, an alias sharing all weight blobs with
-`num_ctx=262144`: Ollama's OpenAI-compatible API ignores native `options.num_ctx`, so
-the alias makes the context effective on both wires. A short prompt does not
-demonstrate usable long-context quality; inspect the loaded runner's context.
-
-## Claude system reminders in Qwen3.8
-
-Claude Code can send a system reminder after a user message, which the pinned Unsloth
-GGUF template rejects. `qwen38-chat-template.jinja` is the model's original
-`tokenizer.chat_template` with one branch changed: a later `system` or `developer`
-message becomes a ChatML system turn at the same position (Qwen's template already maps
-leading developer content into one). `patch_qwen38_template.py` pins the original
-template's SHA256.
-
-The 10.9 MB first GGUF shard holds this metadata. Its derived copy lives in
-`qwen38-iq4` under `agentplane-midturn/` and must exist **before** the `setup-gpt-oss`
-Job runs; the two large weight shards and all source files stay untouched. To
-regenerate it, run the patcher against the claim's mount, here `$ssd`:
-
-```bash
-bb run //cluster/cdk8s/ollama:derive_qwen38_template -- \
-  "$ssd/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf" \
-  "$PWD/cluster/cdk8s/ollama/qwen38-chat-template.jinja" \
-  "$ssd/agentplane-midturn/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf" \
-  8681e217aad3be934fd9542709bf44123c4b569cb7906c01a2a383ac79c7c05f
-```
-
-The patcher verifies the source hash, the exact original template, the sole intended
-edit and the derived hash, and refuses to replace a different output. The Job links the
-derived shard as a new blob under the original first split filename; the other two
-filenames and digests stay fixed. The 256K alias inherits the 128K model's template.
+TODO: Rename the source package from `cluster/cdk8s/ollama` to
+`cluster/cdk8s/inference`. Keep the namespace, Flux ownership, storage
+bindings and Basalt service address stable.

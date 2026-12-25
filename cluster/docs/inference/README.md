@@ -132,6 +132,6 @@ agent results; E1–E5 are completed historical baselines. Record runs per
 
 ## See also
 
-- <../../cdk8s/ollama/> — Basalt deployment and retained Ollama configuration
+- <../../cdk8s/ollama/> — Basalt deployment and retained storage
 - <../../../x/local_llm/> — wyrm2 host scripts (vLLM/Ollama/comfyui)
 - <../gpu.md> — GPU/CDI runtime stack on wyrm2

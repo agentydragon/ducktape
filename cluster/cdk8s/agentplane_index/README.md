@@ -31,10 +31,10 @@ costs one incremental fetch and a pod restart costs one clone. Ducktape is publi
 worker holds no Git credential. Haku state is private, so its worker reads
 `haku-state-gitlab-agentplane-index`, a GitLab project token that Reflector mirrors here.
 
-Both embed with Ollama's internal `/v1/embeddings` endpoint and `qwen3-embedding:4b` (2560
-dimensions); the query instruction matches Qwen's query/document asymmetry. Workers and
-PostgreSQL run in OVH and Ollama on the GPU node, so embedding and search depend on that
-node.
+Before starting either worker, configure an embedding endpoint, model,
+credentials and matching query instruction in `workers.py`. The old
+`qwen3-embedding:4b` index used 2560 dimensions. Check the schema against
+the selected model and rebuild both indexes on a model change.
 
 ESO generates the read token. Reflector distributes the
 [GitLab pull Secret](../../docs/container-images.md#gitlab-hosted-images).
@@ -70,4 +70,4 @@ The Flux Kustomization's `Database` health expression requires the extension app
 Removing a `Database` resource retains its database; that does not protect the Cluster or
 its PVCs.
 
-No backup is configured: the index rebuilds from the Git remotes and Ollama.
+No backup is configured: the index rebuilds from the Git remotes and the embedding service.

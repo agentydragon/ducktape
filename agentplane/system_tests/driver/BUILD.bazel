@@ -177,29 +177,6 @@ py_test(
 )
 
 py_library(
-    name = "ollama_warmup",
-    srcs = ["ollama_warmup.py"],
-    deps = [
-        "//model_catalog:catalog",
-        "@pypi//httpx",
-    ],
-)
-
-py_test(
-    name = "test_ollama_warmup",
-    srcs = ["test_ollama_warmup.py"],
-    deps = [
-        ":ollama_warmup",
-        "//:conftest",
-        "//agentplane/system_tests:conftest",
-        "//model_catalog:catalog",
-        "@pypi//httpx",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
     name = "cleanup_diagnostics",
     srcs = ["cleanup_diagnostics.py"],
     deps = [":cleanup"],

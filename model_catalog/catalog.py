@@ -16,8 +16,6 @@ the outbound wire. Keep both distinct:
   CLIProxyAPI's Anthropic translator.
 - `tana/oai-chat/*` uses Chat Completions; its in-process adapter calls Tana's private
   core-message HTTP endpoint.
-- `ollama/oai-chat/*` and `ollama/olm-chat/*` expose OpenAI-compatible and native chat;
-  chat IDs encode the `num_ctx` variant (for example, `gpt-oss-20b-512k`).
 
 Outbound shape does not constrain the inbound client endpoint. LiteLLM routes on
 `model_name`, accepts the shape from the called endpoint, and translates mismatches:
@@ -43,8 +41,6 @@ public-coder-agent's durable memory index is deliberately rebuilt under the pref
 from dataclasses import dataclass
 from enum import StrEnum
 
-from model_catalog import ollama
-
 
 class Provider(StrEnum):
     """First scheme segment: the upstream account/provider an entry spends from."""
@@ -60,7 +56,6 @@ class Provider(StrEnum):
     TANA = "tana"
     GOOGLE = "google"
     MISTRAL = "mistral"
-    OLLAMA = "ollama"
     RUGGED_LOCAL = "rugged-local"
     GROQ = "groq"
 
@@ -73,8 +68,6 @@ class ApiShape(StrEnum):
     OAI_CHAT = "oai-chat"
     GOOG_GENERATE = "goog-generate"
     GOOG_EMBED = "goog-embed"
-    OLM_CHAT = "olm-chat"
-    OLM_EMBED = "olm-embed"
     OAI_TRANSCRIBE = "oai-transcribe"
 
 
@@ -84,8 +77,6 @@ _SHAPE_MODE: dict[ApiShape, str] = {
     ApiShape.OAI_RESPONSES: "responses",
     ApiShape.GOOG_GENERATE: "chat",
     ApiShape.GOOG_EMBED: "embedding",
-    ApiShape.OLM_CHAT: "chat",
-    ApiShape.OLM_EMBED: "embedding",
     ApiShape.OAI_TRANSCRIBE: "audio_transcription",
 }
 
@@ -104,10 +95,6 @@ _UPSTREAM_DEFINER: dict[str, str] = {
     "mistral": "oai",  # OpenAI-compatible chat at api.mistral.ai
     "groq": "oai",  # OpenAI-compatible chat at api.groq.com/openai/v1
     "gemini": "goog",
-    "ollama": "olm",
-    # LiteLLM's native Ollama chat adapter has its own provider prefix. It speaks
-    # the same Ollama wire shape, so public `olm-chat` route names remain unchanged.
-    "ollama_chat": "olm",
     # The custom provider consumes Chat Completions messages and maps them to Tana core messages.
     "tana": "oai",
 }
@@ -119,8 +106,8 @@ class TokenLimits:
 
     Not a combined context window, nor a guarantee that both maxima are attainable
     together. Sources and uncertainty belong beside the declarations; this type does
-    not turn a provisional allowance into a measured capacity. Client budgets and
-    Ollama's num_ctx are separate settings, not derived from this pair.
+    not turn a provisional allowance into a measured capacity. Client budgets are
+    separate consumer policy.
     """
 
     max_input_tokens: int
@@ -174,8 +161,6 @@ class Route:
     # Transitional: preserve existing LiteLLM publication while declarations are
     # completed. Remove this gate once every served route owns its token metadata.
     publish_limits: bool = False
-    # Native Ollama request configuration, not evidence of attended context capacity.
-    num_ctx: int | None = None
     # The two historical audio route IDs predate the naming scheme.
     bare_name: bool = False
     # A route may narrow/override its adapter's generic function-calling capability
@@ -471,8 +456,6 @@ GEMINI_EMBEDDING_COMPAT_ALIAS = _GEMINI_EMBEDDING_2.id
 
 # Canonical route identities. These are the only account/wire/model associations;
 # downstream code receives Route objects, not naming ingredients.
-OLLAMA_OPENAI = Upstream(Provider.OLLAMA, "openai", "chat", supports_function_calling=True)
-OLLAMA_NATIVE = Upstream(Provider.OLLAMA, "ollama_chat", "chat", supports_function_calling=True)
 RUGGED_LOCAL_OPENAI = Upstream(Provider.RUGGED_LOCAL, "openai", "chat")
 
 # Candidate models served by rugged's local OpenAI-compatible router with a declared
@@ -519,25 +502,6 @@ RUGGED_LOCAL_GEMMA4_E2B_LONG_CONTEXT_EXPERIMENT = Route(
 RUGGED_LOCAL_EXPERIMENTAL_ROUTES = (RUGGED_LOCAL_GEMMA4_E2B_LONG_CONTEXT_EXPERIMENT,)
 
 
-@dataclass(frozen=True)
-class OllamaRoutes:
-    openai: Route
-    native: Route
-
-
-def _ollama_routes(variant: ollama.ChatVariant, *, openai_reasoning_efforts: tuple[str, ...] = ()) -> OllamaRoutes:
-    context = variant.num_ctx
-    suffix = "1M" if context == 1024 * 1024 else f"{context // 1024}K"
-    model = Model(
-        id=f"{variant.model.tag.removesuffix(':latest').replace(':', '-')}-{suffix.lower()}",
-        display_name=f"{variant.model.display_name} ({suffix})",
-    )
-    return OllamaRoutes(
-        openai=Route(model, OLLAMA_OPENAI, upstream_model=variant.tag, reasoning_efforts=openai_reasoning_efforts),
-        native=Route(model, OLLAMA_NATIVE, upstream_model=variant.tag, num_ctx=context),
-    )
-
-
 BASALT_CHAT = Upstream(Provider.BASALT, "openai", "chat", supports_function_calling=True)
 
 # Qwen's official model card declares a native 1,048,576-token context:
@@ -578,49 +542,6 @@ BASALT_QWEN4_ABLITERATED = _basalt_route(
 )
 BASALT_ROUTES = (BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED)
 
-_GPT_OSS_20B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, 128 * 1024))
-OLLAMA_GPT_OSS_20B_128K = _GPT_OSS_20B_128K.openai
-_GPT_OSS_120B_128K = _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_120B, 128 * 1024))
-_GEMMA4_128K = _ollama_routes(ollama.ChatVariant(ollama.GEMMA4, 128 * 1024))
-_OLLAMA_ROUTE_GROUPS = (
-    (
-        _GPT_OSS_20B_128K.openai,
-        _GPT_OSS_20B_128K.native,
-        # Park the larger OpenAI exposures: no baked aliases select their num_ctx.
-        # Keep native requests and provisioning unchanged; restoration: #9574.
-        *(
-            _ollama_routes(ollama.ChatVariant(ollama.GPT_OSS_20B, context * 1024)).native
-            for context in (256, 512, 1024)
-        ),
-    ),
-    (_GPT_OSS_120B_128K.openai, _GPT_OSS_120B_128K.native),
-    (_GEMMA4_128K.openai, _GEMMA4_128K.native),
-)
-OLLAMA_CHAT_ROUTES = tuple(route for group in _OLLAMA_ROUTE_GROUPS for route in group)
-# The proxy historically groups wires within each source; keys interleave wires per
-# context. Preserve both output orders while referencing exactly the same objects.
-_OLLAMA_PROXY_ROUTES = tuple(
-    route
-    for group in _OLLAMA_ROUTE_GROUPS
-    for upstream in (OLLAMA_OPENAI, OLLAMA_NATIVE)
-    for route in group
-    if route.upstream == upstream
-)
-
-OLLAMA_EMBED = Upstream(Provider.OLLAMA, "ollama", "embed")
-OLLAMA_EMBEDDING_ROUTE = Route(
-    # Installed GGUF qwen3.context_length, read via /api/show on 2026-10-09;
-    # provenance and truncation semantics: litellm_metadata.md#ollama-embedding-input-metadata-2026-10-09.
-    # TODO: Verify full-input embedding and the boundary with truncation disabled;
-    # this is GGUF-declared context, not tested capacity (batch/EOS limits may be lower).
-    Model(
-        ollama.QWEN_EMBEDDING.tag.replace(":", "-"),
-        limits=EmbeddingLimits(max_input_tokens=ollama.QWEN_EMBEDDING.gguf_context_length),
-    ),
-    OLLAMA_EMBED,
-    upstream_model=ollama.QWEN_EMBEDDING.tag,
-    publish_limits=True,
-)
 TANA_ROUTES = (TANA_SONNET, TANA_OPUS, TANA_HAIKU)
 CHATGPT_MESSAGES = Upstream(Provider.CHATGPT, "anthropic", "messages", supports_function_calling=True)
 CHATGPT_RESPONSES = Upstream(Provider.CHATGPT, "openai", "responses", supports_function_calling=True)
@@ -827,11 +748,9 @@ MISTRAL_ROUTES = tuple(Route(model, MISTRAL_CHAT, publish_limits=True) for model
 # or metadata. Hidden harness-compatibility aliases are not advertised as model entries.
 # Rugged's local routes are served through LiteLLM alongside the other providers.
 SERVED_ROUTES: tuple[Route | RouteAlias, ...] = (
-    *_OLLAMA_PROXY_ROUTES,
     *BASALT_ROUTES,
     *RUGGED_LOCAL_CANDIDATE_ROUTES,
     *RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
-    OLLAMA_EMBEDDING_ROUTE,
     # TODO(#9574): Tana limits are unknown for this reverse-engineered gateway.
     # Restore exposure with its key lane/fallback and wrapper only after review.
     # *TANA_ROUTES,

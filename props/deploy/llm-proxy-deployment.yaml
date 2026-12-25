@@ -54,11 +54,6 @@ spec:
                 secretKeyRef:
                   name: props-db-app
                   key: password
-            - name: OLLAMA_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: litellm-master-key
-                  key: api-key
             # Auth for the in-cluster LiteLLM upstream (config.toml [upstreams.litellm]).
             - name: LITELLM_API_KEY
               valueFrom:

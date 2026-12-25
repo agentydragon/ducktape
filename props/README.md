@@ -88,6 +88,12 @@ The backend image (`//props/backend:image`) bundles backend, frontend assets and
 artifact at `/specimens/{slug}/`. `config.toml` (ConfigMap) enables `auto_migrate` and
 `auto_sync_specimens` on boot.
 
+Before reviving with an existing database, check whether `llm_requests` still references
+`gpt-oss-20b-128k`. The Wyrm2 Ollama route is retired. If history exists, first update
+[metadata sync](db/sync/model_metadata.py) to preserve referenced pricing rows while
+excluding retired models from routing and selection. Otherwise the foreign key blocks
+startup when sync deletes the unconfigured model.
+
 The registry proxy manifests are revival scaffolding only: the Forgejo registry tenant's
 content and upstream credential wiring were retired and must be restored deliberately. The
 `props-registry-pull` Secret derives from the CNPG `props-db-app` credentials.

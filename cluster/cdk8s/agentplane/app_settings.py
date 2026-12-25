@@ -64,7 +64,6 @@ _PICKER_PROVIDER_NAMES = {
     Provider.CHATGPT: "ChatGPT",
     Provider.OPENAI: "OpenAI API",
     Provider.ANTIGRAVITY: "Google Antigravity",
-    Provider.OLLAMA: "cluster Ollama",
     Provider.BASALT: "Basalt",
 }
 

@@ -38,7 +38,7 @@ kubectl taint nodes wyrm2 nvidia.com/gpu:NoExecute-
 kubectl taint nodes wyrm2 nvidia.com/gpu=true:PreferNoSchedule --overwrite
 ```
 
-GPU-consuming pods (Ollama) must tolerate `PreferNoSchedule` but not `NoExecute`.
+GPU-consuming pods (Basalt) must tolerate `PreferNoSchedule` but not `NoExecute`.
 The two effects are distinct taints: adding `PreferNoSchedule` does not remove
 `NoExecute`. Once the latter is removed, the controller can schedule workloads again.
 

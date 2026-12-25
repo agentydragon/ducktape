@@ -106,7 +106,7 @@ Configuration is authored as a list in ingress settings, for example:
 
 ```yaml
 models:
-  - model: ollama/olm-chat/qwen3.8-flash-next-iq4xs-128k
+  - model: chatgpt-sub/oai-responses/gpt-6-luna
     total_context_budget_tokens: 131072
 ```
 

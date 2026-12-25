@@ -5,8 +5,8 @@ model rather than where it runs: the same model behind a different endpoint re-u
 vector, and a different model misses by construction instead of quietly mixing two vector spaces
 into one corpus.
 
-Async because embedding is a network call — `openai_embedder.OpenAIEmbedder` against Ollama today,
-against anything else that speaks `/v1/embeddings` tomorrow.
+Async because embedding is a network call — `openai_embedder.OpenAIEmbedder` uses the configured
+OpenAI-compatible `/v1/embeddings` endpoint.
 """
 
 from __future__ import annotations

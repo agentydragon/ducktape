@@ -1,6 +1,6 @@
 # LLM routing contract review
 
-Status: proposed investigation, opened 2026-10-10 under [#9574](https://github.com/agentydragon/ducktape/issues/9574).
+Status: archived historical investigation, opened 2026-10-10 under [#9574](https://github.com/agentydragon/ducktape/issues/9574). The shared cluster Ollama route integration was retired on 2026-12-25; this review is not a current deployment plan.
 The operator requested recording the findings and reconsidering the routing design,
 including alternative gateways. **No replacement, catalogue suppression, budget change,
 route reactivation or runtime migration is approved by this document.** Existing

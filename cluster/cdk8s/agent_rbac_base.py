@@ -124,13 +124,6 @@ def _add_sandbox(chart: Chart) -> None:
         role_ref=k8s.RoleRef(api_group=_RBAC_GROUP, kind="Role", name=_ADMIN_ROLE),
         subjects=[k8s.Subject(kind="Group", name=_SANDBOX_USERS, api_group=_RBAC_GROUP)],
     )
-    k8s.KubeRoleBinding(
-        chart,
-        "ollama-consumer-binding",
-        metadata=k8s.ObjectMeta(name="claude-ollama-consumer", namespace=NAMESPACE),
-        role_ref=k8s.RoleRef(api_group=_RBAC_GROUP, kind="ClusterRole", name="ollama-api-consumer"),
-        subjects=[k8s.Subject(kind="Group", name=_SANDBOX_USERS, api_group=_RBAC_GROUP)],
-    )
     # The sandbox is ephemeral by contract: agents get full CRUD and a shared quota, and nothing
     # here is GitOps-managed, so forgotten experiments otherwise linger and pin the quota forever.
     # CronJob is included deliberately -- an orphaned CronJob is self-renewing litter that keeps

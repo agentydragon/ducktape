@@ -65,14 +65,8 @@ CONFIG_MAP = ConfigMapArgs(
             "checkout_dir": f"{_REPOSITORY_MOUNT}/repository",
             # libgit2 does not read SSL_CERT_FILE; the bundle comes from the cacerts image layer.
             "git_ca_bundle": "/etc/ssl/certs/ca-certificates.crt",
-            "embedding_url": "http://ollama.ollama.svc.cluster.local:11434/v1",
-            "embedding_model": "qwen3-embedding:4b",
-            "embedding_api_key": "ollama",
-            # The trailing space survives Kustomize's literal parsing and the YAML serializer
-            # quotes the generated scalar, so it survives the trailing-whitespace hook.
-            "query_instruction": (
-                "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery: "
-            ),
+            # Supply the embedding endpoint, model, credentials and query instruction
+            # together before reviving these parked workers.
             "embedding_timeout_seconds": "120",
         }.items()
     },
@@ -95,7 +89,7 @@ def _read_token(chart: Chart) -> None:
 
 
 def _database(chart: Chart) -> None:
-    # No CnpgBackup: the index is disposable and rebuilds from the Git remotes and Ollama.
+    # No CnpgBackup: the index is disposable and rebuilds from the Git remotes and an embedding service.
     cluster.cluster(
         chart,
         "database-cluster",
@@ -237,9 +231,6 @@ def chart(app: App) -> Chart:
                 ),
             ),
         ),
-        # CLEANUP(added 2026-09-27): pause both workers while Ollama model setup and API
-        # smoke tests run. Their continuous /v1/embeddings traffic evicts the loaded chat
-        # model; restore replicas=1 for both workers when indexing resumes.
         replicas=0,
     )
     _worker(

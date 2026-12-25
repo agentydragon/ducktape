@@ -4345,23 +4345,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
-  name: ollama
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: Direct Ollama inference and model metadata at http://ollama.ollama.svc.cluster.local:11435. Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. Shared local GPUs; avoid unbounded or concurrent load experiments.
-    source:
-      secretRef:
-        key: token
-        name: ollama-direct-token
-    targets:
-      - header: Authorization
-        method: schemeToken
-        scheme: Bearer
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
   name: litellm-cheap-experiments
   namespace: agentplane-staging
 spec:
@@ -4403,37 +4386,6 @@ spec:
     rules:
       - clusterInternal: true
         credentialRef:
-          name: ollama
-        hosts:
-          - ollama.ollama.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /api/tags
-          - /api/ps
-          - /api/version
-          - /v1/models
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: ollama
-        hosts:
-          - ollama.ollama.svc.cluster.local
-        methods:
-          - POST
-        paths:
-          - /api/show
-          - /api/chat
-          - /api/generate
-          - /api/embed
-          - /api/embeddings
-          - /v1/chat/completions
-          - /v1/completions
-          - /v1/responses
-          - /v1/embeddings
-        type: egress
-      - clusterInternal: true
-        credentialRef:
           name: litellm-cheap-experiments
         hosts:
           - litellm.litellm.svc.cluster.local
@@ -4463,8 +4415,6 @@ spec:
   referencePolicies:
     credentials:
       litellm-cheap-experiments:
-        resolve: Always
-      ollama:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -4869,14 +4819,6 @@ spec:
       toPorts:
         - ports:
             - port: "8083"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: ollama
-            k8s:io.kubernetes.pod.namespace: ollama
-      toPorts:
-        - ports:
-            - port: "11435"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -22675,77 +22617,6 @@ spec:
     credentials:
       agentplane-postgres-read:
         resolve: Always
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: agentplane-staging-egress-credentials-ollama-direct-token-reader
-  namespace: ollama
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - ollama-direct-token
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agentplane-staging-egress-credentials-ollama-direct-token-reader
-  namespace: ollama
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agentplane-staging-egress-credentials-ollama-direct-token-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: external-creds-reader
-    namespace: agentplane-staging-egress-credentials
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-agentplane-staging-egress-credentials-ollama-direct-token-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - agentplane-staging-egress-credentials
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-creds-reader
-      remoteNamespace: ollama
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: ollama-direct-token
-  namespace: agentplane-staging-egress-credentials
-spec:
-  data:
-    - remoteRef:
-        key: ollama-direct-token
-        property: token
-      secretKey: token
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-agentplane-staging-egress-credentials-ollama-direct-token-secret-store
-  target:
-    creationPolicy: Owner
-    deletionPolicy: Retain
-    name: ollama-direct-token
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

@@ -1843,8 +1843,6 @@ metadata:
 spec:
   deletionPolicy: Orphan
   dependsOn:
-    - name: external-secrets-operator
-      namespace: ducktape-flux
     - name: kyverno
       namespace: ducktape-flux
     - name: monitoring-crds
@@ -1853,10 +1851,6 @@ spec:
     - apiVersion: apps/v1
       kind: Deployment
       name: basalt
-      namespace: ollama
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
-      name: ollama-direct-token
       namespace: ollama
   interval: 10m
   path: ./cluster/generated/ollama

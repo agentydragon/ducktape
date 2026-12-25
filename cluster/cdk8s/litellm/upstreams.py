@@ -15,9 +15,6 @@ from model_catalog.catalog import (
     GROQ_CHAT,
     GROQ_TRANSCRIBE,
     MISTRAL_CHAT,
-    OLLAMA_EMBED,
-    OLLAMA_NATIVE,
-    OLLAMA_OPENAI,
     OPENAI_RESPONSES,
     RUGGED_LOCAL_OPENAI,
     TANA_CHAT,
@@ -31,7 +28,6 @@ class UpstreamBinding:
     api_key: str | None = None
 
 
-_OLLAMA_BASE = "http://ollama.ollama.svc.cluster.local:11434"
 RUGGED_LOCAL_LLM_SERVICE = "rugged-local-llm"
 RUGGED_LOCAL_LLM_SECRET = "rugged-local-llm-bearer-token"
 RUGGED_LOCAL_LLM_PORT = 18080  # must match rugged's NixOS bearer proxy listener
@@ -51,13 +47,10 @@ UPSTREAM_BINDINGS: dict[Upstream, UpstreamBinding] = {
     GOOGLE_GENERATE: UpstreamBinding(api_base=None, api_key="os.environ/GEMINI_API_KEY"),
     GOOGLE_EMBED: UpstreamBinding(api_base=None, api_key="os.environ/GEMINI_API_KEY"),
     MISTRAL_CHAT: UpstreamBinding(api_base=None, api_key="os.environ/MISTRAL_API_KEY"),
-    OLLAMA_EMBED: UpstreamBinding(api_base=_OLLAMA_BASE, api_key=None),
     TANA_CHAT: UpstreamBinding(
         api_base="https://app.tana.inc/functions", api_key="os.environ/TANA_FIREBASE_REFRESH_TOKEN"
     ),
     BASALT_CHAT: UpstreamBinding(api_base=BASALT_API_BASE, api_key="basalt"),
-    OLLAMA_NATIVE: UpstreamBinding(api_base=_OLLAMA_BASE, api_key=None),
-    OLLAMA_OPENAI: UpstreamBinding(api_base=f"{_OLLAMA_BASE}/v1", api_key="ollama"),
     RUGGED_LOCAL_OPENAI: UpstreamBinding(
         api_base=RUGGED_LOCAL_LLM_API_BASE, api_key=f"os.environ/{RUGGED_LOCAL_LLM_KEY_ENV}"
     ),

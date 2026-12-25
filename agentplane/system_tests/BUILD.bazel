@@ -34,7 +34,6 @@ py_library(
         "//agentplane/system_tests/driver:dispatcher_transport",
         "//agentplane/system_tests/driver:native_artifacts",
         "//agentplane/system_tests/driver:offered_models",
-        "//agentplane/system_tests/driver:ollama_warmup",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scenario",
         "@pypi//opentelemetry_api",

@@ -66,7 +66,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", default=DEFAULT_MODEL, help="Model name (e.g. gpt-oss:20b)")
     parser.add_argument("--output-dir", default=None)
     parser.add_argument(
-        "--base-url", default="https://ollama.allegedly.works/v1", help="OpenAI-compatible Responses API base URL"
+        "--base-url", default="http://localhost:11434/v1", help="OpenAI-compatible Responses API base URL"
     )
     parser.add_argument("--api-key", default=None, help="API key")
 

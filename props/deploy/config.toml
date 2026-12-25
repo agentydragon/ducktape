@@ -23,26 +23,11 @@ PGHOST = "props-db-rw"
 PGPORT = "5432"
 PGDATABASE = "eval_results"
 
-[upstreams.ollama]
-url = "http://ollama.ollama.svc.cluster.local:11434/v1"
-api_key_env = "OLLAMA_API_KEY"
-
 # In-cluster LiteLLM. Chat-shaped models use props' /v1/chat/completions
 # endpoint directly so LiteLLM stays on its native chat path.
 [upstreams.litellm]
 url = "http://litellm.litellm.svc.cluster.local:4000/v1"
 api_key_env = "LITELLM_API_KEY"
-
-[[models]]
-name = "gpt-oss-20b-128k"
-upstream = "ollama"
-upstream_model = "gpt-oss:20b"
-input_usd_per_1m_tokens = 0
-cached_input_usd_per_1m_tokens = 0
-output_usd_per_1m_tokens = 0
-context_window_tokens = 131072
-max_output_tokens = 131072
-max_parallel_agents = 3
 
 # GPT-6.2 Sol via the Codex subscription route in LiteLLM. The subscription
 # route is flat-rate, so Props records no per-token charge for grading.

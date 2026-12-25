@@ -4,9 +4,6 @@ Shared Python inputs for Kubernetes and Nix configuration, with no dependency on
 cdk8s. Consumers select source models or gateway routes and serialize them at their
 own boundary.
 
-- `ollama.py`: source tags, names, audited GGUF context facts and requested serving
-  variants. Both Ollama
-  provisioning and gateway routing consume these; LiteLLM does not own provisioning.
 - `catalog.py`: account-specific model facts, account/wire identities, named routes,
   compatibility aliases, and ordered rosters. Define named routes **before** rosters;
   a tuple's position or a lookup by slug must not define a named selection.
@@ -54,3 +51,10 @@ See [consumer wiring](../cluster/docs/model_catalog.md) for projections and chec
   [Antigravity limits](antigravity_limits.md), and [client budgets](client_budgets.md).
 - [Tracking issue #9574](https://github.com/agentydragon/ducktape/issues/9574): PR/rollout
   status and parked integrations, including restoration obligations.
+
+## Follow-up
+
+TODO: generate OpenCode provider/model configuration from this catalog, starting from
+the current [Atlas inference configuration](../nix/home/modules/atlas-inference.nix), so
+route identities and supported limits do not need a second hand-maintained roster.
+Keep adapter choice and config serialization at the OpenCode consumer boundary.

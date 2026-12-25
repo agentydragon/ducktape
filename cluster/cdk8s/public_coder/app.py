@@ -97,12 +97,6 @@ def _openclaw_container() -> k8s.Container:
             _env("OPENCLAW_CONFIG_PATH", f"{_HOME}/.openclaw/openclaw.json5"),
             _env("NPM_CONFIG_PREFIX", f"{_HOME}/.local"),
             _env("NPM_CONFIG_CACHE", f"{_HOME}/.cache/npm"),
-            # LiteLLM's Gemini embedding route is request-quota limited. Keep a single request
-            # stream and wait long enough for its observed Retry-After windows instead of
-            # compounding throttled requests.
-            _env("OPENCLAW_MEMORY_INDEX_CONCURRENCY", "1"),
-            _env("OPENCLAW_MEMORY_RETRY_BASE_DELAY_MS", "30000"),
-            _env("OPENCLAW_MEMORY_RETRY_MAX_DELAY_MS", "120000"),
             # Full SQLite integrity checks cross-check every index against its table in
             # O(N log N) time. On this agent's rotational state disk, the already-current
             # database took over 20 minutes and outlived OpenClaw's 60-second default startup

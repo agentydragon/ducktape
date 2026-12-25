@@ -7,7 +7,6 @@ from model_catalog.catalog import (
     BASALT_CHAT,
     HIDDEN_ALIASES,
     SERVED_ROUTES,
-    ApiShape,
     EmbeddingLimits,
     Provider,
     Route,
@@ -38,10 +37,6 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         # overwrite the caller's explicit reasoning effort.
         extra_body = params.setdefault("extra_body", {})
         extra_body["reasoning_effort"] = route.default_reasoning_effort
-    if upstream.shape == ApiShape.OLM_EMBED:
-        # Fail instead of silently embedding a truncated prefix, including Ollama's
-        # retry at num_batch after a runner rejects a longer input.
-        params["truncate"] = False
     if upstream == BASALT_CHAT:
         # Route these local model IDs through Chat Completions and keep reasoning_effort.
         params.update(
@@ -52,8 +47,6 @@ def model_entry(entry: Route | RouteAlias) -> dict:
             # Send an SSE comment even while LiteLLM is waiting for upstream headers.
             keepalive_seconds=30,
         )
-    elif route.num_ctx is not None:
-        params["extra_body"] = {"options": {"num_ctx": route.num_ctx}}
     if upstream.provider == Provider.TANA:
         params.update(
             timeout=60,

@@ -3,7 +3,7 @@
 Usage:
   bazel run //skills/info_gathering/evals/twenty_questions:twenty_questions_bin -- --variant states
   bazel run //skills/info_gathering/evals/twenty_questions:twenty_questions_bin -- \\
-    --variant states --model gpt-oss:20b --base-url https://ollama.allegedly.works/v1
+    --variant states --model gpt-oss:20b --base-url http://localhost:11434/v1
 """
 
 import argparse

@@ -158,22 +158,12 @@ spec:
     metadataSecretRef:
       name: litellm-key-metadata-agentplane-agents-all-models
     models:
-      - ollama/oai-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-256k
-      - ollama/olm-chat/gpt-oss-20b-512k
-      - ollama/olm-chat/gpt-oss-20b-1m
-      - ollama/oai-chat/gpt-oss-120b-128k
-      - ollama/olm-chat/gpt-oss-120b-128k
-      - ollama/oai-chat/gemma4-31b-it-q8_0-128k
-      - ollama/olm-chat/gemma4-31b-it-q8_0-128k
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
-      - ollama/olm-embed/qwen3-embedding-4b
       - chatgpt-sub/ant-messages/gpt-6.2-astra
       - chatgpt-sub/ant-messages/gpt-6.2-sol
       - chatgpt-sub/ant-messages/gpt-6-luna
@@ -367,15 +357,6 @@ spec:
       - mistral/oai-chat/mistral-vibe-cli-with-tools
       - mistral/oai-chat/voxtral-small-2507
       - mistral/oai-chat/voxtral-small-latest
-      - ollama/oai-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-256k
-      - ollama/olm-chat/gpt-oss-20b-512k
-      - ollama/olm-chat/gpt-oss-20b-1m
-      - ollama/oai-chat/gpt-oss-120b-128k
-      - ollama/olm-chat/gpt-oss-120b-128k
-      - ollama/oai-chat/gemma4-31b-it-q8_0-128k
-      - ollama/olm-chat/gemma4-31b-it-q8_0-128k
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
@@ -460,7 +441,7 @@ spec:
     template:
       metadata:
         annotations:
-          description: LiteLLM virtual key for temporary agent experiments; Mistral, Google, Ollama, Anthropic Haiku, and OpenAI Luna only
+          description: LiteLLM virtual key for temporary agent experiments; Mistral, Google, Anthropic Haiku, and OpenAI Luna only
       type: Opaque
 ---
 apiVersion: v1
@@ -514,15 +495,6 @@ spec:
       - mistral/oai-chat/mistral-vibe-cli-with-tools
       - mistral/oai-chat/voxtral-small-2507
       - mistral/oai-chat/voxtral-small-latest
-      - ollama/oai-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-256k
-      - ollama/olm-chat/gpt-oss-20b-512k
-      - ollama/olm-chat/gpt-oss-20b-1m
-      - ollama/oai-chat/gpt-oss-120b-128k
-      - ollama/olm-chat/gpt-oss-120b-128k
-      - ollama/oai-chat/gemma4-31b-it-q8_0-128k
-      - ollama/olm-chat/gemma4-31b-it-q8_0-128k
       - rugged-local/oai-chat/qwen3-4b-instruct-2507-q4-k-m
       - rugged-local/oai-chat/gemma4-e4b
       - rugged-local/oai-chat/gemma4-e2b-it-qat-long-128k-experimental
@@ -649,15 +621,6 @@ spec:
       - antigravity/ant-messages/gemini-3.8-flash-high
       - antigravity/ant-messages/gemini-3.1-flash-image
       - antigravity/ant-messages/gpt-oss-120b-medium
-      - ollama/oai-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-128k
-      - ollama/olm-chat/gpt-oss-20b-256k
-      - ollama/olm-chat/gpt-oss-20b-512k
-      - ollama/olm-chat/gpt-oss-20b-1m
-      - ollama/oai-chat/gpt-oss-120b-128k
-      - ollama/olm-chat/gpt-oss-120b-128k
-      - ollama/oai-chat/gemma4-31b-it-q8_0-128k
-      - ollama/olm-chat/gemma4-31b-it-q8_0-128k
       - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
       - basalt/oai-chat/mistral-5-nano-mxfp4-1m
       - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
@@ -782,7 +745,6 @@ spec:
       - gemini-embedding-2
       - google/goog-embed/gemini-embedding-2
       - google/goog-embed/gemini-embedding-001
-      - ollama/olm-embed/qwen3-embedding-4b
   providerConfigRef:
     kind: ProviderConfig
     name: default

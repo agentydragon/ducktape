@@ -17,7 +17,7 @@ servers listened only on loopback and ran sequentially.
   262,144 maximum sequence, one active slot, native MTP depth 3. Uses the
   official image with default kernels.
 - **GGUF control:** the August IQ4_XS shards copied read-only from Ollama and
-  checked against the three [deployment hashes](../../../../cdk8s/ollama/qwen38-ssd-shards.tsv).
+  checked against the three [deployment hashes](https://github.com/agentydragon/ducktape/blob/3c3c1ffe504/cluster/cdk8s/ollama/qwen38-ssd-shards.tsv).
   CUDA llama.cpp build 12464, commit `d3c3e242c`, image
   `sha256:d8d71f3b200080bfa67d65339cca8af7f3a506ede922323cc0dd35389a2a3534`.
   One slot, 262,144 context, lazy n-gram loading, layer split, Q8 KV and

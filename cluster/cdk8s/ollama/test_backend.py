@@ -16,22 +16,12 @@ def test_basalt(scratch_app: App) -> None:
     resources = {
         (o["kind"], o["metadata"]["name"]): o["spec"] for o in objects if o["kind"] in {"Deployment", "Service"}
     }
-    live = [
-        (name, deploy["replicas"], int(count))
-        for (kind, name), deploy in resources.items()
-        if kind == "Deployment" and deploy.get("replicas", 1)
-        for container in deploy["template"]["spec"]["containers"]
-        if (count := container.get("resources", {}).get("limits", {}).get("nvidia.com/gpu"))
-    ]
-    assert live == [("basalt", 1, 2)]
-    selector = resources["Service", "basalt"]["selector"]
-    assert {
-        name
-        for (kind, name), spec in resources.items()
-        if kind == "Deployment" and selector.items() <= spec["template"]["metadata"]["labels"].items()
-    } == {"basalt"}
-
-    [server] = resources["Deployment", "basalt"]["template"]["spec"]["containers"]
+    assert set(resources) == {("Deployment", "basalt"), ("Service", "basalt")}
+    deployment = resources["Deployment", "basalt"]
+    assert deployment["replicas"] == 1
+    assert resources["Service", "basalt"]["selector"].items() <= deployment["template"]["metadata"]["labels"].items()
+    [server] = deployment["template"]["spec"]["containers"]
+    assert int(server["resources"]["limits"]["nvidia.com/gpu"]) == 2
     args = server["args"]
     assert args[args.index("--config") + 1] == "/config/models.json"
     assert args[args.index("--max-running") + 1] == "4"
