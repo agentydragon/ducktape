@@ -14,9 +14,6 @@
 }:
 let
   cfg = config.ducktape.localLlm.llamaRouter;
-  ollamaHomeDir = "/var/lib/local-llm/ollama-upstream";
-  ollamaModelsDir = "${ollamaHomeDir}/models";
-  ollamaBlobsDir = "${ollamaModelsDir}/blobs";
   modelStoreStateDir = "/var/lib/rugged-llm";
   modelStoreDir = "${modelStoreStateDir}/models";
   modelBlobsDir = "${modelStoreDir}/blobs";
@@ -28,6 +25,11 @@ let
   );
   artifactBlobPath =
     artifactId: "${modelBlobsDir}/sha256-${artifactManifest.artifacts.${artifactId}.sha256}";
+
+  # One-time migration of the four files staged before the managed import
+  # directory existed. Remove this unit once Rugged has all four blobs.
+  oldInbox = "${config.users.users.agentydragon.home}/.local/share/rugged-llm";
+  localArtifacts = lib.filterAttrs (_: a: a ? local_file) artifactManifest.artifacts;
 
   modelProvisioner = pkgs.writeShellApplication {
     name = "provision-rugged-llama-router-models";
@@ -204,13 +206,12 @@ in
     lib.mkEnableOption "experimental standalone llama.cpp router on rugged's Arc iGPU";
 
   config = lib.mkIf cfg.enable {
-    # Preserve the owner of both private model caches. The provisioner can
-    # import old blobs without downloading them again.
+    # Keep the numeric owner of the existing cache when retiring Ollama's home.
     users.groups.ollama = { };
     users.users.ollama = {
       isSystemUser = true;
       group = "ollama";
-      home = ollamaHomeDir;
+      home = modelStoreStateDir;
       extraGroups = [ "render" ];
     };
 
@@ -225,7 +226,43 @@ in
       };
     };
 
+    # Only the migration sees the legacy inbox. Stage private copies before
+    # provisioning, which verifies them before publication. Never mount a
+    # home directory in the normal provisioner or make startup wait for a hash.
+    systemd.services.rugged-llama-stage = {
+      description = "Stage existing Rugged GGUFs for one-time import";
+      before = [ "rugged-llama-model-provision.service" ];
+      wantedBy = [ "rugged-llama-model-provision.service" ];
+      unitConfig = {
+        RequiresMountsFor = modelStoreDir;
+        ConditionPathIsDirectory = oldInbox;
+        ConditionPathExists = lib.mapAttrsToList (id: _: "|!${artifactBlobPath id}") localArtifacts;
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        User = "ollama";
+        Group = "ollama";
+        StateDirectory = "rugged-llm";
+        StateDirectoryMode = "0750";
+        UMask = "0077";
+        ProtectSystem = "strict";
+        ProtectHome = "tmpfs";
+        BindReadOnlyPaths = [ "${oldInbox}:/run/rugged-llm-import" ];
+        PrivateTmp = true;
+        PrivateNetwork = true;
+        NoNewPrivileges = true;
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe modelProvisioner)
+          "/etc/llama-router/artifacts.json"
+          modelStoreDir
+          "--stage-from"
+          "/run/rugged-llm-import"
+        ];
+      };
+    };
+
     systemd.services.rugged-llama-model-provision = {
+      unitConfig.RequiresMountsFor = modelStoreDir;
       description = "Verify and provision pinned GGUF artifacts for rugged's llama.cpp router";
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [
@@ -245,19 +282,13 @@ in
           (lib.getExe modelProvisioner)
           "/etc/llama-router/artifacts.json"
           modelStoreDir
-          ollamaBlobsDir
-          "/run/rugged-llm-import"
         ];
         Restart = "on-failure";
         RestartSec = "5min";
         RuntimeMaxSec = "8h";
         TimeoutStopSec = "30s";
         ProtectSystem = "strict";
-        ProtectHome = "tmpfs";
-        # Make only the operator's GGUF inbox visible to the importer.
-        BindReadOnlyPaths = [
-          "-${config.users.users.agentydragon.home}/.local/share/rugged-llm:/run/rugged-llm-import"
-        ];
+        ProtectHome = true;
         PrivateTmp = true;
         NoNewPrivileges = true;
       };

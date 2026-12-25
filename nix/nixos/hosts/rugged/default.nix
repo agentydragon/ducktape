@@ -10,6 +10,8 @@
 #   Workaround: GSK_RENDERER=gl. Consider adding to environment.sessionVariables or wrapping affected apps.
 # TODO: PipeWire - explicit audio config (services.pipewire with pulse/alsa/jack support)
 # TODO: bluetooth group - add to extraGroups if direct bluetooth access needed beyond blueman
+# TODO: Next time Rugged is repartitioned, give /var/lib/rugged-llm its own encrypted partition
+#   so model weights and download staging cannot fill the root filesystem.
 # TODO: Make /tmp a separate partition (or a size-capped tmpfs). It shares / with /home, so scratch from agents and
 #   Bazel fills the root disk (/ hit 100% on 2026-12-19). Then set a size limit and tmp cleanup that fit it.
 {
