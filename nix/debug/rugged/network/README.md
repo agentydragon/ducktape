@@ -20,8 +20,12 @@ The initial APN used abroad is still unknown.
   (step 6 of 10). Telekom.de, Vodafone.de and O2 reported rejection code 27
   (`missing-or-unknown-apn`) on some attempts. The IPv4 forwarding warning
   followed the modem timeout. No cellular default route appeared in our samples.
-- From 06:40 to 06:52:45 PST, ModemManager logged one more code-27
-  rejection on 262-01 and eight on 262-03.
+- From 06:40:40 to 06:47:24 PST, ModemManager logged one more code-27
+  rejection on 262-01 and eight on 262-03. From 06:53 to 07:29 PST,
+  16 more activations failed with registration timeouts. No explicit
+  code-27 rejection appeared in that second window. At 07:28:48 the
+  modem was enabled and idle with no operator and 0% recent signal.
+  A timeout alone does not identify an APN problem.
 - The [Fi profile](../../../nixos/hosts/rugged/foxconn-wwan.nix) and loaded
   NetworkManager connection set the data APN to `h2g2`, allow roaming and leave
   the initial LTE attachment APN to the modem. Provider lookup was off.
@@ -43,13 +47,15 @@ The initial APN used abroad is still unknown.
 
 ### Next checks
 
-1. Confirm the active plan and check the Fi account for any service suspension.
-   [Google lists international data](https://support.google.com/fi/answer/16892709?hl=en)
-   in over 200 destinations for Flexible and Unlimited Premium. Unlimited
-   Standard covers the US, Canada and Mexico. Unlimited Essentials excludes
-   international service. Google's [iPad data-only setup](https://support.google.com/fi/answer/6330195?hl=en-UM)
-   specifies `h2g2` for both Cellular Data and LTE Setup. Its applicability
-   to Rugged's modem is unconfirmed.
+1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
+   for **Service outside the US** and the homepage for suspension
+   notices. [Fi supports data-only SIMs](https://support.google.com/fi/answer/6330195?hl=en-UM)
+   on Flexible and Unlimited Premium with coverage in over 200 countries
+   and regions. Compare the primary phone's cellular data with Rugged at
+   the same place and time. Use a tiny request. A [data speed limit](https://support.google.com/fi/answer/15938262)
+   can affect an established connection. It does not explain a registration
+   timeout by itself. Google's iPad instructions specify `h2g2` for both Cellular
+   Data and LTE Setup. Their applicability to Rugged is unconfirmed.
 2. Use `mbimcli -p -d /dev/wwan0mbim0` with each query separately.
    - `--ms-query-lte-attach-configuration` reports the configured home,
      partner and non-partner contexts. Compare APN, IP type, roaming condition,
@@ -75,6 +81,25 @@ The initial APN used abroad is still unknown.
    registration, data transfer bound to `wwan0`, reconnect and readback of all
    entries. Restore and verify the baseline after the trial. A German
    connection leaves US operation unverified until tested at home.
+
+### Read the LTE attachment settings locally
+
+On Rugged, use the MBIM proxy alongside ModemManager. These queries
+work without internet. The filter keeps the fields needed to compare
+the three contexts and omits usernames and passwords. The filtered
+output is insufficient for rollback.
+
+```bash
+sudo -v && (
+  set -o pipefail
+  for query in --ms-query-lte-attach-configuration --ms-query-lte-attach-info; do
+    echo "$query"
+    timeout 20s sudo -n mbimcli -p -d /dev/wwan0mbim0 "$query" |
+      grep -E '^[[:space:]]*(Configuration [0-9]+|IP type|Roaming|Source|Access string|Compression|Auth protocol|Attach state|Network error):' ||
+        echo "Query failed or returned no matching fields" >&2
+  done
+)
+```
 
 ### Separate train connectivity problem
 
