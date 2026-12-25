@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -251,12 +253,26 @@ func TestHistoryExportBacklogCountsEntriesAfterDestinationCheckpoint(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	firstEvents, err := store.Events(t.Context(), first.ID, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondEvents, err := store.Events(t.Context(), second.ID, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstAt := firstEvents[0].GetEvent().GetAt().AsTime()
+	secondAt := secondEvents[0].GetEvent().GetAt().AsTime()
+	nextAt := firstEvents[1].GetEvent().GetAt().AsTime()
+	if secondAt.Before(nextAt) {
+		nextAt = secondAt
+	}
 	allEntries := int64(firstCursor + secondCursor)
 	backlog, err := store.HistoryExportBacklog(t.Context(), "history")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backlog != (ExportBacklog{PendingSessions: 2, PendingEntries: allEntries}) {
+	if backlog != (exportmetrics.Backlog{PendingSessions: 2, PendingEntries: allEntries, OldestPendingAt: firstAt}) {
 		t.Fatalf("initial backlog = %+v, want two Sessions and %d entries", backlog, allEntries)
 	}
 	if err := store.CommitCheckpoint(t.Context(), first.ID, "history", 1); err != nil {
@@ -266,7 +282,7 @@ func TestHistoryExportBacklogCountsEntriesAfterDestinationCheckpoint(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backlog != (ExportBacklog{PendingSessions: 2, PendingEntries: allEntries - 1}) {
+	if backlog != (exportmetrics.Backlog{PendingSessions: 2, PendingEntries: allEntries - 1, OldestPendingAt: nextAt}) {
 		t.Fatalf("partial backlog = %+v, want two Sessions and %d entries", backlog, allEntries-1)
 	}
 	if err := store.CommitCheckpoint(t.Context(), first.ID, "history", firstCursor); err != nil {
@@ -276,12 +292,40 @@ func TestHistoryExportBacklogCountsEntriesAfterDestinationCheckpoint(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if backlog != (ExportBacklog{PendingSessions: 1, PendingEntries: int64(secondCursor)}) {
+	if backlog != (exportmetrics.Backlog{PendingSessions: 1, PendingEntries: int64(secondCursor), OldestPendingAt: secondAt}) {
 		t.Fatalf("completed backlog = %+v, want one Session and %d entries", backlog, secondCursor)
 	}
 	empty, err := store.HistoryExportBacklog(t.Context(), "")
-	if err != nil || empty != (ExportBacklog{}) {
+	if err != nil || empty != (exportmetrics.Backlog{}) {
 		t.Fatalf("unconfigured History target backlog = %+v, err = %v", empty, err)
+	}
+}
+
+func TestHistoryExportBacklogInsidePackedBlock(t *testing.T) {
+	store := newTestStore(t)
+	session := exportFixtureSession(t, store)
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
+	appendLiveTestEvents(t, store, session.ID, []byte("a"), []byte("b"), []byte("c"), []byte("d"))
+	var first uint64
+	if err := store.DB().QueryRowContext(t.Context(), "SELECT first_sequence FROM sampler_event_block WHERE session_id=$1", session.ID).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	events, err := store.Events(t.Context(), session.ID, first, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitCheckpoint(t.Context(), session.ID, "history", first); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.HistoryExportBacklog(t.Context(), "history")
+	if err != nil || !got.OldestPendingAt.Equal(events[0].GetEvent().GetAt().AsTime()) {
+		t.Fatalf("packed backlog = %+v, err = %v", got, err)
+	}
+	postgres.Exec(t, store.DB(), "DELETE FROM sampler_event_block")
+	missing, err := store.HistoryExportBacklog(t.Context(), "history")
+	if err != nil || !missing.OldestPendingAt.IsZero() || missing.PendingEntries != got.PendingEntries || missing.PendingSessions != 1 {
+		t.Fatalf("missing head backlog = %+v, err = %v", missing, err)
 	}
 }
 

@@ -3,33 +3,75 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log/slog"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-// ExportBacklog is the number of Sessions and journal entries still awaiting
-// a completed History snapshot for one destination.
-type ExportBacklog struct {
-	PendingSessions int64
-	PendingEntries  int64
-}
-
 // HistoryExportBacklog returns aggregate journal backlog without exposing
 // Session IDs as metric labels. Each Sampler replica reads the same database,
 // so consumers must deduplicate these gauges across replicas.
-func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (ExportBacklog, error) {
+func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (exportmetrics.Backlog, error) {
 	if target == "" {
-		return ExportBacklog{}, nil
+		return exportmetrics.Backlog{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	var backlog ExportBacklog
-	row, err := sqlcdb.New(s.db).ExportBacklog(ctx, target)
-	backlog.PendingSessions, backlog.PendingEntries = row.PendingSessions, row.PendingEntries
-	return backlog, err
+	// Timestamps live inside EventEntry. Fetch just checkpoint+1 per pending
+	// Session in the same snapshot as the counts, even when that cursor is
+	// inside a packed block. Bound both lookups by their primary keys.
+	rows, err := sqlcdb.New(s.db).ExportBacklog(ctx, int64(eventblock.MaxEntries-1), target)
+	if err != nil {
+		return exportmetrics.Backlog{}, err
+	}
+	var backlog exportmetrics.Backlog
+	var ageErr error
+	for _, row := range rows {
+		backlog.PendingSessions++
+		backlog.PendingEntries += row.Depth
+		if ageErr == nil {
+			at, err := exportHeadTime(uint64(row.NextSeq), row.FirstSeq, row.LastSeq, row.Payload)
+			ageErr = err
+			if backlog.OldestPendingAt.IsZero() || at.Before(backlog.OldestPendingAt) {
+				backlog.OldestPendingAt = at
+			}
+		}
+	}
+	if ageErr != nil {
+		// Keep the depth gauges available, but never present a partial minimum.
+		slog.WarnContext(ctx, "cannot sample oldest History export age", "error", ageErr)
+		backlog.OldestPendingAt = time.Time{}
+	}
+	return backlog, nil
+}
+
+func exportHeadTime(cursor uint64, first, last int64, wire []byte) (time.Time, error) {
+	if first == 0 || last == 0 || wire == nil {
+		return time.Time{}, errors.New("missing journal entry at export head")
+	}
+	if first != last || eventblock.IsBlock(wire) {
+		frames, _, err := decodeJournalBlock(wire, uint64(first), uint64(last))
+		if err != nil {
+			return time.Time{}, err
+		}
+		wire = frames[cursor-uint64(first)]
+	}
+	entry, err := decodeJournalEvent(wire, cursor)
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := entry.GetEvent().GetAt()
+	if err := at.CheckValid(); err != nil {
+		return time.Time{}, err
+	}
+	return at.AsTime(), nil
 }
 
 // PendingSessions also checks idle reclaimed Sessions during reconciliation.

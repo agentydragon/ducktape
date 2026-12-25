@@ -21,8 +21,10 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -751,4 +753,67 @@ func TestSummaryKeepsOpaqueJSON(t *testing.T) {
 	if !proto.Equal(got.Attached, attachment) || string(got.End) != ended {
 		t.Fatalf("summary got attached=%s end=%s, want attached=%s end=%s", got.Attached, got.End, attachment, ended)
 	}
+}
+
+func TestSamplerFreshnessFollowsOnlyCommittedCursors(t *testing.T) {
+	f := newProjectorFixture(t)
+	provider, reader := metrics.New(t)
+	meter := provider.Meter("test")
+	instrumentation, err := storage.NewAppendMetrics(meter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const actor = "spiffe://agentplane/central-sampler"
+	history := storage.NewStore(f.db, storage.Options{SamplerServiceActor: actor, AppendMetrics: instrumentation})
+	f.projector.History = history
+	registration, err := RegisterSamplerFoldBacklog(meter, f.db, actor, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registration.Unregister()
+	id := uuid.New()
+	if _, err := history.BindServiceWriter(t.Context(), id, storage.ServiceWriter{SPIFFEID: actor}, storage.Environment{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, f.db, "INSERT INTO thread_history_summary (thread_id) VALUES ($1)", id)
+	events := completedTurn(1)
+	for _, event := range events {
+		event.Event.At = timestamppb.New(time.Now().Add(-time.Minute))
+	}
+	f.appendTo(t, history, id, events...)
+	f.appendTo(t, history, id, events...) // Replay does not add append observations.
+	other := f.retained(t, history, native(1))
+	check := func(folded int) {
+		t.Helper()
+		got := metrics.Collect(t, reader)
+		pending := got["agentplane_history_sampler_pending_fold_entries"].Data.(metricdata.Gauge[int64]).DataPoints
+		if len(pending) != 1 || pending[0].Value != int64(len(events)-folded) || pending[0].Attributes.Len() != 0 {
+			t.Fatalf("folded %d: pending = %+v", folded, pending)
+		}
+		counts := map[string]uint64{}
+		for _, point := range got["agentplane_history_sampler_event_age_seconds"].Data.(metricdata.Histogram[float64]).DataPoints {
+			stage, ok := point.Attributes.Value("stage")
+			if !ok || point.Attributes.Len() != 1 || point.Sum < float64(point.Count)*60 {
+				t.Fatalf("unexpected event age %+v", point)
+			}
+			counts[stage.AsString()] = point.Count
+		}
+		if counts["append"] != uint64(len(events)) || counts["thread"] != uint64(folded) {
+			t.Fatalf("folded %d: counts = %v", folded, counts)
+		}
+	}
+	check(0)
+	f.fold(t, other, f.acquire(t, other)) // Exclude runner data at both boundaries.
+	lease := f.acquire(t, id)
+	stale := lease
+	stale.held.Holder = uuid.New()
+	if _, err := f.projector.ProjectBatch(t.Context(), id, stale); err == nil {
+		t.Fatal("stale lease committed")
+	}
+	check(0)
+	f.fold(t, id, lease)
+	check(testPageSize)
+	f.fold(t, id, lease)
+	f.fold(t, id, lease) // No new entries.
+	check(len(events))
 }

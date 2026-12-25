@@ -598,6 +598,19 @@ carries its settlement, so the fold skips the settled cursors and drops evidence
 them before they settled. Session summaries and `ReadThreadEntities` come from this fold; the browser
 folds the thread view itself from Events.
 
+The [History dashboard](https://grafana.allegedly.works/d/agentplane-history) measures age
+from the timestamp Sampler assigns while appending each Event. History records new cursors
+after PostgreSQL commits, Sampler records receipt of a covering data ACK, and the fold
+records retained Events after the Thread transaction commits. Electric delivery and browser
+rendering happen later. Concurrent exporters can observe the same ACK coverage, and settlement
+can remove Events before projection. Compare the trends without subtracting percentiles.
+
+If a stage stops completing, check both backlog gauges. Sampler's oldest pending age measures
+the first Event past each Session's **completed snapshot** checkpoint. A long export can
+leave that checkpoint behind even when individual Events are durable. Thread backlog counts
+committed cursors ahead of the projection checkpoint, including parked work. The two queues
+can overlap. Each replica observes the same database, so the dashboard takes the maximum.
+
 A permanent projection failure, including saved lifecycle JSON that cannot be decoded strictly,
 leaves the checkpoint and retained history unchanged. Under its lease, the fold records the generic
 stalled diagnostic and `FAILED` operational state at the last verified checkpoint, then logs the

@@ -95,9 +95,18 @@ SELECT owned.id, owned.recorded_position FROM owned WHERE owned.recorded_positio
 ORDER BY owned.recorded_position LIMIT sqlc.arg(page_size)::int;
 
 -- name: VisibleFeed :one
-SELECT h.last_cursor,h.feed_state FROM session_history h WHERE h.id = sqlc.arg(id) AND (sqlc.arg(unrestricted)::boolean OR
+SELECT h.last_cursor,h.feed_state,h.writer_service_uri FROM session_history h WHERE h.id = sqlc.arg(id) AND (sqlc.arg(unrestricted)::boolean OR
     (h.execution_identity_name, h.execution_identity_uid) IN
     (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[])));
+
+-- Include parked fold work, which may not be reflected in the runner's most recent cycle result.
+-- Every replica observes the same database; dashboards deduplicate the resulting gauge with max().
+-- name: SamplerFoldBacklog :one
+SELECT COALESCE(SUM(GREATEST(h.last_cursor - COALESCE(t.through_cursor, 0), 0)), 0)::bigint AS pending_entries
+FROM session_fold_pending p
+JOIN session_history h ON h.id = p.session_id
+LEFT JOIN thread_checkpoint t ON t.thread_id = p.session_id
+WHERE h.writer_service_uri = sqlc.arg(sampler_actor)::text;
 
 -- name: VisibleCursor :one
 SELECT h.last_cursor FROM session_history h WHERE h.id = sqlc.arg(id) AND (sqlc.arg(unrestricted)::boolean OR

@@ -594,6 +594,10 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 				measured.entries = int64(len(appended))
 				for _, event := range appended {
 					measured.wireBytes += event.wireBytes
+					// Capture timestamps before settlement can discard new deltas.
+					if at := event.entry.GetEvent().GetAt(); measured.writer == "sampler" && at.IsValid() {
+						measured.samplerTimes = append(measured.samplerTimes, at.AsTime())
+					}
 				}
 			}
 			if s.options.SettleDeltas {
@@ -901,15 +905,24 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
 }
 
-// ReadFoldPage returns the canonical event representation. The fold ignores
-// boundary records.
-func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
+// FoldPage keeps writer attribution local to History, outside the public read API.
+type FoldPage struct {
+	*historypb.ReadSessionEventsResponse
+	samplerMetrics *AppendMetrics
+}
+
+func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (FoldPage, error) {
+	return s.readWindows(ctx, sessionID, pageRequest{limit: limit}, afterWindow(afterCursor))
 }
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readWindows(ctx, sessionID, pageRequest{limit: limit, kinds: kinds}, afterWindow(afterCursor))
+	return s.readPublicWindows(ctx, sessionID, pageRequest{limit: limit, kinds: kinds}, afterWindow(afterCursor))
+}
+
+func (s *Store) readPublicWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
+	page, err := s.readWindows(ctx, sessionID, request, windowsAt)
+	return page.ReadSessionEventsResponse, err
 }
 
 // afterWindow selects every cursor after afterCursor.
@@ -930,23 +943,23 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 	page := pageRequest{limit: int(request.GetLimit()), kinds: request.GetKinds(), view: request.GetView()}
 	switch selected := request.GetSelect().(type) {
 	case nil:
-		return s.readWindows(ctx, sessionID, page, afterWindow(0))
+		return s.readPublicWindows(ctx, sessionID, page, afterWindow(0))
 	case *historypb.ReadSessionEventsRequest_AfterCursor:
-		return s.readWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
+		return s.readPublicWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
 	case *historypb.ReadSessionEventsRequest_BeforeCursor:
-		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+		return s.readPublicWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return beforeWindow(ctx, tx, sessionID, last, selected.BeforeCursor, page)
 		})
 	case *historypb.ReadSessionEventsRequest_Turns:
-		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+		return s.readPublicWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return turnWindows(ctx, tx, sessionID, last, selected.Turns.GetTurnIds())
 		})
 	case *historypb.ReadSessionEventsRequest_Items:
-		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+		return s.readPublicWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return itemWindows(ctx, tx, sessionID, last, selected.Items, page.kinds)
 		})
 	case *historypb.ReadSessionEventsRequest_Commands:
-		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
+		return s.readPublicWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
 			return commandWindows(ctx, tx, sessionID, last, selected.Commands, page.kinds)
 		})
 	default:
@@ -1096,18 +1109,18 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 
 // readWindows reads up to limit matching entries across ascending, disjoint windows from one snapshot, with each
 // window's settlements and removals.
-func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (*historypb.ReadSessionEventsResponse, error) {
+func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pageRequest, windowsAt func(*sql.Tx, uint64) ([]cursorWindow, error)) (FoldPage, error) {
 	limit, kinds := request.limit, request.kinds
 	if limit < 1 || limit > 1000 {
-		return nil, invalid("history page")
+		return FoldPage{}, invalid("history page")
 	}
 	for _, kind := range kinds {
 		if !validEventKind(kind) {
-			return nil, invalid("history event kind")
+			return FoldPage{}, invalid("history event kind")
 		}
 	}
 	// Settlement replaces entries with their range in one commit. A page must never see both.
-	var page *historypb.ReadSessionEventsResponse
+	var page FoldPage
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		q := sqlcdb.New(tx)
 		all, names, uids := s.readScope.Bind()
@@ -1123,7 +1136,10 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 		if err != nil {
 			return err
 		}
-		page = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
+		page.ReadSessionEventsResponse = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
+		if v.WriterServiceURI != nil && s.isSamplerWriter(ServiceWriter{SPIFFEID: *v.WriterServiceURI}) {
+			page.samplerMetrics = s.options.AppendMetrics
+		}
 		budget := newBudget(request.view)
 		settled := map[uint64]bool{}
 		removed := map[uint64]bool{}
