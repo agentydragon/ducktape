@@ -2,7 +2,7 @@
 
 ## Basalt
 
-[Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md) · [Inference history](../../docs/inference/README.md#current-state)
+[Agentplane models and budgets](../agentplane/wyrm2.md) · [Wyrm2 measurements](../../../local_llm/wyrm2/runs/2026_12_25_models/README.md) · [Model selection](../../../local_llm/wyrm2/README.md#daily-use)
 
 The [server](basalt.py) loads Muse first and serves one checkpoint at a time.
 Select a model in Agentplane's central sampler or OpenCode's `atlas-inference`
@@ -27,8 +27,8 @@ virtual key from SOPS. See [key rotation](../litellm/README.md#rotating-client-s
   1,378,480 positions on GPU 0 and 1,577,497 on GPU 1. Each card can hold
   one full history. Under memory pressure, [Basalt can queue work or move KV to RAM](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/running.md#concurrent-requests).
   With fixed worker assignments, Wyrm2 sustained
-  [2 × 1M](https://github.com/agentydragon/ducktape/blob/6c85d530b0bb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/round4/README.md#two-1m-muse-histories-on-separate-workers)
-  or [4 × 512K](https://github.com/agentydragon/ducktape/blob/6c85d530b0bb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#muse-with-one-worker-per-gpu)
+  [2 × 1M](../../../local_llm/wyrm2/runs/2026_12_25_models/round4/README.md#two-1m-muse-histories-on-separate-workers)
+  or [4 × 512K](../../../local_llm/wyrm2/runs/2026_12_25_models/README.md#muse-with-one-worker-per-gpu)
   across both GPUs.
 
 - Nano uses FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
@@ -43,7 +43,7 @@ Direct clients can use `X-Session-ID`. Without an ID, the pool uses prompt
 prefixes and load. A full worker can send a conversation to its peer,
 which may have to read the history again. These IDs only guide scheduling.
 
-In the [Wyrm2 comparison](https://github.com/agentydragon/ducktape/blob/51693eff39a/cluster/docs/inference/runs/2026-12-25_wyrm2_models/round6/README.md),
+In the [Wyrm2 comparison](../../../local_llm/wyrm2/runs/2026_12_25_models/round6/README.md),
 four simultaneous 112K reads took up to 28.7 s to first output with fixed
 worker assignments versus 57.5 s with a layer split. To check routing after
 rollout, send two concurrent requests with the same system prompt and distinct
@@ -59,7 +59,7 @@ alias's status and `/v1/status` for registration errors or an ongoing
 switch. If startup fails, check the paths and server logs.
 
 A cold 1M Muse request can spend over ten minutes reading. The public
-gateway [cut off a silent stream after 300 seconds](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#production-verification).
+gateway [cut off a silent stream after 300 seconds](../../../local_llm/wyrm2/runs/2026_12_25_models/README.md#production-verification).
 [LiteLLM](../litellm/config.py) sends a keepalive comment every 30 seconds
 while waiting for a Basalt stream. Use streaming for large prompts.
 A late error can arrive inside a stream that already returned HTTP 200.
@@ -71,7 +71,7 @@ every 15 seconds. The live decode gauge can miss short requests. Use the
 five-minute rates for throughput including idle time. Latency and ratio charts
 have gaps when there are no observations.
 
-See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
+See the [engine comparison](../../../local_llm/wyrm2/runs/2026_12_15_qwen4_engines/README.md)
 for tool and context checks.
 
 ### Checkpoint storage
@@ -120,4 +120,4 @@ test ! -e "$stage"
 The namespace and Flux Kustomization keep the name `ollama`. The inactive
 `models` and `qwen38-iq4` PVCs hold the former registry and SSD shards.
 See the [archived provisioning notes](https://github.com/agentydragon/ducktape/blob/3c3c1ffe504/cluster/cdk8s/ollama/README.md#ollama-provisioning)
-and [inference history](../../docs/inference/README.md#earlier-wyrm2-deployments).
+and [inference history](../../../local_llm/wyrm2/history.md).

@@ -1,0 +1,9 @@
+filegroup(
+    name = "frozen_humaneval_plus_inputs",
+    srcs = [
+        "humaneval_plus_cohort.json",
+        "humaneval_plus_prompts.jsonl",
+        "humaneval_plus_prompts_metadata.json",
+    ],
+    visibility = ["//visibility:public"],
+)

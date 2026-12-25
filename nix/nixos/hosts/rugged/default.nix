@@ -103,7 +103,7 @@ in
 
   # NPU kernel/userspace driver and firmware only, so Level Zero and OpenVINO
   # can be tested on the device without the LLM service. Doc:
-  # cluster/docs/inference/rugged_npu_driver.md
+  # local_llm/rugged/runtimes/openvino.md
   hardware.cpu.intel.npu.enable = true;
 
   # Separate btrfs subvolume for containerd storage. Create it before first boot with:
