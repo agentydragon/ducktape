@@ -20,6 +20,11 @@
       "test": "//aiquota:all",
       "registries": ["gitlab"]
     },
+    "attendant-runtime": {
+      "target": "//attendant:image",
+      "test": "//attendant/...",
+      "registries": ["gitlab"]
+    },
     "aw-server": {
       "target": "@ducktape_activitywatch//:image",
       "test": "@ducktape_activitywatch//:tests",

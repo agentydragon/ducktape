@@ -626,6 +626,31 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: attendant-runtime
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: attendant-runtime
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: attendant-runtime
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: attic-jwt-rotation
   namespace: flux-system
 spec:
@@ -1719,6 +1744,31 @@ spec:
     pattern: ^main-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: attendant
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: attendant-providers
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-providers
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: attendant-providers
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^main-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: attendant-providers
   policy:
     alphabetical:
       order: asc
