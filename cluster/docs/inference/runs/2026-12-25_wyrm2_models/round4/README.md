@@ -152,14 +152,27 @@ stream. The pack uses 4 bpw for both models and a 131,072-token limit.
 It left [14,064 MiB](tabby/memory.csv) free at the low point on GPU 1.
 A longer configured window would need a separate test.
 
-| Server                                | Ready |            One stream tok/s | Four total tok/s | Read tokens |               Cold first delta | Follow-up first delta |
+| Server                                | Ready |            One stream tok/s | Four total tok/s | Read tokens |                    First delta | Follow-up first delta |
 | ------------------------------------- | ----: | --------------------------: | ---------------: | ----------: | -----------------------------: | --------------------: |
 | [Basalt INT8 KV](sampling/launch.txt) |  29 s | [408](sampling/short.jsonl) |              775 |     105,278 | [13.07 s](sampling/read.jsonl) |                100 ms |
 | [TabbyAPI Q8](tabby/launch.txt)       |  59 s |    [195](tabby/short.jsonl) |              318 |     105,278 |    [24.22 s](tabby/read.jsonl) |                237 ms |
+| [Patched vLLM](v5/launch.txt)         | 223 s |       [288](v5/short.jsonl) |              860 |     105,278 |       [11.66 s](v5/read.jsonl) |                 85 ms |
 
 [Basalt tools](sampling/tools.jsonl) and both retrieval exchanges
-passed. TabbyAPI saved GPU memory at its shorter window. Basalt had the
-faster prefill and decode. Both the runtime and weight format changed.
+passed. TabbyAPI saved GPU memory at its shorter window. Basalt beat
+TabbyAPI on prefill and decode. Both the runtime and weight format
+changed. [Patched vLLM also passed tools](v5/tools.jsonl), beat Basalt
+with four streams and trailed on one. It reused 128 of 187 prompt
+tokens on the four-stream test and 128 of 105,278 on the read.
+Take these as single runs. First vLLM startup includes compilation and
+autotuning with no persistent compiler cache.
+
+We built [ZeroHopsAI v5](https://github.com/ZeroHopsAI/Muse-Glimmer-1.5-30B-NVFP4-RTX-5090/tree/45560e9badbd755e660d55f39b6a0b87ee5b4a4c)
+on vLLM `0.36.0rc1.dev564+gfc6955592`. Verified the Meta target and
+assistant against the recipe's 18 SHA-256 digests. The server reported
+10.25 GiB of KV space, or 1,884,815 tokens. The 1.80× concurrency
+estimate does not establish that two independent 1M prompts fit.
+Docker exposed port 8000 on host loopback only.
 
 ### Does changing Muse sampling fix short lookups?
 

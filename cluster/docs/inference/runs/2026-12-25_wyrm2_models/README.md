@@ -175,9 +175,9 @@ The [default split](round2/musesplit/config) placed 16.1 GiB on GPU 0 and
 0.3 GiB on GPU 1. [Two workers](round2/musepair/config) each had a 26 GiB
 host limit and two slots. We assigned each conversation to one port for
 the whole run. Both setups used INT8 KV, low effort, a 1,792 MiB VRAM
-reserve and a 1,048,576-token server ceiling. The deployed alias uses
-one card and a 131,072-token ceiling. The probes here use longer server
-limits to explore capacity.
+reserve and a 1,048,576-token server ceiling. The alias at the time used
+one card and a 131,072-token ceiling. The [current route](#three-model-router)
+uses one card at 1M. See also the [two-worker 1M test](round4/README.md#two-1m-muse-histories-on-separate-workers).
 
 | Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
 | --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
@@ -213,8 +213,9 @@ prefix. Allow over six minutes for four cold loads around 512K.
 
 [Peer configuration](round2/nanopeer/config), FP8 KV, high effort,
 2,048 MiB display reserve and a 1,048,576-token server ceiling. The
-[tool exchange](round2/nanopeer/tools.jsonl) passed. The deployed route
-still caps each conversation at 131,072. Each row below passed retrieval,
+[tool exchange](round2/nanopeer/tools.jsonl) passed. The route at the time
+capped each conversation at 131,072. The [current route](#three-model-router)
+uses 1M. Each row below passed retrieval,
 two 256-token bursts with at least 99% prefix reuse, and the oldest replay.
 
 | Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
