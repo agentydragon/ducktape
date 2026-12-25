@@ -1,0 +1,3 @@
+Fri Dec 25 16:39:10 UTC 2026
+52g /models/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-MTP.basalt --alias trial --gpu 1,0 --host 127.0.0.1 --port 18080 --max-running 4 --answer-room 0 --gpu-mode peer --peer-reserve-mib 2048 --kv fp8 --max-context 1048576
+18080 ready after 365 s
