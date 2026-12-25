@@ -62,7 +62,8 @@ both 64k runs finished. Drafting cut three cached turns from 40.33 to
 30.96 s but added 54 s to the fresh request. It reached 29.73 versus
 20.60 tokens/s on the last turn. Both runs spent all 512 tokens on
 reasoning. A [repeat with drafting off](runs/2026-12-23_rugged_coding/README.md#07160718--qwen4-reverse-order-first-attempt)
-hit the pressure limit during prefill.
+hit the pressure limit during prefill. On [retry](runs/2026-12-23_rugged_coding/README.md#07190732--qwen4-reverse-order-and-ac-loss)
+it spent 99.44 s generating 2,048 reasoning tokens without showing code.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on

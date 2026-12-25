@@ -2071,3 +2071,57 @@ first prefill, the last progress report showed 16,397 of 65,536
 tokens. The guard stopped the run at 26.29% full memory PSI with
 6.60 GiB available. The MTP half did not start. A smaller allocation
 alone cannot guarantee that a run will finish.
+
+### 07:19–07:32 · Qwen4 reverse order and AC loss
+
+Retry [the reverse pair](#07160718--qwen4-reverse-order-first-attempt)
+after full memory PSI returned to zero. Keep the same pressure limits.
+Drafting off completed on AC in performance mode. MMIO PL1 ranged
+from 22.38 to 27 W. Peak GPU active memory was 17.68 GiB including
+the desktop. Available RAM stayed above 6.3 GiB and full memory PSI
+peaked at 14.80%. Startup took 19.09 s plus 22.02 s for pressure to
+settle. Request times exclude both.
+
+|  Input | Cached |    New | Output | First (s) | Visible (s) | Total (s) | Prefill tok/s | Decode tok/s |
+| -----: | -----: | -----: | -----: | --------: | ----------: | --------: | ------------: | -----------: |
+| 65,536 |      0 | 65,536 |     96 |    318.16 |      321.92 |    323.19 |        206.00 |        18.91 |
+| 65,760 | 65,631 |    129 |     96 |      2.02 |           — |      6.65 |         64.52 |        20.54 |
+| 66,369 | 65,855 |    514 |     96 |      3.21 |        6.33 |      7.83 |        160.86 |        20.57 |
+| 66,590 | 66,464 |    126 |  2,048 |      1.37 |           — |     99.44 |         93.07 |        20.87 |
+
+The coding request used all 2,048 tokens for reasoning. It produced
+no visible text in 99.44 s. The server reported no input truncation.
+Three-token MTP started next. Its last progress report showed 42,509
+of 65,536 input tokens before the AC guard stopped it at 07:31:59.
+There is no matched 2,048-token result. The benchmark server exited
+and the installed router remained idle.
+
+### Neutrino-2 headless build
+
+Use the [same 12 patches](#05010520--neutrino-2-build-preparation)
+in flake order on top of `llama-cpp-vulkan` 1.1.1 from Ducktape's
+[nixpkgs-unstable pin](https://github.com/NixOS/nixpkgs/tree/a349d4b3ce421fa2a68b233bf13609665ebf0884).
+Disable `LLAMA_BUILD_UI` and `LLAMA_USE_PREBUILT_UI`, unset `npmDeps`,
+remove `npmConfigHook` and `nodejs_latest` from native build inputs
+and clear the UI preparation in `preConfigure`. Keep the package's
+test suite enabled.
+
+On Wyrm2 the first build passed all 59 enabled tests but failed Nix's
+RPATH check. Copying `bin/test-backend-ops` directly left references
+to the temporary build directory. Append
+`install(TARGETS test-backend-ops RUNTIME)` to `tests/CMakeLists.txt`
+in `postPatch` so CMake installs the binary with the package library
+paths.
+
+The corrected package built on Wyrm2 with all 59 enabled tests passing.
+Rugged independently verified the complete 27,819,849-byte Nix source
+archive and the uncompressed NAR against their pinned hashes at 07:27.
+The offline dry run on Rugged selected the same package derivation as
+Wyrm2. AC loss prevented the queued build from starting. The Intel
+Arc kernel comparisons and inference remain untested.
+
+After building on Rugged, select the Intel Vulkan driver and check
+the port against the CPU reference with
+`test-backend-ops test -b Vulkan0 -j 1 -o 'INKLING2_.*,MUL_MAT_ID_TB'`.
+Verify the device name, nonzero case counts for both families and
+absence of failed or unsupported cases before fetching weights.

@@ -6,7 +6,7 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 07:18 PST
+## Status on December 25 at 07:32 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
 completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
@@ -15,6 +15,9 @@ led on cached 16k turns. Memory pressure stopped the
 [Both 64k runs](README.md#0656-pst--qwen4-drafting-at-64k-with-a-smaller-allocation)
 completed at 98,304 positions. MTP saved 9.37 s across three cached
 turns. Drafting off saved about 45 s across the full sequence.
+In the [reverse pair](README.md#07190732--qwen4-reverse-order-and-ac-loss),
+drafting off produced no visible code in 2,048 tokens. AC loss
+stopped MTP during prefill. Experiments are paused.
 
 [Qwen4 with reasoning](README.md#0404-onward--qwen4-with-reasoning-at-depth)
 passed the tool check. [Matched requests at 96k](README.md#04360440--matched-qwen4-layer-placement)
@@ -38,17 +41,18 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
 1. **Use Qwen4 as the baseline.** The 131,115-token prefill took
    774.82 s to first reasoning. The two cached additions reached
    visible text in 5.57 and 7.16 s at 18.17 and 18.65 tokens/s.
-   Repeat the 64k pair in reverse order before selecting a default.
-   Give the final request enough room to reach visible code and
-   record latency to that point. Neither 512-token request got there.
+   Finish the interrupted 64k MTP trial on AC. To measure time
+   to visible code, test a bounded reasoning budget separately and
+   compare both modes under that same limit.
    Keep the pressure guard and record actual context occupancy.
 2. **Finish [Muse Glimmer 1.5 INT4](README.md#0140--muse-glimmer-15) first
    on a good connection.** It leads on both coding benchmarks. About
    4.74 GB remain if all cached chunks verify. Check fit and prefill
    before fetching its 1.88 GB DFlash-2 drafter.
 3. **Test [Neutrino-2](README.md#december-25) for speed and memory headroom.**
-   [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed. Finish fetching the build source,
-   build the pinned Vulkan port and check the packed kernels on Intel
+   [Shader validation](README.md#05010520--neutrino-2-build-preparation) passed.
+   Rugged has the verified source. Build the [headless port](README.md#neutrino-2-headless-build)
+   offline on AC and check the packed kernels on Intel
    before spending 4.93 GB on weights and draft. Keep experts resident.
    Verify tool parsing and cache reuse on a short request. Compare
    speculation off, `draft-dspark` alone and the port's default with
