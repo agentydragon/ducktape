@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: label, kind: function_declaration } }
+imports: []

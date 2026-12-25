@@ -50,9 +50,6 @@ def GraphInput.finishLowering (input : GraphInput) (entry : String) : GraphInput
   return { input with files, literalOrigin := some ⟨original, h⟩ }
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
-  if input.staticResolve then
-    unless file.nodes.all (fun node => ModuleLocation.importMetaUrlSealed (.ofModuleItem node.item)) do
-      throw s!"{file.name}: static URL resolution requires sealed import.meta.url reads"
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
     input.absentKeys input.emptyMap input.staticResolve input.profile).mapError
     fun why => s!"{file.name}: {why}"

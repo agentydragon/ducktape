@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 const flag = "--static-import-meta-resolve";
 const fixture = path.resolve(import.meta.dirname, "../../fixtures/cli/static_import_meta_resolve");
 
-function run(entry, flags, expectedStatus) {
+function run(entry, flags, expectedStatus, { config = "config.yaml", chunks = [] } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "static-import-meta-resolve-"));
   let source = path.join(fixture, entry);
   if (entry.endsWith(".mjs") && !existsSync(source)) {
@@ -23,11 +23,12 @@ function run(entry, flags, expectedStatus) {
       "--lower-all",
       ...flags,
       "--spec-config",
-      path.join(fixture, "config.yaml"),
+      path.join(fixture, config),
       "--modules-root",
       path.join(fixture, "modules"),
       "--chunk",
       `main=${entry}`,
+      ...chunks.flatMap((chunk) => ["--chunk", chunk]),
       source,
       out,
     ],
@@ -101,7 +102,26 @@ test("without the opt-in, moving a direct import.meta.url read is refused", () =
   assert.equal(verdict.status, "rejected");
 });
 
-for (const entry of ["entry-mutation.mjs", "entry-escape.mjs", "entry-computed.mjs", "entry-invalid.mjs"]) {
+test("another module's use of import.meta does not stop a read from moving", async () => {
+  const { out } = run("entry-beside-leak.mjs", [flag, "--renames=off"], 0, {
+    config: "config-beside-leak.yaml",
+    chunks: ["metadata=leaks-metadata.mjs"],
+  });
+  assert.match(readFileSync(path.join(out, "main/location.mjs"), "utf8"), /import\.meta\.resolve\(/);
+  copyFileSync(path.join(fixture, "child.mjs"), path.join(out, "child.mjs"));
+  const entry = pathToFileURL(path.join(out, "entry-beside-leak.mjs")).href;
+  const { result, calls } = await observe(await import(entry));
+  assert.deepEqual(calls, [["./child.mjs", entry]]);
+  assert.deepEqual(result, [new URL("./child.mjs", entry).href, "child module"]);
+});
+
+for (const entry of [
+  "entry-mutation.mjs",
+  "entry-escape.mjs",
+  "entry-leaks-beside-reader.mjs",
+  "entry-computed.mjs",
+  "entry-invalid.mjs",
+]) {
   test(`opt-in refuses unsealed or unsupported import.meta syntax in ${entry}`, () => {
     const { verdict } = run(entry, [flag, "--renames=off"], 1);
     assert.equal(verdict.status, "rejected");
