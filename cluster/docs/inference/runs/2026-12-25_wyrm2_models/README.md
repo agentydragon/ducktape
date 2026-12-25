@@ -215,6 +215,27 @@ reads, two independent workers with fixed routing cut the longest cold
 wait at 112K in half. A 256K option looks useful for agents reusing a
 prefix. Allow over six minutes for four cold loads around 512K.
 
+### Live Agentplane Sessions on Muse
+
+On December 25 we observed four real Agentplane Sessions on the deployed
+[Muse pool](../../../../cdk8s/inference/README.md#basalt). We matched 185
+requests to Basalt by prompt, output and cached token counts. Of those,
+178 ended in tool calls. The median request reused 98.5% of its prompt.
+Median time to first token was 0.2 s and p95 was 1.3 s.
+
+Worker samples identified the GPU for 59 requests. Both GPUs served
+overlapping requests and follow-ups reused cached prefixes. We inferred
+routing from those matches without capturing Session headers at Basalt.
+The longest observed prompt was 127,454 tokens. The 1M trials used
+separate worker ports.
+
+**A busy worker can break affinity.** While both slots on GPU 1 were
+busy, a returning Session moved to GPU 0. It reused zero of 120,227
+prompt tokens and took 15.8 s to first output. Its next request stayed
+on GPU 0, reused 120,372 tokens and took 0.2 s to first output.
+[Testing whether to wait for the warm worker](../../TODO.md#can-a-returning-muse-session-avoid-a-cold-read-on-the-other-gpu)
+remains open.
+
 ### Nano with a larger context
 
 [Peer configuration](round2/nanopeer/config), FP8 KV, high effort,
@@ -302,8 +323,8 @@ for this pack. The deployed abliterated alias still serves Nano.
 can route conversations by session ID. We repeated the built-in pool
 test with `--session-ids` to send a stable `X-Session-Id` per synthetic
 history. A replacement history gets a new ID. These calls went directly
-to the trial server. [Agentplane's plan](../../../../../agentplane/plans/task_dag.md#basalt_session_affinity--verify-claude-code-pool-routing-by-session)
-tracks forwarding verified IDs to Basalt through LiteLLM.
+to the trial server. We later [tested Muse with live Agentplane Sessions](#live-agentplane-sessions-on-muse)
+through LiteLLM.
 
 [At 112K](round2/qsticky/med.jsonl) all eight continuations reused
 their prefixes. Aggregate throughput was 1,455 and 1,452 tok/s.
