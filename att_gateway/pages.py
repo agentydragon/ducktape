@@ -205,13 +205,24 @@ def _flag(value: str) -> bool:
     raise ValueError(f"unexpected flag: {value=}")
 
 
+def _uptime_seconds(value: str) -> int:
+    # Firmware 6.35.8 reports seconds. 6.40.4 uses the page's documented days:hours:minutes:seconds.
+    if value.isdecimal():
+        return int(value)
+    match = re.fullmatch(r"(\d+):([01]\d|2[0-3]):([0-5]\d):([0-5]\d)", value)
+    if match is None:
+        raise ValueError(f"unexpected gateway uptime: {value!r}")
+    days, hours, minutes, seconds = map(int, match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
 def parse_sysinfo(html: str) -> SysInfo:
     fields = _fields(_table(_soup(html), "This table includes system information about the device and its software"))
     return SysInfo(
         model=_field(fields, "Model Number"),
         firmware=_field(fields, "Software Version"),
         hardware=_field(fields, "Hardware Version"),
-        uptime_seconds=int(_field(fields, "Time Since Last Reboot")),
+        uptime_seconds=_uptime_seconds(_field(fields, "Time Since Last Reboot")),
         # A trailing Z means the gateway has no time zone set and runs on UTC, as do its logs.
         clock=datetime.fromisoformat(clock.removesuffix("Z"))
         if (clock := _field(fields, "Current Date/Time"))
