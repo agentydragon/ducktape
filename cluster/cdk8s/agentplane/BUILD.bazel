@@ -1432,7 +1432,6 @@ py_library(
         "//cluster/cdk8s/home_assistant:app",
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/plaid_mcp:db",
-        "//cluster/cdk8s/platform_sessions:app",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",

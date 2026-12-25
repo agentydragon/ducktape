@@ -1,7 +1,7 @@
 """Authenticated Flux scans for the images CI publishes to the GitLab registry.
 
-This chart tracks Ducktape devel tags and Attendant main tags. Platform Sessions declares its provider images in its own
-chart and tracks main tags. The ImageUpdateAutomation in flux-image-automation-ghcr writes the selected tags to
+This chart tracks Ducktape devel tags and private provider main tags.
+The ImageUpdateAutomation in flux-image-automation-ghcr writes the selected tags to
 each workload's image-pins/ Component.
 """
 
@@ -87,7 +87,6 @@ GITLAB_IMAGES = (
     "plaid-mcp-server",
     "plaid-mcp-sync",
     "plaid-spend",
-    "platform-sessions-gateway",
     "props-backend",
     "props-llm-proxy",
     "props-registry-proxy",

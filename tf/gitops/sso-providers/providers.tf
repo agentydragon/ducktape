@@ -161,15 +161,6 @@ locals {
       property_mappings     = local.oidc_property_mappings.profile_email
       callback_urls         = ["https://plaid-mcp.allegedly.works/auth/callback"]
     }
-    platform_sessions = {
-      name                  = "platform-sessions-oidc"
-      client_id             = "platform-sessions"
-      grant_types           = ["authorization_code"]
-      sub_mode              = "user_id"
-      access_token_validity = "hours=1"
-      property_mappings     = local.oidc_property_mappings.profile_email
-      callback_urls         = ["https://platform-sessions.allegedly.works/auth/callback"]
-    }
     props = {
       name          = "props-oauth2"
       client_id     = "props"
@@ -302,11 +293,6 @@ moved {
 moved {
   from = authentik_provider_oauth2.confidential["matrix"]
   to   = authentik_provider_oauth2.providers["matrix"]
-}
-
-moved {
-  from = authentik_provider_oauth2.platform_sessions
-  to   = authentik_provider_oauth2.providers["platform_sessions"]
 }
 
 moved {

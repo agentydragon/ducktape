@@ -180,11 +180,12 @@ page. Keep the bearer, browser debugging socket and host APIs out of page JS. Th
 requires authenticated owner access. Don't give the evaluation bearer to AIQuota or
 ordinary agents.
 
-AIQuota uses a separate read credential. The [deployment](../cluster/cdk8s/attendant.py)
-grants GET access to specific paths on three connections. Attendant checks
-the grant, dispatches through the installation's existing fetch method and
-passes the status, content type and bytes through to AIQuota. Only AIQuota
-interprets the billing payload. Its credential cannot evaluate JS, control the
+AIQuota authenticates to the private [nginx sidecar](../cluster/cdk8s/attendant-nginx.conf.template).
+It accepts only GET on the configured credit and organization paths and replaces
+the dashboard bearer with Attendant's private fetch credential. Cilium limits
+dashboard access to the billing port. Attendant dispatches through the existing
+provider fetch method and returns the status, content type and response bytes.
+AIQuota interprets the billing payload. Its token cannot evaluate JS, control the
 desktop or open a debugger.
 
 ### CDP WebSocket API
@@ -343,7 +344,7 @@ for the current API and the [image test](test_image.py) for the synthetic covera
    Exercise timeouts, cancellation of one of two sibling fetches, lost responses
    without replay, owner-only recording access, eviction and alert deduplication.
 4. **OpenAI Platform and Anthropic Console.** Validate the single-document
-   assumption on both sites before switching AIQuota. For each OpenAI account,
+   assumption on both sites as each login becomes available. For each OpenAI account,
    read credits across origins. For Anthropic, discover organizations and read
    prepaid credits. Compare with AIQuota. Repeat after reload and pod restart.
    Leave the managed tab in the background through a real credential renewal,

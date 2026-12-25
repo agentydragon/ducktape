@@ -3375,7 +3375,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: Authenticated upstream sessions and scoped proxies.
+    description: Preserve retired session storage while pruning services.
   name: platform-sessions
   namespace: ducktape-flux
 spec:
@@ -3421,17 +3421,13 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: Platform Sessions gateway and separate providers.
+    description: Retired provider profiles and capture volumes.
   name: platform-sessions-remote
   namespace: ducktape-flux
 spec:
   deletionPolicy: Orphan
   dependsOn:
     - name: platform-sessions
-      namespace: ducktape-flux
-    - name: cert-manager-environment
-      namespace: ducktape-flux
-    - name: flux-image-automation-forgejo
       namespace: ducktape-flux
     - name: piraeus-cluster
       namespace: ducktape-flux

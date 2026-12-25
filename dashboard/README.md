@@ -70,8 +70,9 @@ Browser and desktop sign-in each provide access to both sections.
    A successful collection can contain failed account reads. Verify the
    `platforms-billing` mirror exists in `plaid-mcp` before startup.
    A `CreatedOnce` ExternalSecret can report ready while its existing Secret's
-   Reflector annotations still name the old namespace. If the mirror arrives
-   after startup, restart Dashboard to load the credential from the environment.
+   Reflector annotations still name the old namespace. Restart the dashboard
+   if the mirror arrives after startup. Its egress policy allows the nginx billing port only
+   on Attendant pods.
 2. Wait for the release pin sync on `devel` before rebuilding desktops. Check
    `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`
    and the updated `aiquota` library. A generation built before the pair lands

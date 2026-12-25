@@ -292,7 +292,8 @@ verified OpenAI organization. Keep each session bound to the same organization:
 replacing it with another account would attribute the previous reading to the
 new session. The single `openai_platform.url` setting remains supported.
 
-Anthropic Platform credits use the private Attendant read endpoint and the
+Both platforms use Attendant's [nginx billing endpoint](../cluster/cdk8s/attendant-nginx.conf.template).
+Anthropic Platform credits use the
 separate `/api/organizations` and per-organization
 `/api/organizations/{uuid}/prepaid/credits` endpoints. AIQuota lists only
 organizations with the `api` capability and reports each organization's

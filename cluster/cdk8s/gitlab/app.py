@@ -30,7 +30,6 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
-from cluster.cdk8s.platform_sessions import remote
 from cluster.cdk8s.providers.flux.notification import ReceiverResource
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -363,11 +362,7 @@ def chart(app: App) -> Chart:
             secret_ref=ReceiverSpecSecretRef(name=REGISTRY_WEBHOOK_SECRET),
             resources=[
                 ReceiverResource.image_repository(name, namespace=image_automation.NAMESPACE)
-                for name in (
-                    *image_automation.GITLAB_IMAGES,
-                    *image_automation.GITLAB_MAIN_IMAGES,
-                    *remote.PROVIDER_IMAGES,
-                )
+                for name in (*image_automation.GITLAB_IMAGES, *image_automation.GITLAB_MAIN_IMAGES)
             ],
         ),
     )
