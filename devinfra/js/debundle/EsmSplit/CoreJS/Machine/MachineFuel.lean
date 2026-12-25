@@ -172,15 +172,17 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
   have superArgsMono (argExprs : SuperCall) (env : Env) :
       (evalSuperArguments (fun es => Machine.run n (.args env es, []) >>= Ret.vals?) env args argExprs : M W _) ⊑
         evalSuperArguments (fun es => Machine.run m (.args env es, []) >>= Ret.vals?) env args argExprs := by
-    cases argExprs with
+    induction argExprs using SuperCall.branchInduction with
     | forward => exact M.le_refl _
-    | explicit es => exact M.le_bind (ih.run _) fun _ => M.le_refl _
-    | conditional choice yes no =>
-      unfold evalSuperArguments
+    | explicit es => simpa only [evalSuperArguments] using M.le_bind (ih.run _) fun _ => M.le_refl _
+    | conditional choice yes no yesMono noMono =>
+      simp only [evalSuperArguments]
       refine M.le_bind (M.le_refl _) fun value => ?_
       cases value <;> try exact M.le_refl _
       case bool selected =>
-        cases selected <;> exact M.le_bind (ih.run _) fun _ => M.le_refl _
+        cases selected
+        · exact noMono
+        · exact yesMono
   unfold Machine.construct dispatchConstruct constructParent initDerivedFields hostNew constructHost constructCollectionParent
   repeat' first | machine_mono_part ih | exact superArgsMono _ _ | mono_step
 

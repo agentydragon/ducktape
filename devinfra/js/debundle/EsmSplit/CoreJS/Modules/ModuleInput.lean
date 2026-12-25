@@ -44,6 +44,27 @@ def packageSpecifier (request : String) : Bool :=
   request.toList.head?.any start &&
     request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
 
+/-- The graph name of a module that the host supplies instead of a file, such as a Node builtin: a `node:` or `bun:`
+specifier itself, and `host:` before a bare one. The colon keeps these names apart from module paths. -/
+def hostModule? (request : String) : Option String :=
+  if EsmSplit.hostModuleName request && !request.startsWith "host:" &&
+      packageSpecifier ((request.dropWhile (· != ':')).drop 1).toString then some request
+  else if packageSpecifier request then some ("host:" ++ request)
+  else none
+
+/-- The specifier that requests the host module with this graph name (`hostModule?`). -/
+def hostSpecifier? (name : String) : Option String :=
+  if !EsmSplit.hostModuleName name then none
+  else some (((name.dropPrefix? "host:").map (·.toString)).getD name)
+
+/-- The export of a host module that a namespace import binds. No JavaScript export is meant: a host module's
+own string-named `"*"` export is refused. -/
+def namespaceExport : Name := "*"
+
+/-- The specifier that requests module `target` from module `importer`. -/
+def requestSpecifier (importer target : String) : String :=
+  (hostSpecifier? target).getD (EsmSplit.relativeUrlSpecifier importer target)
+
 /-- The module location used for concrete lowering. `emptyMap` is an explicit deployment premise:
 a native browser resolves module requests without any global or scoped import map entries. -/
 structure Location where
@@ -120,14 +141,22 @@ def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Uni
 /-- Discover the provider file independently of how its bindings are imported. -/
 def importSource (importer : String) (d : ESTree.ImportDeclaration) : Except String String := do
   noAttributes d.attributes
-  resolve importer (← ESTreeName.stringLiteral d.source)
+  let request ← ESTreeName.stringLiteral d.source
+  if let some host := hostModule? request then return host
+  resolve importer request
 
-/-- Read a named, default or side-effect-only import. -/
+/-- Read a named, default or side-effect-only import, or a namespace import of a host module. -/
 def importDecl (importer : String) (d : ESTree.ImportDeclaration) : Except String Import := do
   let source ← importSource importer d
+  let host := EsmSplit.hostModuleName source
+  if let (true, #[.namespace l]) := (host, d.specifiers) then
+    return { source, names := [(namespaceExport, ← ESTreeName.identifier l)] }
   let names ←
     d.specifiers.toList.mapM fun
-      | .named imported l => return (← ESTreeName.moduleExportName imported, ← ESTreeName.identifier l)
+      | .named imported l => do
+        let imported ← ESTreeName.moduleExportName imported
+        if host && imported == namespaceExport then throw "unsupported string export name \"*\" of a host module"
+        return (imported, ← ESTreeName.identifier l)
       -- `import d from` imports the exported name `default`.
       | .default l => return ("default", ← ESTreeName.identifier l)
       | .namespace _ => throw "expected a named or default import"

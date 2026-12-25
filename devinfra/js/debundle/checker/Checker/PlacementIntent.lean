@@ -65,7 +65,7 @@ structure Realizes (source : Program) (widths : List Nat) (moves : List MoveOper
     (actual : Program) : Prop where
   entry : actual.entry = source.entry
   files : (actual.modules.map (·.name)).Perm (source.modules.map (·.name) ++ moves.map (·.target))
-  paths : (actual.modules.all fun m => EsmSplit.safeModulePath m.name) = true
+  paths : (actual.modules.all fun m => EsmSplit.graphModuleName m.name) = true
   owners : ∃ assignment, replay source widths moves = .ok assignment ∧ Places assignment source actual
   units : (actual.modules.flatMap (·.body)).Perm (source.modules.flatMap (·.body))
 
@@ -88,9 +88,9 @@ def check (source : Program) (widths : List Nat) (moves : List MoveOperation) (a
   let expected := source.modules.map (·.name) ++ moves.map (·.target)
   let .isTrue files := (inferInstance : Decidable ((actual.modules.map (·.name)).Perm expected)) |
     throw "placement: output modules differ from original modules and accepted targets"
-  -- Places excludes model-only modules. At this boundary every body is a file.
-  let .isTrue paths := (inferInstance : Decidable ((actual.modules.all fun m => EsmSplit.safeModulePath m.name) = true)) |
-    throw "placement: expected only file modules before template installation"
+  -- Places excludes model-only modules. At this boundary every body is a file or stands for a host module.
+  let .isTrue paths := (inferInstance : Decidable ((actual.modules.all fun m => EsmSplit.graphModuleName m.name) = true)) |
+    throw "placement: expected only file and host modules before template installation"
   match replayed : replay source widths moves with
   | .error reason => throw reason
   | .ok assignment =>

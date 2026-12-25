@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../TestSupport/observe_module.mjs";
@@ -59,3 +59,51 @@ for (const kind of ["const", "var"]) {
     assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
+
+test("move functions named by computed keys with the constants their keys read", () => {
+  const source = `const key = "k"; const step = 2;
+    const table = {
+      [key]: (x) => x + step,
+      [key + 1]: function () { return new.target === undefined; },
+      [key + 2]: async () => step,
+      [Symbol.iterator]: function* () { yield step; },
+    };
+    export const names = [table.k.name, table.k1.name, table.k2.name, table[Symbol.iterator].name];
+    export const results = [table.k(1), table.k1(), typeof table.k1.prototype, typeof table.k.prototype];`;
+  const { entry, operation, out } = stageMove(source, [0, 1, 2], movedLeaf);
+  certifyMove(entry, operation, out, ["--host-promise", "ecmascript"]);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file), {
+      output: "",
+      exports: { names: ["k", "k1", "k2", "[Symbol.iterator]"], results: [3, true, "object", "undefined"] },
+    });
+  }
+});
+
+test("an arrow under a computed key keeps the `this` and `super` around it", () => {
+  // The object literal is not the arrow's home object, so the model leaves the method's body unread.
+  const source = `const key = "k";
+    class Base { label() { return "base " + this.id; } }
+    class Item extends Base {
+      id = 7;
+      bare() { return { [key]: () => this.id }; }
+      label() { return { [key]: () => super.label() }; }
+    }
+    export { Item };`;
+  const { entry, operation, out } = stageMove(source, [0, 1, 2], movedLeaf);
+  certifyMove(entry, operation, out);
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    const consumer = path.join(path.dirname(file), "consumer.mjs");
+    writeFileSync(
+      consumer,
+      'import { Item } from "./entry.mjs"; const i = new Item(); export const seen = [i.bare().k(), i.label().k()];'
+    );
+    assert.deepEqual(observeModule(consumer), { output: "", exports: { seen: [7, "base 7"] } });
+  }
+});
+
+test("refuse moving a function named by a computed key ahead of a write to the key", () => {
+  const source = `let key = "k"; key = "changed"; const table = { [key]: () => 1 }; export { table };`;
+  const { entry, operation, out } = stageMove(source, [0, 2], earlyLeaf);
+  strictRefusal([entry, operation, out]);
+});

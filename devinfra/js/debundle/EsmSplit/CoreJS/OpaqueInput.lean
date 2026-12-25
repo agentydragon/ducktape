@@ -41,13 +41,11 @@ private partial def names (n : ESTree.Node) : StateT Names (Except String) Unit 
 private def hoisted (f : ESTree.Function) : Except String OpaqueHoist := do
   let some id := f.id | throw "expected an identifier"
   let name ← FromESTree.moduleBinding id
-  if f.generator then
-    throw "unsupported opaque generator function declaration"
   let arity :=
     (f.params.toList.takeWhile fun
       | .assign .. | .rest _ => false
       | _ => true).length
-  return (name, arity, if f.async then .asyncFn else .ordinary true)
+  return (name, arity, if f.generator then .generator f.async else if f.async then .asyncFn else .ordinary true)
 
 /-- Lower executable module-body units. Static import and export syntax belongs to the module linker.
 The traversal includes references from deferred code, even when the initial world step never calls it. -/

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Syntax
+public import EsmSplit.CoreJS.Modules.ModuleInput
 public import Std.Data.HashMap.Basic
 public import Std.Data.HashSet.Basic
 
@@ -32,7 +32,8 @@ def index (imports : List CoreJS.Import) : Index := Id.run do
   return byLocal
 
 /-- Look up only the generated module's free names. Restore source order
-before coalescing requests so hash iteration cannot affect import order. -/
+before coalescing requests so hash iteration cannot affect import order. One
+declaration cannot hold named imports beside a namespace. -/
 def usedBy (byLocal : Index) (used : Std.HashSet CoreJS.Name) : List CoreJS.Import :=
   let selected := used.toList.flatMap fun name => byLocal.getD name []
   let ordered := selected.mergeSort fun a b =>
@@ -40,7 +41,7 @@ def usedBy (byLocal : Index) (used : Std.HashSet CoreJS.Name) : List CoreJS.Impo
   ordered.foldr (fun b acc =>
     match acc with
     | req :: rest =>
-      if req.source == b.source then { req with names := b.names :: req.names } :: rest
+      if req.source == b.source && !(b.names :: req.names).any (·.1 == CoreJS.ModuleInput.namespaceExport) then { req with names := b.names :: req.names } :: rest
       else ⟨b.source, [b.names]⟩ :: acc
     | [] => [⟨b.source, [b.names]⟩]) []
 

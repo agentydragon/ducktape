@@ -26,6 +26,7 @@ private def importDeclaration (d : ImportDeclaration) : Except String String := 
   unless d.attributes.isEmpty do throw "unexpected attributes on a generated import"
   let source ← stringLiteral d.source
   if d.specifiers.isEmpty then return s!"import {source};"
+  if let #[.namespace id] := d.specifiers then return s!"import * as {id.name} from {source};"
   let specifiers ← d.specifiers.toList.mapM fun
     | .named name id => return alias (← moduleName name) id.name
     | _ => throw "expected a generated named import"

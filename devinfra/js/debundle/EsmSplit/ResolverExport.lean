@@ -79,7 +79,7 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
   field "import_order" (PlacementError.lift (validateModulePaths owners))
   let order := owners.map (· ++ ".mjs")
   let names := entry :: order
-  PlacementError.lift (validateModulePaths names)
+  unless graphModuleName entry do PlacementError.lift (validateModulePaths [entry])
   unless names.Nodup do
     field "import_order" (invalid "duplicate module in resolved placement")
   let mut groups : Std.HashMap String (List Nat) := {}

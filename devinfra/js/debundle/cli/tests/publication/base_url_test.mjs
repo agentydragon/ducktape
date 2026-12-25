@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { certifyEquivalence, stageMove, strictRefusal } from "../../check_move.mjs";
+
+const base = ["--base-url", "/$app/root/"];
+
+function stage(source, units, layout, files = {}) {
+  const staged = stageMove(source, units, { target: "moved.mjs", importOrder: [], ...layout });
+  for (const [name, text] of Object.entries(files)) writeFileSync(path.join(path.dirname(staged.entry), name), text);
+  return staged;
+}
+
+test("read absolute requests below the base URL as requests for graph files", () => {
+  const middle = 'import { leaf } from "/$app/root/leaf.mjs"; export { leaf };\n';
+  const { entry, operation, out } = stage(
+    `import { leaf } from "/$app/root/middle.mjs";
+    function read() { return leaf; }
+    export const seen = read();`,
+    [1],
+    {
+      target: "lib/moved.mjs",
+      importOrder: ["middle.mjs"],
+      imports: { "entry.mjs": ["middle.mjs", "lib/moved.mjs"] },
+    },
+    { "middle.mjs": middle, "leaf.mjs": "const leaf = 7; export { leaf };\n" }
+  );
+  const verdict = certifyEquivalence([...base, entry, operation, out]);
+  assert.equal(verdict.baseUrl, "/$app/root/");
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "leaf.mjs", "lib/moved.mjs", "middle.mjs"]);
+  assert.match(readFileSync(path.join(out, "lib/moved.mjs"), "utf8"), /from "\.\.\/middle\.mjs"/);
+  assert.equal(readFileSync(path.join(out, "middle.mjs"), "utf8"), middle);
+});
+
+test("refuse an effect moved ahead of a file requested by its absolute path", () => {
+  const { entry, operation, out } = stage(
+    'import "/$app/root/first.mjs"; globalThis.effect = 1;',
+    [1],
+    { imports: { "entry.mjs": ["moved.mjs", "first.mjs"] } },
+    { "first.mjs": "globalThis.hook?.();\n" }
+  );
+  assert.match(certifyEquivalence([...base, entry, operation, out], 1).reason, /may change places/);
+});
+
+for (const [name, flags, request] of [
+  ["no base URL is given", [], "/$app/root/leaf.mjs"],
+  ["the request is outside the base URL", base, "/$other/leaf.mjs"],
+  ["the request leaves the base URL", base, "/$app/root/../leaf.mjs"],
+]) {
+  test(`refuse an absolute request when ${name}`, () => {
+    const { entry, operation, out } = stage(
+      `import "${request}"; const a = 1; export { a };`,
+      [1],
+      { imports: { "entry.mjs": ["leaf.mjs", "moved.mjs"] } },
+      { "leaf.mjs": "" }
+    );
+    strictRefusal([...flags, entry, operation, out]);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("refuse a new module at a path that an absolute import() requests", () => {
+  for (const [target, status] of [
+    ["lazy.mjs", 1],
+    ["other.mjs", 0],
+  ]) {
+    const { entry, operation, out } = stage(
+      'function load() { return import("/$app/root/lazy.mjs"); } const a = 1; export { load, a };',
+      [1],
+      { target, imports: { "entry.mjs": [target] } }
+    );
+    const verdict = certifyEquivalence([...base, entry, operation, out], status);
+    if (status === 1) assert.match(verdict.reason, /`lazy\.mjs` is requested by import\(\)/);
+  }
+});

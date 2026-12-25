@@ -21,7 +21,7 @@ An input that uses `import()` or `import.meta` resolves against its path, so it 
 private def logicalEntry (name : String) (nodes : Array ESTree.TopLevel) (requests : List Operation) :
     Except String String := do
   let some module := requests.head?.bind (·.modules.head?) | throw "expected at least one operation"
-  if module != name && (← LocationUses.scan [(name, nodes)]).dependent then
+  if module != name && (← LocationUses.scan none [(name, nodes)]).dependent then
     throw s!"the operation module `{module}` must name the input `{name}`, which uses import() or import.meta"
   return module
 
@@ -68,11 +68,14 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
-def runSource (promises : List CoreJS.HostPromise) (emptyMap staticResolve : Bool) (path out work : System.FilePath)
+def runSource (promises : List CoreJS.HostPromise) (hostModules : List String) (baseUrl : Option String)
+    (emptyMap staticResolve : Bool) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO (Completion guarantees.toCheckContext true) := do
-  let parsed ← timedStage "parse" fun _ => loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome) (identifierSpans := staticResolve) (staticResolve := staticResolve)
+  let parsed ← timedStage "parse" fun _ => loadModule path (baseUrl := baseUrl)
+    (collectConstructorOffsets := guarantees.frameMap.isSome) (identifierSpans := staticResolve)
+    (staticResolve := staticResolve)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
     (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
@@ -86,7 +89,7 @@ def runSource (promises : List CoreJS.HostPromise) (emptyMap staticResolve : Boo
   let entry := { entry with name }
   IO.ofExcept (EsmSplit.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
-    absentKeys emptyMap staticResolve guarantees.frameMap.isSome profile
+    absentKeys hostModules baseUrl emptyMap staticResolve guarantees.frameMap.isSome profile
   let ⟨initial, graph, refused, initialized, applied⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   let accepted := if keepGoing then acceptedOperations requests refused else requests

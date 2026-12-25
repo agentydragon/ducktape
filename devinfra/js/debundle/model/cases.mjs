@@ -4,6 +4,78 @@
 // how much of the recording was consumed, and the output prefix.
 export const inheritanceCases = [
   {
+    name: "nested branches select one super call and run their own statements after it",
+    source: `
+      class Base {
+        constructor(...values) { console.log("base", values.length, values[0]); this.values = values; }
+      }
+      class Derived extends Base {
+        field = console.log("field");
+        constructor(first, second) {
+          const prefix = "p";
+          if (first === "text") super(...[prefix, second]);
+          else {
+            let { name, late, ...others } = first;
+            if (late) { let extra = name + "!"; super(extra); this.extra = extra; }
+            else super(name, 1, 2);
+            console.log("after inner", this.values.length, others.kept);
+            this.late = () => [name, arguments.length, new.target === Derived, this === other];
+          }
+          console.log("tail", prefix, this.extra);
+        }
+      }
+      let other = new Derived("text", "q");
+      console.log(other.late);
+      for (const late of [true, false]) {
+        other = new Derived({ name: "n", late, kept: 3 });
+        const [name, count, target, same] = other.late();
+        console.log(name, count, target, same);
+      }
+    `,
+  },
+  {
+    name: "statements after a branch's super call throw, and a branch reads its receiver too early",
+    source: `
+      class Base { constructor(value) { console.log("base", value); } }
+      class Derived extends Base {
+        constructor(kind) {
+          if (kind > 0) {
+            if (kind === 2) throw "before";
+            super(kind);
+            if (kind === 1) throw "after";
+          } else {
+            const peek = () => this;
+            if (kind < 0) peek();
+            super("zero");
+            console.log(peek() === this);
+          }
+          console.log("done");
+        }
+      }
+      for (const kind of [0, 1, 2, 3, -1]) {
+        try { new Derived(kind); } catch (e) { console.log(typeof e === "string" ? e : "no receiver"); }
+      }
+    `,
+  },
+  {
+    name: "a derived constructor's defaults create functions",
+    source: `
+      class Base { constructor(value) { this.value = value(); } }
+      class Derived extends Base {
+        constructor(a, read = () => a, own = function () { return this.tag; }, { nested = () => read } = {}) {
+          super(read);
+          this.tag = "t";
+          this.own = own;
+          a = 9;
+          this.after = nested()();
+        }
+      }
+      const made = new Derived(4);
+      console.log(made.value, made.after, made.own());
+      console.log(new Derived(1, () => 2).value);
+    `,
+  },
+  {
     name: "default derived constructors forward arguments and the final instance prototype",
     source: `
       class Base {
@@ -362,6 +434,41 @@ function disposeBoundary(region) {
 }
 
 export const cases = [
+  {
+    name: "module object rest binds selected properties before it copies the others",
+    source: `
+      const get = (name, value) => { console.log("read", name); return value; };
+      const source = {
+        __proto__: { inherited: 1 },
+        get kept() { return get("kept", 1); },
+        get second() { return get("second", undefined); },
+        get first() { return get("first", 2); },
+      };
+      Object.defineProperty(source, "hidden", { value: 3 });
+      const { first, second = get("default", 4), ...others } = source;
+      console.log(first, second, others.kept, others.first, others.hidden, others.inherited);
+      let { "kept": renamed, ...lexical } = source, { ...all } = { x: 5, y: 6 };
+      lexical = 7;
+      console.log(renamed, lexical, all.x, all.y);
+    `,
+  },
+  {
+    name: "a module object rest of undefined throws after its initializer",
+    source: `
+      const empty = () => { console.log("initializer"); };
+      const { ...rest } = empty();
+      console.log("unreachable");
+    `,
+  },
+  {
+    name: "a module object rest leaves its names in their dead zone until it is bound",
+    source: `
+      const early = () => rest;
+      try { early(); } catch (e) { console.log("dead zone"); }
+      const { a = (() => { try { return early(); } catch (e) { return "still dead"; } })(), ...rest } = { b: 1 };
+      console.log(a, early().b);
+    `,
+  },
   {
     name: "private field updates preserve numeric results, brand and receiver effects",
     source: `

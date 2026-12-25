@@ -41,19 +41,18 @@ private def isDirectEval : ESTree.Expr → Bool
   | .call (.identifier callee) .. => (ESTreeName.identifier callee).toOption == some "eval"
   | _ => false
 
-/-- Check what a derived constructor runs before its superclass call: the prefix, superclass arguments and
-their arrows, where `this` reads the constructor's receiver cell. That cell stays in its dead zone until the
-superclass call returns: reading it throws a `ReferenceError`, as the unbound `this` does. Ordinary functions,
-including object methods, bind their own receiver. Without `readsReceiver` (parameter defaults, which run
-before the cell exists) `this` is refused. A prefix `return` is refused outside arrows. `new.target` is the
-constructor's own. -/
-partial def checkBeforeSuper (allowFunctions readsReceiver : Bool) (underArrow : Bool) (n : Node) :
+/-- Check what a derived constructor creates before its superclass call: the prefix, superclass arguments, the
+statements an if/else arm runs after the call, and their arrows, where `this` reads the constructor's receiver
+cell. That cell stays in its dead zone until the superclass call returns: reading it throws a `ReferenceError`, as
+the unbound `this` does. Ordinary functions, including object methods, bind their own receiver. Without
+`readsReceiver` (parameter defaults, which run before the cell exists) `this` is refused. A `return` is refused
+outside arrows. `new.target` is the constructor's own. -/
+partial def checkBeforeSuper (readsReceiver : Bool) (underArrow : Bool) (n : Node) :
     Except String Unit := do
   match n with
   | .expr .this_ =>
     if readsReceiver then return
-  | .expr (.function_ _) =>
-    if allowFunctions then return
+  | .expr (.function_ _) => return
   | .expr e =>
     if isNewTarget e then return
   | _ => pure ()
@@ -62,7 +61,6 @@ partial def checkBeforeSuper (allowFunctions readsReceiver : Bool) (underArrow :
       ["ThisExpression", "Super", "MetaProperty", "FunctionDeclaration", "ClassExpression",
               "ClassDeclaration"].contains
           kind ||
-        (["ArrowFunctionExpression", "FunctionExpression"].contains kind && !allowFunctions) ||
         (kind == "ReturnStatement" && !underArrow) then
     throw s!"unsupported {kind} before super"
   if let .expr e := n then
@@ -70,7 +68,7 @@ partial def checkBeforeSuper (allowFunctions readsReceiver : Bool) (underArrow :
       throw "unsupported direct eval before super"
   let capturesReceiver := underArrow || n matches .expr (.arrow _)
   for child in n.children do
-    checkBeforeSuper allowFunctions readsReceiver capturesReceiver child
+    checkBeforeSuper readsReceiver capturesReceiver child
 
 private structure ContextQuery where
   checkPrivateNames : Bool

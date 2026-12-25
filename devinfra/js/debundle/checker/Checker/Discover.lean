@@ -14,27 +14,36 @@ namespace Debundle.Checker
 from the parsed modules. A shared dependency or cycle never causes a reread.
 The frontend parses the next layer while this one decodes; a decoding refusal
 stops it. With `standIns`, a dependency that no operation names as its source
-is summarized and uses a stand-in, with concrete rows for a recognized field helper. -/
+is summarized and uses a stand-in, with concrete rows for a recognized field helper.
+
+`hostModules` are the specifiers the host is assumed to answer itself: evaluating one runs no module of the graph,
+and it exports every name the graph imports from it. `baseUrl` is the absolute URL path that `root` is served at. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
-    (standIns : Bool) (sources absentKeys : List String)
-    (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
-    IO GraphInput := do
-  let mut result : GraphInput := { absentKeys, emptyMap, staticResolve, profile }
+    (standIns : Bool) (sources absentKeys : List String) (hostModules : List String := []) (baseUrl : Option String := none)
+    (emptyMap := false) (staticResolve := false) (collectConstructorOffsets := false)
+    (profile : CoreJS.HostProfile := .openWorldReferences) : IO GraphInput := do
+  let mut result : GraphInput := { absentKeys, emptyMap, staticResolve, baseUrl, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
+  let mut hosts := #[]
   repeat
     let mut names := #[]
     let mut summarized := #[]
     for name in pending do
       unless seen.contains name do
         seen := seen.insert name
-        if standIns && !sources.contains name then summarized := summarized.push name
+        if let some specifier := CoreJS.ModuleInput.hostSpecifier? name then
+          unless hostModules.contains specifier do
+            throw (IO.userError <| s!"`{specifier}` is not a file of the input graph; pass --host-module {specifier} if the " ++
+              "host supplies it, runs none of these files to evaluate it, and exports every name they import from it")
+          hosts := hosts.push name
+        else if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
     let reading ← if names.isEmpty then pure none
-      else some <$> startReadModules root names collectConstructorOffsets staticResolve
+      else some <$> startReadModules root names collectConstructorOffsets staticResolve baseUrl
     let summarizing ← if summarized.isEmpty then pure none
-      else some <$> startSummarizeModules root summarized
+      else some <$> startSummarizeModules root summarized baseUrl
     let cancel := do
       if let some read := reading then IO.cancel read
       if let some read := summarizing then IO.cancel read
@@ -68,6 +77,8 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
         pending := dependencies ++ pending
         layer := layer.push file
+  for name in hosts do
+    result ← IO.ofExcept (result.pushHostModule name)
   return result.finishLowering entry.name
 
 end Debundle.Checker

@@ -851,7 +851,7 @@ so an effectful one moves only together with the units around it that keep
 its order, e.g. a contiguous run peeled into a new module; moving it past
 another effect is refused. A destructuring
 declaration, with all of its declarators, is likewise one unit: its getter
-reads, iterator steps and defaults keep their order, and it exports every name
+reads, iterator steps, defaults and trailing object rest copy keep their order, and it exports every name
 it binds ([destructuring test](tests/bindings/destructuring_test.mjs)). Other units move
 around retained statements under the same schedule checks. The
 [retained declaration test](tests/bindings/retained_declaration_test.mjs) covers each kind.
@@ -964,6 +964,11 @@ moves three tables into one module and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
 index, and regular expression state.
 
+An object literal can name an anonymous function by a computed key, such as
+`{ [key]: () => 1 }`. The model names it from the evaluated key. A class there,
+or an arrow that reads the `super` of a method around the literal, is refused
+([computed keys test](tests/runtime/computed_keys_test.mjs)).
+
 A class declaration and a class expression bound by `const`, `let` or `var`
 move alike: the definition is one unit of the linked schedule. Its heritage,
 computed keys, static fields and static blocks run while that unit runs, so a
@@ -1016,6 +1021,12 @@ and assigns through it in a method the entry calls. It moves the parent, then
 its patches, then the subclass, and also runs with the subclass left in the
 entry. Its consumer then patches the parent's prototype and statics and checks
 that the subclass sees the new members.
+
+A derived constructor needs one `super(...)` call on each path. The call can be
+a statement of the constructor or of the arms of nested `if`/`else` statements,
+with statements before and after it in the arm. A `return` or a `var` after the
+call in an arm still refuses, and so does a second call. The
+[super prefix fixture](fixtures/super_prefix/) moves such constructors.
 
 Constructors, ordinary functions and arrows inside them may read `new.target`.
 Construction binds the constructor's newTarget at function entry, a call binds
@@ -1207,6 +1218,44 @@ untouched module's concrete values, for example to run an initializer that
 reads one of its bindings ahead of an effect, can be refused where the
 lowered module would have allowed it.
 
+### Host modules
+
+A graph file can import a module that is not a file of the graph, such as a
+Node builtin. `--host-module SPECIFIER` (repeatable, `host_modules` in
+`lean_debundle`) names each one: `node:path`, `bun:ffi` or a bare specifier
+such as `fs/promises`. Without the flag the import is refused.
+
+**Premise (host modules).** The host resolves the specifier to a module
+outside the graph. Evaluating it runs no file of the graph, and it exports
+every name the graph imports from it.
+
+Nothing else is assumed about it. The checker runs the module as one unknown
+statement at the point where the host evaluates it, so both layouts must reach
+it in the same state. Its exports are cells that any later unknown code can
+write, because Node's `syncBuiltinESMExports` can. Certified startup stops at
+it; use `--equivalence-only` or `--placement-only`.
+
+An import list names a `node:` or `bun:` module by its specifier and a bare one
+as `host:fs/promises`. The emitted files keep the original specifiers. A
+namespace import (`import * as fs from "fs"`) works only for host modules. The
+[host modules test](tests/publication/host_modules_test.mjs) covers these forms.
+
+### Absolute import paths
+
+Some bundlers write imports of the bundle's own files as absolute paths, such as
+Bun's `/$bunfs/root/chunk.js`. `--base-url /$bunfs/root/` (`base_url` in
+`lean_debundle`) says which URL path the entry's directory has, and the checker
+reads such an import as a request for that file.
+
+**Premise (base URL).** The host serves the input's and the output's directory
+at that path, so an absolute request below it and the relative request for the
+same file load one module.
+
+A changed file imports by relative path; an unchanged file keeps its bytes. An
+absolute import outside the base path is refused. A literal absolute `import()`
+keeps its text, and no new module can take the path it names. The
+[base URL test](tests/publication/base_url_test.mjs) covers these forms.
+
 ### Dynamic imports and `import.meta`
 
 `import("<relative path>")` without options lowers to a request for the
@@ -1265,7 +1314,7 @@ Under the [`import-meta-absent-env`](#host-promises) premise, an
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
 a graph member and for an import-free input. It lowers as an opaque unit with
-checked captures. When that refuses its method context (`super`, `new.target`,
+checked captures, generator declarations included. When that refuses its method context (`super`, `new.target`,
 private names), it lowers concretely, with `import.meta.url` as the pinned
 module's URL, an uninspectable host value. Computed `import(expr)` and other
 `import.meta` reads keep such a unit refused.

@@ -150,6 +150,7 @@ lean_library(
         "//devinfra/js/debundle:corejs_linked_input",
         "//devinfra/js/debundle:corejs_stand_in",
         "//devinfra/js/debundle:estree_stand_in_summary",
+        "//devinfra/js/debundle/native_js:input",
     ],
 )
 
@@ -276,7 +277,7 @@ lean_library(
     testonly = False,
     srcs = ["Checker/ImportProviders.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle:corejs_syntax"],
+    deps = ["//devinfra/js/debundle:corejs_module_input"],
 )
 
 lean_library(

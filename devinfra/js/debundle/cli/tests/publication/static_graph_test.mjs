@@ -374,7 +374,7 @@ test("a single file keeps the relative logical entry name from its operation", a
 
 for (const [name, request, refusal] of [
   ["missing", "./missing.js", /no such file or directory.*file: .*missing\.js/s],
-  ["bare", "node:fs", /expected a relative module request/],
+  ["bare", "node:fs", /`node:fs` is not a file of the input graph/],
   ["file-url", "file:///outside.mjs", /expected a relative module request/],
   ["outside", "../outside.js", /import leaves the module tree/],
   ["directory", "./directory.js", /expected a regular module file/],
