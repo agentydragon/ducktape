@@ -225,6 +225,24 @@ service verified automatic selection, current 1, no pending list and
 exact matches for all four snapshots. The temporary connection was
 gone and both WWAN and device autoconnect were enabled.
 
+### Visible networks after recovery
+
+With WWAN disconnected, `mmcli -m any --3gpp-scan --timeout=180`
+ran from 09:19:23 to 09:20:17 PST. The modem reported Telekom.de
+(262-01), Vodafone.de (262-02) and O2 (262-03) as available.
+It listed 1&1 (262-23) as forbidden, consistent with the earlier
+code 11. None of these results establishes that Fi will register.
+The other available ID, 901-56, also appeared during a QMI search at
+08:22. [ITU assigned it to ETSI](https://www.ituob.org/issues/1125-en/),
+which [specifies it for broadcast use](https://www.etsi.org/deliver/etsi_ts/103700_103799/103720/01.02.01_60/ts_103720v010201p.pdf#page=32).
+Leave it out of carrier trials.
+
+All five entries showed `gprs`. The [ModemManager 1.24.2 scan decoder](https://github.com/linux-mobile-broadband/ModemManager/blob/1.24.2/src/mm-modem-helpers-mbim.c#L374-L394)
+passes the provider's cellular class to a data class decoder.
+[libmbim 1.34.0](https://github.com/linux-mobile-broadband/libmbim/blob/1.34.0/src/libmbim-glib/mbim-enums.h#L44-L124)
+uses bit 0 for 3GPP in the former and GPRS in the latter. The scan
+therefore cannot establish that only 2G service is available.
+
 ### Next checks
 
 1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
