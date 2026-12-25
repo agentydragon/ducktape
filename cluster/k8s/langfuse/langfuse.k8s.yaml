@@ -253,10 +253,6 @@ spec:
       requests:
         cpu: 50m
         memory: 128Mi
-    updateStrategy:
-      rollingUpdate:
-        partition: 1
-      type: RollingUpdate
   redisConfig:
     maxMemoryPercentOfLimit: 80
   storage:
