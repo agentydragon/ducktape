@@ -129,7 +129,7 @@ func wantCode(t *testing.T, what string, err error, code codes.Code) {
 }
 
 func TestGateClassifiesEveryConnectionAndHealthMethod(t *testing.T) {
-	gate := NewGate(nil)
+	gate := NewGate(nil, nil)
 	protectedCount := 0
 	for _, method := range grpcmethods.Of(pb.ConnectionService_ServiceDesc) {
 		listed, protected := gate.authenticateMethod(method.Name)
@@ -165,7 +165,7 @@ func TestValidOperatorReachesConnectionHandlerAndInvalidCredentialsDoNot(t *test
 	emptySubject := issuer.Token(t, map[string]any{"sub": " "})
 	expired := issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()})
 	missingParty := issuer.Token(t, map[string]any{"azp": nil})
-	s := serve(t, NewGate(verifier))
+	s := serve(t, NewGate(verifier, nil))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
@@ -215,7 +215,7 @@ func TestValidOperatorReachesConnectionHandlerAndInvalidCredentialsDoNot(t *test
 }
 
 func TestHealthIsPublicButUnknownRegisteredUnaryAndStreamMethodsAreDenied(t *testing.T) {
-	s := serve(t, NewGate(nil))
+	s := serve(t, NewGate(nil, nil))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	response, err := s.health.Check(ctx, &healthpb.HealthCheckRequest{})
@@ -254,7 +254,7 @@ func TestHealthIsPublicButUnknownRegisteredUnaryAndStreamMethodsAreDenied(t *tes
 func TestSVIDPeersAndMixedCredentialsAreRefusedAtTheBoundary(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
 	valid := issuer.Token(t, nil)
-	gate := NewGate(verifier)
+	gate := NewGate(verifier, nil)
 	peerContext := func(ctx context.Context) context.Context {
 		return peer.NewContext(ctx, &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{
 			PeerCertificates: []*x509.Certificate{{}},
@@ -356,7 +356,7 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := NewGateWithOperatorServices(verifier, []string{peertls.AppURI})
+	gate := NewGate(verifier, []string{peertls.AppURI})
 	connectionServer := &connectionServer{gate: gate, principal: make(chan operator.Subject, 1), watchStart: make(chan struct{}, 1)}
 	server := grpc.NewServer(grpc.Creds(serverCredentials),
 		grpc.ChainUnaryInterceptor(gate.UnaryInterceptor), grpc.ChainStreamInterceptor(gate.StreamInterceptor))
@@ -419,18 +419,12 @@ func TestOperatorServiceSVIDAddsATLSCheckWithoutReplacingOIDC(t *testing.T) {
 			}
 		})
 	}
-
-	// The existing plaintext endpoint remains OIDC-only for the HTTP facade.
-	plain := serve(t, NewGate(verifier))
-	if _, err := plain.connections.ListConnections(bearer(context.Background(), valid), &pb.ListConnectionsRequest{}); err != nil {
-		t.Fatalf("OIDC-only plaintext call: %v", err)
-	}
 }
 
 func TestRecheckRequiresTheSameVerifiedOperator(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
 	otherOperator := issuer.Token(t, map[string]any{"sub": "test-another-operator"})
-	gate := NewGate(verifier)
+	gate := NewGate(verifier, nil)
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+issuer.Token(t, nil)))
 	admitted, err := gate.admit(ctx)
 	if err != nil {
@@ -445,7 +439,7 @@ func TestRecheckRequiresTheSameVerifiedOperator(t *testing.T) {
 
 func TestDrainCancelsWatchContextAndRefusesNewCalls(t *testing.T) {
 	issuer, verifier := newTestIssuer(t)
-	s := serve(t, NewGate(verifier))
+	s := serve(t, NewGate(verifier, nil))
 	ctx, cancel := context.WithTimeout(bearer(t.Context(), issuer.Token(t, nil)), 5*time.Second)
 	defer cancel()
 	stream, err := s.connections.WatchConnections(ctx, &pb.WatchConnectionsRequest{})

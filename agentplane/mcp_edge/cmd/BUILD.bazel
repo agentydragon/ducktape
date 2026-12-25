@@ -23,7 +23,6 @@ go_library(
         "//agentplane/mcp_edge/internal/actionclient",
         "//agentplane/mcp_edge/internal/admission",
         "//agentplane/mcp_edge/internal/authserver",
-        "//agentplane/mcp_edge/internal/connectionhttp",
         "//agentplane/mcp_edge/internal/connections",
         "//agentplane/mcp_edge/internal/mcpserver",
         "//agentplane/mcp_edge/migrations",

@@ -1,7 +1,7 @@
-# Generated HTTP facades: what is left
+# Connect facades: what is left
 
 The facade contract and the browser path through the app's upstream proxy are in
-[gRPC services](../docs/grpc_services.md#httpjson-facades), the approved direction and rejected
+[gRPC services](../docs/grpc_services.md#browser-facades), the approved direction and rejected
 alternatives in [API transports](../docs/runner_delivery_and_harness_design.md#api-transports-and-agent-workflows).
 The per-service tracks are in the [task DAG](task_dag.md#service-api-transport-tracks). This plan
 holds what is still open.
@@ -13,20 +13,15 @@ agent and service callers use native gRPC at the owning backend.
 ## Open
 
 - **Remaining app contracts.** `APP_API_GRPC_FACADE` in the
-  [task DAG](task_dag.md#app_api_grpc_facade--uniform-app-grpc-apis-with-generated-http-facades)
+  [task DAG](task_dag.md#app_api_grpc_facade--uniform-app-grpc-apis-with-connect-facades)
   covers the remaining app views, mutations and streams. Logical Session creation uses the app-owned
   generated `AppService` facade, retaining preset composition and Thread metadata creation before
   Dispatcher `CreateSession` admission. Inventory the remaining wrappers at their owning
-  boundaries. The App's typed Thread metadata watch uses an HTTP adapter because in-process
-  grpc-gateway registration only supports unary calls; the Sandbox console has its own stream.
+  boundaries. The Sandbox console has its own stream.
 - **Typed Session overrides.** Replace `AppService.CreateSession`'s `Struct` spec and
   `Value` setup script with a typed contract, such as an override message or field mask with an
   explicit setup-clear operation. Preserve preset inheritance, explicit zero/empty/null behavior,
   strict validation and the caller-minted ID; plan the HTTP, cached-client and rollback migration.
-- **Session-create browser route binding.** The server uses the generated grpc-gateway handler.
-  The [browser client](../app/frontend/sessions/session_client.ts) uses generated codecs and
-  constructs the URL itself. Use a generated client route when available, preserving JSON presence
-  semantics and reconciliation by Session ID for uncertain responses.
 - **Attribution.** Dispatcher charges automatic wakes to the
   [requester's budget](../controlplane/session_dispatcher/dispatcher/wake/budget.go). Requests made as
   the App service share its SPIFFE ID. Per-operator attribution needs an explicit identity
@@ -37,7 +32,7 @@ agent and service callers use native gRPC at the owning backend.
 
 The operator chose the app first (2026-10-19) for one origin, login and CSRF boundary.
 Revisit direct access if the proxy hop has a measurable cost (streams per tab, upstream
-configuration) or per-operator attribution is needed. Keep the same protobuf and HTTP contracts.
+configuration) or per-operator attribution is needed. Keep the same protobuf contracts.
 
 - **Browser credential.** [Operator federation](../docs/operator_federation.md#why-the-browser-holds-a-handle-and-not-a-token)
   describes a possible short-lived RPC bearer obtained through a cookie-authenticated call.

@@ -44,7 +44,7 @@ _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
 
 def http_service(namespace: str) -> ServiceRef:
-    """The HTTP listener: the facade, /mcp, OAuth, health and metrics."""
+    """The HTTP listener: /mcp, OAuth, health and metrics."""
     return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="http", number=8081))
 
 

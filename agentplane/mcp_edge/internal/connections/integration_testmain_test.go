@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"sync"
@@ -12,15 +11,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/operator"
-	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/admission"
-	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connectionhttp"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
@@ -130,17 +124,13 @@ func (c *testIdentities) live(identities ...auth.Identity) {
 	}
 }
 
-// served is the service over a database of its own, on a gRPC server and an optional HTTP server.
+// served is the service over a database of its own, on a gRPC server.
 type served struct {
 	db         *sql.DB
 	store      *Store
 	gate       *testGate
 	identities *testIdentities
-	issuer     *testissuer.Issuer
-	service    pb.ConnectionServiceServer
 	client     pb.ConnectionServiceClient
-	// url is the base URL of the MCP Edge HTTP routes.
-	url string
 }
 
 func serve(t *testing.T) *served { return serveWithClaims(t, ClaimsOff()) }
@@ -163,32 +153,12 @@ func serveWithClaims(t *testing.T, claims *Claimer) *served {
 		},
 	}
 	s.store = NewStore(db, s.identities, s.identities, claims)
-	connectionService := NewService(s.store, s.gate, updates)
-	s.service = connectionService
 	server := grpc.NewServer()
-	pb.RegisterConnectionServiceServer(server, connectionService)
+	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)
 	connection := grpcserver.NewClient(t, grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	s.client = pb.NewConnectionServiceClient(connection)
 	return s
-}
-
-func (s *served) serveHTTP(t *testing.T) {
-	t.Helper()
-	s.issuer = testissuer.New(t)
-	operators, err := operator.NewVerifier(s.issuer.Settings(operator.ProfileAuthentik))
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := connectionhttp.NewHandler(t.Context(), s.service, admission.NewGate(operators))
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener := listenertest.Loopback(t)
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: callDeadline}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { server.Close() })
-	s.url = "http://" + listener.Addr().String()
 }
 
 // as is a call context that presents the operator's bearer, bounded by callDeadline.

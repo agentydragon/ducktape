@@ -760,7 +760,7 @@ flowchart LR
     github([GitHub / web-push])
     app[Integration app]
     actions[Action Service]
-    edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081<br/>/v1 handler in process"]
+    edge["MCP edge<br/>mTLS gRPC 8443 + HTTP 8081"]
     k8s[Kubernetes API]
     subgraph box[Action box Pod]
         workload[Box workload]

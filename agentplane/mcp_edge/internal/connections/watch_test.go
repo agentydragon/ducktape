@@ -1,11 +1,7 @@
 package connections
 
 import (
-	"bytes"
-	"context"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -15,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type connectionStream = grpc.ServerStreamingClient[pb.WatchConnectionsResponse]
@@ -130,41 +125,5 @@ func TestAWatchOutlivesTheNotificationConnectionAndReadsWhatChangedUnannounced(t
 	}
 	if got := grpcstream.Upsert(t, stream); got.GetId() != c.GetId() || got.GetVersion() != 2 {
 		t.Errorf("upsert %v, want version 2 of %s", got, c.GetId())
-	}
-}
-
-func TestConnectionHTTPServesTheConnectionsAsJSON(t *testing.T) {
-	s := serve(t)
-	s.serveHTTP(t)
-	c := s.active(t, "test-over-http", callerIdentity)
-	call := func(method, path string, body []byte) *http.Response {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
-		t.Cleanup(cancel)
-		request, err := http.NewRequestWithContext(ctx, method, s.url+path, bytes.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Authorization", "Bearer "+s.issuer.Token(t, map[string]any{"sub": testOperator}))
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { response.Body.Close() })
-		return response
-	}
-
-	renamed := call(http.MethodPatch, "/v1/operator/connections/"+c.GetId(),
-		[]byte(`{"expectedVersion": "1", "displayName": "test-renamed-over-http"}`))
-	body, err := io.ReadAll(renamed.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var answer pb.UpdateConnectionResponse
-	if err := protojson.Unmarshal(body, &answer); err != nil {
-		t.Fatalf("%d %s: %v", renamed.StatusCode, body, err)
-	}
-	if renamed.StatusCode != http.StatusOK || answer.GetConnection().GetDisplayName() != "test-renamed-over-http" {
-		t.Errorf("%d %s", renamed.StatusCode, body)
 	}
 }
