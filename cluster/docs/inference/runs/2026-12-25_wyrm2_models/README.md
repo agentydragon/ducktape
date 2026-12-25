@@ -10,8 +10,8 @@ For private coding agents with long histories, keep **Qwen4 on Basalt
 0.11.0** and use the [20/20 layer split](#qwen4-with-an-equal-layer-split).
 The default placement incurs a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
-delta from 1.034 s to 88 ms. This PR documents the experiment. Any change
-to serving flags goes in [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
+delta from 1.034 s to 88 ms. The configuration shipped in
+[the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
 
 For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
 I would try given its published coding results. Leave the other GPU free
@@ -91,10 +91,47 @@ scheduler preemption.
     python3 probe.py --model qwen4-35b-a3b-nvfp4-1m --trial 25 --timeout 520 \
         --tools --speed 1 4 --sessions 4 --concurrent 3 --mixed
 
-Adapt the remaining time to test an extra Qwen slot for turnover, one
-replica per 5090 with sticky session assignment, and a smoke test of
-[Nemotron Labs Cascade 3](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B)
-on current llama.cpp. Retain the recovery reserve.
+### Qwen placement and turnover
+
+Each run started with four independent 1M reads. Next came three warm
+bursts, a replay, and a new cold history with three returning agents.
+The new request went to the worker whose oldest history we had just
+replayed. We did not tell the server which cache entry to evict. Times
+below are to the first streamed delta, including reasoning. Throughput
+includes prefill and queueing. Each burst branches from the original
+retrieval answer and generates 256 tokens per agent.
+
+| Setup                                              | 4th cold | Warm aggregate tok/s | Returning prefix hits | Returning first deltas |
+| -------------------------------------------------- | -------: | -------------------: | --------------------: | ---------------------: |
+| [Deployed split](round2/router/qwen.jsonl)         |   90.7 s |      734 / 470 / 476 |                   1/3 |   21.1 / 44.2 / 67.3 s |
+| [Five slots](round2/qfive/qwen.jsonl)              |   89.4 s |      753 / 491 / 527 |                   2/3 |   28.9 / 28.9 / 52.3 s |
+| [10 GiB host cache](round2/qpark/qwen.jsonl)       |   96.4 s |        701 / 98 / 98 |                   2/3 |   25.2 / 29.8 / 54.9 s |
+| [Independent replicas](round2/qpairmtp/qwen.jsonl) |   80.9 s |        106 / 65 / 39 |                   2/3 |     1.2 / 1.4 / 76.6 s |
+
+[Five slots](round2/qfive/config) also set a 1,792 MiB reserve.
+During turnover the engine parked 7.29 GiB on the host and GPU expert
+slots [fell](round2/qfive/observed18080.jsonl) from 10,240 to 6,956.
+One returning agent still had to repeat the read. We did not run five
+simultaneous decodes.
+
+[Independent workers](round2/qpairmtp/config) used 26 GiB each and MTP.
+We pinned each conversation to one port. Direct n-gram reads from
+`/games` avoided two 10.7 GiB RAM tables. The guest reports this device
+as rotational. A scratch checksum overlapped this run. At
+[112K](round2/qpairmtp/med.jsonl) four agents got 677 and 452 tok/s
+combined. At 1M the two workers retained as few as 7,369 and 6,567
+expert slots each. Even when prefix hits were perfect, the three bursts
+slowed down. The two agents on the other GPU resumed quickly during
+turnover. The one sharing the new read fared worse than on the split.
+The experiment changes placement and I/O together.
+
+The [10 GiB conversation cache](round2/qpark/config) recovered one
+more returning prefix than the baseline. The [engine](round2/qpark/observed18080.jsonl)
+reported a 543 ms restore of 1,000,051 tokens. One other prefix was still
+lost. Even before turnover, starting the second and third bursts took
+9.0–9.4 s despite four cache hits in each. The container's 8 MiB locked
+memory limit prevented pinning the large snapshots. These results apply
+to pageable host memory. Keep this option off for the tested workload.
 
 ## Next four hours on Wyrm2
 

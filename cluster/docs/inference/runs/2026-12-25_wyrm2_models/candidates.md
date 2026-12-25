@@ -13,9 +13,11 @@ linked to the local run. Keep speed comparisons within one test setup.
   uses MTP. A worker can instead use DFlash 2 on one card. Two workers can
   schedule independently, but duplicate the weights and need stable routing
   by conversation. The 16.2 GiB host expert copy plus 10.7 GiB n-gram table
-  per process already exceeds 52 GiB for two. Read n-grams directly from
-  SSD in that comparison. Check cold reads as well as generation. Avoid
-  extrapolating quoted JSON speeds to a million tokens of code.
+  per process already exceeds 52 GiB for two independent servers.
+  [Basalt's built-in pool](https://github.com/jesdga95/basalt/blob/v0.11.0/serve/server.py#L164-L188)
+  passes a common [RAM table identifier](https://github.com/jesdga95/basalt/blob/v0.11.0/src/core/ram_table.cpp)
+  to the two engines. See the [placement comparison](README.md#qwen-placement-and-turnover)
+  for performance with four long histories.
 - **NVIDIA Nemotron Labs Cascade 3** is the new general coding candidate.
   [NVIDIA](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B)
   reports 55.6 on NL2Repo vs Qwen4's 51.7, but trails on DeepSWE v1.1
