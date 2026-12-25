@@ -1538,6 +1538,7 @@ py_library(
 py_library(
     name = "goldilocks",
     srcs = ["goldilocks.py"],
+    visibility = ["//cluster/cdk8s/monitoring:__pkg__"],
     deps = [
         ":helm",
         ":manifest_roots",

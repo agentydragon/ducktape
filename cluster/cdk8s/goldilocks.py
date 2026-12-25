@@ -3,8 +3,8 @@ admits only the Authentik proxy outpost to that dashboard."""
 
 from __future__ import annotations
 
-from cdk8s import App, Chart
-from cdk8s_plus_34 import k8s
+from cdk8s import ApiObjectMetadata, App, Chart
+from cdk8s_plus_34 import IApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
 
 from cluster.cdk8s import namespaces, vpa
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release
@@ -14,6 +14,18 @@ from cluster.cdk8s.namespaces import Vpa
 NAME = "goldilocks"
 NAMESPACE = "goldilocks"
 OUTPUT_DIR = f"{GENERATED_ROOT}/goldilocks"
+
+
+def grant_owner_discovery(chart: Chart, namespace: str, resources: list[IApiResource]) -> None:
+    """Goldilocks lists each owner kind while walking from a pod to its top-level controller."""
+    name = f"{NAME}-controller"
+    metadata = ApiObjectMetadata(name=name, namespace=namespace)
+    role = Role(
+        chart, "goldilocks-role", metadata=metadata, rules=[RolePolicyRule(verbs=["list"], resources=resources)]
+    )
+    RoleBinding(chart, "goldilocks-binding", metadata=metadata, role=role).add_subjects(
+        ServiceAccount.from_service_account_name(chart, "goldilocks", name, namespace_name=NAMESPACE)
+    )
 
 
 def chart(app: App) -> Chart:

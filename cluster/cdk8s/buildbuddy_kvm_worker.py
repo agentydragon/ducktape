@@ -1,7 +1,7 @@
 """The VM-isolated BuildBuddy workers for opt-in KVM tests."""
 
 from cdk8s import ApiObjectMetadata, App, Chart, Size
-from cdk8s_plus_34 import Cpu, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
+from cdk8s_plus_34 import Cpu, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecIgnore, KustomizationSpecIgnoreTarget
 from keda_scaledobject_crds.sh import keda
 from kubevirt_virtualmachinepool_crds.io.kubevirt.pool import (
@@ -296,33 +296,6 @@ def _pool_worker_template(*, image_pull_secret: str) -> VirtualMachinePoolSpecVi
     )
 
 
-def _goldilocks_owner_access(chart: Chart) -> None:
-    # Goldilocks lists each owner kind as it follows launcher pods through VMIs and
-    # importer pods through PVCs and DataVolumes. Both paths end at the VM pool.
-    name = f"{goldilocks.NAME}-controller"
-    metadata = ApiObjectMetadata(name=name, namespace=NAMESPACE)
-    role = Role(
-        chart,
-        "goldilocks-role",
-        metadata=metadata,
-        rules=[
-            RolePolicyRule(
-                verbs=["list"],
-                resources=[
-                    custom_resource("kubevirt.io", "virtualmachineinstances"),
-                    custom_resource("kubevirt.io", "virtualmachines"),
-                    custom_resource("pool.kubevirt.io", "virtualmachinepools"),
-                    custom_resource("", "persistentvolumeclaims"),
-                    custom_resource("cdi.kubevirt.io", "datavolumes"),
-                ],
-            )
-        ],
-    )
-    RoleBinding(chart, "goldilocks-binding", metadata=metadata, role=role).add_subjects(
-        ServiceAccount.from_service_account_name(chart, "goldilocks", name, namespace_name=goldilocks.NAMESPACE)
-    )
-
-
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     runfiles_root = Runfiles.CreateOrRaise().root()
@@ -365,7 +338,18 @@ def chart(app: App) -> Chart:
             max_unavailable=VirtualMachinePoolSpecMaxUnavailable.from_number(1),
         ),
     )
-    _goldilocks_owner_access(chart)
+    # Launcher pods reach the VM pool through VMIs, importer pods through PVCs and DataVolumes.
+    goldilocks.grant_owner_discovery(
+        chart,
+        NAMESPACE,
+        [
+            custom_resource("kubevirt.io", "virtualmachineinstances"),
+            custom_resource("kubevirt.io", "virtualmachines"),
+            custom_resource("pool.kubevirt.io", "virtualmachinepools"),
+            custom_resource("", "persistentvolumeclaims"),
+            custom_resource("cdi.kubevirt.io", "datavolumes"),
+        ],
+    )
     NetworkPolicy(
         chart,
         "pool-network",
