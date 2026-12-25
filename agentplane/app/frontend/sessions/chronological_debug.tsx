@@ -242,7 +242,7 @@ export function ChronologicalDebugIcon({ observationCursor }: { observationCurso
         open(observationCursor);
       }}
     >
-      <IconHistory size={14} />
+      <IconHistory />
     </ActionIcon>
   );
 }

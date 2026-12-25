@@ -279,7 +279,7 @@ function Receipt({ request, mcp, compact = false }: ActionHistoryCardProps): JSX
                     color="gray"
                     aria-label={`View details for ${request.title}`}
                   >
-                    <IconArrowRight size={15} aria-hidden="true" />
+                    <IconArrowRight aria-hidden="true" />
                   </ActionIcon>
                 </Tooltip>
               </Group>

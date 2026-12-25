@@ -84,7 +84,7 @@ export function SandboxStatusTrigger({
                   }}
                 >
                   {Array.from(icons, ([Icon, label]) => (
-                    <Icon key={label} size={11} role="img" aria-label={label} />
+                    <Icon key={label} role="img" aria-label={label} />
                   ))}
                 </IconBadge>
               )

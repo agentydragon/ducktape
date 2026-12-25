@@ -76,7 +76,7 @@ export function ActionRequestDetail({ requestId }: { requestId: string }): JSX.E
   return (
     <Stack>
       <Group align="center" gap="sm">
-        <Button variant="subtle" size="sm" leftSection={<IconArrowLeft size={15} />} onClick={goBack}>
+        <Button variant="subtle" size="sm" leftSection={<IconArrowLeft />} onClick={goBack}>
           Back
         </Button>
         <Title order={1} size="h4">

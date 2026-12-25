@@ -420,7 +420,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                       <Menu position="bottom-end">
                         <Menu.Target>
                           <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
-                            <IconDotsVertical size={16} />
+                            <IconDotsVertical />
                           </ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>

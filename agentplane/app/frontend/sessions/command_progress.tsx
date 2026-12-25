@@ -161,7 +161,7 @@ export function CommandProgress({
   );
   const indicator =
     stage === "noop" ? null : stage === "effected" ? (
-      <IconCheck className="agentplane-command-check" size={16} aria-hidden="true" />
+      <IconCheck className="agentplane-command-check" aria-hidden="true" />
     ) : (
       <span className="agentplane-command-lights" aria-hidden="true">
         {lights.map((state, index) => (
