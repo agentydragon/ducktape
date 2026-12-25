@@ -724,7 +724,7 @@ function ConversationBody({
                     href={langfuseTraceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<LangfuseIcon size={18} />}
+                    leftSection={<LangfuseIcon size={15} />}
                   >
                     {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>

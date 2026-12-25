@@ -432,7 +432,7 @@ export function SandboxPage({
                   href={langfuseSandboxUrl}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<LangfuseIcon size={18} />}
+                  leftSection={<LangfuseIcon size={15} />}
                 >
                   Identity LLM traces Langfuse
                 </Menu.Item>
