@@ -6,7 +6,7 @@ Follow the shared [personal dashboard presentation expectations](../../docs/pers
 
 Three surfaces render one data model (<models.py>):
 
-- **CLI** `aiquota` (<../cli/quota.py>, <../cli/quota_text.py>)
+- **CLI** `dashboard aiquota` (<../cli/quota.py>, <../cli/quota_text.py>)
 - **GNOME extension** (<../gnome/quota/quota.js>)
 - **Browser dashboard** (<../frontend/quota/>, served by the API)
 

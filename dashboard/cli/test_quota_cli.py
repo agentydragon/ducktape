@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
 from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache.quota import QuotaCache
-from dashboard.cli import quota
+from dashboard.cli import main, quota
 from dashboard.dbus.session import StreamState
 
 
@@ -37,12 +37,15 @@ def test_details_option(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(quota, "read_snapshot", read)
     runner = CliRunner()
-    default = runner.invoke(quota.app, [])
+    default = runner.invoke(main.app, ["aiquota"])
     assert default.exit_code == 0, default.output
     assert "pace" not in default.output
-    detailed = runner.invoke(quota.app, ["--details"])
+    detailed = runner.invoke(main.app, ["aiquota", "--details"])
     assert detailed.exit_code == 0, detailed.output
     assert "pace +10 pp" in detailed.output
+    compact = runner.invoke(main.app, ["aiquota", "tmux"])
+    assert compact.exit_code == 0, compact.output
+    assert "O:60%" in compact.output
 
 
 def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -72,7 +75,7 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
             raise OSError("No session bus")
 
     monkeypatch.setattr(quota, "MessageBus", Offline)
-    result = CliRunner().invoke(quota.app, [])
+    result = CliRunner().invoke(main.app, ["aiquota"])
     assert result.exit_code == 0, result.output
     assert "offline · cached 3m ago" in result.output
     assert "No session bus" in result.output

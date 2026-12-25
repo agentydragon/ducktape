@@ -51,7 +51,7 @@ async def _session(command: str, json_output: bool) -> None:
     if with_load:
         problems = [
             f"{label}: {state.detail or ('still loading' if state.loading else state.notice())}"
-            for label, state in (("Quotas", session.quota), ("Spending", session.spend))
+            for label, state in (("AI quotas", session.quota), ("Spending", session.spend))
             if not state.loaded
         ]
         if problems:
@@ -59,15 +59,15 @@ async def _session(command: str, json_output: bool) -> None:
                 raise RuntimeError(notice or "Sign-in required")
             raise RuntimeError(". ".join([*problems, "Check `dashboard status`."]))
         prefix = "Signed in. " if command == "Login" else ""
-        print(prefix + "Quotas and spending loaded.")
-        for label, state in (("Quotas", session.quota), ("Spending", session.spend)):
+        print(prefix + "AI quotas and spending loaded.")
+        for label, state in (("AI quotas", session.quota), ("Spending", session.spend)):
             if warning := state.notice():
                 print(f"{label}: {warning}", file=sys.stderr)
         return
     print(f"Session: {session.authentication}")
     if notice:
         print(notice)
-    for label, state in zip(("Quota", "Spending"), states, strict=True):
+    for label, state in zip(("AI quotas", "Spending"), states, strict=True):
         detail = state.detail if state.detail != common_error else ""
         connection = "connected" if state.status == "live" else state.status
         parts = [connection, f"source {state.source_health}", state.freshness, detail]
@@ -153,7 +153,7 @@ async def _overview(*, details: bool, json_output: bool) -> None:
 app = typer.Typer(
     add_completion=False, invoke_without_command=True, context_settings={"help_option_names": ["-h", "--help"]}
 )
-app.add_typer(quota.app, name="quota")
+app.add_typer(quota.app, name="aiquota")
 app.command("spend")(spend.show)
 
 

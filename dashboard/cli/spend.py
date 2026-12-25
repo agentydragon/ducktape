@@ -476,11 +476,3 @@ def show(
     except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
         typer.echo(f"Spending unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
-
-
-def main() -> None:
-    typer.run(show)
-
-
-if __name__ == "__main__":
-    main()

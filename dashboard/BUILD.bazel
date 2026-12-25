@@ -29,10 +29,8 @@ py_wheel(
     distribution = "dashboard-desktop",
     entry_points = {
         "console_scripts": [
-            "plaid-spend = dashboard.cli.spend:main",
             "dashboard = dashboard.cli.main:main",
             "dashboard-daemon = dashboard.daemon.main:main",
-            "aiquota = dashboard.cli.quota:app",
         ],
     },
     python_requires = ">=3.14",

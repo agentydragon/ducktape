@@ -78,6 +78,7 @@ py_test(
     name = "test_quota_cli",
     srcs = ["test_quota_cli.py"],
     deps = [
+        ":main",
         ":quota",
         "//:conftest",
         "//dashboard/aiquota:models",

@@ -1,17 +1,16 @@
 # Spending on the desktop
 
 The [dashboard](../README.md) supplies the shared Authentik session,
-daemon and GNOME extension. Use `dashboard spend` or its short command `plaid-spend`
-in the graphical user session.
+daemon and GNOME extension. Run `dashboard spend` in the graphical user session.
 
 ```sh
-plaid-spend             # compact allowance, pace history and card summary
-plaid-spend --details   # full allowance and card details
-plaid-spend --pace-window 30d --history-days 14 --scale auto
-plaid-spend --no-sparkline  # do not request pace history
-plaid-spend --json      # print the API view as JSON
-dashboard status        # show the shared session and both sources
-dashboard login         # sign in for both quotas and spending
+dashboard spend                 # compact allowance, pace history and card summary
+dashboard spend --details       # full allowance and card details
+dashboard spend --pace-window 30d --history-days 14 --scale auto
+dashboard spend --no-sparkline  # do not request pace history
+dashboard spend --json          # print the API view as JSON
+dashboard status                # show the shared session and both sources
+dashboard login                 # sign in for both quotas and spending
 ```
 
 From the repository, run the same CLI with:
@@ -93,7 +92,7 @@ D-Bus doubles; zero means there has been no attempt or no retry is scheduled. Th
 opening the event connection, clears the retry time when an attempt starts or the daemon stops, and wakes a retry when
 the network returns. Authentication-required and authorizing states have no automatic retry. The panel's desktop
 attempt age is separate from the server's `last_synced_at` time. The shared
-[session interface](../README.md#desktop) handles login and refresh.
+[session interface](../README.md#desktop-session) handles login and refresh.
 `SourceHealth`, `SourceDetail`, `ObservedAt` and `Freshness` describe the source independently
 of the connection. If the database listener fails, retained figures are marked cached even
 while the event stream remains open.
