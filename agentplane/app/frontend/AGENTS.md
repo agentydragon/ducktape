@@ -55,6 +55,20 @@ async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
   interactions. Cover unmeasured-row and delayed-content behavior separately; never hide scroll
   drift by masking screenshots or weakening reader-position assertions.
 
+## Loading and progress
+
+Everything the user waits on follows one convention. The two sections below give its rules and pieces; `SPEC.md`
+§ Changes in progress and § Waiting and stale content say what the user sees. Keep to it:
+
+- Show work at the element that represents it: the item's own control, row or panel, on every view of the item.
+  Shared connection trouble is reported once, by the topbar spinner.
+- Every indicator names what it waits for on hover, tap and focus: the stream for a placeholder or stale content, the
+  operation and item for a change. When the spinning control is the item's own (its Suspend button), its label is
+  enough.
+- Use the pieces below. Never add another kind of indicator (an ad hoc spinner, a “Loading X…” line, a reconnect
+  banner, a busy flag): extend the closest shared piece and its rule here in the same change.
+- A change to the convention updates this section, the two below and `SPEC.md` together.
+
 ## Changes in progress
 
 Follow react-query's mutation model and the records the services already watch; never hand-roll a tracker.
