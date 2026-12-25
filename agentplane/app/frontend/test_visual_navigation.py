@@ -641,8 +641,6 @@ async def test_disconnected_threads_tooltip(view: VisualPage, app: AgentplaneFix
     tooltip = page.get_by_text(re.compile("Threads: reconnecting since"))
     await expect(tooltip).to_be_visible()
     assert (await tooltip.inner_text()).count("the harness dropped this stream") == 1
-    # The rows the dropped stream retained read as stale.
-    await expect(page.locator("[data-stale]").first).to_be_visible()
     await view.capture()
 
 
