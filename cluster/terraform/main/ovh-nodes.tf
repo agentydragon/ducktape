@@ -449,6 +449,22 @@ locals {
     ]
   }
 
+  # These two servers have carrier on eno2 but no DHCP server there.
+  # machine.network.interfaces keeps eno2 up and opts out only that link.
+  # A LinkConfig would also disable default DHCP on the public uplink (eno1).
+  kimsufi_eno2_no_dhcp_patches = {
+    for k in ["ovh-ns1001419", "ovh-ns102453"] : k => [yamlencode({
+      machine = {
+        network = {
+          interfaces = [{
+            interface = "eno2"
+            dhcp      = false
+          }]
+        }
+      }
+    })]
+  }
+
   # Kubelet --cloud-provider=external opt-in. The installed talos-CCM
   # (generated/talos-cloud-controller-manager, configured with `publicIPDiscovery: true` for
   # `region=hil`) only acts on nodes whose kubelet was started with
@@ -521,6 +537,7 @@ data "talos_machine_configuration" "kimsufi" {
       }),
     ],
     local.kimsufi_eno1_peer_route_patches[each.key],
+    lookup(local.kimsufi_eno2_no_dhcp_patches, each.key, []),
     local.kimsufi_cloud_provider_external_patches[each.key],
     local.nebula_machine_patches[each.key],
     [local.talos_node_logging_patch],
