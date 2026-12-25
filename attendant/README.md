@@ -154,8 +154,11 @@ file argument the route is disabled.
 **The fetch token grants GET access to every connection and path.** Keep it
 private to a trusted gateway that enforces the caller's permitted connections
 and paths. The proxy accepts simple unescaped path segments and rejects
-queries, dot segments and redirects. The path starts at the root of the
-configured API origin. For example, `/proxy/shop/api/items` in the configuration
+dot segments and redirects. Queries are off by default. Set `allow_query: true`
+on a connection to forward URL-encoded queries, preserving parameter order,
+repeated keys and encoded cursors. The gateway must authorize the full request
+target, including any query. The path starts at the root of the configured
+API origin. For example, `/proxy/shop/api/items` in the configuration
 above requests `https://shop.example/api/items`.
 
 Attendant queues reads per profile and checks the connection's readiness,
