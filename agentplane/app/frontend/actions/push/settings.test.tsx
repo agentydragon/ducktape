@@ -190,7 +190,8 @@ it("explains pending settings and a failed load without claiming the server is u
     rpcRoute(WebPushService.method.listPushSubscriptions, () => ({})),
   ]);
   const container = await mountPushSettings();
-  expect(container.textContent).toContain("Loading notification settings");
+  const waiting = () => container.querySelector('[role="status"][aria-label="Waiting for notification settings"]');
+  expect(waiting()).not.toBeNull();
   expect(container.textContent).not.toContain("not configured on this server");
   expect(
     [...container.querySelectorAll("button")].find((button) => button.textContent === "Register this browser")
@@ -198,11 +199,11 @@ it("explains pending settings and a failed load without claiming the server is u
   await act(async () => failResponse());
   expect(container.textContent).toContain("Could not load notification settings");
   expect(container.textContent).toContain("Server unavailable");
-  expect(container.textContent).not.toContain("Loading notification settings");
+  expect(waiting()).toBeNull();
   expect(container.textContent).not.toContain("not configured on this server");
 });
 
-it("keeps the last device list through a reconnect's replay until its caughtUp", async () => {
+it("keeps the last device list through a reconnect's replay, holding Forget, until its caughtUp", async () => {
   const kept = {
     endpoint: "https://push.example/kept",
     userAgent: "Test kept browser",
@@ -228,15 +229,19 @@ it("keeps the last device list through a reconnect's replay until its caughtUp",
     window.dispatchEvent(new Event("online"));
     await vi.waitFor(() => expect(streams).toHaveLength(2));
   });
-  // The replay opens with upserts, which show only at its caughtUp.
+  const forget = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Forget") as HTMLButtonElement;
+  // The replay opens with upserts, which show only at its caughtUp; Forget waits for it.
   await act(async () => {
     streams[1].send({ frame: { case: "upsert", value: added } });
   });
   expect(container.textContent).toContain("Test kept browser");
   expect(container.textContent).not.toContain("Test added browser");
+  expect(forget().disabled).toBe(true);
   await act(async () => {
     streams[1].send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toContain("Test added browser");
   expect(container.textContent).not.toContain("Test kept browser");
+  expect(forget().disabled).toBe(false);
 });

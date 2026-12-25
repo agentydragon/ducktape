@@ -14,6 +14,7 @@ import {
 import { Code, ConnectError } from "@connectrpc/connect";
 import { IdentitySchema } from "../../../proto/identity_pb";
 import { rpcWatch } from "../testing/network";
+import { rpcWatchRoute } from "../testing/rpc_watch";
 import { answerConnectionRPCs, mountConnectionService, type Sent } from "./testing/test_support";
 import { Connections } from "./management";
 import { sampleConnection } from "./testing/fixture";
@@ -67,7 +68,9 @@ async function render(): Promise<HTMLDivElement> {
       <Connections />
     </MemoryRouter>
   );
-  await vi.waitFor(() => expect(container.textContent).not.toContain("Loading OAuth clients"));
+  await vi.waitFor(() => expect(container.querySelector('[aria-label="Waiting for OAuth clients"]')).toBeNull());
+  // A row's controls wait until the watch has caught up.
+  await vi.waitFor(() => expect(container.querySelector('input[aria-label="Client name"]:disabled')).toBeNull());
   return container;
 }
 function button(container: HTMLElement, name: string): HTMLButtonElement {
@@ -335,4 +338,33 @@ it.each([
     },
   ]);
   await vi.waitFor(() => expect(container.textContent).toContain("View grants"));
+});
+
+it("keeps a row through a reconnect's replay and holds its controls until its caughtUp", async () => {
+  const methods = ConnectionService.method;
+  const watches = rpcWatchRoute(methods.watchConnections, (watch) => {
+    // The reconnect's replay is sent by the test.
+    if (watches.served.length > 1) return;
+    watch.send({ frame: { case: "upsert", value: sampleConnection() } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  answerConnectionRPCs((on) => [
+    on(methods.listConnections, () => ({ connections: [sampleConnection()] })),
+    watches.route,
+    on(methods.listConnectionIdentities, () => ({ identities: [OTHER] })),
+  ]);
+  const container = await render();
+  await act(async () => {
+    watches.served[0].send({ frame: { case: "reconnectRequired", value: {} } });
+    watches.served[0].end();
+    await vi.waitFor(() => expect(watches.served[0].signal.aborted).toBe(true));
+    // Skip the reconnect backoff.
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(watches.served).toHaveLength(2));
+  });
+  await act(async () => watches.served[1].send({ frame: { case: "upsert", value: sampleConnection() } }));
+  expect(nameField(container).value).toBe("Claude desktop");
+  expect(nameField(container).disabled).toBe(true);
+  await act(async () => watches.served[1].send({ frame: { case: "caughtUp", value: {} } }));
+  expect(nameField(container).disabled).toBe(false);
 });

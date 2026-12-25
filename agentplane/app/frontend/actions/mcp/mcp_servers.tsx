@@ -3,7 +3,10 @@ import { type JSX, type ReactNode } from "react";
 import { toJson } from "@bufbuild/protobuf";
 import { useMutation } from "@tanstack/react-query";
 import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { useStreamStatus } from "../../transport/stream_status";
 import { useWatchCollection, type CollectionConfig } from "../../transport/watch_collection";
+import { LastSeen } from "../../ui/last_seen";
+import { Placeholder } from "../../ui/placeholder";
 
 import { itemMutation, useMutationProgress } from "../../transport/query";
 import {
@@ -243,8 +246,11 @@ function LinkageButtons({
 export function McpServers(): JSX.Element {
   const linkages = useWatchCollection(LINKAGES, followMcpLinkages);
   const health = useWatchCollection(GROUPS, followMcpActionGroups);
-
-  const loading = linkages.items === null || health.items === null;
+  const linkageStream = useStreamStatus("MCP OAuth linkages", linkages.connection);
+  const healthStream = useStreamStatus("MCP server health", health.connection);
+  // Each row joins both watches, so it is as current as the one further behind.
+  const behind = linkageStream.standing !== "current" ? linkageStream : healthStream;
+  const waitingFor = linkages.items === null ? linkageStream : health.items === null ? healthStream : null;
   // Rows keep the Action Service's group order.
   const rows = mergeRows(health.items ?? [], linkages.items ?? []);
 
@@ -254,65 +260,70 @@ export function McpServers(): JSX.Element {
         Every configured MCP server, oauth-linked or not. Link one shared operator-managed OAuth account per
         oauth-linked server; Agents never receive these credentials.
       </Text>
-      {linkages.connection.phase === "reconnecting" && (
-        <Text role="status">OAuth linkage stream disconnected; showing last known state. Reconnecting…</Text>
+      {waitingFor !== null ? (
+        <Placeholder waitingFor={waitingFor.name} since={waitingFor.connection.since} shape="rows" count={2} />
+      ) : (
+        <LastSeen status={behind}>
+          <Stack>
+            {rows.map((row) => (
+              <Paper key={rowKey(row)} data-mcp-server={rowKey(row)} withBorder p="md">
+                {row.kind === "oauth" ? (
+                  <>
+                    <Group justify="space-between" align="flex-start">
+                      <div>
+                        <Text fw={600}>{row.linkage.serverId}</Text>
+                        <Text size="sm" c="dimmed">
+                          {row.linkage.serverUrl}
+                        </Text>
+                        <Text size="xs" c="dimmed">
+                          Scopes: {row.linkage.scopes.length ? row.linkage.scopes.join(", ") : "provider default"}
+                        </Text>
+                      </div>
+                      <States>
+                        <LinkageState status={row.linkage.status} />
+                        {row.group != null && row.linkage.status !== McpLinkageStatus.UNLINKED && (
+                          <ConnectionState health={row.group.health} />
+                        )}
+                      </States>
+                    </Group>
+                    <RefreshFailure linkage={row.linkage} />
+                    {row.group != null && <SchemaWarnings group={row.group} />}
+                    {/* A connection waiting on a linkage whose refresh failure is already shown has nothing to add. */}
+                    {row.group != null &&
+                      row.linkage.status !== McpLinkageStatus.UNLINKED &&
+                      !(
+                        row.linkage.refreshFailure !== undefined &&
+                        row.group.health?.reason === McpUnavailableReason.LINKAGE_UNAVAILABLE
+                      ) && <HealthDetail health={row.group.health} />}
+                    <LinkageButtons
+                      linkage={row.linkage}
+                      disabled={!linkages.current}
+                      onDisconnected={linkages.replace}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Group justify="space-between" align="flex-start">
+                      <div>
+                        <Text fw={600}>{row.group.key}</Text>
+                        <Text size="sm" c="dimmed">
+                          {row.group.executorDescription}
+                        </Text>
+                      </div>
+                      <States>
+                        <ConnectionState health={row.group.health} />
+                      </States>
+                    </Group>
+                    <HealthDetail health={row.group.health} />
+                    <SchemaWarnings group={row.group} />
+                  </>
+                )}
+              </Paper>
+            ))}
+            {rows.length === 0 && <Text c="dimmed">No MCP servers are configured.</Text>}
+          </Stack>
+        </LastSeen>
       )}
-      {health.connection.phase === "reconnecting" && (
-        <Text role="status">MCP health stream disconnected; showing last known state. Reconnecting…</Text>
-      )}
-      {loading && <Text role="status">Loading MCP servers…</Text>}
-      {rows.map((row) => (
-        <Paper key={rowKey(row)} data-mcp-server={rowKey(row)} withBorder p="md">
-          {row.kind === "oauth" ? (
-            <>
-              <Group justify="space-between" align="flex-start">
-                <div>
-                  <Text fw={600}>{row.linkage.serverId}</Text>
-                  <Text size="sm" c="dimmed">
-                    {row.linkage.serverUrl}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    Scopes: {row.linkage.scopes.length ? row.linkage.scopes.join(", ") : "provider default"}
-                  </Text>
-                </div>
-                <States>
-                  <LinkageState status={row.linkage.status} />
-                  {row.group != null && row.linkage.status !== McpLinkageStatus.UNLINKED && (
-                    <ConnectionState health={row.group.health} />
-                  )}
-                </States>
-              </Group>
-              <RefreshFailure linkage={row.linkage} />
-              {row.group != null && <SchemaWarnings group={row.group} />}
-              {/* A connection waiting on a linkage whose refresh failure is already shown has nothing to add. */}
-              {row.group != null &&
-                row.linkage.status !== McpLinkageStatus.UNLINKED &&
-                !(
-                  row.linkage.refreshFailure !== undefined &&
-                  row.group.health?.reason === McpUnavailableReason.LINKAGE_UNAVAILABLE
-                ) && <HealthDetail health={row.group.health} />}
-              <LinkageButtons linkage={row.linkage} disabled={loading} onDisconnected={linkages.replace} />
-            </>
-          ) : (
-            <>
-              <Group justify="space-between" align="flex-start">
-                <div>
-                  <Text fw={600}>{row.group.key}</Text>
-                  <Text size="sm" c="dimmed">
-                    {row.group.executorDescription}
-                  </Text>
-                </div>
-                <States>
-                  <ConnectionState health={row.group.health} />
-                </States>
-              </Group>
-              <HealthDetail health={row.group.health} />
-              <SchemaWarnings group={row.group} />
-            </>
-          )}
-        </Paper>
-      ))}
-      {!loading && rows.length === 0 && <Text c="dimmed">No MCP servers are configured.</Text>}
     </Stack>
   );
 }

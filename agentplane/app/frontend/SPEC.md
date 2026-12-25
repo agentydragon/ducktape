@@ -136,6 +136,9 @@ whose Sandbox the inventory has not yet shown marks it with a skeleton dot, name
 tap or focus.
 The Action history and an Action's details wait the same way for their reads. Reading a decided Action again keeps
 its receipt on screen; a pending one waits, since its decision buttons could be out of date.
+In Settings, the OAuth clients, the MCP servers and the registered browsers work this way too, and the notification
+settings, the storage usage and an OAuth consent request wait the same way for their reads. Refreshing the storage
+usage keeps its numbers on screen while it reads them again.
 
 ## Sandbox status
 

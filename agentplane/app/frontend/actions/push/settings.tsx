@@ -12,7 +12,10 @@ import {
 } from "../../transport/watch_collection";
 import { binaryClient, followConnect } from "../../transport/connect";
 import { itemMutation, useMutationProgress } from "../../transport/query";
+import { streamRegistry, useStreamStatus } from "../../transport/stream_status";
 import { ChangeFailure } from "../../ui/change_failure";
+import { LastSeen } from "../../ui/last_seen";
+import { Placeholder } from "../../ui/placeholder";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
@@ -53,16 +56,19 @@ function followDevices(handlers: CollectionWatchHandlers<CollectionFrame<PushSub
 function ForgetButton({
   endpoint,
   forget,
+  disabled,
 }: {
   endpoint: string;
   forget: (endpoint: string) => Promise<void>;
+  /** The list is not current. */
+  disabled: boolean;
 }): JSX.Element {
   const change = itemMutation("push-subscription", endpoint, "forget");
   const { mutate } = useMutation({ ...change, mutationFn: () => forget(endpoint) });
   const { pending, error } = useMutationProgress(change.mutationKey);
   return (
     <Stack gap={4} align="flex-end">
-      <Button color="red" variant="light" onClick={() => mutate()} loading={pending}>
+      <Button color="red" variant="light" onClick={() => mutate()} loading={pending} disabled={disabled}>
         Forget
       </Button>
       <ChangeFailure error={error} />
@@ -73,10 +79,17 @@ function ForgetButton({
 const THIS_BROWSER = "this-browser";
 
 export function PushSettings(): JSX.Element {
-  const { items: devices, connection, reset: setDevices } = useWatchCollection(DEVICES, followDevices);
+  const {
+    items: devices,
+    connection,
+    current: devicesCurrent,
+    reset: setDevices,
+  } = useWatchCollection(DEVICES, followDevices);
+  const devicesStream = useStreamStatus("Registered browsers", connection);
   const [key, setKey] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  /** When the settings read in flight began; null while none is. */
+  const [loadingSince, setLoadingSince] = useState<number | null>(() => streamRegistry.now());
   const [current, setCurrent] = useState<string | null>(null);
 
   const [showPreviews, setShowPreviews] = useState<boolean | null>(null);
@@ -93,7 +106,7 @@ export function PushSettings(): JSX.Element {
   const previews = useMutationProgress(previewsChange.mutationKey);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
+    setLoadingSince(streamRegistry.now());
     try {
       const [config, registered] = await Promise.all([
         pushCall("Could not load notification configuration", () => pushService.getPushConfig({})),
@@ -109,7 +122,7 @@ export function PushSettings(): JSX.Element {
     } catch (failure) {
       setLoadError(displayableError(failure));
     } finally {
-      setLoading(false);
+      setLoadingSince(null);
     }
   }, [setDevices]);
   useEffect(() => void refresh(), [refresh]);
@@ -164,19 +177,22 @@ export function PushSettings(): JSX.Element {
 
   const thisBrowserRegistered = current !== null && devices?.some((device) => device.endpoint === current) === true;
 
-  const unavailable = loading
-    ? "Loading notification settings…"
-    : loadError && !key
-      ? "Could not load notification settings. Retry to check whether registration is available."
-      : !key
-        ? "Browser notifications are not configured on this server (no Web Push application server key)."
-        : !window.isSecureContext
-          ? "Browser notifications require a secure HTTPS connection."
-          : !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)
-            ? "This browser does not support Web Push notifications."
-            : Notification.permission === "denied"
-              ? "Notifications are blocked for this site. Allow them in your browser settings, then retry."
-              : null;
+  // Until the first read answers, nothing is known of this server's Web Push; a read again keeps what is shown.
+  const waitingSince = key === null && loadError === null ? loadingSince : null;
+  const unavailable =
+    waitingSince !== null
+      ? null
+      : loadError && !key
+        ? "Could not load notification settings. Retry to check whether registration is available."
+        : !key
+          ? "Browser notifications are not configured on this server (no Web Push application server key)."
+          : !window.isSecureContext
+            ? "Browser notifications require a secure HTTPS connection."
+            : !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)
+              ? "This browser does not support Web Push notifications."
+              : Notification.permission === "denied"
+                ? "Notifications are blocked for this site. Allow them in your browser settings, then retry."
+                : null;
 
   return (
     <Stack>
@@ -184,8 +200,11 @@ export function PushSettings(): JSX.Element {
         Register this browser for Action approval notifications and manage the operator&apos;s registered browsers.
       </Text>
       {loadError && <Text c="red">{loadError}</Text>}
+      {waitingSince !== null && (
+        <Placeholder waitingFor="notification settings" since={waitingSince} shape="lines" count={2} />
+      )}
       {unavailable && <Text role="status">{unavailable}</Text>}
-      {!thisBrowserRegistered && unavailable === null && (
+      {waitingSince === null && !thisBrowserRegistered && unavailable === null && (
         <Stack gap={4} align="flex-start">
           <Button onClick={() => registerBrowser.mutate()} loading={registering.pending}>
             Register this browser
@@ -205,25 +224,32 @@ export function PushSettings(): JSX.Element {
           <ChangeFailure error={previews.error} />
         </Stack>
       )}
-      {connection.phase === "reconnecting" && (
-        <Text role="status" c="dimmed" size="sm">
-          Connection lost; showing last registered browsers. Reconnecting…
-        </Text>
+      {devices === null ? (
+        waitingSince === null && (
+          <Placeholder waitingFor={devicesStream.name} since={devicesStream.connection.since} shape="rows" count={1} />
+        )
+      ) : (
+        <LastSeen status={devicesStream}>
+          <Stack>
+            {devices.map((device) => (
+              <Paper withBorder p="sm" key={device.endpoint}>
+                <Group justify="space-between">
+                  <Stack gap={2}>
+                    <Text size="sm">
+                      {device.userAgent || "Unknown browser"}
+                      {device.endpoint === current ? " (this browser)" : ""}
+                    </Text>
+                    <Code style={{ maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {device.endpoint}
+                    </Code>
+                  </Stack>
+                  <ForgetButton endpoint={device.endpoint} forget={forget} disabled={!devicesCurrent} />
+                </Group>
+              </Paper>
+            ))}
+          </Stack>
+        </LastSeen>
       )}
-      {devices?.map((device) => (
-        <Paper withBorder p="sm" key={device.endpoint}>
-          <Group justify="space-between">
-            <Stack gap={2}>
-              <Text size="sm">
-                {device.userAgent || "Unknown browser"}
-                {device.endpoint === current ? " (this browser)" : ""}
-              </Text>
-              <Code style={{ maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis" }}>{device.endpoint}</Code>
-            </Stack>
-            <ForgetButton endpoint={device.endpoint} forget={forget} />
-          </Group>
-        </Paper>
-      ))}
     </Stack>
   );
 }

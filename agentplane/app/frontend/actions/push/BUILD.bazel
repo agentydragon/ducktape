@@ -31,8 +31,11 @@ ts_library(
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:connect",
         "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:change_failure",
+        "//agentplane/app/frontend/ui:last_seen",
+        "//agentplane/app/frontend/ui:placeholder",
     ],
 )
 
