@@ -110,3 +110,22 @@ Use **three** as the demonstrated 512K Nano batch size. At two, the
 within 462 ms and 319 / 292 tok/s combined. At four, a missed prefix
 caused a 57 s wait. For interactive work, two may be preferable even when
 three fit.
+
+## Two 1M Muse histories on separate workers
+
+Both [independent labels and the oldest replay](musepair/pair.jsonl)
+passed at low effort. Cold first deltas took **650.6 and 661.0 s in
+parallel** for 1,000,576 and 1,000,548 tokens. These times exclude
+[sequential startup](musepair/launch.txt) of 28 and 26 s. The two
+warm bursts delivered 104 and 95 tok/s combined, with 638–870 ms
+to first delta and over 99.98% cached on every stream. The oldest
+history resumed in 850 ms. At least [4,033 MiB](musepair/memory.csv)
+remained free on the desktop card. Docker was unpacking the comparison
+image during part of prefill, so monitoring samples have gaps.
+
+Both workers used INT8 KV and separate 26 GiB cgroups. We bound each
+history to its worker port. The deployed Muse route has **one** worker.
+Consider a second worker with stable routing if two large Muse sessions
+are common. For faster cold reads prioritize Qwen4 or Nano.
+
+    python3 ../probe.py --effort low --ports 18080 18081 --trial 403 --sessions 2 --session-words 962000 --concurrent 2 --timeout 1050

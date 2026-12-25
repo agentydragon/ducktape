@@ -11,8 +11,10 @@ Times are UTC.
 
 ## Recommendation
 
-For four private coding agents with long histories, the proven option is
-**stock Qwen4 on Basalt 0.11.0**. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
+For four private coding agents with long histories, choose the deployed
+[abliterated Qwen4](round4/README.md#four-million-token-histories-on-abliterated-qwen4).
+Both it and stock Qwen4 sustained four concurrent 1M histories. Replacing
+a history can trigger expensive cache misses on either pack. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
 Basalt’s automatic split incurred a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
@@ -33,7 +35,7 @@ when a new agent joins. Keep MTP for that use. For 112K sessions,
 [split DFlash2](#qwen-session-ids-and-drafters) improved both warm
 bursts. Pooling was faster with stable IDs but stalled at 1M.
 [Abliterated Qwen4](#smaller-abliterated-option) passed a 986K read
-and is the smaller modified checkpoint in [the proposed roster](https://github.com/agentydragon/ducktape/pull/27781).
+and is the smaller modified checkpoint in [the deployed roster](https://github.com/agentydragon/ducktape/pull/27781).
 
 ### First run
 

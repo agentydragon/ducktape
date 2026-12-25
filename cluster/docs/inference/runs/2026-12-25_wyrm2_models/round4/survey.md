@@ -95,3 +95,31 @@ For Qwen4 the [SGLang recipe](https://github.com/sgl-project/sglang/issues/56209
 measures one stream. For Wyrm2 the unresolved question is the cost of
 a replacement among several long conversations. Test the current
 Basalt split with fewer histories and with shorter prompts first.
+
+## SSD streaming and the existing GLM candidate
+
+[Magnitude](https://magnitude.dev/benchmarks) tested a **4K coding prompt**,
+one stream, prompt cache off, default drafter, one 5090, 64 GB system RAM
+and PCIe 5.0 SSD. Their medians give a reason to try Qwen4 on that engine
+if short single-agent decode matters more than long sessions.
+
+| Pack                        | Disk GB | Reported decode tok/s | Wyrm2 implication                                                                                         |
+| --------------------------- | ------: | --------------------: | --------------------------------------------------------------------------------------------------------- |
+| Qwen4 NVFP4 with DFlash2    |      44 |                   710 | Fits the SSD. Recheck tools and longer inputs before considering a switch.                                |
+| GLM-5.3-Flash UD-IQ2_XXS    |     102 |                    10 | Fits after the two Muse trial sets return to Tankshare. Slow even with the publisher's 64 GB host budget. |
+| DeepSeek V4.1 Flash IQ2_XXS |     249 |                    31 | Exceeds 116 GiB free by about 116 GiB before runtime files and reserve.                                   |
+
+This revisits the [GLM plan](../../../PLAN.md#explore-alternative-models-and-runtimes).
+[Unsloth's shards](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/tree/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-IQ2_XXS)
+sum to 94.85 GiB. [Basalt's converter](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/models/glm-5-3-flash.md#pack)
+also needs room for an output file. Its 78 GiB expert pool figure is for
+the smaller IQ1_S. Even the [3 bpw modified pack](https://huggingface.co/genevera/GLM-5.3-Flash-Uncensored-Basalt/tree/2200f78d94badbfe398c556b9dcc485df60906a4)
+takes 117.9 GiB. A GGUF loader is the more plausible route. Defer a
+download until we have evidence of an advantage on private coding tasks
+at this precision. None of the three decode figures test concurrent
+histories, tool calls or million-token prompts.
+
+[Fermion's own KV example](https://www.fermionresearch.com/docs/collider-kv/)
+uses a 131K context. The [high-batch throughput figure](https://www.fermionresearch.com/models/)
+is for an H100. For Wyrm2, use the [two-card measurements](../README.md#neutrino-2)
+when comparing the cost of resuming a million-token conversation.
