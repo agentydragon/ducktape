@@ -17,6 +17,16 @@
     ];
   };
 
+  # Attendant runs Chrome remotely. Let its authenticated desktop ask this
+  # machine's Chrome to use a local security key for the site in that desktop.
+  # This trusts every script on the viewer origin to request WebAuthn for
+  # other sites. Keep it to the exact HTTPS origin and Google Chrome only.
+  # Chrome 159 still requires enterprise affiliation. Newer Chrome accepts
+  # this machine policy without enrolling the user's personal profile.
+  environment.etc."opt/chrome/policies/managed/attendant.json".text = builtins.toJSON {
+    WebAuthenticationRemoteDesktopAllowedOrigins = [ "https://attendant.allegedly.works" ];
+  };
+
   environment.systemPackages =
     (with pkgs; [
       gnome-terminal
