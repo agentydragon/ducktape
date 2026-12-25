@@ -13,8 +13,8 @@
       "sha256": "2Sd9GaZauwAg8WJKKRlTtDR8bAnLJU3noytISN8ETDI="
     },
     "claude-statusline": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-statusline%2Fsha256-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
-      "sha256": "QK0r1keowbCXdXYjRUqJjwkZsIAUd7bRMvvarZrgmbM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-statusline%2Fsha256-7126c1d0601c/claude_statusline-0.1.0-py3-none-any.whl",
+      "sha256": "cSbB0GAcy1zXMF4yYWMNdNMmFfg+OKvoNYkNd9ZdbPw="
     },
     "ducktape-git-hooks": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-git-hooks%2Fsha256-69f3140ce69f/ducktape_git_hooks-0.1.0-py3-none-any.whl",
@@ -53,64 +53,64 @@
       "sha256": "Wh+eHYtBr13JXtEVONdwxS4LZqg/fdwAXxTRRV//7VE="
     },
     "aiquota": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-05c1dbc155b6/aiquota-0.1.0-py3-none-any.whl",
-      "sha256": "VxpxkGv+nobY8YNcdjU2vNrLhotVV8E2dmb9eZ8irX0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-51e193d5973c/aiquota-0.1.0-py3-none-any.whl",
+      "sha256": "UeGT1Zc8cj/MYz7lStMRXiGPXG6rFJnCmDmzZ4Bo3Sk="
     },
     "skill-cluster_health": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-9e62cb38616b/cluster_health.skill",
-      "sha256": "nmLLOGFrv1+1GAvdyZDSTz5aI2FONjqVHXRq+bqd4DE="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cluster_health%2Fsha256-32aa7dfd3569/cluster_health.skill",
+      "sha256": "Mqp9/TVpyDZ9M6Fjf1Xkdm6teSNYpJtchuqsObyXjyQ="
     },
     "skill-cnpg_region_switch": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cnpg_region_switch%2Fsha256-72b8d76d3f10/cnpg_region_switch.skill",
-      "sha256": "crjXbT8QAJetIscZiuvo/VIBQYfqBRc5BLxOy+OOz08="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cnpg_region_switch%2Fsha256-973e8e79e8da/cnpg_region_switch.skill",
+      "sha256": "lz6OeejavOK2K++4CseR/fbYBFuXwhK0weVulhaTATE="
     },
     "skill-flux_reconcile_audit": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-flux_reconcile_audit%2Fsha256-d6ac68d5b100/flux_reconcile_audit.skill",
       "sha256": "1qxo1bEAmIPuojqadv1hZArqQ9JnPyZwzwC3P9LGUfE="
     },
     "skill-proxmox_vm": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-proxmox_vm%2Fsha256-ef9676d0a96e/proxmox_vm.skill",
-      "sha256": "75Z20KluoDj4kwQanWM2WZb5G9qC06JMRKJrrx/HieM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-proxmox_vm%2Fsha256-4b2ae43272d9/proxmox_vm.skill",
+      "sha256": "SyrkMnLZ4D3n66Co5dVYst9lwwnvklHxyu4TnpLGhUo="
     },
     "skill-cpap": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cpap%2Fsha256-8c07f6079c8e/cpap.skill",
-      "sha256": "jAf2B5yOMfLx/WU/yr8RTX6IwxDVLJ8WGbXmxSUu3NU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cpap%2Fsha256-cd61991694ff/cpap.skill",
+      "sha256": "zWGZFpT/ZMI520jPdKVtH+6xfS6AYI/vwRQXB9X3xNg="
     },
     "skill-cihealth": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cihealth%2Fsha256-357cb5a41a27/cihealth.skill",
-      "sha256": "NXy1pBonbPCHp7WucZSnLeFPGzjJaaWyGYWhB4G53tU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-cihealth%2Fsha256-c7e65150fa17/cihealth.skill",
+      "sha256": "x+ZRUPoXJEKOukNpgmUrDAz96yN+wVNqPxn20zJbSlk="
     },
     "skill-web_selfcheck": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-web_selfcheck%2Fsha256-aeb8604a7e10/web_selfcheck.skill",
-      "sha256": "rrhgSn4QVjlG08mTjltTjvg1fYKGkef36hcMpOvQ25E="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-web_selfcheck%2Fsha256-8fde63376ab6/web_selfcheck.skill",
+      "sha256": "j95jN2q2LdC0sstVPOf3chzodttijx1/GdVpfNZCccs="
     },
     "skill-workspace-gc": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-8705771d5fef/workspace-gc.skill",
-      "sha256": "hwV3HV/vkhLkoM8UTkgafuHyYlYm3KLesEzOxIve6uw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-workspace-gc%2Fsha256-43573929c50c/workspace-gc.skill",
+      "sha256": "Q1c5KcUMk2yGQ/b5WG7F/esrMZ6J2o0pIYrDbAfeSL0="
     },
     "skill-backtrace": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-566ef826e87e/backtrace.skill",
-      "sha256": "Vm74Juh+6inaSxs28ak6321M2bNkUsdNpIvo9NJtDYA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-f6080bef52a2/backtrace.skill",
+      "sha256": "9ggL71KicZOrT6Cl6KcdVw2XWqRcOfiRVT9hPb8B/gI="
     },
     "skill-followups": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-followups%2Fsha256-7bb95fdca007/followups.skill",
-      "sha256": "e7lf3KAHOS/gGXVzGJ4HgaPTTt6yNqBEOtS3qCveD9s="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-followups%2Fsha256-33a2910cd075/followups.skill",
+      "sha256": "M6KRDNB1NaYZWpb/dZ5srDXiWBUsfs0I+R7DrZMvFeE="
     },
     "skill-forensic_surgeon": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-forensic_surgeon%2Fsha256-b2a447c0540f/forensic_surgeon.skill",
       "sha256": "sqRHwFQP+CXv5XuFP2l2ks2bqkTDMtnAZpotmFFu0M4="
     },
     "skill-freecad": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-freecad%2Fsha256-34b9adbc0e39/freecad.skill",
-      "sha256": "NLmtvA45RxTAg9J0p3RGpeWIS8/O1s7FuCHvIAyYJ58="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-freecad%2Fsha256-fd749167859c/freecad.skill",
+      "sha256": "/XSRZ4WctN8JxuejUMRD8iZfyg+Ne69r2dYzO+kwM+g="
     },
     "skill-google_photos_link": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-google_photos_link%2Fsha256-ce288900d331/google_photos_link.skill",
-      "sha256": "ziiJANMx0DjLhJpaZyJ6dKHCMdxDfytmd35bG7TlPDA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-google_photos_link%2Fsha256-ef209ffe4b9c/google_photos_link.skill",
+      "sha256": "7yCf/kucWbKrkpSskkm01NmuQ/jASH13lI2/j4Trqhs="
     },
     "skill-ground_skill": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ground_skill%2Fsha256-101d9169569e/ground_skill.skill",
-      "sha256": "EB2RaVae0bXjnRoHmFY/WOacIt4mYFI6xjXxB89wj9w="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ground_skill%2Fsha256-1104f6578f0e/ground_skill.skill",
+      "sha256": "EQT2V48OdJ5Xy78BHzen1PDrhi4AnfDapyWh78rMoAA="
     },
     "skill-ikea_3d_models": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ikea_3d_models%2Fsha256-7eefad7ea5b8/ikea_3d_models.skill",
@@ -129,12 +129,12 @@
       "sha256": "VE6KtJAltw6aSMyfagK4G6+KPn7RKGZGJbTmpnGgTMs="
     },
     "skill-lint_audit": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-lint_audit%2Fsha256-b3739f88ef00/lint_audit.skill",
-      "sha256": "s3OfiO8AQEvTLgC1AzIK6h8UEntrc0FjjWf+HqdneaA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-lint_audit%2Fsha256-1e375a76a2ae/lint_audit.skill",
+      "sha256": "HjdadqKuLAMNl5TVtqPzBpO8PzDYnsgT55/hQZECHmU="
     },
     "skill-mcp_design": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-mcp_design%2Fsha256-553b55f9e456/mcp_design.skill",
-      "sha256": "VTtV+eRWgdYjui5jRJ8lb9Wcypbk3y/VR9OZypYKpoQ="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-mcp_design%2Fsha256-267c4670d77c/mcp_design.skill",
+      "sha256": "JnxGcNd8zljp+ZAacYHsGhxKcDuAzP94oynqO5jzYiM="
     },
     "skill-pave": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-pave%2Fsha256-b34cb2f4391b/pave.skill",
@@ -145,24 +145,24 @@
       "sha256": "/6ZIGHZJeJC1+JaV5h5DG7+zFJE2cHQbhg522FnIKEs="
     },
     "skill-reverse_engineer": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-reverse_engineer%2Fsha256-abaa8054fb1d/reverse_engineer.skill",
-      "sha256": "q6qAVPsddX0qGecprFhLbhoHgh042mrNyAdNLZeb6H8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-reverse_engineer%2Fsha256-f90e1a1be8d2/reverse_engineer.skill",
+      "sha256": "+Q4aG+jSQe3CtEczomZ4xCYURSf2ywInd9x7b4zytP0="
     },
     "skill-session_logs": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-session_logs%2Fsha256-0968ae668939/session_logs.skill",
-      "sha256": "CWiuZok5VkcIrVnTS+AlHUhcbU4gnELMxhz0rej3RAM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-session_logs%2Fsha256-2bc76abfa19f/session_logs.skill",
+      "sha256": "K8dqv6GfcSA/Wf3i4/yboICWk5cDuRw6lHeIt2XPtkA="
     },
     "skill-superforecaster": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-superforecaster%2Fsha256-e114b5e6dc93/superforecaster.skill",
       "sha256": "4RS15tyTd1O4/fDjnq4dlDaS0tt9P+bu2w52P4pOtjU="
     },
     "skill-update_deps": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_deps%2Fsha256-041809ae57b2/update_deps.skill",
-      "sha256": "BBgJrleyJqEyOwr9e+ohhO9puSs4pizEJWR27y96XLA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_deps%2Fsha256-d5c7bb4b4e25/update_deps.skill",
+      "sha256": "1ce7S04luHUriNHZTgWekRCy+KHZFJGgm3eO/VYrYys="
     },
     "skill-verify_docs": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-verify_docs%2Fsha256-24ed68425cdd/verify_docs.skill",
-      "sha256": "JO1oQlzdGS0Y/uQurGZvQks4E0h3wwve2kaBWwWbtY8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-verify_docs%2Fsha256-a43a1e2b9724/verify_docs.skill",
+      "sha256": "pDoeK5ckCsfAC5Un+3xRne5XwusE+afe9aS1nBBD/5E="
     },
     "aw-importer": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faw-importer%2Fsha256-022b40f4f7e3/aw_importer_bin",
@@ -177,16 +177,16 @@
       "sha256": "31UXzMIF10mV2g9UxqSoXk+DlbM+BoFDGbddgiNp5oM="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-03aea0e6ac63/ci_latency.skill",
-      "sha256": "A66g5qxjV4uDphcWJx0wOEa86r7i0tbQPgIReKIcg7c="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_latency%2Fsha256-28e1074db8d6/ci_latency.skill",
+      "sha256": "KOEHTbjWkd+HvjLpkvf9D69T8j2grNzPvVCwFPp4TcI="
     },
     "skill-seaweed_operator": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-64e2b5617599/seaweed_operator.skill",
-      "sha256": "ZOK1YXWZHuWDqm2IRbzwA9WL2fet3Es0CZSi1TgUlKI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-seaweed_operator%2Fsha256-8792a0da1657/seaweed_operator.skill",
+      "sha256": "h5Kg2hZXmtpd6exXOmF8+ih3T4DJXmmYwAd7aTGlLmE="
     },
     "skill-grafana": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-bc24f108f4f9/grafana.skill",
-      "sha256": "vCTxCPT5XpaMJNOv9cR5bLeS1d5KBB0FoEt7hq9dZe0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-grafana%2Fsha256-cdfcbfefd2fa/grafana.skill",
+      "sha256": "zfy/79L6zDs1TbCsj0pGS4Wxnrx8JBXE7JgtDKRNUW0="
     },
     "ducktape-claude-api": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-claude-api%2Fsha256-2108ca52dd89/ducktape_claude_api-0.1.0-py3-none-any.whl",
@@ -201,8 +201,8 @@
       "sha256": "hNlBcau2d7i4mAcN0NHJCVfXhDf99bV+KUWAcua/Nhs="
     },
     "skill-ci_reliability": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-7169ebda7e25/ci_reliability.skill",
-      "sha256": "cWnr2n4lneMqPoOmJXO/lcVt3Vfu3rFXniBxSAC4zmI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-ci_reliability%2Fsha256-fd7d43adec8e/ci_reliability.skill",
+      "sha256": "/X1DreyOwf64ecgBsjLtVz5I+YDl/l1s7WJM5z0slQw="
     },
     "cpap-gateway-health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fcpap-gateway-health%2Fsha256-a43f99107e58/cpap_gateway_health-0.1.0-py3-none-any.whl",
@@ -229,16 +229,24 @@
       "sha256": "eQRzzV1s7Z/IrB12bAvPT0hZVDW7AVsRKNzVofE7dvE="
     },
     "skill-buildbuddy": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-buildbuddy%2Fsha256-7d65dae60f40/buildbuddy.skill",
-      "sha256": "fWXa5g9AyBz58rIXemWoWu1GLFYE97rRM3+wSpg4iLI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-buildbuddy%2Fsha256-c835d886ce3d/buildbuddy.skill",
+      "sha256": "yDXYhs49EgJLQa++XNmNZbmyyRqv8S2f2P2xrBFJuIY="
     },
     "workspace-gc-native": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fworkspace-gc-native%2Fsha256-d7d977df28c6/workspace-gc-native",
       "sha256": "19l33yjG6j46mx3/zaPv84UHKoI0Rll83O4pmobi8bo="
     },
     "skill-claude_codex_workers": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-claude_codex_workers%2Fsha256-aae96435fe1a/claude_codex_workers.skill",
-      "sha256": "qulkNf4aV6MAiN/x8EwYpRT3AEKm6xNWEfuotYDzq38="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-claude_codex_workers%2Fsha256-e18832a943bc/claude_codex_workers.skill",
+      "sha256": "4YgyqUO81eHHF4BnVBUhbfFM2y33uvKTL7XZ3H1UfUg="
+    },
+    "dashboard-desktop": {
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-57878403e49c/dashboard_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "dh42DOU5ilAfLt4hdhMNflm8TpuRP1zDiatVZKEhfWo="
+    },
+    "dashboard-extension": {
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-57878403e49c/dashboard.zip",
+      "sha256": "D+eV+2jC3ZGG1J/9DptE5tbr8V4n6YBqlzskFm+InxE="
     }
   }
 }
