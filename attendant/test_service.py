@@ -22,7 +22,7 @@ providers:
   site: {url: https://shop.example, api_base: https://shop.example/api/, module: provider.js}
 connections:
   shop: {profile: main, provider: site}
-  store: {profile: main, provider: site}
+  store: {profile: main, provider: site, allow_query: true}
 """
 
 
@@ -162,6 +162,7 @@ async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytes
         assert (await api.head(path, headers=headers)).status_code == 403
         for target in (
             path + "?extra=true",
+            "/proxy/store/items?cursor='quoted'",
             "/proxy/store/items%2F1",
             "/proxy/store/items/%31",
             path + "/%2E%2e",
@@ -179,7 +180,12 @@ async def test_provider_reads(tmp_path: Path, config: Config, monkeypatch: pytes
             return {"json": json.dumps({"status": 200, "content_type": "application/json", "body": body})}
 
         monkeypatch.setattr(Connection, "read", read)
-        reads = [("shop", "/items"), ("store", "/items/1"), ("store", "/other/2/any-path")]
+        reads = [
+            ("shop", "/items"),
+            ("store", "/items/1"),
+            ("store", "/other/2/any-path"),
+            ("store", "/items?cursor=a%2Fb%3D%23&tag=a+b&tag=c&empty="),
+        ]
         responses = await asyncio.gather(
             *(api.get("/proxy/" + name + target, headers=headers) for name, target in reads)
         )

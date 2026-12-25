@@ -29,6 +29,7 @@ class ConnectionConfig(_Settings):
     profile: Name
     provider: Name
     enabled: bool = True
+    allow_query: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     account_id: str | None = Field(default=None, min_length=1)
     timeout_seconds: int = Field(default=30, ge=1, le=300)
 

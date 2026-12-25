@@ -218,13 +218,20 @@ def create_app(
         connection = connections.get(name)
         if connection is None:
             return Response(status_code=404)
-        if request.method != "GET" or request.scope["query_string"] or b"%" in request.scope.get("raw_path", b""):
+        if request.method != "GET" or b"%" in request.scope.get("raw_path", b""):
             return Response(status_code=403)
         # Keep paths unambiguous across the external authorization proxy and Chrome.
         if not all(re.fullmatch(r"[a-zA-Z0-9_.~-]+", part) and part not in (".", "..") for part in path.split("/")):
             return Response(status_code=403)
+        target = "/" + path
+        if query := request.scope["query_string"]:
+            # Keep encoded cursors, repeated keys and ordering intact. Reject
+            # fragments and characters that Chrome would strip or re-encode.
+            if not connection.config.allow_query or not re.fullmatch(rb"[a-zA-Z0-9_.~!$&()*+,;=:@/?%-]+", query):
+                return Response(status_code=403)
+            target += "?" + query.decode("ascii")
         async with read_locks[connection.config.profile]:
-            return await dispatch(connection, "/" + path)
+            return await dispatch(connection, target)
 
     async def connection_action(request: Request) -> Response:
         action = request.path_params["action"]
