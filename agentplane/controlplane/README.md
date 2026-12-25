@@ -16,12 +16,16 @@ cancels and joins its sibling before releasing the shared resources.
   `agentplane/runtime_gateway/`. It connects to the same control plane endpoint as other
   EnvironmentService callers.
 
-The two APIs authenticate the same server identity but retain their own methods
-and grants. During a roll, verify both services, watch reconnection and denial of
-unauthorized calls. Exercise a hosted turn and a queued wake; verify a single
-generation change and debit. Roll back to an image that supports both services
-on the shared listener unconditionally and accepts the Runtime Gateway SVID in
-`gateway_tls`. Deploy that image before applying the simplified chart.
+The shared listener presents `spiffe://agentplane/session-dispatcher`. Each API retains its own methods and grants. Dispatcher uses the [local Environment API](session_dispatcher/component/server.go) for inventory and automatic wake. [Schema ownership and upgrades](session_dispatcher/README.md#schema-changes).
+
+## Rollout with active Sessions
+
+Rehearse mixed versions in isolation, then use dedicated [staging canaries](../../cluster/k8s/agentplane-staging/README.md#sessions-and-environments-rollout-checks) before widening traffic. Check both APIs, stale-caller denial, watch resynchronization and [Sandbox owner takeover](environments/README.md#reconciliation-and-handoff). Keep existing client trust and grants during overlap. Add narrow successor grants before moving traffic. Drain issued writes and re-read actual resources before handing off ownership.
+
+- Run a native turn on a shared host, a central turn after a long command and a queued send to a suspended Environment with automatic wake. Check the next input and mailbox delivery after the switch.
+- Compare command IDs, receipts, journal cursors, queue order, process handles, workload UIDs, Runtime boots and Volume pins. Require one generation advance, one debit and one delivery for the wake. Check pending handoffs during database rehearsals. See the [debit rollback test](environments/internal/recordstore/writes_integration_test.go) and [Dispatcher scenario](../system_tests/scenarios/dispatcher.py).
+- Stop on unknown receipts, duplicate effects, stalled delivery, lost output, stale routes or unexpected replacement. Inspect receipts before another send. Stop assigning new calls before draining an endpoint. Keep a compatible replica serving pinned streams until idle. Never force a switch by restarting a workload, quiescing a host or replaying an uncertain command.
+- Record checkpoints, owner and rollback evidence at each switch. Roll back only to a compatible shared-listener build with both APIs, the Runtime Gateway SVID in `gateway_tls`, scoped writers and per-Sandbox ownership. Retain Environment migrations 18 and 19. A pre-handoff binary can ignore row ownership.
 
 The [process fixture](environments/testing/serving_fixture/) runs the same
 listener, inventory and atomic wake path. Tests supply Sandbox records in place

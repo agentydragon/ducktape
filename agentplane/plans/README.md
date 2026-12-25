@@ -1,118 +1,35 @@
 # Agentplane plans
 
-Agentplane is running on staging. Implemented contracts live beside the app, runner, egress proxy,
-Action Service, LLM ingress, acceptance suite, and durable evidence under [`../docs/`](../docs/).
-This directory contains current design gates, genuinely deferred decisions, and north-star context;
-the [task DAG](task_dag.md) is authoritative for status and dependencies.
-[Maintenance conventions](../docs/task_dag_maintenance.md) distinguish dispatchable phases,
-operator decisions and proportional acceptance from the [low-priority freezer](task_freezer.md).
+The [task DAG](task_dag.md) owns status, prerequisites and release decisions. Start with the [operator’s unranked interests](task_dag.md#operator-interests-2026-11-22). Keep [deferred work](task_freezer.md) separate and follow [DAG maintenance](../docs/task_dag_maintenance.md). Use [user stories](user_stories.md) for product direction and [component docs](../docs/) for implemented contracts.
 
-For the control plane, see [current routing](service_and_storage_boundaries.md#which-deployment-routes-a-session),
-[remaining work](task_dag.md#control-plane-migration) and the [handoff history](control_plane_rollout.md).
+## Control plane and execution
 
-Start with the [operator’s current interests and release decisions](task_dag.md#operator-interests-2026-11-22).
-The operator listed the directions without ranking them.
+- [Architecture](architecture_overview.md) and [service and storage boundaries](service_and_storage_boundaries.md) — decide which capabilities need a common authority and which can run alone.
+- [Control plane interfaces](control_plane_components.md) and [Kubernetes decoupling](kubernetes_decoupling.md) — backend contracts and cluster-free workflows. See [current routing](service_and_storage_boundaries.md#which-deployment-routes-a-session) and [rollout checks](../controlplane/README.md#rollout-with-active-sessions).
+- [Session and Environment model](session_environment_model.md) — attachments, placement and [record granularity](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity). [Session lifecycle](session_lifecycle.md) covers restart, subscriptions, archive and deletion.
+- [VM gates](kubevirt_environments.md) and [block storage](vm_block_storage.md) — retain the legacy VM hold. [VM design](../docs/vm_sandboxes.md).
+- [Runner delivery and harness identity](../docs/runner_delivery_and_harness_design.md), [native interfaces](native_harness_interfaces.md) and [sampling outside Sandboxes](sampling_outside_sandboxes.md) — keep Runtime translation by default. Central upstream Codex was rejected. Claude remains open.
 
-## Open plans and gates
+## Identity, access and networking
 
-- [Control plane rollout](control_plane_rollout.md) — current deployment split, lifecycle
-  handoff and management consolidation. See [component boundaries](control_plane_components.md).
+- [Identity ownership](identity_ownership.md) and [Kubernetes accounts](identity_and_kubernetes_accounts.md) — binding, lifetime and teardown under the [Identities ADR](../docs/adr_identities.md).
+- [Permissions](permissions.md), [Environment operations](environment_rules.md) and [Session command authority](session_send_authority.md) — grant targets, revocation, inbox sends and outcome visibility.
+- [Agent pushes to gaffer-private](gaffer_private_push.md) — GitHub App, rulesets, workflow audit and cutover.
+- [Credential destinations](../egress/plans/credential_transport.md) and [relay rename](egress_relay_rename.md) — scheme and port proposal, deferred rollout.
+- [Connect facades](grpc_http_facade.md) — Session opening, browser errors and attribution.
 
-- [Central Anthropic follow-ups](../sampler/plans/anthropic.md) — deferred BuildBuddy
-  credentials, dynamic tools and optional Langfuse export
-- [Background compaction](../sampler/plans/background_compaction.md) — summarize a prefix
-  while the sampler continues to append turns
-- [Incremental provider input](../sampler/plans/incremental_input.md) — send only new items
-  like Codex: Responses over HTTP for stored routes, WebSocket for the subscription route, and
-  Anthropic message threads
-- [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
-  regressions and remaining delegation usability/exposure, followed by Codex feature candidates
-- [Service and storage boundary review](service_and_storage_boundaries.md) — which records need
-  a common authority, which capabilities can run alone, and where a process boundary earns its cost
-- [Architecture overview](architecture_overview.md) — the whole-system directions for where
-  Agentplane's objects and data live, the operator's workflows through each, what Agentplane borrows
-  from Kubernetes, and the current per-kind storage map; the store axis is settled kind by kind
-- [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
-  tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
-  environments without Kubernetes, moving the record store). A useful cluster-free workflow is
-  required. Sandbox records have been database rows since 2026-12-05; their granularity is
-  [`ENVIRONMENT_RECORD_GRANULARITY`](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity).
-- [Identity ownership](identity_ownership.md) — how Sessions and Sandboxes bind to an Identity, where
-  its record lives, when it may be deleted, and the agent teardown order; the PostgreSQL store and
-  Crossplane declaration path are implemented, while binding and teardown questions remain open
-- [History tags and History's Sandbox records](sandbox_tags.md) — older Sandbox-scoped History
-  proposal; inbox tags ship, but grouping ownership, grants and lifetimes need review for independent
-  Sessions before this is treated as an approved prerequisite
-- [Thread sync](thread_sync/README.md) — the thread view's open budget questions
-- [Task DAG](task_dag.md) — remaining work and proposed priorities, including unranked future
-  harness-capability candidates, deployed acceptance, UI/history, and native recovery
-- [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
-  Qwen through LiteLLM, a shared thread operated through tools, and bounded comparative win
-  conditions; the eventual history architecture remains open
-- [Thread spike](thread_spike.md) — proposed standalone messenger with Identity participants,
-  an Actions facade and optional Session delivery; scoped, not released
-- [Thread prior art](thread_prior_art.md) — how other agent systems, and this project's coordinator
-  chat, route an agent's speech through explicit message tools; for the Thread spike
-- [Sampling outside Sandboxes](sampling_outside_sandboxes.md) — research on running Codex's agent loop in the
-  control plane with only exec servers in Sandboxes: what Codex already routes to an environment, code mode,
-  where AGENTS.md comes from, what it would enable and cost, and why Claude stays put; central upstream Codex was rejected, Claude remains open
-- [Native harness interfaces](native_harness_interfaces.md) — what the Runtime translates between
-  Claude/Codex and the neutral Commands and Events, who reads each form, and native pass-through
-  versus Runtime translation with where a shared commands layer would live; Runtime translation
-  stays by default, no migration planned
-- [Agentplane permissions](permissions.md) — UID references, Session and Environment targets,
-  authorization and migration of existing grants
-- [Identities, workload authentication and Kubernetes accounts](identity_and_kubernetes_accounts.md) —
-  open identity-lifetime, grouping and account questions; the decided model is the
-  [Identities ADR](../docs/adr_identities.md)
-- [Agent pushes to gaffer-private](gaffer_private_push.md) — repo-scoped GitHub App token via
-  egress, rulesets limiting pushes to `agent/**`; the proxy's Git handlers exist, and the
-  operator's App, rulesets, workflow audit and cutover remain
-- [Remaining `environment` rule operations](environment_rules.md) — `read`, `suspend` and `delete`
-  grants, Session creation without an environment, and the positions on #15436
-- [Cross-agent communication and authorization](multiagent_communication.md) — broader
-  cross-principal transcript reads, archive policy and Session grouping; Sandbox-scoped examples do
-  not settle the independent Session contract
-- [Caller-privilege Session delegation](session_delegation_workflows.md) — natural-agent usability,
-  instruction composition, budgets and deferred environment provisioning; the shipped tools are
-  documented in [Session delegation](../action_service/session_delegation/README.md)
-- [Persistent agents and scheduled wake](persistent_agents.md) — declaring a managed agent
-  (instructions, execution Identity, placement, subscriptions, notice cadence) as a Flux CR applied
-  by a new reconciler; declaration path decided, remaining design unscheduled, nothing released
-- [Connect facades](grpc_http_facade.md) — remaining app contracts, Session-opening
-  follow-ups, browser error codes, attribution, and direct browser access as a later option
-- [Egress relay rename](egress_relay_rename.md) — deferred rollout for the relay binary,
-  image, settings and template names
-- [JSON persistence](json_persistence.md) — caller-controlled text, webhook replay and the deferred no-fact marker change
-- [Event storage in PostgreSQL](event_compaction_policy.md) — candidate layouts and profiles for
-  retained journal values, feeding `JOURNAL_STORAGE_DESIGN`
-- [Storage representations](storage_representations.md) — journal ownership and storage experiments, WAL, body sharing and [staging measurements](../debug/storage/README.md)
+## Communication and notifications
 
-- [Sampler journal retention](sampler_journal_retention.md) — proposed ownership transfer for
-  exported events, with replay and recovery gates before local reclamation
-- [Scoped Session reads](scoped_session_reads.md) — held broader cross-principal read policy
-- [KubeVirt execution environments](kubevirt_environments.md) — the live gates for VM Sandboxes that no
-  DAG node names; the design is [VM Sandboxes](../docs/vm_sandboxes.md)
-- [Remaining VM storage work](vm_block_storage.md) — the retained legacy VM's operator hold and the
-  deferred move of Pod and VM state to block storage
-- [User stories](user_stories.md) — north-star product context, not an implementation queue
-- [Input metadata](notification_presentation.md) — a sequenced follow-up to command admission
-- Notification follow-ups: [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources)
-  and [missed-update reliability](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes).
-  Current behavior belongs in the [service docs](../github_observer/README.md).
+- [Authored Thread trial](thread_spike.md) — compare explicit messages with diagnostic History. [CLI evidence](../debug/authored_conversation/README.md) and [prior art](thread_prior_art.md).
+- [Cross-agent authorization](multiagent_communication.md), [scoped Session reads](scoped_session_reads.md) and [History tags](sandbox_tags.md) — reconsider Sandbox-based proposals for independent Sessions. Broader transcript access remains on hold.
+- [Delegation workflows](session_delegation_workflows.md) — instruction composition, budgets and provisioning beyond [current tools](../action_service/session_delegation/README.md).
+- [Persistent agents and scheduled wake](persistent_agents.md) — deferred Flux declarations, Identity, placement and subscriptions.
+- [Input metadata](notification_presentation.md), [subscription authorization](task_dag.md#subscription-authorization-before-broader-sources) and [missed GitHub updates](task_dag.md#github_mergeability_freshness--obtain-a-current-result-after-base-only-changes). [Observer behavior](../github_observer/README.md).
 
-## Other active design and rollout notes
+## Sampler and History
 
-- [Runner delivery and harness identity](../docs/runner_delivery_and_harness_design.md) — approved
-  Session addressing and lifecycle direction, current delivery boundaries, and open send-authority,
-  store and harness-identity decisions
-- [Session and Environment model](session_environment_model.md) — selected placement baseline and
-  open zero-environment Session, attachment, authority and lifetime decisions
-- [Session lifecycle](session_lifecycle.md) — today's Session states, stopped Sessions that can or
-  cannot restart, and what stopping does to subscriptions, archive, Crossplane declarations and
-  Sandbox deletion
-- [Session command authority](session_send_authority.md) — outcome visibility, service revocation,
-  central Sessions and post-deletion inbox sends
-- [Credential destination transport](../egress/plans/credential_transport.md) — historical source
-  inventory and a still-unselected scheme/port restriction proposal; desired config is not live
-  traffic evidence
+- [Sampler workflow gaps](../sampler/plans/codex_parity.md), [Anthropic follow-ups](../sampler/plans/anthropic.md), [incremental provider input](../sampler/plans/incremental_input.md) and [background compaction](../sampler/plans/background_compaction.md).
+- [Thread view budgets](thread_sync/README.md) — History rendering on mobile and folded tool calls.
+- [Journal retention](sampler_journal_retention.md) — ownership, replay and recovery gates. Local deletion remains on hold.
+- [Storage representations](storage_representations.md) and [event layouts](event_compaction_policy.md) — retained bytes, WAL and body sharing. [Staging measurements](../debug/storage/README.md).
+- [JSON persistence](json_persistence.md) — caller text, webhook replay and the deferred no-fact marker. [Migration census](migration_census.md) and [Sandbox UID consumers](environment_uid_consumers.md).

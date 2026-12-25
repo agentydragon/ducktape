@@ -15,11 +15,7 @@ Revocation fails queued commands; a command already claimed may run. Receipts ke
 caller and service actor. Mailbox delivery uses its own policy.
 
 The listener verifies workload certificates locally and resolves registrations through PolicyService
-using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher reads Sandboxes
-through EnvironmentService as a service reader: a `WatchEnvironments` inventory for delivery and
-uncached `GetEnvironment` and `ListEnvironments` reads for authorization, execution Identity and
-cleanup. It requests automatic wake there too, as a `WakeEnvironment` executor. It has no
-Kubernetes client, API token, RBAC or kube-apiserver egress.
+using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses the [in-process Environment API](component/server.go) for its `WatchEnvironments` inventory, uncached authorization and cleanup reads, and automatic wake. It shares a process and ServiceAccount with the Kubernetes reconciler.
 
 To roll back across the workload reader migration, first deploy the preceding PolicyService-only
 image with the current settings. After it is serving, restore
@@ -31,7 +27,7 @@ at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifyi
 `spiffe://agentplane/runtime-proxy`. The client supplies the Environment UID and original
 command ID. Central delivery calls the sampler, which uses the same gateway for Executor.
 
-Dispatcher automatic wake retains each row's attribution, and commits the requester's budget debit
+[Admission](internal/store/store.go) locks the Environment row to reject teardown before Dispatcher cleanup. Existing owners can settle in-flight work. Dispatcher automatic wake retains each row's attribution, and commits the requester's budget debit
 with the guarded generation write on the shared database. Environments applies
 `wakeOnSend`, the requester's policy or its own service-broker grants (`wake_service_callers`).
 Action-attributed rows request as the Actions service while keeping the effective Identity in
@@ -41,10 +37,7 @@ Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
-The required `rpc` block configures TLS and SPIFFE trust. Sessions uses `gateway_tls`
-for EnvironmentService calls; its `server_uri` must be the Environments Service SVID,
-`spiffe://agentplane/sandbox-controller`. HarnessHost calls
-reuse the client credentials but pin the Runtime gateway identity independently.
+The required `rpc` block configures listener TLS and SPIFFE trust. `gateway_tls` authenticates HarnessHost calls to the Runtime Gateway.
 
 ## Replica ownership decision
 
@@ -57,13 +50,9 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
 
 ## Source and tests
 
-Source lives under `agentplane/controlplane/session_dispatcher/`: `cmd/` owns signal/log setup,
-`component/` owns deployment settings and server composition,
-`dispatcher/` owns Session admission/delivery, `internal/store/` owns persistence, and
-`internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. The image is
-[`../controlplane/cmd:image`](../README.md), published as `agentplane-control-plane`.
+[Control plane](../README.md) owns the binary, image and listener. In this directory:
 
-- `../controlplane/`, `component/` implement process and listener wiring. The process loads YAML
+- `component/` loads YAML
   settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
   protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
@@ -80,12 +69,8 @@ Source lives under `agentplane/controlplane/session_dispatcher/`: `cmd/` owns si
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../../net/listener/README.md).
 
-Build `//agentplane/controlplane/cmd:control-plane` or `//agentplane/controlplane/cmd:image`.
-The same binary embeds Goose migrations and applies them before request handling or workers start.
-`sessions --migrate-only` initializes a database using the same lifecycle and
-`AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. PostgreSQL session locks serialize simultaneous
-startup attempts. Integration tests exercise real PostgreSQL and queue-to-Runner delivery over
-the separate Environments mTLS receiver on RBE.
+`control-plane --migrate-only` applies Dispatcher migrations using
+`AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. Full startup also opens the Environment schema.
 The cross-language Notification acceptance runs a real Kubernetes API server and etcd through
 `envtest` and issues Pod-bound ServiceAccount tokens. Narrow
 consumer tests continue using lightweight gRPC peers.
@@ -97,16 +82,13 @@ delivery Kustomization owns the serving workload and waits for the environment r
 Ready. Each Sessions process initializes its schema before serving. The binary and migrations
 share one image; schema changes remain compatible with old replicas during rolling updates.
 
-Staging routes both the `sessions` and `environments` Services to these replicas.
-Each serves both APIs; each controller reconciles the Sandboxes it owns. Runtime Gateway
-deploys separately and watches assignments through EnvironmentService.
-
-The Sessions database holds Dispatcher tables in `public` and Environment tables in
-`environment_records`. Each schema has its own [migration lock and ledger](../../plans/environment_database.md).
-Embedded startup requires the published Environment schema. Check both API endpoints
-and unexpired Sandbox owners when verifying a rollout.
+See [rollout with active Sessions](../README.md#rollout-with-active-sessions).
 
 ### Schema changes
+
+The Sessions database contains [Dispatcher tables](migrations/migrations.go) in `public` and [Environment tables](../environments/internal/recordstore/migrations.go) in [`environment_records`](../environments/internal/recordstore/published.go). Each schema owns its migration lock and Goose ledger. Keep notification channels distinct across the database. Notifications prompt a reread and cannot capture all changes.
+
+Staging retired the source database and both legacy roles after the [record move](https://github.com/agentydragon/ducktape/pull/26806). The published schema is authoritative. Never restore either schema independently or reopen the old source. The handoff preserved workload and claim identities and resumed an existing Session. The [historical cutover](https://github.com/agentydragon/ducktape/blob/847d3be9a4bdaf766d4940208632d1f48fd962d6/agentplane/plans/environment_database.md) used a migration-only image.
 
 1. **Additions.** A new Pod migrates before its Sessions process starts, while old Pods may still
    serve. Keep the migration compatible with both the old and new Sessions versions; the schema

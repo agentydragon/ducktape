@@ -4,7 +4,7 @@
 
 [`run_environment_service`](environment_service_process.py) starts the [production listener](../internal/serving/)
 in a [child process](serving_fixture/) against a supplied Kubernetes API server. Tests drive Sandbox state in
-place of the leader-only reconcilers. Use the [k3s stack](../../../system_tests/deployment/README.md) for the
+place of the reconcilers. Use the [k3s stack](../../../system_tests/deployment/README.md) for the
 Controller manager and deployment wiring.
 
 - Supply a [Policy Controller](../../../policy/testing/policy_controller_process.py) with an Environments

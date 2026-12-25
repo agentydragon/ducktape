@@ -282,7 +282,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 
 ### Environment execution, networking and provisioning
 
-- [ ] **Environments and Sandbox Controller.** _Decision recorded._ EnvironmentService and the elected controller share one deployment. A separate [Runtime Gateway](#which-deployment-routes-a-session) serves HarnessHost and Executor. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environments and Sandbox Controller.** _Decision recorded._ Sessions hosts EnvironmentService and per-Sandbox reconciliation. A separate [Runtime Gateway](#which-deployment-routes-a-session) serves HarnessHost and Executor. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
 - [ ] **Environment Runtime and native harnesses.** _Inventoried._ The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** _Inventoried._ Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** _Discussed._ Pod sidecars, VM launcher relays and the standing `haku-gitlab-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
@@ -780,34 +780,16 @@ revocation and expiry deny one caller while another keeps using the same account
 
 ### Which deployment routes a Session?
 
-**Staging after the [handoff](control_plane_rollout.md).** Two deployments serve this path:
+[Sessions](../controlplane/README.md) serves Dispatcher and EnvironmentService on `sessions:8080`. A delivery worker holds a Session lease. The Sandbox owner reconciles workloads, binds incarnations and publishes assignments. [Schema ownership](../controlplane/session_dispatcher/README.md#schema-changes).
 
-- [Sessions](../controlplane/session_dispatcher/README.md) serves Dispatcher (`sessions:8080`) and
-  [EnvironmentService](../controlplane/environments/README.md) (`sessions:8080`) on the same replicas.
-  Dispatcher persists Sessions, placement, inboxes and queued commands in `session_dispatcher`.
-  A delivery worker resolves placement under a lease and requests automatic wakes through
-  EnvironmentService. The same database holds templates, desired compute and volume
-  reservations in `environment_records`. The elected controller reconciles Kubernetes
-  workloads and binds their incarnations. EnvironmentService publishes assignments.
-
-- [Runtime Gateway](../runtime_gateway/SPEC.md) (`runtime-gateway:8082`)
-  watches assignments and verifies each Runtime connection locally. It forwards native
-  HarnessHost calls from Sessions and Executor calls from Central Sampler. It relays
-  controller lifecycle calls and ongoing Runtime observations. It has no
-  placement database or provisioning authority. A withdrawal fences new calls immediately;
-  after watch loss the last complete assignment snapshot expires in 30 seconds by default.
-
-For a central Session, Dispatcher calls the sampler directly. Only an operation requiring
-the Environment goes through the gateway. For a hosted Session, the harness runs in the
-Environment. A gateway restart loses local connections; it does not move the Session or
-authorize replay of an uncertain command.
+For hosted Sessions, Dispatcher calls HarnessHost through [Runtime Gateway](../runtime_gateway/SPEC.md) on `runtime-gateway:8082`. For central Sessions, Dispatcher calls Sampler directly. Sampler uses the gateway for Executor operations. The gateway also relays controller lifecycle calls and observations. A restart loses local connections without moving Sessions or authorizing replay.
 
 ### Control plane, Kubernetes backend and Runtime gateway
 
 The [deployment split](#which-deployment-routes-a-session) is live. The
 [component diagram](control_plane_components.md) also shows proposed internal interfaces.
 
-- **Control plane.** Combine Dispatcher and Environment management in one binary. Keep distinct
+- **Control plane.** Keep distinct
   Session and Environment APIs. Only this component accesses the shared PostgreSQL database for
   Sessions, Environments and Volumes. It owns desired state, backend assignment, reservations,
   admission, wake policy and placement.
@@ -832,10 +814,7 @@ from the control plane. Neither requires defining a universal provisioning proto
 
 #### Where the transaction ends
 
-**Proposed.** For a queued command, the control plane could reserve wake budget and request running compute
-in one transaction conditional on the Environment still accepting wakes. Likewise, establishing
-a native Session's [store reference](session_environment_model.md#derive-store-assignment-from-the-volume-reservation)
-can check the reservation against concurrent teardown. Keep Session identity and provenance
+[Wake debit and generation](../controlplane/session_dispatcher/README.md) commit together. For a native Session's [store reference](session_environment_model.md#derive-store-assignment-from-the-volume-reservation), consider checking the reservation against concurrent teardown in the same transaction. Keep Session identity and provenance
 after the Environment is gone. A commit cannot prove that a process stopped or a disk detached.
 Before reuse, reconcile Runtime shutdown evidence and the backend's storage release evidence.
 
@@ -844,8 +823,7 @@ Recheck ownership and UID pins before mutations and resynchronize after watch ga
 A failed read never proves removal. Volume creation already uses [durable allocation recovery](control_plane_components.md#storage-and-recovery) across provider calls.
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
-and incarnation changes. Gateway replicas [watch assignments](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) independently. The migration-only
-observation reports have been retired; binding observation still belongs to the elected controller. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
+and incarnation changes. Gateway replicas [watch assignments](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) independently. The Sandbox owner binds the workload. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
 replacement and revocation before supporting Runtime-initiated connections.
 
 #### Provisioning and connection direction are independent

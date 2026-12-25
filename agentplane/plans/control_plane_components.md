@@ -1,14 +1,6 @@
 # Control plane components and interfaces
 
-**Implementation status.** Staging has the deployment and database split below.
-Dispatcher still uses EnvironmentService gRPC for inventory and wake. The in-process
-interfaces and atomic admission described here are design targets.
-
-**Target architecture.** Keep Session delivery, placement, Environment lifecycle and storage
-reservations in one control plane. Give the Runtime gateway its own deployment and drain
-schedule. Use ordinary Go calls inside the control plane. A backend describes what a
-particular installation can manage; its identity includes the cluster or daemon, not just
-the driver name. See the [live migration sequence](control_plane_rollout.md).
+[Sessions](../controlplane/README.md) already combines Dispatcher and Environment management. [Runtime Gateway](../runtime_gateway/SPEC.md) deploys and drains independently. This design concerns the remaining backend boundaries. Identify an installation by cluster or daemon as well as driver. Keep placement, lifecycle and storage reservations together.
 
 ```mermaid
 flowchart TB
@@ -60,23 +52,11 @@ flowchart TB
   G <-->|authenticated Runtime RPCs| RT[Managed guest or enrolled machine]
 ```
 
-Arrows show calls and evidence flow. Managers and database repositories share a process;
-they do not all run as leaders. Each API replica can serve reads. Keep one elected
-Environment reconciler and the existing Dispatcher leases. A gateway replica knows what
-it can reach; it cannot change desired state, reserve a disk or authorize a new boot.
-The policy service remains the credential issuer. Keep Mimir access and Kubernetes grants
-off the gateway. The merged management binary inherits those grants; test namespace RBAC,
-admission restrictions and monitoring egress before handing it writes.
+Keep [per-Sandbox reconciliation](../controlplane/environments/README.md#reconciliation-and-handoff) independent of Dispatcher delivery leases. Gateways know which Runtimes they can reach. Keep desired state, disk reservations, boot authorization, Mimir and Kubernetes grants off the gateway. PolicyService issues credentials.
 
 ## What moves where
 
-The first five refactors on `devel` introduced [workload reads](https://github.com/agentydragon/ducktape/tree/devel/agentplane/controlplane/environments/internal/kubeobserve/),
-[decisions](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/workload_decision.go),
-[claim operations](../controlplane/environments/internal/volumebacking/),
-[RuntimeTarget](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/runtime_states.go) and
-[KubernetesBackend](https://github.com/agentydragon/ducktape/blob/devel/agentplane/controlplane/environments/internal/controller/kubernetes.go).
-The latter still lives in the controller package. Changing a receiver did not remove
-Kubernetes types from lifecycle decisions, API reads or the credential state machine.
+Isolate Kubernetes types from lifecycle decisions, API reads and credential state.
 
 | Component                     | Keep or grow                                                                                                                        | Move out                                                                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -86,7 +66,7 @@ Kubernetes types from lifecycle decisions, API reads or the credential state mac
 | Kubernetes compute            | Combine `kubeobserve`, rendering, concrete workload decisions, watches, VM credential annotations and Firecracker supervisor access | Return typed facts and requests for authorization; receive no Session store, Runtime client or SQL handle             |
 | Volume manager                | Volume purpose, layout, exclusive reservation, durable allocation token, pin and retention                                          | Move claim I/O and interpretation to Kubernetes storage. Keep the transactional parts of `recordstore` here           |
 | Runtime authority             | Select the accepted identity, issue route revisions, consume authenticated facts, decide when to admit work                         | Move per-replica connectivity, streaming and transport from `runtimecontrol` and `runtimeproxy` to the gateway        |
-| Resource service              | Exact-target authorization, per-source freshness, warnings and API formatting                                                       | Move Kubernetes joins from `service/resources.go` into a read-only host provider beside `resourcemetrics`             |
+| Resource service              | Exact-target authorization, per-source freshness, warnings and API formatting                                                       | Keep Kubernetes joins in the read-only `hostresources` provider                                                       |
 
 Start with consumer-owned Go interfaces in Environment management. Put small shared value
 types in a leaf package. The composition root registers implementations by installation.
@@ -225,7 +205,7 @@ The backend emits a candidate address, incarnation and identity evidence. The co
 plane asks Policy to issue and accept the exact binding, including the VM/VMI/launcher
 chain where relevant. Only then may it publish a callable target. Keep credential bytes
 out of the target. Keep today's namespace/name peer URI until the registration migration
-has its own compatible rollout. Delivery uses this in-process interface:
+has its own compatible rollout. Proposed delivery interface:
 
 ```go
 type Routes interface { // in-process authority, consulted by delivery
@@ -236,11 +216,12 @@ type Routes interface { // in-process authority, consulted by delivery
 
 The [Runtime assignment API](../controlplane/environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
 EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
-authenticates its own Runtime connections. Migration-only observation reports and route
-comparisons have been removed. In staging the controller binds the workload directly,
-then consumes [ongoing observations from the gateway](../runtime_gateway/SPEC.md#controller-lifecycle)
-for that binding.
-Never send traffic to replica B on the strength of replica A's connection.
+authenticates its own Runtime connections. The [Sandbox owner binds the workload](../runtime_gateway/SPEC.md#controller-lifecycle) and consumes matching gateway observations. Never forward through replica B on the strength of A's connection.
+
+If cross-replica diagnostics need reports again, first decide which observations need sharing. The [temporary table was removed](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/environments/internal/recordstore/migrations/00017_drop_runtime_report.sql). Preserve these constraints from the [reporting proposal](https://github.com/agentydragon/ducktape/blob/847d3be9a4bdaf766d4940208632d1f48fd962d6/agentplane/plans/control_plane_rollout.md#2-extract-the-runtime-gateway):
+
+- Fence reports by replica lifetime, Environment UID, assignment generation, incarnation, connection and boot. Require a complete initial snapshot. Expire evidence on stream or heartbeat loss. Preserve assignments and accepted bindings if transient rows disappear.
+- Show expected and observed endpoints, boot, generation, freshness and errors separately. Inventory cannot wake compute or prove shutdown. Test absent and disagreeing replicas, partial snapshots, withdrawal during reconnect, stale reports after replacement and active Sessions during takeover.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
 A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
@@ -284,7 +265,7 @@ operator read never wakes compute. Resolve exact UIDs, batch at most 100 targets
 by installation and namespace and issue one bounded Mimir instant query per group.
 Return a result per target in request order. `ResourceTarget` includes assignment,
 workload and pinned backings. Read backings even when compute is suspended. Keep the
-query path independent of the elected reconciler. Resource metrics cannot establish
+query path independent of the Sandbox owner. Resource metrics cannot establish
 ownership, readiness, inactivity or permission to destroy anything.
 
 | Source                            | Required join                                                                                                                             | What it measures                                                                        |
@@ -301,23 +282,10 @@ resource ID, timestamp, units and missing values. Use the configured Mimir maxim
 generate warnings only from fresh samples. Test same-name reuse, container restarts,
 replaced claims, old guest boots, unsupported CSI statistics and Mimir outages.
 
-## Implementation order
+## Boundary checks
 
-Use the [rollout gates](control_plane_rollout.md) for live changes. These are the
-implementation milestones behind the original interface sketches:
+Use [active Session checks](../controlplane/README.md#rollout-with-active-sessions) when rolling out a boundary change.
 
-- **6–9: backend boundaries.** [Compute and storage contracts](../controlplane/environments/internal/compute/),
-  [workload observation](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/)
-  and [claim handling](../controlplane/environments/internal/volumebacking/) are in place. Verify parity
-  across Pod, VM and Firecracker before moving the writer. Failed reads must not imply absence.
-- **10: resource queries.** [Host attribution](../controlplane/environments/internal/hostresources/) is
-  extracted. Preserve the distinction between host and guest readings and test stale samples,
-  replacements and source outages when moving the API.
-- **Deployment and data.** Complete the lifecycle handoff, combine management with Dispatcher,
-  transfer reconciliation and only then move the Environment records.
-
-The first acceptance test for the boundary runs lifecycle against a fake compute driver
-and storage provider, a real PostgreSQL repository and a local Runtime. Queue work on a
-suspended host, lose a start reply, replace the Runtime boot during reconnect and prove
-one wake, one delivery and no accidental storage release. Repeat the scenario with real
-Kubernetes watches in isolation before moving production authority.
+- Exercise lifecycle with a fake [compute driver](../controlplane/environments/internal/compute/) and storage provider, real PostgreSQL and a local Runtime. Queue work on a suspended host, lose a start reply and replace the boot during reconnect. Require one wake, one delivery and no storage release. Repeat with real Kubernetes watches in isolation.
+- Verify Pod, VM and Firecracker parity for [observations](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/) and [claim handling](../controlplane/environments/internal/volumebacking/). A failed read cannot establish absence.
+- Check [host attribution](../controlplane/environments/internal/hostresources/) independently of guest readings. Test monitoring egress and namespace RBAC. Admit approved templates and deny unauthorized ServiceAccounts, Secret mounts and privileged workloads.

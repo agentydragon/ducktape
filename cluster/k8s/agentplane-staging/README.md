@@ -74,16 +74,9 @@ Firecracker boot image pins together. Verify fresh Sandboxes after Flux applies 
 
 ## Sessions and Environments rollout checks
 
-The Environments service reads its settings at startup. After enabling or changing Sandbox
-resource metrics, roll the `environments` Deployment after the ConfigMap and network policy
-have reconciled. Confirm the Resources panel shows fresh readings and check Environments logs
-for `Sandbox resource query failed` if readings are unavailable. To disable the integration,
-remove the staging opt-in and roll the Deployment again.
+Check the staging root and delivery Kustomization revisions and ready `sessions` EndpointSlices. Both APIs share `sessions:8080`. Verify [per-Sandbox ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
 
-Check that the staging root and delivery Kustomizations have applied the intended source
-revision, both Services have ready EndpointSlices, and `agentplane-sandbox-controller`
-renews its Lease from a live `environments` Pod. Mimir should have one healthy
-`up{namespace="agentplane-staging",service="environments"}` series per ready Environments Pod.
+For Sandbox resource metrics changes, reconcile the ConfigMap and network policy, then verify the `sessions` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and Sessions logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
 
 From `environment-runtime` in a fresh disposable Pod Sandbox, run both read-only RPCs through
 the Sandbox relay.
