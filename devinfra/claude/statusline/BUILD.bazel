@@ -6,7 +6,6 @@ py_library(
     srcs = ["statusline.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "//devinfra/claude:session_paths",
         "//devinfra/claude/claude_api:credentials",
         "//devinfra/claude/claude_api:statusline",
         "@pypi//rich",
@@ -35,22 +34,16 @@ py_wheel(
         ],
     },
     python_requires = ">=3.14",
-    # SYNC: This list must match propagatedBuildInputs in nix/packages/default.nix
-    # (claude-statusline). Nix provides these at runtime on NixOS/devShell.
-    # When adding a dependency, update BOTH places.
+    # SYNC: This is the source wheel dependency list for
+    # nix/packages/default.nix (claude-statusline). Nix temporarily keeps a
+    # pin-gated platformdirs dependency for an older wheel.
     requires = [
         "ducktape-claude-api",
-        "platformdirs",
         "rich",
     ],
     version = "0.1.0",
     visibility = ["//visibility:public"],
-    deps = [
-        ":claude_statusline_pkg",
-        # Pack only this parent-package module; selecting `devinfra.claude` in
-        # py_package would also include the nested claude_api package.
-        "//devinfra/claude:session_paths",
-    ],
+    deps = [":claude_statusline_pkg"],
 )
 
 py_test(

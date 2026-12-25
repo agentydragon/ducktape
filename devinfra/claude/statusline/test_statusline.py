@@ -1,6 +1,8 @@
 """Tests for statusline models and output rendering."""
 
 import json
+import sys
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -8,6 +10,7 @@ import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
 from devinfra.claude.claude_api.statusline import ContextWindow, Input
+from devinfra.claude.statusline import statusline
 from devinfra.claude.statusline.statusline import _format_context, render
 
 FULL_INPUT_JSON = json.dumps(
@@ -125,6 +128,22 @@ def test_render_minimal(snapshot: SnapshotAssertion):
     data = Input.model_validate_json("{}")
     result = render(data, is_subscription=False, base_url="", home=None, daemon_healthy=False)
     assert result == snapshot
+
+
+def test_main_does_not_persist_stdin_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    output = StringIO()
+    monkeypatch.setattr(sys, "stdin", StringIO(FULL_INPUT_JSON))
+    monkeypatch.setattr(sys, "stdout", output)
+    monkeypatch.setattr(statusline, "read_credentials", lambda: None)
+    monkeypatch.setattr(statusline, "_daemon_healthy", lambda _sock_path: True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache_dir))
+
+    statusline.main()
+
+    assert "Opus 5" in output.getvalue()
+    assert not (cache_dir / "claude-hooks" / "statusline.log").exists()
 
 
 if __name__ == "__main__":

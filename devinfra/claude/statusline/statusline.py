@@ -11,7 +11,10 @@ from rich.text import Text
 
 from devinfra.claude.claude_api.credentials import read_credentials
 from devinfra.claude.claude_api.statusline import ContextWindow, Input
-from devinfra.claude.session_paths import default_cache_dir, hook_daemon_sock
+
+
+def _hook_daemon_sock(session_id: str) -> Path:
+    return Path("/tmp/claude-hd") / session_id / "d.sock"
 
 
 def _format_context(ctx: ContextWindow | None) -> Text | None:
@@ -83,15 +86,6 @@ def render(data: Input, *, is_subscription: bool, base_url: str, home: Path | No
 
 def main() -> None:
     raw = sys.stdin.read()
-
-    try:
-        log_path = default_cache_dir() / "statusline.log"
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("a") as f:
-            f.write(raw + "\n")
-    except OSError:
-        pass
-
     data = Input.model_validate_json(raw)
 
     oauth = read_credentials()
@@ -103,7 +97,7 @@ def main() -> None:
         is_subscription=is_subscription,
         base_url=os.environ.get("ANTHROPIC_BASE_URL", ""),
         home=Path(home_env) if home_env else None,
-        daemon_healthy=_daemon_healthy(hook_daemon_sock(data.session_id)),
+        daemon_healthy=_daemon_healthy(_hook_daemon_sock(data.session_id)),
     )
     sys.stdout.write(output)
 

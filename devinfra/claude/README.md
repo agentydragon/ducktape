@@ -47,8 +47,8 @@ session ID (own socket and dir), so:
   devtools.
 - Session-local files (socket, shim dir, session bazelrc) are keyed by
   `SessionStart`'s ID, which may be the old one.
-- Shared statusline state lives in `~/.cache/claude-hooks` (honors
-  `XDG_CACHE_HOME`).
+- The statusline reads Claude Code's stdin payload in memory and does not persist
+  it. The hook daemon socket and its files live under `/tmp/claude-hd/<session_id>/`.
 
 ### Files
 
