@@ -312,6 +312,18 @@ in
       "L+ /opt/foxconn/data/DW5934e_RF.dat - - - - ${foxflss}/share/foxflss/DW5934e_RF.dat"
     ];
 
+    # Stock NixOS tracks config.system.path as a polkit restart trigger.
+    # When it changes, nixos-rebuild switch stops polkit before activation
+    # and starts it afterward. ModemManager's Requires=polkit.service
+    # propagates a single systemctl restart, but with separate jobs only
+    # the stop propagates. Twice on Rugged, ModemManager stayed inactive
+    # despite being available for D-Bus activation.
+    # Pull ModemManager back in on start. After=polkit.service orders the jobs.
+    # TODO: Consider upstreaming a fix to nixpkgs' ModemManager module.
+    # Check whether hosts relying on on-demand activation should eagerly
+    # start ModemManager whenever polkit starts.
+    systemd.services.ModemManager.wantedBy = [ "polkit.service" ];
+
     # Apply Foxconn's recommended ModemManager suspend handling. Per
     # foxconn-pc/fii_linux Application/FoxFlss/data/mm-suspend-resume-options.conf,
     # MM ≥ 1.24.2 should run with `--test-low-power-suspend-resume`. With this
