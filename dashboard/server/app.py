@@ -8,22 +8,40 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import SecretStr
 from starlette.types import Scope
 
-from finance.plaid.spend.app import build_router
-from finance.plaid.spend.oidc_principal import (
+from dashboard.server.oidc_principal import (
     AuthentikOidcPrincipalResolver,
     InvalidOidcPrincipalError,
     OidcPrincipalVerificationUnavailableError,
 )
+from dashboard.server.settings import DashboardSettings
+from dashboard.server.spend import build_router
 from finance.plaid.spend.service import SpendService
-from finance.plaid.spend.settings import SpendSettings
 from util.oidc_login import LoginConfig, current_session, install_login_routes
 from util.vite_bundle_files import ViteBundleFiles
 
 type Authorization = Callable[[Request], Awaitable[None]]
+
+
+# Fragments select spending tabs and never reach the server. Keep the destination
+# in this browser tab across the OIDC round trip. Only the authenticated app
+# restores it, after validating the origin and route. No request text is interpolated.
+_SIGN_IN = """<!doctype html>
+<meta charset="utf-8">
+<title>Sign in to Dashboard</title>
+<a href="/auth/login">Sign in to Dashboard</a>
+<script>
+try {
+  sessionStorage.setItem("dashboard-return-to", location.pathname + location.search + location.hash);
+} catch {
+  // If storage is unavailable, sign in and open Overview.
+}
+location.replace("/auth/login");
+</script>
+"""
 
 
 def _unauthorized() -> HTTPException:
@@ -77,7 +95,7 @@ class DashboardAccess:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "OIDC verification unavailable") from error
 
 
-def web_login_config(settings: SpendSettings) -> LoginConfig:
+def web_login_config(settings: DashboardSettings) -> LoginConfig:
     return LoginConfig(
         issuer=settings.web_oidc_issuer,
         client_id=settings.web_oidc_client_id.get_secret_value(),
@@ -105,7 +123,7 @@ class AuthenticatedBundle(ViteBundleFiles):
 
 
 def create_app(
-    settings: SpendSettings,
+    settings: DashboardSettings,
     *,
     quota_token: SecretStr,
     quota_routes: Callable[[Authorization], APIRouter],
@@ -148,13 +166,21 @@ def create_app(
         ready = spend_service.listening.is_set()
         return JSONResponse({"status": "ready" if ready else "unavailable"}, status_code=200 if ready else 503)
 
+    @app.get("/api/session")
+    async def session_probe(request: Request) -> Response:
+        authenticated = current_session(request, login) is not None
+        return Response(
+            status_code=status.HTTP_200_OK if authenticated else status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/")
     @app.get("/quotas")
     @app.get("/spending")
     async def frontend(request: Request) -> Response:
         if current_session(request, login) is None:
-            # TODO: After sign-in, return to the requested dashboard section instead of always opening Overview.
-            # Restrict destinations to known dashboard routes. Spending tabs use a browser-only URL fragment.
+            if request.url.path in ("/quotas", "/spending"):
+                return HTMLResponse(_SIGN_IN, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
             return RedirectResponse(url="/auth/login", status_code=status.HTTP_303_SEE_OTHER)
         return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-store"})
 

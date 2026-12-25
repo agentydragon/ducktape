@@ -34,7 +34,7 @@ settings database, cache and session bus. It detects a hand-installed copy of th
 to stop the shell and its checkout daemon.
 
 By default, Spending shows a synthetic allowance and pace history. Supply another
-[spend fixture](../finance/plaid/spend/gnome/fixtures/) or a [quota fixture](../aiquota/testing/fixtures/)
+[spend fixture](../dashboard/gnome/spend/fixtures/) or a [quota fixture](../aiquota/testing/fixtures/)
 converted to the API view JSON with `aiquota.testing.quota_fixtures.load_quota_view_fixture`.
 
 - `--live` starts the checkout daemon with in-memory credentials. Sign in from either menu.
@@ -53,14 +53,14 @@ journalctl --user -f
 
 ## Render tests
 
-`//aiquota/gnome:test_render` and `//finance/plaid/spend/gnome:test_render` exercise the shared ZIP
+`//dashboard/gnome/quota:test_render` and `//dashboard/gnome/spend:test_render` exercise the shared ZIP
 in GNOME Shell. Their fixture screenshots support visual review, and the tests check render health
 and selected behavior.
 
 ### Layout debugging
 
 ```bash
-bbr test //aiquota/gnome:test_render --test_env=GNOME_LAYOUT_DEBUG=1 --test_filter=<test>
+bbr test //dashboard/gnome/quota:test_render --test_env=GNOME_LAYOUT_DEBUG=1 --test_filter=<test>
 ```
 
 `GnomeMenuCapture.capture` publishes `layout-tree` and `layout-overlay` alongside the screenshot.

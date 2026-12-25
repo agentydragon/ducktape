@@ -5,8 +5,8 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 genrule(
     name = "indicator_stylesheets",
     srcs = [
-        "//aiquota/gnome:stylesheet.css",
-        "//finance/plaid/spend/gnome:stylesheet.css",
+        "//dashboard/gnome/quota:stylesheet.css",
+        "//dashboard/gnome/spend:stylesheet.css",
     ],
     outs = ["stylesheet.css"],
     cmd = "cat $(SRCS) > $@",
@@ -16,11 +16,14 @@ pkg_files(
     name = "extension_files",
     srcs = [
         "dbus/quota.xml",
+        "dbus/session.xml",
         "dbus/spend.xml",
         "extension.js",
         "metadata.json",
         "prefs.js",
+        "session.js",
         "settings.js",
+        "status.js",
         ":stylesheet.css",
     ],
     strip_prefix = strip_prefix.from_pkg(),
@@ -38,8 +41,8 @@ pkg_zip(
     srcs = [
         ":extension_files",
         ":quota_presentation",
-        "//aiquota/gnome:indicator_files",
-        "//finance/plaid/spend/gnome:indicator_files",
+        "//dashboard/gnome/quota:indicator_files",
+        "//dashboard/gnome/spend:indicator_files",
         "//gnome:dbus",
     ],
     out = "dashboard.zip",
@@ -51,13 +54,13 @@ sh_binary(
     srcs = ["devkit.sh"],
     args = [
         "$(rlocationpath :dashboard_zip)",
-        "$(rlocationpath //dashboard/desktop:dashboard_daemon)",
-        "$(rlocationpath //finance/plaid/spend/gnome:fixtures/ready_allowance.json)",
+        "$(rlocationpath //dashboard/daemon:dashboard_daemon)",
+        "$(rlocationpath //dashboard/gnome/spend:fixtures/ready_allowance.json)",
     ],
     data = [
         ":dashboard_zip",
-        "//dashboard/desktop:dashboard_daemon",
-        "//finance/plaid/spend/gnome:fixtures/ready_allowance.json",
+        "//dashboard/daemon:dashboard_daemon",
+        "//dashboard/gnome/spend:fixtures/ready_allowance.json",
     ],
     use_bash_launcher = True,
 )

@@ -2,6 +2,22 @@ import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import { exportTestControl, loadInterfaceXml } from "./dbus.js";
 
+const SESSION_XML = `<?xml version="1.0"?>
+<node>
+  <interface name="works.allegedly.Dashboard.Session1">
+    <method name="Login"/>
+    <method name="Logout"/>
+    <method name="Refresh"/>
+    <method name="GetStatus"><arg name="status" type="s" direction="out"/></method>
+    <method name="WaitForLoad"><arg name="status" type="s" direction="out"/></method>
+    <method name="GetSnapshot">
+      <arg name="status" type="s" direction="out"/>
+      <arg name="quota" type="s" direction="out"/>
+      <arg name="spend" type="s" direction="out"/>
+    </method>
+  </interface>
+</node>`;
+
 export class FakeViewDaemon {
   constructor({ name, path, interfaceFile, initialView }) {
     this.name = name;
@@ -32,23 +48,23 @@ export class FakeViewDaemon {
   setTiming(interfaceName, lastAttemptAt, nextRetryAt) {
     this.lastAttemptAt = lastAttemptAt;
     this.nextRetryAt = nextRetryAt;
+    this.emitProperties(interfaceName, {
+      LastAttemptAt: new GLib.Variant("d", lastAttemptAt),
+      NextRetryAt: new GLib.Variant("d", nextRetryAt),
+    });
+  }
+
+  emitProperties(interfaceName, changed) {
     Gio.DBus.session.emit_signal(
       null,
       this.path,
       "org.freedesktop.DBus.Properties",
       "PropertiesChanged",
-      new GLib.Variant("(sa{sv}as)", [
-        interfaceName,
-        {
-          LastAttemptAt: new GLib.Variant("d", lastAttemptAt),
-          NextRetryAt: new GLib.Variant("d", nextRetryAt),
-        },
-        [],
-      ])
+      new GLib.Variant("(sa{sv}as)", [interfaceName, changed, []])
     );
   }
 
-  run(properties, controlMethods = {}) {
+  run(properties, controlMethods = {}, sessionMethods = {}) {
     const daemon = this;
     const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(this.interfaceFile), {
       ...properties,
@@ -63,6 +79,15 @@ export class FakeViewDaemon {
         return daemon.nextRetryAt;
       },
     });
+    const session = Gio.DBusExportedObject.wrapJSObject(SESSION_XML, {
+      Login: (...args) => sessionMethods.Login?.(...args),
+      Logout: (...args) => sessionMethods.Logout?.(...args),
+      Refresh: (...args) => sessionMethods.Refresh?.(...args),
+      GetStatus: () => sessionMethods.GetStatus?.() ?? "live",
+      WaitForLoad: () => sessionMethods.WaitForLoad?.() ?? "live",
+      GetSnapshot: () => sessionMethods.GetSnapshot?.() ?? ["live", this.currentView, this.currentView],
+    });
+    session.export(Gio.DBus.session, "/works/allegedly/Dashboard");
     service.export(Gio.DBus.session, this.path);
     this.acquireName();
     const unexportControl = exportTestControl("fake-control.xml", {
@@ -98,6 +123,7 @@ export class FakeViewDaemon {
       },
     });
     this.loop.run();
+    session.unexport();
     unexportControl();
   }
 }

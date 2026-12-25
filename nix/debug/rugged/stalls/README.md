@@ -126,7 +126,7 @@ pointer can still move; windows do not react.
 - **aiquota GNOME extension (2026-05-20): fixed.** It ran
   `GLib.spawn_command_line_sync` on Shell's main thread every 120 s. A slow
   provider fetch (8.6 s measured) froze windows while the pointer kept moving.
-  Fixed with an async subprocess; `aiquota/gnome/extension.js` now talks to a
+  Fixed with an async subprocess; `dashboard/gnome/quota/quota.js` now talks to a
   D-Bus service and spawns nothing. Rule: no synchronous subprocess on the Shell
   main thread.
 - **Swap and refault (2026-06-11).** 15 GiB of swap in use with 23 GiB of RAM

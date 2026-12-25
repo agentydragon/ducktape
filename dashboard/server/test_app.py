@@ -14,10 +14,14 @@ import pytest_bazel
 from fastapi import FastAPI
 from pydantic import SecretStr
 
-from aiquota.api import SnapshotFeed, create_router
+from aiquota.collector import SnapshotFeed
 from aiquota.models import AllQuotas, QuotaSnapshot
+from dashboard.health import HealthStatus, SourceHealth
 from dashboard.server.app import create_app, web_login_config
 from dashboard.server.main import frontend_dir
+from dashboard.server.oidc_principal import InvalidOidcPrincipalError, VerifiedOidcPrincipal
+from dashboard.server.quota import create_router
+from dashboard.server.settings import DashboardSettings
 from finance.plaid.spend.allowance import EstimatePeriodId, Period, PeriodId, TransactionPeriodId
 from finance.plaid.spend.configuration import SpendConfiguration
 from finance.plaid.spend.models import (
@@ -28,10 +32,8 @@ from finance.plaid.spend.models import (
     UnconfiguredSpending,
 )
 from finance.plaid.spend.net_worth import NetWorthHistory
-from finance.plaid.spend.oidc_principal import InvalidOidcPrincipalError, VerifiedOidcPrincipal
 from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.service import SpendService
-from finance.plaid.spend.settings import SpendSettings
 from finance.plaid.spend.sustainability import SustainabilityDashboard, SustainabilityView, disabled_view
 from testing.asgi import serve_app_in_loop
 from testing.oidc_session import login_cookie
@@ -42,6 +44,7 @@ class _Reader:
 
     def __init__(self) -> None:
         self.listening = asyncio.Event()
+        self.listener_error: str | None = None
         self._subscribers: set[asyncio.Queue[None]] = set()
 
     @asynccontextmanager
@@ -61,8 +64,8 @@ class _Reader:
         for queue in self._subscribers:
             queue.put_nowait(None)
 
-    def report_day(self, instant: datetime) -> date:
-        return instant.date()
+    def view_expired(self, view: SpendView, now: datetime) -> bool:
+        return False
 
     async def read_view(self, *, estimate_period_id: EstimatePeriodId | None = None) -> SpendView:
         del estimate_period_id
@@ -116,8 +119,8 @@ class _QuotaFetcher:
 
 
 @pytest.fixture
-def settings() -> SpendSettings:
-    return SpendSettings(
+def settings() -> DashboardSettings:
+    return DashboardSettings(
         DATABASE_URL="postgresql://test-user@127.0.0.1:1/test-db",
         view_bearer_token=SecretStr("example-spend-token"),
         api_oidc_issuer="https://idp.test",
@@ -138,13 +141,13 @@ def reader() -> _Reader:
 
 
 @pytest.fixture
-def app(settings: SpendSettings, reader: _Reader) -> FastAPI:
+def app(settings: DashboardSettings, reader: _Reader) -> FastAPI:
     app = _create_app(settings, cast(SpendService, reader))
     app.state.principal_resolver = _Resolver()
     return app
 
 
-def _create_app(settings: SpendSettings, reader: SpendService) -> FastAPI:
+def _create_app(settings: DashboardSettings, reader: SpendService) -> FastAPI:
     return create_app(
         settings,
         quota_token=SecretStr("example-quota-token"),
@@ -155,18 +158,53 @@ def _create_app(settings: SpendSettings, reader: SpendService) -> FastAPI:
 
 
 @pytest.fixture
-def cookie(settings: SpendSettings) -> dict[str, str]:
+def cookie(settings: DashboardSettings) -> dict[str, str]:
     config = web_login_config(settings)
     signed = login_cookie(config.session_secret, issuer=config.issuer, subject="example-user", username="example-user")
     return {"Cookie": f"{config.session_cookie_name}={signed}"}
+
+
+async def _next_event(lines: AsyncIterator[str]) -> tuple[str, str]:
+    event: str | None = None
+    data: str | None = None
+    async for line in lines:
+        if line.startswith("event: "):
+            event = line.removeprefix("event: ")
+        elif line.startswith("data: "):
+            data = line.removeprefix("data: ")
+        elif not line and event is not None:
+            assert data is not None
+            return event, data
+    raise AssertionError("event stream ended before an event")
+
+
+async def test_session_probe_checks_only_browser_cookie_and_never_caches(app: FastAPI, cookie: dict[str, str]) -> None:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
+        for headers in ({}, {"Authorization": "Bearer example-valid-token"}):
+            response = await client.get("/api/session", headers=headers)
+            assert response.status_code == 401
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.content == b""
+        response = await client.get("/api/session", headers=cookie)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.content == b""
 
 
 async def test_dashboard_pages_require_shared_browser_session(app: FastAPI, cookie: dict[str, str]) -> None:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
         for path in ("/", "/quotas", "/spending"):
             logged_out = await client.get(path, headers={"Authorization": "Bearer example-quota-token"})
-            assert logged_out.status_code == 303
-            assert logged_out.headers["Location"] == "/auth/login"
+            if path == "/":
+                assert logged_out.status_code == 303
+                assert logged_out.headers["Location"] == "/auth/login"
+            else:
+                assert logged_out.status_code == 200
+                assert logged_out.headers["Cache-Control"] == "no-store"
+                assert 'sessionStorage.setItem("dashboard-return-to"' in logged_out.text
+                assert 'location.replace("/auth/login")' in logged_out.text
+                assert "/static/" not in logged_out.text
+                assert (await client.get(f"{path}?next=https://example.org")).text == logged_out.text
             logged_in = await client.get(path, headers=cookie)
             assert logged_in.status_code == 200
             assert logged_in.headers["Cache-Control"] == "no-store"
@@ -236,12 +274,33 @@ async def test_quota_stream_delivers_while_spending_waits_for_postgres(app: Fast
         ):
             assert spend.headers["content-type"].startswith("text/event-stream")
             assert quota.headers["content-type"].startswith("text/event-stream")
-            assert await anext(quota.aiter_lines()) == "event: view"
+            quota_lines = quota.aiter_lines().__aiter__()
+            event, data = await _next_event(quota_lines)
+            assert event == "view"
+            event, data = await _next_event(quota_lines)
+            assert event == "health"
+            quota_health = SourceHealth.model_validate_json(data)
+            assert quota_health.source == "quota"
+            assert quota_health.status is HealthStatus.UNAVAILABLE
+            assert not quota_health.waiting
+            spend_lines = spend.aiter_lines().__aiter__()
+            event, data = await _next_event(spend_lines)
+            assert event == "health"
+            waiting_health = SourceHealth.model_validate_json(data)
+            assert waiting_health.source == "spend"
+            assert waiting_health.status is HealthStatus.UNAVAILABLE
+            assert waiting_health.waiting
             reader.recover()
-            assert await anext(spend.aiter_lines()) == "event: view"
+            event, data = await _next_event(spend_lines)
+            assert event == "view"
+            event, data = await _next_event(spend_lines)
+            assert event == "health"
+            spend_health = SourceHealth.model_validate_json(data)
+            assert spend_health.status is HealthStatus.HEALTHY
+            assert not spend_health.waiting
 
 
-async def test_spend_db_outage_does_not_block_quota_startup(settings: SpendSettings) -> None:
+async def test_spend_db_outage_does_not_block_quota_startup(settings: DashboardSettings) -> None:
     reader = SpendService(
         settings.database_url,
         SpendConfiguration(time_zone=ZoneInfo("UTC"), cards=[]),
@@ -258,7 +317,7 @@ async def test_spend_db_outage_does_not_block_quota_startup(settings: SpendSetti
         assert quotas.status_code == 200
 
 
-async def test_spending_machine_access_is_opt_in(settings: SpendSettings, reader: _Reader) -> None:
+async def test_spending_machine_access_is_opt_in(settings: DashboardSettings, reader: _Reader) -> None:
     settings.view_bearer_token = None
     app = _create_app(settings, cast(SpendService, reader))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test") as client:
@@ -266,7 +325,7 @@ async def test_spending_machine_access_is_opt_in(settings: SpendSettings, reader
         assert response.status_code == 401
 
 
-def test_machine_scope_credentials_must_be_distinct(settings: SpendSettings, reader: _Reader) -> None:
+def test_machine_scope_credentials_must_be_distinct(settings: DashboardSettings, reader: _Reader) -> None:
     settings.view_bearer_token = SecretStr("example-quota-token")
     with pytest.raises(ValueError, match="must be distinct"):
         _create_app(settings, cast(SpendService, reader))

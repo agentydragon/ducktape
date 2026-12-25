@@ -1,5 +1,5 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "models",
@@ -66,8 +66,8 @@ py_library(
 )
 
 py_library(
-    name = "api",
-    srcs = ["api.py"],
+    name = "collector",
+    srcs = ["collector.py"],
     visibility = ["//dashboard/server:__pkg__"],
     deps = [
         ":cache",
@@ -75,8 +75,6 @@ py_library(
         ":models",
         "//aiquota/providers:base",
         "//aiquota/render:view_model_lib",
-        "@pypi//anyio",
-        "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//prometheus_client",
     ],
@@ -87,41 +85,13 @@ py_library(
     srcs = ["clickhouse.py"],
     # keep: apply_schema reads it from runfiles; no module imports it.
     data = ["schema.sql"],
+    visibility = ["//dashboard/server:__pkg__"],
     deps = [
         ":models",
         "@pypi//httpx",
         "@pypi//sqlparse",
         "@rules_python//python/runfiles",
     ],
-)
-
-py_library(
-    name = "server_main",
-    srcs = ["server_main.py"],
-    visibility = ["//dashboard/server:__pkg__"],
-    deps = [
-        ":api",
-        ":clickhouse",
-        ":config",
-        ":settings",
-        "@pypi//fastapi",
-    ],
-)
-
-# Prints the OpenAPI schema artifact consumed by the frontend's file-input converter.
-py_binary(
-    name = "export_schema_bin",
-    main_module = "aiquota.export_schema",
-    visibility = ["//aiquota/frontend:__pkg__"],
-    deps = [":export_schema"],
-)
-
-genrule(
-    name = "openapi_schema",
-    outs = ["openapi.json"],
-    cmd = "$(location :export_schema_bin) > $@",
-    tools = [":export_schema_bin"],
-    visibility = ["//aiquota/frontend:__pkg__"],
 )
 
 py_test(
@@ -200,34 +170,11 @@ py_test(
 )
 
 py_test(
-    name = "test_api",
-    srcs = ["test_api.py"],
-    deps = [
-        ":api",
-        ":cache",
-        ":config",
-        ":models",
-        ":settings",
-        "//:conftest",
-        "//aiquota/providers:claude_lib",
-        "//aiquota/providers:codex_lib",
-        "//aiquota/render:view_model_lib",
-        "//testing:asgi",
-        "@pypi//fastapi",
-        "@pypi//httpx",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_asyncio",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_clickhouse",
     srcs = ["test_clickhouse.py"],
     deps = [
-        ":api",
         ":clickhouse",
+        ":collector",
         ":models",
         "//:conftest",
         "@pypi//httpx",
@@ -263,27 +210,4 @@ py_wheel(
     version = "0.1.0",
     visibility = ["//visibility:public"],
     deps = [":aiquota_pkg"],
-)
-
-py_library(
-    name = "export_schema",
-    srcs = ["export_schema.py"],
-    deps = [
-        ":api",
-        ":models",
-        "@pypi//fastapi",
-    ],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    visibility = [
-        "//cluster/cdk8s/plaid_mcp:__pkg__",
-        "//dashboard/server:__pkg__",
-    ],
-    deps = [
-        "@pypi//pydantic",
-        "@pypi//pydantic_settings",
-    ],
 )

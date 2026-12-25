@@ -52,7 +52,7 @@ The [quota dashboard](https://dashboard.allegedly.works/quotas) renders the same
 CLI and GNOME. Browser and GNOME meters pair usage fill with a tick for elapsed window
 time. CLI rows show usage and the same reset countdown and forecast, plus banked resets,
 extra spend, and peak-burn hours. The browser types come from the quota route models
-(`//aiquota/frontend:schema`). [Dashboard server authentication](../dashboard/server/README.md)
+(`//dashboard/frontend/quota:schema`). [Dashboard server authentication](../dashboard/server/README.md)
 covers the shared browser login and desktop client.
 
 ## Local clients
@@ -60,18 +60,18 @@ covers the shared browser login and desktop client.
 The [dashboard desktop service](../dashboard/README.md) handles login and
 streams the quota view over the session bus. Use `dashboard quota` or
 `aiquota` for a summary, `--details` for full errors and pace, `--json`
-for the normalized view, and `tmux` for a status segment. An explicit
-`--config PATH` selects standalone provider or remote API configuration.
+for the normalized view, and `tmux` for a status segment. The server handles
+provider configuration and polling. Use `dashboard refresh` to reconnect the desktop.
 
 Remote results use the normal local `~/.cache/aiquota/quotas.json` cache. The
 CLI can use the last cached snapshot while offline, and the desktop daemon
 publishes its cached snapshot to GNOME while reporting that the live stream is
-disconnected. The browser and GNOME popup display stream connection status instead
-of routine server snapshot-age counters. Provider errors and stale-data warnings remain
+disconnected. The browser and GNOME popup show stream status, source health and freshness. Provider errors and stale-data warnings remain
 visible even when the stream is live.
 
-The desktop D-Bus interface exposes `Status`, `LastError`, `LastAttemptAt`, and
-`NextRetryAt`. The two timestamps are Unix epoch seconds; `0` means unset.
+The desktop D-Bus interface exposes `Status`, `LastError`, `SourceHealth`,
+`SourceDetail`, `Freshness`, `ObservedAt`, `LastAttemptAt` and `NextRetryAt`.
+Timestamps use Unix epoch seconds with `0` for unset values.
 `LastAttemptAt` is recorded before each desktop stream connection attempt, and
 `NextRetryAt` is set only while the daemon waits through retry backoff. The GNOME
 status row shows their live age/countdown separately from server provider-fetch

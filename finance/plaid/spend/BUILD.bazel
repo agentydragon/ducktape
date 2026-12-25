@@ -1,10 +1,10 @@
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 load("//testing:postgres_exec_properties.bzl", "POSTGRES_IMAGE_EXEC_PROPERTIES")
 
 py_library(
     name = "account_history",
     srcs = ["account_history.py"],
-    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
+    visibility = ["//dashboard/frontend/spend:__subpackages__"],
     deps = ["@pypi//pydantic"],
 )
 
@@ -15,24 +15,12 @@ py_library(
 )
 
 py_library(
-    name = "app",
-    srcs = ["app.py"],
-    visibility = ["//dashboard/server:__pkg__"],
-    deps = [
-        ":allowance",
-        ":models",
-        ":net_worth",
-        ":pace_history_models",
-        ":service",
-        ":sustainability",
-        "@pypi//fastapi",
-    ],
-)
-
-py_library(
     name = "allowance",
     srcs = ["allowance.py"],
     visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/frontend/spend:__subpackages__",
+        "//dashboard/gnome/spend:__pkg__",
         "//dashboard/server:__pkg__",
         "//finance/plaid/spend:__subpackages__",
     ],
@@ -48,6 +36,10 @@ py_library(
     name = "models",
     srcs = ["models.py"],
     visibility = [
+        "//dashboard:__pkg__",
+        "//dashboard/cli:__pkg__",
+        "//dashboard/frontend/spend:__subpackages__",
+        "//dashboard/gnome/spend:__pkg__",
         "//dashboard/server:__pkg__",
         "//finance/plaid/spend:__subpackages__",
     ],
@@ -62,7 +54,10 @@ py_library(
 py_library(
     name = "pace_history",
     srcs = ["pace_history.py"],
-    visibility = ["//finance/plaid/spend:__subpackages__"],
+    visibility = [
+        "//dashboard/frontend/spend/testing:__pkg__",
+        "//finance/plaid/spend:__subpackages__",
+    ],
     deps = [
         ":account_history",
         ":allowance",
@@ -75,7 +70,10 @@ py_library(
     name = "pace_history_models",
     srcs = ["pace_history_models.py"],
     visibility = [
-        "//dashboard/desktop:__pkg__",
+        "//dashboard:__pkg__",
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+        "//dashboard/frontend/spend/testing:__pkg__",
         "//dashboard/server:__pkg__",
         "//finance/plaid/spend:__subpackages__",
     ],
@@ -181,21 +179,8 @@ py_library(
 py_library(
     name = "portfolio_models",
     srcs = ["portfolio_models.py"],
-    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
+    visibility = ["//dashboard/frontend/spend:__subpackages__"],
     deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    visibility = [
-        "//cluster/cdk8s:__subpackages__",
-        "//dashboard/server:__pkg__",
-    ],
-    deps = [
-        "@pypi//pydantic",
-        "@pypi//pydantic_settings",
-    ],
 )
 
 py_test(
@@ -243,7 +228,6 @@ py_test(
         ":account_history",
         ":account_mappings",
         ":allowance",
-        ":app",
         ":configuration",
         ":conftest",
         ":models",
@@ -254,6 +238,7 @@ py_test(
         ":sustainability",
         ":transaction_views",
         "//:conftest",
+        "//dashboard/server:spend",
         "//finance/plaid/spend/testing:portfolio_rows",
         "@pypi//asyncpg",
         "@pypi//fastapi",
@@ -287,43 +272,6 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_settings",
-    srcs = ["test_settings.py"],
-    deps = [
-        ":conftest",
-        ":settings",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "export_schema",
-    srcs = ["export_schema.py"],
-    deps = [
-        ":app",
-        "@pypi//fastapi",
-    ],
-)
-
-py_binary(
-    name = "export_schema_bin",
-    main_module = "finance.plaid.spend.export_schema",
-    visibility = ["//finance/plaid/spend/ui:__pkg__"],
-    deps = [":export_schema"],
-)
-
-genrule(
-    name = "openapi_schema",
-    outs = ["openapi.json"],
-    cmd = "$(location :export_schema_bin) > $@",
-    tools = [":export_schema_bin"],
-    visibility = ["//finance/plaid/spend/ui:__pkg__"],
-)
-
 py_library(
     name = "conftest",
     testonly = True,
@@ -343,8 +291,8 @@ py_library(
     name = "sustainability",
     srcs = ["sustainability.py"],
     visibility = [
+        "//dashboard/frontend/spend:__subpackages__",
         "//dashboard/server:__pkg__",
-        "//finance/plaid/spend/ui:__subpackages__",
     ],
     deps = [
         ":account_history",
@@ -452,7 +400,7 @@ py_test(
 py_library(
     name = "reconciliation",
     srcs = ["reconciliation.py"],
-    visibility = ["//finance/plaid/spend/ui:__subpackages__"],
+    visibility = ["//dashboard/frontend/spend:__subpackages__"],
 )
 
 py_library(
@@ -499,47 +447,13 @@ py_library(
 py_library(
     name = "transaction_views",
     srcs = ["transaction_views.py"],
-    visibility = ["//finance/plaid/spend/ui/testing:__pkg__"],
+    visibility = ["//dashboard/frontend/spend/testing:__pkg__"],
     deps = [
         ":allowance",
         ":configuration",
         ":models",
         ":rules",
         "@pypi//babel",
-    ],
-)
-
-py_library(
-    name = "oidc_principal",
-    srcs = ["oidc_principal.py"],
-    visibility = [
-        "//dashboard/desktop:__pkg__",
-        "//dashboard/server:__pkg__",
-    ],
-    deps = [
-        "//util:urls",
-        "@pypi//cryptography",
-        "@pypi//httpx",
-        "@pypi//pydantic",
-        "@pypi//pyjwt",
-    ],
-)
-
-py_test(
-    name = "test_oidc_principal",
-    srcs = ["test_oidc_principal.py"],
-    deps = [
-        ":conftest",
-        ":oidc_principal",
-        "//:conftest",
-        "//testing:asgi",
-        "//testing:mock_oidc",
-        "@pypi//cryptography",
-        "@pypi//httpx",
-        "@pypi//pyjwt",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//starlette",
     ],
 )
 
@@ -553,7 +467,10 @@ py_library(
 py_library(
     name = "rules",
     srcs = ["rules.py"],
-    visibility = ["//finance/plaid/spend:__subpackages__"],
+    visibility = [
+        "//dashboard/frontend/spend/testing:__pkg__",
+        "//finance/plaid/spend:__subpackages__",
+    ],
     deps = [
         ":counterparty",
         "@pypi//pydantic",

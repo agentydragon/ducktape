@@ -1,0 +1,83 @@
+load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "health",
+    srcs = ["health.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "bus",
+    srcs = ["bus.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+    ],
+    deps = [
+        ":health",
+        "//aiquota/render:format_lib",
+        "@pypi//dbus_fast",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "spend_cache",
+    srcs = ["spend_cache.py"],
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/daemon:__pkg__",
+    ],
+    deps = [
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:pace_history_models",
+        "@pypi//platformdirs",
+    ],
+)
+
+py_package(
+    name = "dashboard_desktop_pkg",
+    packages = [
+        "dashboard",
+        "finance",
+    ],
+    deps = [
+        "//dashboard/cli:main",
+        "//dashboard/daemon:main",
+    ],
+)
+
+py_wheel(
+    name = "dashboard_desktop_wheel",
+    distribution = "dashboard-desktop",
+    entry_points = {
+        "console_scripts": [
+            "plaid-spend = dashboard.cli.spend:main",
+            "dashboard = dashboard.cli.main:main",
+            "dashboard-daemon = dashboard.daemon.main:main",
+            "aiquota = dashboard.cli.quota:app",
+        ],
+    },
+    python_requires = ">=3.14",
+    requires = [
+        "aiquota",
+        "rich",
+        "typer>=0.9",
+        "aiohttp>=3.13.5",
+        "Babel>=2.15.0",
+        "ducktape-network-monitor",
+        "dbus-fast>=4.0.0",
+        "httpx>=0.27.0",
+        "httpx-sse>=0.4.3",
+        "httpx2>=2.13.0",
+        "Authlib>=1.8.0",
+        "platformdirs>=3.0",
+        "pydantic>=2.0",
+        "sparklines>=1.0.0",
+    ],
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = [":dashboard_desktop_pkg"],
+)

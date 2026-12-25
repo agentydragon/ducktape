@@ -5,10 +5,10 @@ py_library(
     name = "app",
     srcs = ["app.py"],
     deps = [
-        "//finance/plaid/spend:app",
-        "//finance/plaid/spend:oidc_principal",
+        ":oidc_principal",
+        ":settings",
+        ":spend",
         "//finance/plaid/spend:service",
-        "//finance/plaid/spend:settings",
         "//util:oidc_login",
         "//util:vite_bundle_files",
         "@pypi//fastapi",
@@ -22,12 +22,11 @@ py_library(
     srcs = ["main.py"],
     deps = [
         ":app",
-        "//aiquota:server_main",
-        "//aiquota:settings",
+        ":quota",
+        ":settings",
         "//finance/plaid/spend:configuration",
         "//finance/plaid/spend:portfolio",
         "//finance/plaid/spend:service",
-        "//finance/plaid/spend:settings",
         "@pypi//uvicorn",
     ],
 )
@@ -56,17 +55,19 @@ py_test(
     deps = [
         ":app",
         ":main",
+        ":oidc_principal",
+        ":quota",
+        ":settings",
         "//:conftest",
-        "//aiquota:api",
+        "//aiquota:collector",
         "//aiquota:models",
+        "//dashboard:health",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:configuration",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:net_worth",
-        "//finance/plaid/spend:oidc_principal",
         "//finance/plaid/spend:pace_history_models",
         "//finance/plaid/spend:service",
-        "//finance/plaid/spend:settings",
         "//finance/plaid/spend:sustainability",
         "//testing:asgi",
         "//testing:oidc_session",
@@ -76,4 +77,149 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
+)
+
+py_test(
+    name = "test_quota",
+    srcs = ["test_quota.py"],
+    deps = [
+        ":quota",
+        ":settings",
+        "//:conftest",
+        "//aiquota:cache",
+        "//aiquota:collector",
+        "//aiquota:config",
+        "//aiquota:models",
+        "//aiquota/providers:claude_lib",
+        "//aiquota/providers:codex_lib",
+        "//aiquota/render:view_model_lib",
+        "//dashboard:health",
+        "//testing:asgi",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "spend",
+    srcs = ["spend.py"],
+    visibility = ["//finance/plaid/spend:__pkg__"],
+    deps = [
+        "//dashboard:health",
+        "//finance/plaid/spend:allowance",
+        "//finance/plaid/spend:models",
+        "//finance/plaid/spend:net_worth",
+        "//finance/plaid/spend:pace_history_models",
+        "//finance/plaid/spend:service",
+        "//finance/plaid/spend:sustainability",
+        "@pypi//fastapi",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_library(
+    name = "oidc_principal",
+    srcs = ["oidc_principal.py"],
+    deps = [
+        "//util:urls",
+        "@pypi//cryptography",
+        "@pypi//httpx",
+        "@pypi//pydantic",
+        "@pypi//pyjwt",
+    ],
+)
+
+py_test(
+    name = "test_oidc_principal",
+    srcs = ["test_oidc_principal.py"],
+    deps = [
+        ":oidc_principal",
+        "//:conftest",
+        "//testing:asgi",
+        "//testing:mock_oidc",
+        "@pypi//cryptography",
+        "@pypi//httpx",
+        "@pypi//pyjwt",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//starlette",
+    ],
+)
+
+py_test(
+    name = "test_settings",
+    srcs = ["test_settings.py"],
+    deps = [
+        ":settings",
+        "//:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "settings",
+    srcs = ["settings.py"],
+    visibility = ["//cluster/cdk8s/plaid_mcp:__pkg__"],
+    deps = [
+        "@pypi//pydantic",
+        "@pypi//pydantic_settings",
+    ],
+)
+
+py_library(
+    name = "quota",
+    srcs = ["quota.py"],
+    deps = [
+        ":settings",
+        "//aiquota:clickhouse",
+        "//aiquota:collector",
+        "//aiquota:config",
+        "//aiquota:models",
+        "//aiquota/render:view_model_lib",
+        "//dashboard:health",
+        "@pypi//anyio",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//prometheus_client",
+    ],
+)
+
+py_library(
+    name = "export_schema",
+    srcs = ["export_schema.py"],
+    deps = [
+        ":quota",
+        ":spend",
+        "//aiquota:collector",
+        "//aiquota:models",
+        "@pypi//fastapi",
+    ],
+)
+
+py_binary(
+    name = "export_schema_bin",
+    main_module = "dashboard.server.export_schema",
+    deps = [":export_schema"],
+)
+
+genrule(
+    name = "quota_schema",
+    outs = ["quota.openapi.json"],
+    cmd = "$(location :export_schema_bin) quota > $@",
+    tools = [":export_schema_bin"],
+    visibility = ["//dashboard/frontend/quota:__pkg__"],
+)
+
+genrule(
+    name = "spend_schema",
+    outs = ["spend.openapi.json"],
+    cmd = "$(location :export_schema_bin) spend > $@",
+    tools = [":export_schema_bin"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
 )

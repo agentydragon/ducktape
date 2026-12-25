@@ -21,9 +21,9 @@ typed_lint_sources(
     visibility = [
         "//agentplane/app/frontend:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
-        "//aiquota/frontend:__pkg__",
+        "//dashboard/frontend/quota:__pkg__",
+        "//dashboard/frontend/spend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
-        "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
     ],
 )
@@ -49,8 +49,8 @@ filegroup(
     visibility = [
         "//agentplane/app/frontend:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
+        "//dashboard/frontend/spend:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
-        "//finance/plaid/spend/ui:__pkg__",
         "//props/frontend:__pkg__",
     ],
 )
@@ -168,7 +168,7 @@ ts_library(
     visibility = [
         "//agentplane:__subpackages__",
         "//ai_session_archive/frontend:__pkg__",
-        "//finance/plaid/spend/ui:__pkg__",
+        "//dashboard/frontend/spend:__pkg__",
     ],
     deps = [
         "//:node_modules/@types/react",
@@ -273,8 +273,8 @@ ts_library(
         "//agentplane/app/frontend/sessions:__pkg__",
         "//agentplane/app/frontend/testing:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
+        "//dashboard/frontend/spend:__pkg__",
         "//finance/augur/frontend:__pkg__",
-        "//finance/plaid/spend/ui:__pkg__",
         "//haku/console/frontend:__pkg__",
         "//props/frontend/src/components:__pkg__",
         "//props/frontend/src/pages:__pkg__",
@@ -300,7 +300,7 @@ ts_library(
         "//agentplane/app/frontend/transport:__pkg__",
         "//agentplane/app/frontend/ui:__pkg__",
         "//ai_session_archive/frontend:__pkg__",
-        "//aiquota/frontend:__pkg__",
+        "//dashboard/frontend/quota:__pkg__",
         "//devinfra/claude/session_export/frontend:__pkg__",
         "//haku/console/frontend:__pkg__",
         "//props/frontend/src/components:__pkg__",
@@ -380,7 +380,7 @@ ts_library(
     name = "tooltip_interaction",
     srcs = ["tooltip_interaction.ts"],
     tsconfig = ":tsconfig",
-    visibility = ["//finance:__subpackages__"],
+    visibility = ["//dashboard/frontend/spend:__pkg__"],
     deps = [
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -393,7 +393,7 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = [
         "//agentplane:__subpackages__",
-        "//finance:__subpackages__",
+        "//dashboard/frontend/spend:__pkg__",
     ],
     deps = [
         ":tooltip_interaction",

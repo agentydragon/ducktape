@@ -1,0 +1,275 @@
+# gazelle:exclude test_visual.py
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//devinfra/js:openapi_js_library.bzl", "openapi_js_library")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+load(":vitest.bzl", "aiquota_vitest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+TSCONFIG = ":tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+)
+
+filegroup(
+    name = "typed_lint_program_data",
+    srcs = [
+        ":schema",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/happy-dom",
+    ],
+)
+
+typed_eslint_test(
+    name = "eslint_typed_test",
+    srcs = ":typed_lint_srcs",
+    extra_data = [
+        ":app",
+        ":typed_lint_program_data",
+    ],
+    source_data = [
+        "//aiquota/shared:presentation.ts",
+        "//util/frontend:typed_lint_srcs",
+    ],
+    tsconfig = "tsconfig.json",
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+# Wire types generated from the API's own OpenAPI document, so the dashboard's idea of a
+# quota window is the Pydantic model rather than a hand-kept copy. Not checked in.
+openapi_js_library(
+    name = "schema",
+    schema = "//dashboard/server:quota_schema",
+)
+
+ts_library(
+    name = "quotas",
+    srcs = ["quotas.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [":schema"],
+)
+
+# Pure quota rendering; app owns the live feed and dashboard owns page chrome.
+ts_library(
+    name = "board",
+    srcs = ["board.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":quotas",
+        ":schema",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//aiquota/shared:presentation",
+    ],
+)
+
+ts_library(
+    name = "dashboard",
+    srcs = ["dashboard.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":board",
+        ":schema",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
+    ],
+)
+
+ts_library(
+    name = "app",
+    srcs = ["app.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":dashboard",
+        ":schema",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
+    ],
+)
+
+# Split so a board embedder can take its styles without the standalone page's body, margins and
+# title chrome.
+js_library(
+    name = "board_css",
+    srcs = ["board.css"],
+)
+
+js_library(
+    name = "page_css",
+    srcs = ["page.css"],
+)
+
+# ── Test fixtures ──────────────────────────────────────────────────────────────
+#
+# Generated from the scenario YAML the GNOME renders and the CLI snapshot also use, by the
+# Python that serves and renders it: `scenes.json` is exactly what `/api/quota/v1/quotas` returns for
+# each scenario.
+
+genrule(
+    name = "web_fixtures",
+    testonly = True,
+    outs = [
+        "fixtures/scenes.json",
+    ],
+    cmd = "$(location //aiquota/testing:export_web_fixtures_bin) --scenes $(location fixtures/scenes.json)",
+    tools = ["//aiquota/testing:export_web_fixtures_bin"],
+)
+
+js_library(
+    name = "fixtures",
+    testonly = True,
+    srcs = [":web_fixtures"],
+    tags = ["no-lint"],
+)
+
+# Single-file view so $(rootpath) resolves to one path.
+filegroup(
+    name = "scenes_json",
+    testonly = True,
+    srcs = ["fixtures/scenes.json"],
+)
+
+# ── Unit tests ─────────────────────────────────────────────────────────────────
+
+aiquota_vitest_test(
+    name = "format_test",
+    srcs = ["format.test.ts"],
+    isolated_typecheck = True,
+    deps = [
+        "//:node_modules/vitest",
+        "//aiquota/shared:presentation",
+    ],
+)
+
+aiquota_vitest_test(
+    name = "quotas_test",
+    srcs = ["quotas.test.ts"],
+    isolated_typecheck = True,
+    deps = [
+        ":quotas",
+        ":schema",
+        "//:node_modules/vitest",
+    ],
+)
+
+aiquota_vitest_test(
+    name = "board_test",
+    srcs = ["board.test.tsx"],
+    isolated_typecheck = True,
+    deps = [
+        ":board",
+        ":schema",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+aiquota_vitest_test(
+    name = "app_test",
+    srcs = ["app.test.tsx"],
+    isolated_typecheck = True,
+    deps = [
+        ":app",
+        ":schema",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//dashboard/frontend:event_stream",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_config(
+    name = "vitest_config",
+    data = ["//:node_modules/happy-dom"],
+    environment = "node",
+)
+
+# ── Visual renders ─────────────────────────────────────────────────────────────
+#
+# One PNG per scenario per theme, published for PR visual review — the browser counterpart of
+# //dashboard/gnome/quota:test_render. Browser rendering needs the RBE worker's display stack, so this
+# is a test rather than a `bazel run` binary.
+
+ts_library(
+    name = "screenshot_harness_lib",
+    testonly = True,
+    srcs = ["harness/harness.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":board",
+        ":board_css",
+        ":dashboard",
+        ":fixtures",
+        ":page_css",
+        ":schema",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//dashboard/frontend:event_stream",
+    ],
+)
+
+# A classic script (iife) so harness/index.html loads it from file:// without module CORS.
+vite_script(
+    name = "screenshot_bundle",
+    testonly = True,
+    srcs = [":screenshot_harness_lib"],
+    out = "harness/bundle.js",
+    development = True,
+    entry_point = "harness/harness.js",
+    out_css = "harness/bundle.css",
+)
+
+# Peak-burn hours and credit expiries render in the viewer's zone; the sweep's browser context is UTC.
+py_visual_test(
+    name = "screenshots",
+    # medium: fixture states, multi-provider layouts, and focused behavior captures.
+    size = "medium",
+    assets = [
+        ":scenes_json",
+        "harness/index.html",
+        ":harness/bundle.css",
+    ],
+    env = {"FIXTURE_CATALOG": "$(rlocationpath :scenes_json)"},
+    harness = ":harness/bundle.js",
+    test_deps = [
+        "//aiquota/testing:quota_fixtures",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+    test_module = "dashboard.frontend.quota.test_visual",
+    test_srcs = ["test_visual.py"],
+    title = "aiquota dashboard",
+)
+
+check_vitest_specs()

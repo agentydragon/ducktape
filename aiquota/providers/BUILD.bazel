@@ -31,6 +31,7 @@ py_library(
     visibility = [
         "//aiquota:__subpackages__",
         "//cluster/cdk8s:__pkg__",
+        "//dashboard/server:__pkg__",
     ],
     deps = [
         ":base",
@@ -51,6 +52,7 @@ py_library(
     visibility = [
         "//aiquota:__subpackages__",
         "//cluster/cdk8s:__pkg__",
+        "//dashboard/server:__pkg__",
     ],
     deps = [
         ":base",

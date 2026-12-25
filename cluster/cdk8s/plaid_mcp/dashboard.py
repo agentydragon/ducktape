@@ -21,7 +21,6 @@ from aiquota.config import (
     OpenAIPlatformSettings,
     ZaiSettings,
 )
-from aiquota.settings import Settings as QuotaSettings
 from cluster.cdk8s import aiquota, attendant, cilium, external_creds, namespaces, public_web_pki
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api
@@ -42,7 +41,7 @@ from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
-from finance.plaid.spend.settings import SpendSettings
+from dashboard.server.settings import DashboardSettings, QuotaSettings
 from util.settings_contract import checked_value, env_name
 
 NAMESPACE = SERVICE.pods.namespace
@@ -52,18 +51,18 @@ _WEB_OIDC_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="dashboard-web-oidc-
 _COINBASE_CREDENTIALS_NAME = "coinbase-api-credentials"
 _COINBASE_CREDENTIALS = SecretRef(namespace=NAMESPACE, name=_COINBASE_CREDENTIALS_NAME)
 
-_SPEND_CONFIG_PATH = SpendSettings.model_fields["config_path"].default
+_SPEND_CONFIG_PATH = DashboardSettings.model_fields["config_path"].default
 _DESKTOP_CLIENT_ID = "dashboard-desktop"
 _DESKTOP_OIDC_ISSUER = f"https://auth.allegedly.works/application/o/{_DESKTOP_CLIENT_ID}/"
 _WEB_OIDC_ISSUER = "https://auth.allegedly.works/application/o/dashboard-web/"
 _SPEND_CONFIG = {
-    env_name(SpendSettings, "config_path"): str(_SPEND_CONFIG_PATH),
-    env_name(SpendSettings, "api_oidc_issuer"): _DESKTOP_OIDC_ISSUER,
-    env_name(SpendSettings, "api_oidc_client_id"): _DESKTOP_CLIENT_ID,
-    env_name(SpendSettings, "api_oidc_discovered_issuer"): _DESKTOP_OIDC_ISSUER,
-    env_name(SpendSettings, "api_oidc_jwks_uri"): f"{_DESKTOP_OIDC_ISSUER}jwks/",
-    env_name(SpendSettings, "web_oidc_issuer"): _WEB_OIDC_ISSUER,
-    env_name(SpendSettings, "web_oidc_public_base_url"): f"https://{HOST}",
+    env_name(DashboardSettings, "config_path"): str(_SPEND_CONFIG_PATH),
+    env_name(DashboardSettings, "api_oidc_issuer"): _DESKTOP_OIDC_ISSUER,
+    env_name(DashboardSettings, "api_oidc_client_id"): _DESKTOP_CLIENT_ID,
+    env_name(DashboardSettings, "api_oidc_discovered_issuer"): _DESKTOP_OIDC_ISSUER,
+    env_name(DashboardSettings, "api_oidc_jwks_uri"): f"{_DESKTOP_OIDC_ISSUER}jwks/",
+    env_name(DashboardSettings, "web_oidc_issuer"): _WEB_OIDC_ISSUER,
+    env_name(DashboardSettings, "web_oidc_public_base_url"): f"https://{HOST}",
 }
 
 _QUOTA_CONFIG_PATH = QuotaSettings.model_fields["config_path"].default
@@ -199,24 +198,26 @@ def _deployment(chart: Chart) -> None:
                                     for key in _SPEND_CONFIG
                                 ),
                                 _WEB_OIDC_CREDENTIALS.key("client_id").env_var(
-                                    env_name(SpendSettings, "web_oidc_client_id")
+                                    env_name(DashboardSettings, "web_oidc_client_id")
                                 ),
                                 _WEB_OIDC_CREDENTIALS.key("client_secret").env_var(
-                                    env_name(SpendSettings, "web_oidc_client_secret")
+                                    env_name(DashboardSettings, "web_oidc_client_secret")
                                 ),
                                 _WEB_OIDC_CREDENTIALS.key("session_secret").env_var(
-                                    env_name(SpendSettings, "web_oidc_session_secret")
+                                    env_name(DashboardSettings, "web_oidc_session_secret")
                                 ),
-                                db.SPEND.key("DATABASE_URL").env_var(env_name(SpendSettings, "database_url")),
-                                SPEND_READ_BEARER.env_var(env_name(SpendSettings, "view_bearer_token"), optional=True),
+                                db.SPEND.key("DATABASE_URL").env_var(env_name(DashboardSettings, "database_url")),
+                                SPEND_READ_BEARER.env_var(
+                                    env_name(DashboardSettings, "view_bearer_token"), optional=True
+                                ),
                                 *_quota_env(),
                                 # OIDC discovery runs on httpx2, which verifies against the system trust store.
                                 public_web_pki.SSL_CERT_FILE,
                                 _COINBASE_CREDENTIALS.key("api_key").env_var(
-                                    env_name(SpendSettings, "coinbase", "api_key"), optional=True
+                                    env_name(DashboardSettings, "coinbase", "api_key"), optional=True
                                 ),
                                 _COINBASE_CREDENTIALS.key("api_secret").env_var(
-                                    env_name(SpendSettings, "coinbase", "api_secret"), optional=True
+                                    env_name(DashboardSettings, "coinbase", "api_secret"), optional=True
                                 ),
                             ],
                             volume_mounts=[

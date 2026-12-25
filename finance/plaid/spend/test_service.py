@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from dashboard.server.spend import _event_stream, _spend_health, build_router
 from finance.plaid.spend import service
 from finance.plaid.spend.account_history import AccountHistory, AccountOpening, DocumentedHistory
 from finance.plaid.spend.account_mappings import AccountMapping, PriorTransactionSource
@@ -32,17 +33,25 @@ from finance.plaid.spend.allowance import (
     Status,
     prepare_accounting,
 )
-from finance.plaid.spend.app import _event_stream, build_router
 from finance.plaid.spend.configuration import CardConfig, SpendConfiguration
 from finance.plaid.spend.models import (
     AlertState,
     AllowanceTransactionEffect,
     AnalysisCategoryView,
     CardStatementEffect,
+    CompleteSpending,
+    PartialSpending,
+    PendingAllowance,
+    RecentSpending,
     SpendTransaction,
     SpendTransactionRow,
     SpendTransactionsView,
+    SpendView,
     StatementReason,
+    TransactionCoverageIssue,
+    TransactionCoverageReason,
+    UnavailableSpending,
+    UnconfiguredSpending,
 )
 from finance.plaid.spend.plaid_valuation import unavailable_source
 from finance.plaid.spend.portfolio_models import (
@@ -1471,6 +1480,88 @@ class _ConnectedRequest:
         return False
 
 
+def test_quiet_stream_rechecks_coverage_when_a_sync_expires() -> None:
+    now = datetime(2026, 12, 25, 8, tzinfo=UTC)
+    config = _allowance_configuration(activation_at=now.date(), spending_account_ids={"checking"})
+    assert config.allowance is not None
+    service = SpendService("postgresql://unused", config, dashboard_url="https://spend.example.test")
+    deadline = now + timedelta(minutes=5)
+    synced = deadline - timedelta(hours=config.allowance.max_sync_age_hours)
+    view = SpendView(
+        generated_at=now,
+        cards=[],
+        spending=CompleteSpending(
+            recent=RecentSpending(currency="USD", last_synced_at=synced, periods=[]),
+            allowance=PendingAllowance(activation_at=now.date()),
+        ),
+    )
+    assert not service.view_expired(view, deadline)
+    assert service.view_expired(view, deadline + timedelta(seconds=1))
+
+
+def test_spend_health_uses_source_coverage_not_view_age() -> None:
+    service = SpendService(
+        "postgresql://unused",
+        SpendConfiguration(time_zone=_UTC_ZONE, cards=[]),
+        dashboard_url="https://spend.example.test",
+    )
+    service.listening.set()
+    observed_at = datetime(2020, 1, 1, tzinfo=UTC)
+    current = SpendView(
+        generated_at=datetime.now(UTC),
+        cards=[],
+        spending=CompleteSpending(
+            recent=RecentSpending(currency="USD", last_synced_at=observed_at, periods=[]),
+            allowance=PendingAllowance(activation_at=date(2026, 1, 1)),
+        ),
+    )
+    health = _spend_health(current, service)
+    assert health.status == "healthy"
+    assert health.freshness == "current"
+    assert health.observed_at == observed_at
+
+    partial = current.model_copy(
+        update={
+            "spending": PartialSpending(
+                account_issues=[
+                    TransactionCoverageIssue(account_label="Checking", reason=TransactionCoverageReason.STALE)
+                ],
+                recent=RecentSpending(currency="USD", last_synced_at=None, periods=[]),
+            )
+        }
+    )
+    health = _spend_health(partial, service)
+    assert health.status == "degraded"
+    assert health.freshness == "stale"
+
+
+async def test_event_stream_keeps_last_view_when_allowance_source_read_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = SpendService(
+        "postgresql://unused",
+        SpendConfiguration(time_zone=_UTC_ZONE, cards=[]),
+        dashboard_url="https://spend.example.test",
+    )
+    service.listening.set()
+    now = datetime.now(UTC)
+    failed = SpendView(
+        generated_at=now, cards=[], spending=UnavailableSpending(reason="source_unavailable", account_issues=[])
+    )
+    recovered = SpendView(generated_at=now, cards=[], spending=UnconfiguredSpending())
+    monkeypatch.setattr(service, "read_view", AsyncMock(side_effect=[failed, recovered]))
+    async with aclosing(_event_stream(cast(Any, _ConnectedRequest()), service)) as stream:
+        unavailable = await asyncio.wait_for(anext(stream), timeout=1)
+        assert unavailable.startswith("event: health\n")
+        assert json.loads(unavailable.partition("data: ")[2])["status"] == "unavailable"
+
+        service._wake_subscribers()
+        view_event = await asyncio.wait_for(anext(stream), timeout=1)
+        assert view_event.startswith("event: view\n")
+        healthy_event = await asyncio.wait_for(anext(stream), timeout=1)
+        assert healthy_event.startswith("event: health\n")
+        assert json.loads(healthy_event.partition("data: ")[2])["status"] == "healthy"
+    assert not service._subscribers
+
+
 async def test_event_stream_sends_initial_view_and_notification_update(
     connection: asyncpg.Connection, postgres_url: str
 ) -> None:
@@ -1487,8 +1578,34 @@ async def test_event_stream_sends_initial_view_and_notification_update(
     async with service.lifespan():
         await asyncio.wait_for(service.listening.wait(), timeout=10)
         async with aclosing(_event_stream(cast(Any, _ConnectedRequest()), service)) as stream:
-            initial = json.loads((await asyncio.wait_for(anext(stream), timeout=10)).partition("data: ")[2])
+            initial_event = await asyncio.wait_for(anext(stream), timeout=10)
+            assert initial_event.startswith("event: view\n")
+            initial = json.loads(initial_event.partition("data: ")[2])
             assert initial["cards"][0]["spend_minor_units"] == 1_000
+
+            initial_health_event = await asyncio.wait_for(anext(stream), timeout=10)
+            assert initial_health_event.startswith("event: health\n")
+            initial_health = json.loads(initial_health_event.partition("data: ")[2])
+            assert initial_health["source"] == "spend"
+            assert initial_health["status"] == "healthy"
+
+            service.listening.clear()
+            service._wake_subscribers()
+            disconnected = await asyncio.wait_for(anext(stream), timeout=10)
+            assert disconnected.startswith("event: health\n")
+            disconnected_health = json.loads(disconnected.partition("data: ")[2])
+            assert disconnected_health["status"] == "unavailable"
+            assert disconnected_health["freshness"] == "stale"
+
+            service.listening.set()
+            service._wake_subscribers()
+            recovered = await asyncio.wait_for(anext(stream), timeout=10)
+            assert recovered.startswith("event: view\n")
+            recovered_health_event = await asyncio.wait_for(anext(stream), timeout=10)
+            assert recovered_health_event.startswith("event: health\n")
+            recovered_health = json.loads(recovered_health_event.partition("data: ")[2])
+            assert recovered_health["status"] == "healthy"
+
             await connection.execute("UPDATE public.transactions SET amount = 25 WHERE transaction_id = 'purchase'")
             await connection.execute("SELECT pg_notify('plaid_spend_changed', '')")
             updated = json.loads((await asyncio.wait_for(anext(stream), timeout=10)).partition("data: ")[2])
