@@ -130,6 +130,16 @@ http_archive(
     urls = ["https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_159.0.8154.112-1_amd64.deb"],
 )
 
+# The WebAuthn trial needs machine-level remote desktop policy support on
+# the viewer. Chrome Stable 159 still requires an affiliated enterprise user.
+http_archive(
+    name = "attendant_test_chrome_beta_amd64",
+    build_file_content = 'exports_files(["data.tar.xz"])',
+    sha256 = "d405ea3409c4ea704e5d423ae32d4c5bb7d5f3e56b9a48560fb77e7cc65c8964",
+    type = "deb",
+    urls = ["https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-beta/google-chrome-beta_161.0.8219.4-1_amd64.deb"],
+)
+
 # PGDG's pg_squeeze for PostgreSQL 18 on trixie, packaged by //third_party/pg_squeeze as a CNPG
 # extension image. The package requires a postgresql-18 newer than 18.7, so the Cluster that
 # mounts it must run an 18.7 or newer operand. apt-archive keeps the file after the pool drops it.
