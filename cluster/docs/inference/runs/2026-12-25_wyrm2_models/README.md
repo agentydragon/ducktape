@@ -269,6 +269,73 @@ and passed a much longer retrieval. We did not test refusal behavior,
 coding quality, simultaneous million-token sessions or a router switch
 for this pack. The deployed abliterated alias still serves Nano.
 
+### Qwen session IDs and drafters
+
+[Basalt](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/gpus.md#request-pooling)
+can route conversations by session ID. We repeated the built-in pool
+test with `--session-ids` to send a stable `X-Session-Id` per synthetic
+history. A replacement history gets a new ID. These calls went directly
+to the trial server. [Agentplane's plan](../../../../../agentplane/plans/task_dag.md#basalt_session_affinity--route-basalt-requests-by-session)
+tracks forwarding verified IDs to Basalt through LiteLLM.
+
+[At 112K](round2/qsticky/med.jsonl) all eight continuations reused
+their prefixes. Aggregate throughput was 1,455 and 1,452 tok/s.
+[At 1M](round2/qsticky/qwen.jsonl) all twelve also hit, but throughput
+fell to **169, 28 and 140 tok/s**. Both workers hit the
+[RAM guard](round2/qsticky/guard.txt). The display worker had 1,488 MiB
+free against the 2,048 MiB threshold. All four agents waited over 31 s for
+the second burst. The container [peaked](round2/qsticky/memory.csv) at
+50.7 GiB out of 52. During turnover, all three returning histories got
+zero cached tokens and waited 40.3, 77.8 and 87.7 s to first output.
+
+With the model split across cards, changing just the drafter kept the
+[20/20 placement](round2/qdflash2/placement.txt). The 112K runs used
+the same four prompts (trial 125), no session header and a single model.
+At 1M, trial 25, the MTP comparison uses the original router measurement.
+Here and in the other tables, rates include reasoning tokens. Some
+fixed-length speed prompts never got past reasoning. Only the tool and
+label checks scored the answer.
+
+| Configuration                                     | Last cold 112K | Warm tok/s, 4 × 112K |                         Last cold 1M | Warm tok/s, 4 × 1M |
+| ------------------------------------------------- | -------------: | -------------------: | -----------------------------------: | -----------------: |
+| [Split MTP](round2/qmtp/med.jsonl)                |         11.2 s |            774 / 607 |   [90.7 s](round2/router/qwen.jsonl) |    734 / 470 / 476 |
+| [Split DFlash2](round2/qdflash2/med.jsonl)        |          7.9 s |        1,124 / 1,085 | [92.5 s](round2/qdflash2/qwen.jsonl) |    888 / 440 / 439 |
+| [Pool DFlash2 with IDs](round2/qsticky/med.jsonl) |          5.8 s |        1,455 / 1,452 |  [80.1 s](round2/qsticky/qwen.jsonl) |     169 / 28 / 140 |
+
+DFlash2 on the split improved both 112K bursts. At 1M it won the first
+burst and lost the other two. On turnover, both drafters lost two
+prefixes and the last returning agent waited 67–70 s. Keep the split
+for long sessions. DFlash2 is worth considering for shorter tool loops.
+This test does not measure end-to-end coding time.
+
+**How much do the IDs matter?** On one fresh [pool](round2/qroute/config)
+we interleaved six batches of four new 112K histories. The first burst
+reused over 99% of the prompt in **12/12** continuations with IDs and
+**6/12** without. All cold label checks passed. The probe stops at the
+first burst with a miss, so the first burst is the common denominator.
+
+| Trial                                | Stable ID | Hits on first burst | Aggregate tok/s by burst |
+| ------------------------------------ | --------- | ------------------: | -----------------------: |
+| [201](round2/qroute/plain201.jsonl)  | No        |                 1/4 |                      159 |
+| [202](round2/qroute/sticky202.jsonl) | Yes       |                 4/4 |            1,489 / 1,382 |
+| [203](round2/qroute/sticky203.jsonl) | Yes       |                 4/4 |            1,544 / 1,375 |
+| [204](round2/qroute/plain204.jsonl)  | No        |                 1/4 |                      160 |
+| [205](round2/qroute/plain205.jsonl)  | No        |                 4/4 |              1,612 / 160 |
+| [206](round2/qroute/sticky206.jsonl) | Yes       |                 4/4 |            1,494 / 1,464 |
+
+Even trial 205 lost three histories on the next burst. With IDs every
+warm first delta arrived within 170 ms. That supports testing affinity
+through the proxy before offering a pooled profile. It doesn't fix the
+1M memory problem.
+
+[Tensor parallelism](round2/qtensor/config) with DFlash2 passed the
+[tool exchange](round2/qtensor/basic.jsonl) and reached 622 tok/s on
+one short request, 1,308 combined on four. But the [112K test](round2/qtensor/med.jsonl)
+took 7.1, 14.2, 21.2 and 28.3 s to first output. All four reads and
+the oldest replay were correct. At 1,119 and 992 tok/s the warm bursts
+offered no clear gain over split DFlash2. We skipped the 1M extension
+because the last cold request exceeded the 15 s threshold.
+
 ## Next four hours on Wyrm2
 
 **Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)

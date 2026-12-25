@@ -1,0 +1,13 @@
+gpu-0.log:12-25 15:49:28 basalt: warning: RAM low: 2002 MiB free < 2048 MiB guard
+gpu-0.log:12-25 15:49:31 basalt serve: RAM guard: free heap returned to the OS, 1797 MiB free now (+17 MiB)
+gpu-0.log:12-25 15:49:37 basalt serve: RAM low (1488 MiB free < 2048 MiB guard): the request waits up to 30 s
+gpu-0.log:12-25 15:50:07 basalt serve: warning: RAM low (1451 MiB free < 2048 MiB guard), still after 30.0 s: the request starts, and the next ones start without waiting while it stays low
+gpu-0.log:12-25 15:50:15 basalt serve: RAM low (1416 MiB free < 2048 MiB guard), as through the last wait: the request starts without waiting
+gpu-0.log:12-25 15:50:22 basalt serve: RAM low (1403 MiB free < 2048 MiB guard), as through the last wait: the request starts without waiting
+gpu-0.log:12-25 15:50:24 basalt serve: RAM low (1393 MiB free < 2048 MiB guard), as through the last wait: the request starts without waiting
+gpu-1.log:12-25 15:49:28 basalt: warning: RAM low: 2005 MiB free < 2048 MiB guard
+gpu-1.log:12-25 15:49:31 basalt serve: RAM guard: free heap returned to the OS, 1762 MiB free now (+17 MiB)
+gpu-1.log:12-25 15:49:37 basalt serve: RAM low (1522 MiB free < 2048 MiB guard): the request waits up to 30 s
+gpu-1.log:12-25 15:50:07 basalt serve: warning: RAM low (1450 MiB free < 2048 MiB guard), still after 30.0 s: the request starts, and the next ones start without waiting while it stays low
+gpu-1.log:12-25 15:50:15 basalt serve: RAM low (1416 MiB free < 2048 MiB guard), as through the last wait: the request starts without waiting
+gpu-1.log:12-25 15:50:23 basalt serve: RAM low (1402 MiB free < 2048 MiB guard), as through the last wait: the request starts without waiting

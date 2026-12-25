@@ -1,0 +1,10 @@
+12-25 15:53:32 basalt: gpus: split; RTX 5090 (nvidia-smi 1) main, share 0.54; RTX 5090 (nvidia-smi 0) split, share 0.46 (gpu-share)
+12-25 15:53:33 basalt generate: layer split: K=20 by the shares; dense weights and sessions 1.0 GiB, 0.9 GiB, the rest expert cache
+12-25 15:53:33 basalt generate: layer split: CUDA0 loads the dense weights of layers 0-19 only
+12-25 15:53:35 basalt generate: layer split: CUDA1 loads the dense weights of layers 20-39 only
+12-25 15:53:35 basalt generate: layer split: CUDA1 holds 678 MiB of int8 projections
+12-25 15:53:35 basalt generate: layer split: CUDA1 PCIe probe 28.9 GB/s (best of 28.7 27.9 28.7 28.9 | 28.8 28.2 28.9 28.9 | 28.7 28.6 28.7 28.8 | 28.5 28.9 28.5 28.8 | 27.6 27.2 28.2 28.9 | 28.8 28.7 28.8 28.9 | 28.8 28.9 28.4 28.9 | 28.8 28.9 28.9 28.7 | 28.7 28.9 28.5 28.5 | 28.5 28.8 27.8 28.9 | 28.8 28.9 28.8 28.9 | 28.5 28.7 28.9 28.9 | 28.6 28.3 28.9 28.9 | 28.7 28.9 28.9 28.9 | 28.7 28.9 28.6 28.8 | 28.7 28.9 28.9 28.9) -> pcie_frac 0.55
+12-25 15:53:35 basalt generate: layer split: CUDA1 holds its weights; 28.70 GiB free (its session follows the split search)
+12-25 15:53:37 basalt generate: layer split: CUDA1 holds its weights, session [20, 40) and the head; 28.16 GiB free
+12-25 15:53:51 basalt generate: layer split, CUDA1: 28.11 GiB free of 31.42, 824 MiB reserved (+636 MiB for what loads after) -> 26.69 GiB for experts (5120 slots)
+12-25 15:53:51 basalt generate: layer split: CUDA1 runs layers 20-39, expert cache 5120 slots (8.44 GiB), 5120 of its 5120 profiled pairs; slot 0 verified

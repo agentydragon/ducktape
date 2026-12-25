@@ -1,0 +1,25 @@
+{"case": "load0", "port": null, "start": 1798213689.304, "prompt": 1000056, "cached": 0, "out": 23, "finish": "stop", "seconds": 39.894, "ttft": 38.69, "tps": 18.3, "ok": true}
+{"case": "load3", "port": null, "start": 1798213689.338, "prompt": 1000055, "cached": 0, "out": 65, "finish": "stop", "seconds": 40.492, "ttft": 39.185, "tps": 49.0, "ok": true}
+{"case": "load1", "port": null, "start": 1798213689.315, "prompt": 1000055, "cached": 0, "out": 69, "finish": "stop", "seconds": 80.14, "ttft": 79.562, "tps": 117.5, "ok": true}
+{"case": "load2", "port": null, "start": 1798213689.327, "prompt": 1000055, "cached": 0, "out": 25, "finish": "stop", "seconds": 80.245, "ttft": 80.099, "tps": 164.6, "ok": true}
+{"case": "batch0.0", "port": null, "start": 1798213771.575, "prompt": 1000127, "cached": 1000078, "out": 256, "finish": "length", "seconds": 5.977, "ttft": 0.601, "tps": 47.4}
+{"case": "batch0.1", "port": null, "start": 1798213771.588, "prompt": 1000172, "cached": 1000123, "out": 256, "finish": "length", "seconds": 6.039, "ttft": 1.007, "tps": 50.7}
+{"case": "batch0.2", "port": null, "start": 1798213771.6, "prompt": 1000128, "cached": 1000079, "out": 256, "finish": "length", "seconds": 5.458, "ttft": 0.672, "tps": 53.3}
+{"case": "batch0.3", "port": null, "start": 1798213771.611, "prompt": 1000168, "cached": 1000119, "out": 256, "finish": "length", "seconds": 5.683, "ttft": 0.663, "tps": 50.8}
+{"case": "batch0.", "seconds": 6.054, "aggregate": 169.1}
+{"case": "batch1.0", "port": null, "start": 1798213777.63, "prompt": 1000127, "cached": 1000052, "out": 256, "finish": "length", "seconds": 37.133, "ttft": 31.295, "tps": 43.7}
+{"case": "batch1.1", "port": null, "start": 1798213777.648, "prompt": 1000172, "cached": 1000051, "out": 256, "finish": "length", "seconds": 37.192, "ttft": 31.277, "tps": 43.1}
+{"case": "batch1.2", "port": null, "start": 1798213777.664, "prompt": 1000128, "cached": 1000051, "out": 256, "finish": "length", "seconds": 36.628, "ttft": 31.446, "tps": 49.2}
+{"case": "batch1.3", "port": null, "start": 1798213777.679, "prompt": 1000168, "cached": 1000051, "out": 256, "finish": "length", "seconds": 37.08, "ttft": 31.435, "tps": 45.2}
+{"case": "batch1.", "seconds": 37.213, "aggregate": 27.5}
+{"case": "batch2.0", "port": null, "start": 1798213814.844, "prompt": 1000127, "cached": 1000052, "out": 256, "finish": "length", "seconds": 7.303, "ttft": 1.31, "tps": 42.5}
+{"case": "batch2.1", "port": null, "start": 1798213814.86, "prompt": 1000172, "cached": 1000051, "out": 256, "finish": "length", "seconds": 6.942, "ttft": 1.295, "tps": 45.2}
+{"case": "batch2.2", "port": null, "start": 1798213814.875, "prompt": 1000128, "cached": 1000051, "out": 256, "finish": "length", "seconds": 6.405, "ttft": 1.579, "tps": 52.8}
+{"case": "batch2.3", "port": null, "start": 1798213814.89, "prompt": 1000168, "cached": 1000051, "out": 256, "finish": "length", "seconds": 6.73, "ttft": 1.566, "tps": 49.4}
+{"case": "batch2.", "seconds": 7.305, "aggregate": 140.2}
+{"case": "replay0", "port": null, "start": 1798213822.15, "prompt": 1000100, "cached": 1000052, "out": 34, "finish": "stop", "seconds": 0.904, "ttft": 0.67, "tps": 141.2, "ok": true}
+{"case": "mixed.1", "port": null, "start": 1798213824.136, "prompt": 1000171, "cached": 0, "out": 256, "finish": "length", "seconds": 90.489, "ttft": 87.711, "tps": 91.8}
+{"case": "mixed.2", "port": null, "start": 1798213824.154, "prompt": 1000127, "cached": 0, "out": 256, "finish": "length", "seconds": 81.491, "ttft": 77.823, "tps": 69.5}
+{"case": "mixed.3", "port": null, "start": 1798213824.171, "prompt": 1000167, "cached": 0, "out": 256, "finish": "length", "seconds": 51.311, "ttft": 40.314, "tps": 23.2}
+{"case": "mixed.", "seconds": 90.492, "aggregate": 8.5}
+{"case": "cold", "port": null, "start": 1798213823.123, "prompt": 1000055, "cached": 0, "out": 23, "finish": "stop", "seconds": 39.721, "ttft": 39.168, "tps": 39.8, "ok": true}
