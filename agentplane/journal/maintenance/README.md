@@ -1,6 +1,6 @@
 # Guarded Sampler journal maintenance
 
-Staging has a [hold on protection and journal deletion](../../plans/task_dag.md#sampler_journal_retention_design--decide-how-much-exported-history-sampler-keeps).
+Staging has a [hold on protection and journal deletion](../../plans/task_dag.md#sampler_journal_prune_trial--test-one-protected-prefix).
 Backups are disabled and deleted. Do not re-enable them. Preview is read-only. Rendering a Job
 writes YAML locally and never starts a scan. No serving process or Flux resource schedules this Job.
 
@@ -31,13 +31,8 @@ Keep the existing monitor role, Secret and network policy while the journal guar
 Verify that no previous Job or orphaned Pod remains. Check the deployed image, scope, current
 [disk inventory](metrics.go) and guard thresholds before launching a reviewed preview.
 
-```bash
-staging_kubectl create -f "$workdir/preview.yaml"
-staging_kubectl get pods -l batch.kubernetes.io/job-name=http-body-prune
-staging_kubectl logs job/http-body-prune -c monitor
-staging_kubectl logs job/http-body-prune -c sampler
-staging_kubectl get job http-body-prune -o yaml
-```
+For a reviewed preview, create the rendered Job in `agentplane-staging`. Inspect the
+`monitor` and `sampler` logs for the current Job UID.
 
 The monitor alone receives the `http_body_monitor` login. It reads replication and archive
 statistics from the primary and disk samples from Mimir every five seconds. The guard pauses

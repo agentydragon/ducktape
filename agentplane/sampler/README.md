@@ -369,7 +369,7 @@ pinned History prefix. This command issues protection and leaves all local journ
 
 ### Reclaim one protected journal page
 
-Reclamation is manual. Before the first deletion, complete the
+**[Staging hold](../plans/task_dag.md#sampler_journal_prune_trial--test-one-protected-prefix).** No protection or deletion. Before the first deletion, complete the
 [rollout checks](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
 including backup coverage, compatible readers, writers and rollback images. Use the
 [read-only audit](docs/journal_audit.md) to select an idle Session, then protect and verify
@@ -403,7 +403,7 @@ requires the full journal, first rehydrate and verify the missing entries.
 
 ### Preview and reclaim multiple journal pages
 
-Use the [guarded Job renderer](../journal/maintenance/README.md) for staging. The Job runs
+**[Staging hold](../plans/task_dag.md#sampler_journal_prune_trial--test-one-protected-prefix).** Preview only. Use the [guarded Job renderer](../journal/maintenance/README.md) for staging. The Job runs
 one explicit mode of `central-sampler bulk-reclaim-journal`. It can process many Sessions
 sequentially without an operator launching each page. It never runs on service startup.
 Keep the [trial gates](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
