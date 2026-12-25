@@ -421,6 +421,16 @@ js_test(
 )
 
 js_test(
+    name = "promise_warning_test",
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "tests/scheduling/promise_warning_test.mjs",
+    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)"},
+)
+
+js_test(
     name = "standard_builtins_test",
     data = [
         "check_move.mjs",
@@ -1713,6 +1723,7 @@ lean_library(
         "//devinfra/js/debundle/checker:checker_deployment_startup",
         "//devinfra/js/debundle/checker:checker_fresh_global",
         "//devinfra/js/debundle/checker:checker_graph",
+        "//devinfra/js/debundle/checker:checker_graph_promise_lapse",
         "//devinfra/js/debundle/checker:checker_graph_trace",
         "//devinfra/js/debundle/checker:checker_move",
         "//devinfra/js/debundle/checker:checker_node_vm",

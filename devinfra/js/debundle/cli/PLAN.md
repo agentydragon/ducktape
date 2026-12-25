@@ -79,7 +79,8 @@ method. The checker should follow such code and keep using the promises.
 
 Today it falls short:
 
-- A patch is an unknown statement. The checker forgets every built-in there, and nothing may pass the patch.
+- A patch is an unknown statement. The checker forgets every built-in there, and nothing may pass the patch. It warns
+  about the first such statement and goes on without the promises.
 - The theorem assumes more than the start. `World.StableRead` fixes a promised read in every host state. A bundle that
   uses a promise and patches a read that it covers, such as `Math.min`, runs in no such world, so an accepted verdict
   says nothing about it. The checker itself uses promised answers only before the first unknown statement.
@@ -91,6 +92,10 @@ Order of work:
 2. Follow writes to built-in objects that the model already holds in memory, such as `Array.prototype`. Reads of a
    patched property see the new value, also through aliases. A reference saved earlier keeps the old function.
 3. Hold `Math`, `Object` and the global bindings in memory too, with their property descriptors.
+
+The owner also suggested an option whose name states the limit, such as "assume standard built-ins until the first patch".
+The warning was built instead. Reconsider the name if the warning is easy to miss. Following patches removes the need for
+both.
 
 A write inside an unknown call stays unknown. No spec in use needs this yet: the Tana specs pass no promises. Start when
 a spec needs `ecmascript` to be accepted, or needs to move code across a patch.

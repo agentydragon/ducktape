@@ -134,7 +134,7 @@ def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Exce
   return { module := part.file.name, ordinal, node }
 
 /-- A statement as a refusal names it: by its bindings and its place in the source. -/
-private def GraphState.describeUnit (state : GraphState) (id : Nat) : String :=
+def GraphState.describeUnit (state : GraphState) (id : Nat) : String :=
   match state.locateUnitSource (GraphUnitId.ofNat id) with
   | .error _ => s!"template object {id}"
   | .ok source =>

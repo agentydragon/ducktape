@@ -212,6 +212,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let existing ← (resolved.map (·.operation.target)).filterM fun (target : String) => (root / target).pathExists
   let initResult ← timedStage "link" fun _ => IO.ofExcept input.initial.get
   let init := initResult.val
+  guarantees.warnLapse init
   -- Selection can change between rows. Only selected chunks use original facts.
   let chunkFacts := Std.HashMap.ofList <| chunks.filterMap fun chunk =>
     (input.byFile[chunk.file]?).map fun item => (chunk.file, item.facts)

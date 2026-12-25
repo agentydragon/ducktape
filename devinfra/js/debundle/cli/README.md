@@ -251,7 +251,7 @@ before crediting the split.
 
 The CLI flushes progress and findings to stderr as JSON lines. Read stdout
 for the verdict. A `progress` event names the stage starting; a `finding`
-event describes a refusal. When selectors assign a source unit to different
+event describes a refusal, or a warning if its `kind` is `warning`. When selectors assign a source unit to different
 modules, placement fails. A `duplicate_unit_claim` event lists each competing
 claim with its chunk, unit, owner, selector kind, selector index and target
 position. Interleaved owners (A, B, A) produce no finding.
@@ -2151,6 +2151,12 @@ needed them; `hostPromisesUsed` says whether the comparison needed any. The
 [host promise test](tests/runtime/host_profile_test.mjs) covers refusals with and
 without `ecmascript`. A fact a bundle implies, such as `unreplaced-Math`, is
 listed in the verdict but cannot be given on its own.
+
+The checker drops every host promise at the first statement it cannot follow.
+If other statements come after it, the verdict's `warnings` list and a
+`warning` event on stderr name it, with its `module`, `unit` and source
+`range`. For a visible patch the `reason` names the property, such as
+`Array.prototype.toString` ([test](tests/scheduling/promise_warning_test.mjs)).
 
 ## Import order
 

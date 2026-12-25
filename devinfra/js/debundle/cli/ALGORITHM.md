@@ -66,7 +66,7 @@ verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whet
 
 The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
-forgets them there.
+forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
 
 ## Refusals
 
