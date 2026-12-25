@@ -109,6 +109,7 @@ py_library(
     deps = [
         ":bus",
         ":quota",
+        "//aiquota/render:format_lib",
         "//aiquota/render:human_lib",
         "//finance/plaid/spend/desktop:cli",
         "@pypi//dbus_fast",

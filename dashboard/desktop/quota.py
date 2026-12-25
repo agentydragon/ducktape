@@ -12,7 +12,7 @@ from aiquota.config import load as load_config
 from aiquota.remote import QuotaAPIClient
 from aiquota.render import human as render_human, tmux as render_tmux
 from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
-from dashboard.desktop.bus import API_URL, BUS_ERRORS, QUOTA, machine_token, require_desktop
+from dashboard.desktop.bus import API_URL, BUS_ERRORS, QUOTA, StreamState, machine_token, require_desktop
 
 _CONFIG_OPTION = typer.Option(
     None, "--config", "-c", help="Use an explicit AIQuota configuration instead of the desktop session"
@@ -52,28 +52,32 @@ def main(
         raise typer.BadParameter("--json is only available without a subcommand")
 
 
-async def read_view() -> AllQuotasView:
+async def read_snapshot() -> tuple[AllQuotasView | None, StreamState]:
     if token := machine_token():
-        return await QuotaAPIClient(API_URL, token).fetch()
+        return await QuotaAPIClient(API_URL, token).fetch(), StreamState("connected")
     try:
         bus = await MessageBus().connect()
         try:
-            status = await QUOTA.get(bus, "Status")
-            detail = await QUOTA.get(bus, "LastError")
+            state = await QUOTA.state(bus)
             (raw,) = await QUOTA.call(bus, "GetView")
             if not raw:
-                raise RuntimeError(detail or status)
+                return None, state
             view = AllQuotasView.model_validate_json(raw)
-            if status == "connected":
-                return view
-            return refresh_view(view, connection_error=detail or status)
+            return (view if state.live else refresh_view(view)), state
         finally:
             bus.disconnect()
     except BUS_ERRORS as exc:
         cached = QuotaCache().read()
-        if cached is None:
-            raise RuntimeError(f"{exc}. Run `dashboard login` to connect.") from exc
-        return refresh_view(to_view(cached), connection_error=str(exc))
+        return (to_view(cached) if cached else None), StreamState("offline", str(exc))
+
+
+async def read_view() -> AllQuotasView:
+    view, state = await read_snapshot()
+    if view is None:
+        raise RuntimeError(state.message)
+    if state.live:
+        return view
+    return view.model_copy(update={"connection_error": state.message})
 
 
 async def _fetch(service: QuotaService | None) -> AllQuotasView:

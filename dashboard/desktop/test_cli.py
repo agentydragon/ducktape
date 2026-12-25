@@ -28,6 +28,15 @@ def run(monkeypatch: pytest.MonkeyPatch, *args: str, code: int = 0) -> None:
     assert result == code
 
 
+def state_reply(status: str, error: str) -> Message:
+    return Message(
+        message_type=MessageType.METHOD_RETURN,
+        reply_serial=1,
+        signature="a{sv}",
+        body=[{"Status": Variant("s", status), "LastError": Variant("s", error)}],
+    )
+
+
 def test_shared_session(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
     logins = []
@@ -46,20 +55,92 @@ def test_shared_session(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureF
                 assert message.interface == address.interface
                 logins.append(address)
                 return Message(message_type=MessageType.METHOD_RETURN, reply_serial=1)
-            assert message.member == "Get"
+            assert message.member == "GetAll"
             assert message.interface == "org.freedesktop.DBus.Properties"
             assert message.body[0] == address.interface
             status, error = ("connected", "") if address == QUOTA else ("error", "offline")
-            value = {"Status": status, "LastError": error}[message.body[1]]
-            return Message(
-                message_type=MessageType.METHOD_RETURN, reply_serial=1, signature="v", body=[Variant("s", value)]
-            )
+            return state_reply(status, error)
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     run(monkeypatch, "status")
     assert capsys.readouterr().out.splitlines() == ["Quota: connected", "Spending: error · offline"]
     run(monkeypatch, "login")
     assert logins == [QUOTA]
+
+
+@pytest.fixture
+def desktop(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[str, str, str]]:
+    monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
+    states: dict[str, tuple[str, str, str]] = {}
+
+    class Bus:
+        async def connect(self) -> Bus:
+            return self
+
+        def disconnect(self) -> None:
+            pass
+
+        async def call(self, message: Message) -> Message:
+            status, error, raw = states[str(message.path)]
+            if message.member == "GetView":
+                return Message(message_type=MessageType.METHOD_RETURN, reply_serial=1, signature="s", body=[raw])
+            assert message.member == "GetAll"
+            return state_reply(status, error)
+
+    for module in (cli, cli.quota, cli.spend):
+        monkeypatch.setattr(module, "MessageBus", Bus)
+    return states
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_one_login_prompt(
+    desktop: dict[str, tuple[str, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cached: bool,
+) -> None:
+    error = "Dashboard needs you to sign in"
+    desktop[QUOTA.path] = ("authentication-required", error, json.dumps(_QUOTAS) if cached else "")
+    desktop[SPEND.path] = (
+        "authentication-required",
+        error,
+        json.dumps(_SPENDING if cached else {**_SPENDING, "generated_at": None}),
+    )
+    run(monkeypatch, code=0 if cached else 1)
+    result = capsys.readouterr()
+    assert not result.err
+    assert result.out.startswith("Run `dashboard login` to sign in.")
+    assert result.out.count("login") == 1
+    assert error not in result.out
+    assert "Offline" not in result.out
+    assert "Disconnected" not in result.out
+    for section in ("AI quotas", "Spending"):
+        assert section + (" · cached " if cached else " · no cached data") in result.out
+    for command in ("status", "quota", "spend"):
+        run(monkeypatch, command, code=1 if not cached and command == "quota" else 0)
+        result = capsys.readouterr()
+        output = result.out + result.err
+        assert output.count("dashboard login") == 1
+        assert error not in output
+        assert "plaid-spend login" not in output
+
+
+def test_failed_sign_in_and_independent_recovery(
+    desktop: dict[str, tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for address, view in ((QUOTA, _QUOTAS), (SPEND, _SPENDING)):
+        desktop[address.path] = ("authentication-required", "Refresh token revoked", json.dumps(view))
+    run(monkeypatch)
+    output = capsys.readouterr().out
+    assert output.count("Refresh token revoked") == 1
+    assert output.count("dashboard login") == 1
+    desktop[QUOTA.path] = ("connected", "", json.dumps(_QUOTAS))
+    desktop[SPEND.path] = ("error", "Network down", json.dumps(_SPENDING))
+    run(monkeypatch)
+    output = capsys.readouterr().out
+    assert output.startswith("AI quotas\n\nSpending · offline · cached ")
+    assert "Network down" in output
+    assert "login" not in output
 
 
 def test_direct_views_and_partial_outage(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -77,7 +158,7 @@ def test_direct_views_and_partial_outage(monkeypatch: pytest.MonkeyPatch, capsys
         run(monkeypatch)
         result = capsys.readouterr()
         assert "503" in result.err
-        assert "Plaid Spend" in result.out
+        assert "Spending" in result.out
 
 
 @pytest.mark.parametrize("token", ["", "denied"])

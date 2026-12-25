@@ -11,6 +11,7 @@ import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
+from dashboard.desktop.bus import StreamState
 from finance.plaid.spend.allowance import (
     AllowanceSpendPeriod,
     AllowanceView,
@@ -224,13 +225,13 @@ async def test_compact_cli_snapshot(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def prop(_bus: object, name: str) -> str:
-        return "ready" if name == "Status" else ""
+    async def state(_bus: object) -> StreamState:
+        return StreamState("ready")
 
     format_timestamp = cli._format_timestamp
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_property", prop)
+    monkeypatch.setattr(cli, "_state", state)
     monkeypatch.setattr(cli, "_format_timestamp", lambda value: format_timestamp(value, now=NOW, tz=UTC))
     await cli._run("show", False)
     assert capsys.readouterr().out.rstrip("\n") == snapshot
@@ -265,12 +266,12 @@ async def test_offline_cli_retains_allowance_and_history(
         assert member == "GetView"
         return [json.dumps(view)]
 
-    async def prop(_bus: object, name: str) -> str:
-        return "error" if name == "Status" else "network down"
+    async def state(_bus: object) -> StreamState:
+        return StreamState("error", "network down")
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_property", prop)
+    monkeypatch.setattr(cli, "_state", state)
     await cli._run("show", False)
     output = capsys.readouterr().out
     assert "Offline · cached view from" in output.splitlines()[0]
@@ -339,12 +340,12 @@ async def test_partial_cli_marks_incomplete_history_without_color(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def prop(_bus: object, name: str) -> str:
-        return "ready" if name == "Status" else ""
+    async def state(_bus: object) -> StreamState:
+        return StreamState("ready")
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_property", prop)
+    monkeypatch.setattr(cli, "_state", state)
     await cli._run("show", False, color=False)
     output = capsys.readouterr().out
     assert "7d pace · last 3 days" in output
@@ -374,12 +375,12 @@ async def test_cli_history_failure_does_not_hide_current_view(
             raise RuntimeError("offline")
         return [json.dumps(view)]
 
-    async def prop(_bus: object, name: str) -> str:
-        return "ready" if name == "Status" else ""
+    async def state(_bus: object) -> StreamState:
+        return StreamState("ready")
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_property", prop)
+    monkeypatch.setattr(cli, "_state", state)
     await cli._run("show", False)
     output = capsys.readouterr().out
     assert "Available: $88" in output

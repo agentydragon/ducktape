@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
-from dbus_fast import Message
+from dbus_fast import Message, Variant
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import MessageType
 from dbus_fast.errors import DBusError, InvalidAddressError
@@ -28,6 +28,34 @@ def require_desktop() -> None:
 
 
 @dataclass(frozen=True)
+class StreamState:
+    status: str
+    error: str = ""
+
+    @property
+    def live(self) -> bool:
+        return self.status in ("connected", "ready")
+
+    @property
+    def prompt(self) -> str:
+        if self.status == "authentication-required":
+            return "Run `dashboard login` to sign in."
+        if self.status == "authorizing":
+            return "Finish signing in to Dashboard in your browser."
+        return ""
+
+    @property
+    def detail(self) -> str:
+        if self.status == "authentication-required" and self.error == "Dashboard needs you to sign in":
+            return ""
+        return self.error
+
+    @property
+    def message(self) -> str:
+        return " ".join(filter(None, (self.prompt, self.detail))) or self.status
+
+
+@dataclass(frozen=True)
 class Address:
     path: str
     interface: str
@@ -47,22 +75,29 @@ class Address:
             bus, Message(destination=BUS_NAME, path=self.path, interface=self.interface, member=member)
         )
 
-    async def get(self, bus: MessageBus, name: str) -> str:
+    async def state(self, bus: MessageBus) -> StreamState:
+        # Read both properties together so a transition cannot pair a new error with the previous status.
         reply = await self._request(
             bus,
             Message(
                 destination=BUS_NAME,
                 path=self.path,
                 interface="org.freedesktop.DBus.Properties",
-                member="Get",
-                signature="ss",
-                body=[self.interface, name],
+                member="GetAll",
+                signature="s",
+                body=[self.interface],
             ),
         )
-        value = reply[0].value
-        if not isinstance(value, str):
-            raise RuntimeError(f"Dashboard returned an invalid {name} property")
-        return value
+        if not reply or not isinstance(reply[0], dict):
+            raise RuntimeError("Dashboard returned invalid stream properties")
+
+        def field(name: str) -> str:
+            prop = reply[0].get(name)
+            if not isinstance(prop, Variant) or not isinstance(prop.value, str):
+                raise RuntimeError(f"Dashboard returned an invalid {name} property")
+            return prop.value
+
+        return StreamState(field("Status"), field("LastError"))
 
 
 QUOTA = Address("/works/allegedly/Dashboard/Quota", f"{BUS_NAME}.Quota1")

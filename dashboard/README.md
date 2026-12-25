@@ -12,7 +12,7 @@ Each has its own menu and visibility switch. Existing panel preferences and both
 on-disk caches survive the switch.
 
 ```sh
-dashboard login          # open Authentik in the browser
+dashboard login          # sign in once for both quotas and spending
 dashboard status         # show each stream and its latest error
 dashboard                # summarize both, even if one fails
 dashboard quota --details
@@ -60,6 +60,12 @@ Browser and desktop sign-in each provide access to both sections.
    and routes. Expect an interruption while they converge. The former hosts and
    clients cannot serve the new APIs. Verify the `dashboard` Deployment in
    `plaid-mcp`, the web login, both pages, `/readyz/quota` and `/readyz/spend`.
+   Also check `aiquota_provider_scrape_success` on `/metrics` for each provider.
+   A successful collection can contain failed account reads. Verify the
+   `platform-sessions-aiquota-bearer` mirror exists in `plaid-mcp` before startup.
+   A `CreatedOnce` ExternalSecret can report ready while its existing Secret's
+   Reflector annotations still name the old namespace. If the mirror arrives
+   after startup, restart Dashboard to load the credential from the environment.
 2. Wait for the release pin sync on `devel` before rebuilding desktops. Check
    `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`
    and the updated `aiquota` library. A generation built before the pair lands

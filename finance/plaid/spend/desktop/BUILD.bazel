@@ -38,6 +38,7 @@ py_test(
         ":cache",
         ":cli",
         "//:conftest",
+        "//dashboard/desktop:bus",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:models",
         "//finance/plaid/spend:pace_history_models",

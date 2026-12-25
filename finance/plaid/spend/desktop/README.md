@@ -11,7 +11,7 @@ plaid-spend --pace-window 30d --history-days 14 --scale auto
 plaid-spend --no-sparkline  # do not request pace history
 plaid-spend --json      # print the API view as JSON
 plaid-spend status      # show daemon connection and sign-in state
-plaid-spend login       # start Authentik sign-in in the browser
+dashboard login         # sign in for both quotas and spending
 ```
 
 From the repository, run the same CLI with:
