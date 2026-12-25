@@ -6,7 +6,7 @@ recent publisher uploads, trending text models, release notes, /r/LocalLLM
 and /r/LocalLLaMA. Numbers on this page come from other people unless
 linked to the local run. Keep speed comparisons within one test setup.
 
-## Worth testing locally
+## Local results and candidates
 
 - **Qwen4 with different placement.** [One-card reports](https://www.reddit.com/r/LocalLLM/comments/1yo0uf0/basalt_vs_llamacpp_on_an_rtx_5090_qwen435ba3b/)
   motivate testing one worker per GPU. The deployment splits the layers and
@@ -17,18 +17,22 @@ linked to the local run. Keep speed comparisons within one test setup.
   [Basalt's built-in pool](https://github.com/jesdga95/basalt/blob/v0.11.0/serve/server.py#L164-L188)
   passes a common [RAM table identifier](https://github.com/jesdga95/basalt/blob/v0.11.0/src/core/ram_table.cpp)
   to the two engines. See the [placement comparison](README.md#qwen-placement-and-turnover)
-  for performance with four long histories.
+  for performance with four long histories and the [routing tests](README.md#qwen-session-ids-and-drafters)
+  for the effect of stable session IDs.
 - **NVIDIA Nemotron Labs Cascade 3** is the new general coding candidate.
   [NVIDIA](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B)
   reports 55.6 on NL2Repo vs Qwen4's 51.7, but trails on DeepSWE v1.1
   (55.4 vs 61.8) and Terminal-Bench 4.1 (18.5 vs 21.2). Its config allows
-  1M. Try [GGUF](https://huggingface.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF)
+  1M. We tested [GGUF](https://huggingface.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF)
   on [llama.cpp b13710](https://github.com/ggml-org/llama.cpp/releases/tag/b13710).
+  [The 34.5K read passed](README.md#nemotron-labs-cascade-3-on-llamacpp).
+  At 121K the 1,024-token output budget ran out before a visible answer.
   The [experimental Basalt build](https://huggingface.co/ojas-consulting/Nemotron-Labs-Cascade-3-30B-A3B-NVFP4-Basalt)
   needs a fork and reports repeated tool calls.
 - **[Abliterated Qwen4](https://huggingface.co/Shockem/Qwen4-35B-A3B-Abliterated-NVFP4-Basalt)**
-  uses a 32 GiB pack with IQ4_NL n-grams and both drafters. It could
-  replace the larger abliterated Nano for storage and startup cost. The
+  uses a 32 GiB pack with IQ4_NL n-grams and both drafters. It [passed tools and a 986K read](README.md#smaller-abliterated-option)
+  and saves 23 GiB over abliterated Nano. The two loads used different
+  storage, so a switch time comparison needs another test. The
   publisher's ablation settings and a tool smoke test alone cannot
   establish coding quality. Also consider
   [abliterated Muse](https://huggingface.co/pfrdn/Muse-Glimmer-1.5-30B-NVFP4-Uncensored-Basalt)

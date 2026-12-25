@@ -1,14 +1,15 @@
 # Wyrm2 model trials, 2026-12-25
 
-**First run complete.** Production restored at 13:38 UTC on Basalt 0.11.0 with
-its original serving flags. The first pause was at 11:58. All times
-are UTC unless marked otherwise.
+**Both runs complete.** We paused Basalt at 11:58 and restored it at 13:38
+on 0.11.0 with the original flags. After the serving change rolled out, we
+paused it again at 14:28 and restored the four-model router at 16:01:52.
+See [production verification](#production-verification). Times are UTC.
 
 ## Recommendation
 
 For private coding agents with long histories, keep **Qwen4 on Basalt
 0.11.0** and use the [20/20 layer split](#qwen4-with-an-equal-layer-split).
-The default placement incurs a host restore at four million-token histories.
+Basalt’s automatic split incurred a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
 [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
@@ -19,6 +20,16 @@ or run a second replica. Use low effort for short retrieval answers.
 **Mistral 5 Nano in peer mode** is the larger option for concurrent use.
 [Neutrino-2](#neutrino-2) saves checkpoint storage but its million-token
 reads took minutes, even on these GPUs.
+
+The [second run](#follow-up-on-the-deployed-router) confirmed four
+simultaneous Qwen agents at 1M, with a risk of expensive prefix misses
+when a new agent joins. Keep MTP for that use. For 112K sessions,
+[split DFlash2](#qwen-session-ids-and-drafters) improved both warm
+bursts. Pooling was faster with stable IDs but stalled at 1M.
+[Abliterated Qwen4](#smaller-abliterated-option) passed a 986K read
+and warrants a closer look before changing the abliterated route.
+
+### First run
 
 | Configuration               | Single tok/s | Four total tok/s | Successful long input | First delta |
 | --------------------------- | -----------: | ---------------: | --------------------: | ----------: |
@@ -33,7 +44,7 @@ reads took minutes, even on these GPUs.
 Speeds come from short coding prompts, separate from retrieval. The
 long-input column shows what passed. Treat these as lower bounds on
 accepted length. Input sizes differ. Every row passed the tool exchange.
-Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
+In the first run only Qwen went through Kubernetes and LiteLLM.
 The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below and the [December 25 candidate and runtime review](candidates.md).
 
 ## Follow-up on the deployed router
@@ -336,10 +347,58 @@ the oldest replay were correct. At 1,119 and 992 tok/s the warm bursts
 offered no clear gain over split DFlash2. We skipped the 1M extension
 because the last cold request exceeded the 15 s threshold.
 
+### Production verification
+
+At 16:01:52 the restored Deployment was ready (1/1) with its pre-trial
+spec. The temporary reconciliation annotation was gone and Flux reported
+Ready. The restore timer was disarmed and no trial servers remained.
+After the [direct tool exchange](round2/production/direct.jsonl) and
+[LiteLLM checks](round2/production/litellm.jsonl), the display GPU had
+15,574 MiB free and the other had 16,420 MiB free. Through the proxy,
+Qwen returned the three labels at 123,304 input tokens (3.08 s to first
+delta) and the follow-up (463 ms, 123,427 of 123,451 tokens cached).
+
+LiteLLM advertised all four aliases. The [Agentplane staging sampler](../../../../cdk8s/agentplane/wyrm2.md)
+had two ready replicas and all four routes in its settings. We lacked an
+authenticated Agentplane session, so the following calls started at
+LiteLLM. Before each switch we checked for zero active and queued requests.
+After each completed tool exchange we verified that only the requested alias was loaded.
+
+| Live switch                                                              | First tool delta | Follow-up first delta |
+| ------------------------------------------------------------------------ | ---------------: | --------------------: |
+| [Qwen → Muse](round2/production/switch1.jsonl)                           |           26.5 s |                447 ms |
+| [Muse → Nano](round2/production/switch2.jsonl)                           |           22.5 s |                203 ms |
+| [Nano → abliterated Nano, cold](round2/production/cold3.jsonl)           |   504 at 300.1 s |                     — |
+| [Abliterated Nano, retry while loading](round2/production/switch3.jsonl) |           26.8 s |                166 ms |
+| [Abliterated Nano → Qwen](round2/production/switch0.jsonl)               |           23.9 s |                154 ms |
+
+**A cold switch to abliterated Nano can time out through public LiteLLM.**
+The deployed Cilium gateway had a 300 s [stream idle timeout](https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts)
+and no idle override on the LiteLLM route. Its 2,400 s request timeout
+did not prevent this failure. The client timeout was 915 s. Basalt still
+reported loading after the 504. We retried the synthetic lookup once,
+17 s later. The first tool delta arrived about 344 s after the initial
+request. The retry and every other tool exchange passed. For a real agent,
+check whether the previous request had side effects before retrying.
+
+Agentplane staging's LLM ingress uses the in-cluster LiteLLM Service,
+bypassing that public gateway. Its [sampler](../../../../cdk8s/agentplane/staging.py)
+allows 900 s for Basalt response headers. We did not test a cold switch
+from an Agentplane thread. The switch times include loading
+and the first request. They vary with disk activity and cache state.
+Group jobs by model to avoid repeatedly paying these costs. We left
+Qwen4 loaded.
+
 ## Next four hours on Wyrm2
 
-**Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
-and [Agentplane budgets](https://github.com/agentydragon/ducktape/blob/f2803608b9/cluster/cdk8s/agentplane/wyrm2.md).
+**Completed early.** This was the initial plan for the second window.
+We added Qwen placement and affinity tests after seeing prefix losses,
+and tried Cascade 3 and abliterated Qwen4 after the [survey](candidates.md).
+The deployed limits stayed unchanged. The results above record which
+context lengths we ran and why we stopped.
+
+Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
+and [Agentplane budgets](../../../../cdk8s/agentplane/wyrm2.md).
 Optimize for **multiple sessions on the same model**. Give each model both
 5090s when useful. For each layout, report how many histories stay resident
 at each tested context length and how fast agents can keep working. Use the
@@ -672,7 +731,8 @@ include loading weights and vary with storage and page cache.
 ## Method
 
 [probe.py](probe.py) sends synthetic streaming requests at high reasoning
-effort and temperature 0.6. The coding prompt runs for 512 output tokens,
+effort by default and temperature 0.6. We used low effort for Muse unless
+indicated otherwise. The coding prompt runs for 512 output tokens,
 including thought. Its purpose is to measure throughput. The client never
 executes model output. Decode is (output tokens − 1) over time after the
 first text, reasoning or tool delta. Burst throughput includes startup of

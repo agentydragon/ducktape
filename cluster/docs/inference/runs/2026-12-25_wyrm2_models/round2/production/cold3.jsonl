@@ -1,0 +1,1 @@
+{"case": "call", "port": null, "start": 1798214577.736, "error": "504 stream timeout", "prompt": null, "cached": null, "out": null, "finish": "", "seconds": 300.089, "ttft": null, "tps": null, "ok": false, "observed": "[]"}

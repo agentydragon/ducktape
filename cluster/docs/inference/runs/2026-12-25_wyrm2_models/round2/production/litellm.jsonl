@@ -1,0 +1,4 @@
+{"case": "call", "port": null, "start": 1798214514.792, "prompt": 196, "cached": 192, "out": 28, "finish": "tool_calls", "seconds": 0.514, "ttft": 0.496, "tps": 1506.8, "ok": true}
+{"case": "answer", "port": null, "start": 1798214515.306, "prompt": 245, "cached": 223, "out": 8, "finish": "stop", "seconds": 0.186, "ttft": 0.164, "tps": 325.8, "ok": true}
+{"case": "read131072", "port": null, "start": 1798214515.5, "prompt": 123304, "cached": 0, "out": 124, "finish": "stop", "seconds": 3.344, "ttft": 3.08, "tps": 465.8, "ok": true}
+{"case": "append131072", "port": null, "start": 1798214518.844, "prompt": 123451, "cached": 123427, "out": 26, "finish": "stop", "seconds": 0.522, "ttft": 0.463, "tps": 423.8, "ok": true}

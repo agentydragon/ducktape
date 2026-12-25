@@ -45,7 +45,10 @@ provider on Wyrm2, rugged, iguana or atlas. LiteLLM route IDs start with
 [Basalt's router](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/models.md)
 queues a switch until active requests finish. [Measured switches](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#sequential-model-switches)
 took 24–30 s on fast storage and over eight minutes for the abliterated pack
-under disk contention. Startup checks every model and
+under disk contention. See [live proxy measurements](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#production-verification)
+for each transition. Public LiteLLM can return a 504 after 300 s of silence
+on a cold abliterated Nano load. Check the load state before retrying.
+Startup checks every model and
 waits for Qwen4 to load. Readiness uses `/health` during swaps so queued clients
 retain a Service endpoint. Inspect `/v1/models` for each alias's status and
 `/v1/status` for registration errors or a swap in progress. If the pod fails

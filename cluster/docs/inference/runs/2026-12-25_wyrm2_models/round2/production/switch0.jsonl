@@ -1,0 +1,2 @@
+{"case": "call", "port": null, "start": 1798214922.249, "prompt": 196, "cached": 0, "out": 28, "finish": "tool_calls", "seconds": 23.901, "ttft": 23.861, "tps": 690.0, "ok": true}
+{"case": "answer", "port": null, "start": 1798214946.15, "prompt": 245, "cached": 223, "out": 15, "finish": "stop", "seconds": 0.186, "ttft": 0.154, "tps": 436.4, "ok": true}

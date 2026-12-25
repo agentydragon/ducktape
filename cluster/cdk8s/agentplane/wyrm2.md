@@ -7,7 +7,10 @@ routes have separate histories and no shared context compatibility group.
 [Measurements and raw probes](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md)
 from Dec 25 on Wyrm2's two RTX 5090s. Rates are median short-prompt decode
 and total throughput across four short requests. Each configuration passed a
-synthetic tool exchange. The budgets below include reasoning in output.
+synthetic tool exchange [through LiteLLM](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#production-verification).
+A cold load of abliterated Nano timed out on the public gateway at 300 s and
+passed on retry. Staging uses the internal LiteLLM Service. The budgets below
+include reasoning in output.
 
 | Model            |     Input + output | Compact at | Effort                         | Single / four tok/s |
 | ---------------- | -----------------: | ---------: | ------------------------------ | ------------------: |
