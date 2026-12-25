@@ -1,0 +1,24 @@
+{"case": "call", "port": null, "start": 1798200221.34, "prompt": 148, "cached": 0, "out": 66, "finish": "tool_calls", "seconds": 9.108, "ttft": 8.859, "tps": 260.9, "ok": true}
+{"case": "answer", "port": null, "start": 1798200230.448, "prompt": 230, "cached": 214, "out": 30, "finish": "stop", "seconds": 0.151, "ttft": 0.039, "tps": 258.3, "ok": true}
+{"case": "decode1.0", "port": null, "start": 1798200230.6, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.988, "ttft": 0.272, "tps": 188.1}
+{"case": "decode1.0", "port": null, "start": 1798200233.667, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.757, "ttft": 0.081, "tps": 190.9}
+{"case": "decode2.0", "port": null, "start": 1798200236.426, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.937, "ttft": 0.07, "tps": 178.2}
+{"case": "decode2.1", "port": null, "start": 1798200236.426, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 5.476, "ttft": 3.008, "tps": 207.0}
+{"case": "burst2", "seconds": 5.476, "aggregate": 187.0}
+{"case": "decode1.0", "port": null, "start": 1798200241.967, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.58, "ttft": 0.087, "tps": 205.0}
+{"case": "decode4.0", "port": null, "start": 1798200244.547, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.546, "ttft": 0.067, "tps": 206.1}
+{"case": "decode4.1", "port": null, "start": 1798200244.548, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 5.19, "ttft": 2.624, "tps": 199.2}
+{"case": "decode4.2", "port": null, "start": 1798200244.548, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 10.769, "ttft": 7.922, "tps": 179.5}
+{"case": "decode4.3", "port": null, "start": 1798200244.549, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 7.848, "ttft": 5.264, "tps": 197.8}
+{"case": "burst4", "seconds": 10.77, "aggregate": 190.2}
+{"case": "read131072", "port": null, "start": 1798200255.507, "error": "400 {\"error\": {\"message\": \"This model's maximum context length is 131072 tokens. However, your messages resulted in 133245 tokens. Please reduce the length of the messages.\", \"type\": \"invalid_request_error\", \"param\": \"messages\", \"code\": \"context_length_e", "prompt": null, "cached": null, "out": null, "finish": "", "seconds": 0.199, "ttft": null, "tps": null}
+{"case": "read131072", "port": null, "start": 1798200255.712, "prompt": 113316, "cached": 0, "out": 311, "finish": "stop", "seconds": 16.174, "ttft": 13.531, "tps": 117.3, "ok": true}
+{"case": "append131072", "port": null, "start": 1798200271.887, "prompt": 113644, "cached": 113627, "out": 42, "finish": "stop", "seconds": 0.596, "ttft": 0.27, "tps": 125.6, "ok": true}
+{"case": "decode2.0", "port": 18080, "start": 1798200350.511, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.991, "ttft": 0.11, "tps": 177.4}
+{"case": "decode2.1", "port": 18081, "start": 1798200350.512, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 11.29, "ttft": 8.459, "tps": 180.5}
+{"case": "burst2", "seconds": 11.291, "aggregate": 90.7}
+{"case": "decode4.0", "port": 18080, "start": 1798200361.803, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.898, "ttft": 0.074, "tps": 181.0}
+{"case": "decode4.1", "port": 18081, "start": 1798200361.803, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 2.817, "ttft": 0.076, "tps": 186.4}
+{"case": "decode4.2", "port": 18080, "start": 1798200361.803, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 5.542, "ttft": 2.972, "tps": 198.9}
+{"case": "decode4.3", "port": 18081, "start": 1798200361.804, "prompt": 70, "cached": 0, "out": 512, "finish": "length", "seconds": 5.611, "ttft": 2.893, "tps": 188.0}
+{"case": "burst4", "seconds": 5.612, "aggregate": 364.9}

@@ -4,7 +4,7 @@ Choose **Central sampler → Basalt** for Wyrm2. New Haku threads start on Qwen4
 at high effort. Select a different model when starting a new session. The four
 routes have separate histories and no shared context compatibility group.
 
-[Measurements and raw probes](https://github.com/agentydragon/ducktape/blob/50d2d7440b04c83cf36853d5b9dda3bdd482b7cb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md)
+[Measurements and raw probes](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md)
 from Dec 25 on Wyrm2's two RTX 5090s. Rates are median short-prompt decode
 and total throughput across four short requests. Each configuration passed a
 synthetic tool exchange. The budgets below include reasoning in output.
@@ -17,10 +17,11 @@ synthetic tool exchange. The budgets below include reasoning in output.
 | Nano abliterated |     24,576 + 8,192 |     22,118 | high                           |           350 / 735 |
 
 - **Qwen4** kept four 1M histories on GPU with 84–88 ms cached appends.
-  Four cold reads queued for 23–94 s. Sustained concurrent decode at 1M remains unmeasured.
-- **Muse** uses one card. The 128K retrieval succeeded on a two-card split at low effort.
-  High effort exhausted the 1,024-token reply budget on both placements. Recheck low effort
-  on the served single card before relying on long retrieval.
+  Three [concurrent bursts](../../docs/inference/runs/2026-12-25_wyrm2_models/README.md#four-qwen-histories-and-a-replacement)
+  delivered 734, 470 and 476 tok/s across four warm histories. All four cold
+  reads took 91 s together. A new 1M read can evict a returning agent's prefix.
+- **Muse** passed 112K retrieval and replay on the served single card at low effort.
+  At 128K, high effort exhausted the 1,024-token reply budget on both placements.
 - **Nano** retrieved at 123K in peer mode. The serving config increases the display
   reserve from 600 to 2,048 MiB. The **abliterated** pack passed at 31K with that reserve.
   Its coding quality and refusal behavior remain unmeasured.

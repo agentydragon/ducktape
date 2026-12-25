@@ -1,0 +1,1 @@
+{"engine":{"expert_slots":10240,"expert_total":10240,"preemptions":0,"kv_room":"cuda1:15120465920:4194304"},"conversation":{"cache_mib":0,"cache_slots":4,"disk_mib":0}}

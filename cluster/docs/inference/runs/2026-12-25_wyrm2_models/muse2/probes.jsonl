@@ -1,0 +1,16 @@
+{"case": "call", "port": null, "start": 1798202183.816, "prompt": 682, "cached": 0, "out": 96, "finish": "tool_calls", "seconds": 0.361, "ttft": 0.238, "tps": 768.0, "ok": true}
+{"case": "answer", "port": null, "start": 1798202184.178, "prompt": 804, "cached": 777, "out": 19, "finish": "stop", "seconds": 0.093, "ttft": 0.054, "tps": 464.4, "ok": true}
+{"case": "decode1.0", "port": null, "start": 1798202184.271, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 1.938, "ttft": 0.058, "tps": 271.8}
+{"case": "decode1.0", "port": null, "start": 1798202186.275, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.714, "ttft": 0.068, "tps": 193.1}
+{"case": "decode2.0", "port": null, "start": 1798202188.99, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.73, "ttft": 0.059, "tps": 191.3}
+{"case": "decode2.1", "port": null, "start": 1798202188.99, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 2.897, "ttft": 0.131, "tps": 184.8}
+{"case": "burst2", "seconds": 2.897, "aggregate": 353.4}
+{"case": "decode1.0", "port": null, "start": 1798202191.95, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 1.959, "ttft": 0.061, "tps": 269.3}
+{"case": "decode4.0", "port": null, "start": 1798202193.91, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 3.402, "ttft": 0.053, "tps": 152.6}
+{"case": "decode4.1", "port": null, "start": 1798202193.91, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 3.12, "ttft": 0.179, "tps": 173.7}
+{"case": "decode4.2", "port": null, "start": 1798202193.911, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 3.269, "ttft": 0.178, "tps": 165.4}
+{"case": "decode4.3", "port": null, "start": 1798202193.911, "prompt": 187, "cached": 0, "out": 512, "finish": "length", "seconds": 3.154, "ttft": 0.178, "tps": 171.7}
+{"case": "burst4", "seconds": 3.403, "aggregate": 601.9}
+{"case": "read131072", "port": null, "start": 1798202197.388, "prompt": 128451, "cached": 0, "out": 1024, "finish": "length", "seconds": 18.903, "ttft": 17.803, "tps": 930.4, "ok": false, "observed": ""}
+{"case": "read131072", "port": null, "start": 1798202216.367, "prompt": 128451, "cached": 0, "out": 85, "finish": "stop", "seconds": 18.183, "ttft": 17.835, "tps": 241.7, "ok": true}
+{"case": "append131072", "port": null, "start": 1798202234.549, "prompt": 128555, "cached": 128535, "out": 56, "finish": "stop", "seconds": 0.269, "ttft": 0.107, "tps": 339.5, "ok": true}
