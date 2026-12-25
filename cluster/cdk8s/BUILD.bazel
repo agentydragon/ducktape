@@ -680,6 +680,7 @@ py_library(
     name = "attendant",
     srcs = ["attendant.py"],
     deps = [
+        ":container_resources",
         ":flux",
         ":gateway",
         ":manifest_roots",

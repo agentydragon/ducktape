@@ -128,3 +128,26 @@ Run `bbr test //attendant:example_test` to type-check the example and exercise
 its lifecycle with a synthetic client. Run `bbr test //attendant:test_image`
 to exercise the same compiled provider against a fixture site in the packaged
 browser. See [the design](PLAN.md) for remaining validation and rollout work.
+
+## Cluster access
+
+The `platforms` service in namespace `attendant` has no public route. From
+a workstation with cluster access, run the following in separate terminals
+(the second command uses a Wayland clipboard).
+
+```sh
+kubectl -n attendant port-forward service/platforms 8080:8080
+kubectl -n attendant get secret platforms-owner -o jsonpath='{.data.token}' | base64 --decode | wl-copy
+```
+
+Open <http://localhost:8080/> and paste the owner token. Keep the port forward
+on loopback. The `platforms-evaluation` secret holds the separate evaluation
+token. Neither token belongs in a URL. The older OIDC desktop uses a separate
+Service and PVC. The new profiles start empty and remote sign-in has no access
+to a local USB security key.
+
+The cluster blocks nested user namespaces. This deployment runs Chromium with
+`--no-sandbox` in a nonroot pod with its own user namespace, runtime-default
+seccomp, no capabilities or service account token, and a read-only root
+filesystem. Treat both profiles as one trust boundary. A compromised renderer
+could access both profiles.
