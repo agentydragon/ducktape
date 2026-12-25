@@ -1,8 +1,6 @@
-# Proposed commands — not executed
+# Snapshot trial commands
 
-Use these only after separate explicit owner approval of the experiment and approval of [the plan](README.md). All three required checks on #14133 final head `ea45f152f642fafb3a779c62edf53a8d043cff08` succeeded; the PR was squash-merged as `52421a86166798d31941a11f988a30759ce51485` at `2026-11-04T01:26:26Z`. Use that exact merged commit as the trial input; any changed input requires renewed review. This preflight refresh does not authorize running these commands. They authorize no merge, deployment, manual cache invalidation or VM/KVM run. The unchanged lifecycle-error guard can invalidate only the isolated experimental family during these tests. Stop on any failed or unknown submission; no automatic retry. The only behavior under investigation is the existing default save policy on one isolated Pod family.
-
-Tools must come from the repository Nix devshell, with normal BuildBuddy credentials. Run setup from a checkout containing these plan files. These commands are instructions, not an automatically executed workflow.
+Use only with [explicit approval and the plan's stop conditions](README.md#approval-scope). Start in the repository devshell with normal BuildBuddy access. The setup pins the reviewed source. Keep the trial commit local.
 
 ## Local setup after approval
 

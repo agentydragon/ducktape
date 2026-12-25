@@ -23,8 +23,7 @@ This directory owns the tools and integration code specific to that service.
   service compatibility, fresh test state, and local fixture lifecycles.
   [Deployment options](docs/deployment_options.md) gates self-hosted and GitLab topologies.
   [`debug/`](debug/) holds investigations; [`x/`](x/) holds experimental tools.
-- [Snapshot reuse plan](plans/snapshot-reuse/README.md) records checked BuildBuddy
-  defaults and an approval-gated validation proposal.
+- [Snapshot reuse trial](plans/snapshot-reuse/README.md) — proposed seed and consumer checks, [preflight evidence](debug/2026_11_03_snapshot_policy.md).
 - [KVM shared cache trial](debug/kvm_shared_cache_trial.md) records the measurements,
   failure probes and decision to keep Cloud direct.
 
