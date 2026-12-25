@@ -718,7 +718,7 @@ the current backup disablement and is not restore evidence for the current state
 
 If the operator later changes direction on backups, establish fresh base and WAL continuity and
 time isolated restores at both ends of the intended recovery window before changing reclamation
-gates. The [November inventory](../debug/storage/README.md) has a historical size
+gates. The [November inventory](../debug/storage/2026_11_25_census.md) has a historical size
 breakdown.
 
 #### Rollout checks

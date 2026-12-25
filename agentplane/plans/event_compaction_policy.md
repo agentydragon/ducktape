@@ -52,7 +52,7 @@ cannot price a slower tail reader, an extra index lookup per event, or a longer 
 
 ## What the staging measurements establish
 
-The [November 25 storage census](../debug/storage/README.md#options-evaluated-in-the-original-census)
+The [November 25 storage census](../debug/storage/2026_11_25_census.md#options-evaluated-in-the-original-census)
 compared encodings on the same sampled values. Sizes are per PostgreSQL instance.
 
 | Observation                                                                                                                                                                                                                                                              | Design consequence                                                                                                                                                                                                                                |
