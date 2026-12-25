@@ -6,7 +6,9 @@ import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { createAppQueryClient } from "../transport/query";
 import { threadMetadataRoute } from "../testing/thread_metadata";
 import { SessionDispatcher } from "../../../controlplane/session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { Home } from "./home";
@@ -60,14 +62,16 @@ async function render() {
     rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])
   );
   container = await renderWithMantine(
-    <MemoryRouter>
-      <RoutedThreadsLiveProvider>
-        <SandboxesLiveProvider>
-          <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
-          <Home />
-        </SandboxesLiveProvider>
-      </RoutedThreadsLiveProvider>
-    </MemoryRouter>
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter>
+        <RoutedThreadsLiveProvider>
+          <SandboxesLiveProvider>
+            <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
+            <Home />
+          </SandboxesLiveProvider>
+        </RoutedThreadsLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   return {
     watchCounts: () => ({

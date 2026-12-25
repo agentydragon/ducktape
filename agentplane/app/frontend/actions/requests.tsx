@@ -21,6 +21,7 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { itemMutation, useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { ActionCall } from "./call";
 import {
   ActionState,
@@ -251,11 +252,7 @@ export function RequestDecisionButtons({
   return (
     <Stack gap={4}>
       <ActionDecisionButtons size={size} title={title} deciding={deciding} onDecide={decide} />
-      {error !== null && (
-        <Text size="xs" c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
-          {error}
-        </Text>
-      )}
+      <ChangeFailure error={error} size="xs" />
     </Stack>
   );
 }
@@ -274,11 +271,7 @@ export function PendingActionCard({
   return (
     <Paper withBorder p="md">
       <Stack gap="sm">
-        {error !== null && (
-          <Text c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
-            {error}
-          </Text>
-        )}
+        <ChangeFailure error={error} size="md" />
         <ActionCall
           request={request}
           headerActions={

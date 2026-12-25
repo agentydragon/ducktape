@@ -173,9 +173,10 @@
    the full width otherwise. `:focus-visible` rather than `:focus-within`, so a row focused by a click
    does not keep it open. Hidden, it stays out of flow but focusable: with `display: none`, Tab toward it
    drops focus to the page, because the row stops matching as focus moves. Without hover (touch), it
-   always shows, since a tap on the row opens the Thread. */
+   always shows, since a tap on the row opens the Thread. While its change is sent, it shows either way. */
 @media (hover: hover) {
-  .agentplane-thread-list-row:not(:hover, :focus-visible, :has(:focus-visible)) .agentplane-thread-list-row-action {
+  .agentplane-thread-list-row:not(:hover, :focus-visible, :has(:focus-visible))
+    .agentplane-thread-list-row-action:not([data-loading]) {
     position: absolute;
     opacity: 0;
   }
@@ -207,4 +208,9 @@
   .agentplane-thread-metadata {
     flex-basis: 100%;
   }
+}
+
+/* A failed archive or unarchive, under the row's name until the Thread's next one. */
+.agentplane-thread-list-row-failure {
+  flex: 1 0 100%;
 }

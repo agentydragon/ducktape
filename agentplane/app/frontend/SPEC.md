@@ -100,11 +100,16 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
-## Action decisions
+## Changes in progress
 
 Approve and Deny show their own request's decision in progress, and its failure beside them, on
 every view of that request: the Actions pane, the attention strip, the Actions page and the details
 page. Deciding several requests at once keeps each one's progress and failure on its own request.
+
+A Sandbox's Suspend or Resume, Wake on message and Suspend when idle do the same per Sandbox. The
+control holds while its change is sent, and a refusal shows in the Sandbox's list row, under the
+Sandbox page's header, or under the input. What a Suspend or Resume starts shows in the Sandbox's
+watched status.
 
 ## Sandbox status
 
@@ -203,7 +208,9 @@ In the conversation gutter, both kinds of Dismiss button sit right-aligned below
 The UI disables archive while it observes unfinished work or unknown activity. Archive calls
 Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
-readable. An archive response does not prove that in-flight execution has stopped.
+readable. An archive response does not prove that in-flight execution has stopped. Archive and
+Unarchive hold only their own Thread while they are sent, and a refusal shows in that Thread's row
+of the sidebar or the Sandbox page's Threads table.
 
 The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
 for retained History IDs that have no live Session. These rows appear by default, contribute to the

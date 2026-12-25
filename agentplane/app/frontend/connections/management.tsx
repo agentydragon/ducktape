@@ -24,6 +24,7 @@ import {
 
 import { CallerGrants } from "./caller_grants";
 import { InlineName } from "../ui/inline_name";
+import { ChangeFailure } from "../ui/change_failure";
 import { GrantStatus, type Connection } from "../../../mcp_edge/api/connection/connection_service_pb";
 import type { Identity } from "../../../proto/identity_pb";
 import { followConnect } from "../transport/connect";
@@ -300,9 +301,7 @@ function ConnectionRow({
       {changes.error !== null && (
         <Table.Tr>
           <Table.Td colSpan={3}>
-            <Text size="sm" c="red" role="alert" style={{ overflowWrap: "anywhere" }}>
-              {changes.error}
-            </Text>
+            <ChangeFailure error={changes.error} />
           </Table.Td>
         </Table.Tr>
       )}

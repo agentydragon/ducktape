@@ -21,6 +21,7 @@ import {
 import { followMcpActionGroups } from "../client";
 import { mcpLifecycleLabel, mcpUnavailableReasonLabel } from "../presentation";
 import { TimeAgo } from "../../ui/time_ago";
+import { ChangeFailure } from "../../ui/change_failure";
 import { disconnectMcpLinkage, followMcpLinkages, startMcpLinkage } from "./mcp_linkage_client";
 
 type McpHealth = ActionGroup["health"];
@@ -218,11 +219,7 @@ function LinkageButtons({
   const linking = linkProgress.pending || linkProgress.status === "success";
   return (
     <>
-      {server.error !== null && (
-        <Text size="sm" c="red" role="alert" mt="sm" style={{ overflowWrap: "anywhere" }}>
-          {server.error}
-        </Text>
-      )}
+      <ChangeFailure error={server.error} mt="sm" />
       <Group justify="flex-end" mt="sm">
         <Button loading={linking} disabled={disabled || server.pending || linking} onClick={() => link.mutate()}>
           {linkage.status === McpLinkageStatus.LINKED ? "Reconnect" : "Link account"}

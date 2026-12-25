@@ -4,6 +4,7 @@
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../../controlplane/environments/v1/environment_service_pb";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
 import { type JSX, useId, useLayoutEffect, useRef, useState } from "react";
@@ -11,7 +12,8 @@ import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
 import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
-import { displayableError } from "../transport/client";
+import { useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { THREAD_PAGE, useRequiredThreadsLive, useThreadListing } from "./live";
@@ -27,6 +29,7 @@ import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
 import {
   archiveBlockReason,
+  threadArchiveChange,
   sessionMaterializationLabel,
   sessionActivityFresh,
   threadDisplayStatus,
@@ -76,7 +79,7 @@ function ThreadRow({
   detailed,
   notices,
   onOpen,
-  onToggleArchived,
+  setArchived,
 }: {
   thread: ThreadView;
   sandbox: EnvironmentDescriptor | null;
@@ -85,9 +88,12 @@ function ThreadRow({
   detailed: boolean;
   notices: ThreadNotices;
   onOpen: (thread: ThreadView) => void;
-  onToggleArchived: (thread: ThreadView) => void;
+  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const threadId = thread.metadata.threadId;
+  const change = threadArchiveChange(threadId);
+  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(thread, archived) });
+  const archiving = useMutationProgress(change.mutationKey);
   const label = thread.metadata.name ?? threadId;
   const archived = thread.metadata.archived;
   const summary = thread.summary;
@@ -144,20 +150,22 @@ function ThreadRow({
             <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
           </span>
         )}
+        <ChangeFailure error={archiving.error} span size="xs" className="agentplane-thread-list-row-failure" />
       </span>
       <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
         <ActionIcon
           className="agentplane-thread-list-row-action"
           size="xs"
           variant="subtle"
-          disabled={!archived && archiveBlock !== null}
+          loading={archiving.pending}
+          disabled={!archiving.pending && !archived && archiveBlock !== null}
           aria-label={
             archived ? `Unarchive ${label}` : archiveBlock ? `${archiveBlock} · ${label}` : `Archive ${label}`
           }
           title={!archived ? (archiveBlock ?? undefined) : undefined}
           onClick={(event) => {
             event.stopPropagation();
-            onToggleArchived(thread);
+            archive.mutate(!archived);
           }}
         >
           {archived ? <IconArchiveOff size={11} /> : <IconArchive size={11} />}
@@ -177,7 +185,7 @@ function ThreadGroupSection({
   notices,
   onNavigate,
   onOpen,
-  onToggleArchived,
+  setArchived,
 }: {
   inventoryFresh: boolean;
   group: ThreadGroup;
@@ -188,7 +196,7 @@ function ThreadGroupSection({
   notices: ThreadNotices;
   onNavigate: () => void;
   onOpen: (thread: ThreadView) => void;
-  onToggleArchived: (thread: ThreadView) => void;
+  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const deleted = inventoryFresh && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
@@ -247,7 +255,7 @@ function ThreadGroupSection({
           detailed={detailed}
           notices={notices}
           onOpen={onOpen}
-          onToggleArchived={onToggleArchived}
+          setArchived={setArchived}
         />
       ))}
     </div>
@@ -279,7 +287,6 @@ export function ThreadList({
   const fresh = sessionActivityFresh(live);
   const filtersId = useId();
   const [filtersExpanded, setFiltersExpanded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const threads = data?.threads ?? [];
   const current =
@@ -296,14 +303,11 @@ export function ThreadList({
     threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
   );
 
-  async function toggleArchived(thread: ThreadView): Promise<void> {
-    setError(null);
-    try {
-      const updated = await archiveThread(thread.metadata.threadId, !thread.metadata.archived, thread.historical);
-      if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
-    } catch (reason: unknown) {
-      setError(displayableError(reason));
-    }
+  // No refresh after an archive: the live stream carries the Thread's new state back, and a historical Thread's
+  // comes in the answer.
+  async function setArchived(thread: ThreadView, archived: boolean): Promise<void> {
+    const updated = await archiveThread(thread.metadata.threadId, archived, thread.historical);
+    if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
   async function openThread(thread: ThreadView): Promise<void> {
@@ -377,12 +381,7 @@ export function ThreadList({
           ))}
       </div>
       <div className="agentplane-thread-list-results">
-        {error && (
-          <Text c="red" size="xs" px={4}>
-            {error}
-          </Text>
-        )}
-        {data === null && !error && (
+        {data === null && (
           <Text c="dimmed" size="xs" px={4}>
             Loading threads…
           </Text>
@@ -404,7 +403,7 @@ export function ThreadList({
             notices={notices}
             onNavigate={onNavigate}
             onOpen={(thread) => void openThread(thread)}
-            onToggleArchived={(thread) => void toggleArchived(thread)}
+            setArchived={setArchived}
           />
         ))}
         {data?.more && (

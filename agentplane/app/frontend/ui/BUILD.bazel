@@ -169,6 +169,17 @@ ts_library(
 )
 
 ts_library(
+    name = "change_failure",
+    srcs = ["change_failure.tsx"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
     name = "inline_name",
     srcs = [
         "inline_name.tsx",

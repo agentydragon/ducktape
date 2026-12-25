@@ -136,6 +136,7 @@ ts_library(
         "//agentplane/app/frontend/transport:response_fields",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:change_failure",
         "//agentplane/app/frontend/ui:icons",
     ],
 )

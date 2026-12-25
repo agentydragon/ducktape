@@ -10,15 +10,15 @@ import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
+import { findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
-import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
 import { useEnvironmentWatch, sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, SuspendResume } from "./lifecycle";
+import { ConfirmDelete, deletable, DELETE_NEEDS_SUSPENDED, LifecycleFailure, SuspendResume } from "./lifecycle";
 import { identityBindingsPath } from "../policy/effective_sets";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { BindingsTable } from "../policy/table";
@@ -232,27 +232,6 @@ export function SandboxPage({
     if (projectedPendingThread) openProjectedPending(pendingThreadId);
   }, [pendingThreadId, projectedPendingThread]);
 
-  // No re-read after an action: the change reaches the API server, and the watch behind the
-  // stream brings the sandbox's new state back on its own.
-  async function act(action: "suspend" | "resume"): Promise<void> {
-    if (!sandbox) return;
-    const failure = await (action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox)).then(
-      () => null,
-      (reason: unknown) => reason
-    );
-    setError(failure ? displayableError(failure) : null);
-  }
-
-  // No refresh after an action: the live stream carries the thread's new archived state back.
-  async function threadAct(threadId: string, action: "archive" | "unarchive"): Promise<void> {
-    try {
-      await archiveThread(threadId, action === "archive");
-      setError(null);
-    } catch (failure: unknown) {
-      setError(displayableError(failure));
-    }
-  }
-
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
     if (!identityUid) {
@@ -404,7 +383,7 @@ export function SandboxPage({
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />
-          <SuspendResume sandbox={sandbox} onAct={(action) => void act(action)} />
+          <SuspendResume sandbox={sandbox} />
           <Menu position="bottom-end">
             <Menu.Target>
               <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Sandbox actions">
@@ -485,6 +464,8 @@ export function SandboxPage({
           }}
         />
       )}
+      {/* The suspend and resume in the topbar report here. */}
+      {sandbox && <LifecycleFailure sandbox={sandbox} />}
       {error && (
         <Alert color="red" role="alert">
           {error}
@@ -605,7 +586,7 @@ export function SandboxPage({
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} />
             </Stack>
           )}
         </Tabs.Panel>
@@ -661,7 +642,6 @@ export function SandboxPage({
                 traceSearch={traceSearch}
                 fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
-                onArchive={(threadId, action) => void threadAct(threadId, action)}
               />
             )}
             {currentThreads?.more && (
