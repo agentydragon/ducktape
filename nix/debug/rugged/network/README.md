@@ -14,8 +14,8 @@ local captures under `rugged-mobile-net-diag/` beside the script.
 [roaming registration on Telekom.de](#temporary-qmi-attach-selector).
 A repeat timed out. [Manual Telekom selection](#manual-telekom-selection)
 and [Vodafone and O2](#vodafone-and-o2-registration) timed out with
-both profiles. No test verified cellular internet
-access. Automatic selection and profile 1 are restored. Keep the US
+both profiles. [LTE-only registration](#lte-only-registration) also
+timed out. No test verified cellular internet access. Automatic selection and profile 1 are restored. Keep the US
 configuration available. Do not repeat the rejected MBIM write.
 The modem lists `DUMMY` for both roaming contexts. The actual APN in
 the failed registration requests is still unknown.
@@ -276,13 +276,39 @@ At 09:35:41 recovery verified automatic selection, current profile 1,
 nothing pending, all four snapshots unchanged, temporary profiles gone
 and both WWAN and device autoconnect enabled.
 
+### LTE-only registration
+
+The first script exited before changing settings. NetworkManager kept
+retrying Google Fi through the 80-second wait. The second armed a
+recovery timer, paused WWAN autoconnect and waited for an idle modem.
+At 10:01:22 PST both ModemManager and QMI NAS reported LTE only.
+
+| Operator selection | Attach profile | ModemManager timeout | QMI samples on Telekom LTE band 20 |
+| ------------------ | -------------: | -------------------- | ---------------------------------: |
+| Automatic          |              1 | 10:02:27             |                             1 of 7 |
+| Telekom            |              1 | 10:03:31             |                             3 of 7 |
+| Telekom            |              4 | 10:04:34             |                             1 of 7 |
+
+Telekom samples showed limited service. During the manual trials the
+serving-system query also reported 901-56 in 10 of 14 samples, even
+though the selected network was 262-01. The serving network and band
+queries ran in sequence, so a change between reads is possible.
+None of the three attempts produced a new rejection code or reached
+the cellular HTTPS check. Disabling 5G alone did not restore service.
+The timeouts leave the APN sent to the network unknown.
+
+At 10:04:37 ModemManager reported 4G and 5G with 5G preferred and QMI
+confirmed both technologies. Automatic registration timed out, but
+at 10:05:41 the script verified automatic selection, profile 1,
+no pending selector, all four snapshots unchanged, both temporary
+profiles gone and WWAN and device autoconnect enabled.
+
 ### Next checks
 
-With approval, check supported modes and compare automatic selection
-with LTE-only registration on preferred Telekom using profile 1.
-Keep the APN fixed, capture the serving network and band, and restore
-and verify the original mode. This isolates one variable before
-another profile change.
+Before changing more modem settings, check the companion SIM's
+international data status with Fi. A repeat from a location with
+stable Telekom service could help separate local radio conditions
+from a persistent SIM or modem issue.
 
 1. Check [Fi's international service settings](https://support.google.com/fi/answer/6202294?hl=en)
    for **Service outside the US** and the homepage for suspension
