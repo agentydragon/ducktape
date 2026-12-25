@@ -10,9 +10,23 @@ identify their sample counts and limitations. Host config lives in
 ## December 23–25 coding experiments
 
 [December 24 measurements](runs/2026-12-23_rugged_coding/README.md#december-24) record battery runs separately.
-The installed long-context fallback is
-`RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline`.
-It has room for substantially more history than the 32k default.
+For interactive work, start with MiniCPM5. Try Flint for a harder task
+with a larger reasoning budget. Keep Qwen3.5 9B as the lower-memory
+fallback. Choose once per session to preserve the prompt cache.
+The router loads one model at a time.
+
+```bash
+RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=flint11-40b-160k rugged-opencode-offline
+RUGGED_OPENCODE_MODEL=qwen3.5-9b-128k rugged-opencode-offline
+```
+
+At 09:40 PST on December 25, Rugged's installed launcher and b13676
+router listed all three presets. The provisioner reported all twelve
+artifacts ready from cache. The check ran on battery and loaded no
+models. Performance below comes from separate runs. Launching without
+a selector still starts Qwen3 4B with 32k context.
+
 Choose models using the [published coding evaluations](runs/2026-12-23_rugged_coding/README.md#2046--published-coding-evidence).
 Muse Glimmer 1.5 leads Qwen4 35B-A3B and MiniCPM5 on the two
 shared Artificial Analysis coding benchmarks. Flint 1.1 looks promising
@@ -110,7 +124,7 @@ three turns for reasoning and missed the reuse target on the last.
 [PR #27609](https://github.com/agentydragon/ducktape/pull/27609)
 adds the experimental selector
 `RUGGED_OPENCODE_MODEL=minicpm5-15b-160k rugged-opencode-offline`.
-The merged preset requires system activation. The 9.12 GB blob was
+The 9.12 GB blob was
 verified and cached on Rugged at 21:16. The 160k label describes the
 allocation. A [growing conversation](runs/2026-12-23_rugged_coding/README.md#22032216--minicpm5-through-120k)
 reached 122,883 input tokens at 13.1 tokens/s. At 115k, appending 132
@@ -132,7 +146,8 @@ The timings above used the upstream release. In the Nix router,
 the same 16k resume reused 16,296 of 16,613 tokens and started in
 3.01 seconds with batch 256. [PR #27600](https://github.com/agentydragon/ducktape/pull/27600)
 ships that profile change. These measurements used a separate router.
-The running service still used the old package at the post-merge check.
+The running service still used the old package at the initial post-merge check.
+The December 25 installation check above confirmed b13676.
 
 Ornith 1.5 9B Q4_K_M also passed the two-turn change with thinking
 disabled. In a separate long-context check it returned all requested

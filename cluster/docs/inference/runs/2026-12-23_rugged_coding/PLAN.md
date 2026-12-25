@@ -6,7 +6,7 @@ unsuccessful attempts, in the [running log](README.md). The
 A candidate is experimental until its Nix configuration and live behavior
 have both been checked.
 
-## Status on December 25 at 08:34 PST
+## Status on December 25 at 09:40 PST
 
 The [fresh Qwen4 code run](README.md#04020416--fresh-128k-code-after-clearing-the-slot)
 completed with both cached follow-ups. [Three-token drafting](README.md#05250534--qwen4-drafting-at-16k)
@@ -26,7 +26,8 @@ favor full offload over 37 layers for warm use. The [growth test](README.md#0440
 reached 131,904 input tokens across restores. Pressure stopped both
 layer placements on some extensions. Flint and the two OpenCode
 selector removals merged in #27688 and #27691. The MiniCPM5 and Flint
-blobs are cached. Activation is separate.
+blobs are cached. The installed launcher and running b13676 router
+now include both presets. No generation was requested on battery.
 
 [Restored 64k histories](README.md#07110715--sustained-decode-after-restoring-64k)
 ran at about 19–20 tokens/s for both models. MiniCPM5 returned visible
@@ -82,8 +83,8 @@ server for timings. Rank coding ability by [external evaluations](README.md#inde
    Track the [Wyrm2 comparison](../../TODO.md#how-does-neutrino-2-compare-to-qwen4-on-one-rtx-5090)
    separately.
 
-After the finalists, verify the merged picker and repeat
-short b13676 requests on AC across the original nine presets. Continue
+After the finalists, check both new selectors through the installed
+router on AC and repeat short b13676 requests across all ten presets. Continue
 Flint from the 82,820-token slot and MiniCPM5 from 122,978 cached tokens
 if needed. Defer MiMo given its 4k latency and published results.
 Keep local agent trials closed.
