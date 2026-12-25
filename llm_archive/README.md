@@ -1,49 +1,51 @@
-# LLM raw-event archive
+# Langfuse raw-event archive
 
-Archives raw LLM events from an S3 bucket into a [Borg](https://borgbackup.readthedocs.io/en/1.4-maintenance/) repository, one archive per UTC day folder, then deletes archived days older than a live window from the bucket.
-
-First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<project>/YYYY/MM/DD/HH/MM/*.json`, folders named for the UTC receipt time). Agent loops re-send the whole conversation on every call, so these files repeat each other heavily. Borg's content-defined chunking at ~4 KiB (`borg.py` `CHUNKER_PARAMS`) stores a December sample 48.5× smaller than the raw JSON, while keeping each file individually restorable. Decisions, measurements and the restore drill: [docs/design.md](docs/design.md).
+[Rollout plan](PLAN.md) · [Format and measurements](docs/design.md) · [Restore drill](docs/design.md#restore-drill)
 
 ## Contract
 
-- **Archive:** `<label>-YYYY-MM-DD` holds every object of that day folder at its S3 key, plus `llm-archive-manifest.jsonl` (key, size, ETag, `LastModified` as listed when archived). A day is archived once its UTC day has ended plus 1 h. The archive is checked against the listing before the run continues.
-- **Delete:** only with `LLM_ARCHIVE_DELETE_SOURCE=true`, only days older than `LLM_ARCHIVE_LIVE_WINDOW_DAYS`. The day is listed again first; any object missing from the manifest or differing in size or ETag aborts the run with nothing deleted.
-- **Never:** prune, delete or compact archives. The repository only grows.
-- **Read rate:** object bytes are capped at `LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND` (`s3transfer`'s bandwidth limit) and, if set, GETs started at `LLM_ARCHIVE_MAX_GETS_PER_SECOND`.
-- Days run oldest first; the first failure fails the run, so a stalled archiver shows up as a failed Job.
-- **`prefix` command (retired sources):** everything under `LLM_ARCHIVE_PREFIX` goes into one archive named `LLM_ARCHIVE_ARCHIVE`, with the same manifest and check; then, with `LLM_ARCHIVE_DELETE_SOURCE=true`, it is deleted under the same rule. A rerun skips an archive that already exists. For prefixes that no longer receive writes.
+[Archiver](archiver.py) · [Settings](settings.py) · [Borg 1.4](https://borgbackup.readthedocs.io/en/1.4-maintenance/)
+
+- `days` walks `events/otel/<project>/YYYY/MM/DD/` by UTC receipt day, oldest first. Archive each day at least 1 h after its end as `<label>-YYYY-MM-DD`. Preserve S3 keys and add `llm-archive-manifest.jsonl` with key, size, ETag and last modification time.
+- `prefix` takes a **retired**, write-free `LLM_ARCHIVE_PREFIX` into one `LLM_ARCHIVE_ARCHIVE`. No age check. With deletion enabled, the same manifest checks apply.
+- `LLM_ARCHIVE_DELETE_SOURCE=true` permits bucket deletion. For `days`, require `day < UTC date at pass start − LLM_ARCHIVE_LIVE_WINDOW_DAYS`. Verify Borg paths and sizes against the manifest. Relist S3. Every remaining object must match an archived key, size and ETag. A new key or mismatch at this check aborts deletion of that group. Listing and deletion are separate calls. Keep writers off eligible prefixes.
+- First failure stops the pass. [Batched deletes](object_store.py) can partially succeed. Reruns skip existing archives and recheck remaining objects before resuming deletion. Never prune, delete or compact Borg archives.
 
 ## Deployment
 
-[`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py): CronJob `langfuse-archive` in namespace `llm-archive`, **suspended**, deletion on, 90-day window. Repository and `BORG_BASE_DIR` on PVC `langfuse-archive` (`piraeus-hdd-2`). The repository is unencrypted and created by the first run, so there is no key or passphrase to keep.
+[CDK8s](../cluster/cdk8s/langfuse_archive.py) · `llm-archive/langfuse-archive` · CronJob suspended, 02:00 UTC, source deletion enabled, 90-day window. Seven-day deadline. Read the actual Job spec for its [limits](docs/design.md#operation). A template update affects future Jobs.
 
-```bash
-kubectl -n llm-archive create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)
-kubectl -n llm-archive logs -f job/langfuse-archive-manual-…
-```
+**One writer.** `Forbid` covers scheduled runs only. Check active Jobs **and** Pods, including terminating or orphaned Pods, before manual launch from the CronJob template. Follow container `archive`. Look for `archived <name>` and `deleted <name> from the bucket` separately.
 
-**Gotcha:** `concurrencyPolicy: Forbid` does not cover Jobs created by hand; start one only when none is running (Borg's repository lock would fail the second anyway).
+**Only copy of deleted days.** PVC `langfuse-archive` (400 GiB, `piraeus-hdd-2`) binds the retained PV named by `_VOLUME`. Verify the binding and repository before any run. Never replace that PV. The unencrypted repository and `BORG_BASE_DIR` share the PVC.
 
-**Gotcha:** the PVC binds only when the first Job's pod is scheduled (`WaitForFirstConsumer`). Until then the `langfuse` Flux Kustomization reports not Ready.
+## Recovery
+
+- [SIGTERM](cli.py) lets [Borg](borg.py) release its lock. OOM or node loss can leave a stale lock. Do not share `BORG_HOST_ID` across Pods. Overlapping Pods could clear a live lock or mistake a reused PID for its owner.
+- With all writers stopped, use the CronJob Pod template with the archive command **replaced** by a Borg inspection. Preserve mounts, UID and `BORG_BASE_DIR`. Locate `third_party/borg/borg_bin` in the image runfiles. Check `borg list /var/lib/llm-archive/repository`. Use `borg break-lock` only for a confirmed stale lock with no live Borg process. Recheck before retrying.
 
 ## Run locally
 
+Supply the S3 endpoint, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` through the environment. Use a private scratch path outside the production repository. The parent must exist. [Initialization](borg.py) creates an unencrypted repository when the path is absent.
+
 ```bash
-LLM_ARCHIVE_S3_ENDPOINT_URL=… LLM_ARCHIVE_BUCKET=langfuse \
+LLM_ARCHIVE_S3_ENDPOINT_URL="${S3_ENDPOINT:?}" LLM_ARCHIVE_BUCKET=langfuse \
 LLM_ARCHIVE_PREFIX=events/otel/langfuse-litellm-project/ LLM_ARCHIVE_LABEL=langfuse-otel \
-LLM_ARCHIVE_REPOSITORY=/path/to/repository LLM_ARCHIVE_LIVE_WINDOW_DAYS=90 LLM_ARCHIVE_DELETE_SOURCE=false LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND=4000000 \
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
-  bazel run //llm_archive:cli_bin -- days
+LLM_ARCHIVE_REPOSITORY="${workdir:?}/repository" LLM_ARCHIVE_LIVE_WINDOW_DAYS=90 \
+LLM_ARCHIVE_DELETE_SOURCE=false LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND=4000000 \
+  bb run //llm_archive:cli_bin -- days
 ```
 
-The repository is created if its path does not exist; its parent must.
-
-**Gotcha:** the pinned Borg (`//third_party/borg`) is a PyInstaller one-file build that unpacks itself into `$TMPDIR` on every invocation; give it a writable `/tmp`. Keep `BORG_BASE_DIR` (cache, security state) on persistent storage: otherwise every run rebuilds Borg's chunk cache, and Borg refuses the unencrypted repository as unknown.
+The [pinned Borg](../third_party/borg/) unpacks into writable `$TMPDIR` on each invocation. Keep `BORG_BASE_DIR` across runs for the chunk cache and repository trust state.
 
 ## Restore
 
+Use an empty private directory. Extraction recreates S3 key paths. Inspect the manifest to select individual keys.
+
 ```bash
-borg list /path/to/repository                                       # one archive per day
-borg extract /path/to/repository::langfuse-otel-2026-12-14          # recreates the S3 key paths
-borg extract --stdout /path/to/repository::langfuse-otel-2026-12-14 llm-archive-manifest.jsonl
+borg list "$repository"
+borg extract --stdout "$repository::$archive" llm-archive-manifest.jsonl
+borg extract "$repository::$archive" "$key"
 ```
+
+The [original drill](docs/design.md#restore-drill) rereads every source object. Use it only with intact sources. For deleted days check the restored files against their manifest.
