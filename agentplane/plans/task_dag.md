@@ -1648,7 +1648,7 @@ cell output likely needs `STRUCTURED_TOOL_OUTPUT`.
 
 **Recheck after bounded restores.** The [December 17 investigation](../sampler/debug/code_mode_host_loss/README.md)
 found `sampler.next_command` blocking lease renewal for up to 16 seconds. The later
-[rollout measurements](../debug/2026_12_18_sampler_storage.md#restore-and-recovery-rollout)
+[rollout measurements](../debug/storage/2026_12_18_sampler.md#restore-and-recovery-rollout)
 show faster fetches with a different workload mix. Match current slow fetches to waiting
 transactions on the same conversation. Check `NextCommand` on input and reasoning-effort
 changes as well as `Store.Read`. If contention persists, start with the observed holder.
@@ -2930,7 +2930,7 @@ is deferred until a debugging case requires it. The ownership and lifetimes of p
 records and completed intents remain open. Distinguish reconstructed requests from exact bytes.
 
 Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-now. Use the [evidence inventory](../debug/2026_12_18_sampler_storage.md#readers-and-lifetimes)
+now. Use the [evidence inventory](../debug/storage/2026_12_18_sampler.md#readers-and-lifetimes)
 and Langfuse coverage for final review. Record what Claude Code, Codex
 and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
 work, and which records must survive for continuation and recovery. Decide the lifetime of
@@ -3020,7 +3020,7 @@ reuse before considering a wider prune. This task does not re-enable backups.
 
 **In flight (Claude thread, 2026-12-20 UTC).** After the HTTP body and Code Mode frame rewrites,
 most of `sampler_event_block` and `session_event_block` is free space inside the tables
-([December 20 sizes](../debug/2026_11_25_staging_storage.md#after-the-journal-rewrites-december-20)).
+([December 20 sizes](../debug/storage/README.md#after-the-journal-rewrites-december-20)).
 Autovacuum makes it reusable; only a rewrite returns it to the volume. Rewrite both online with
 pg_squeeze, which takes the table's exclusive lock only to swap in the new files, instead of
 `VACUUM FULL`, which holds it for the whole rewrite. In order, one PR per change:
@@ -3036,14 +3036,14 @@ pg_squeeze, which takes the table's exclusive lock only to swap in the new files
    `max_slot_wal_keep_size`. Keep this WAL out of the steady-state WAL and export measurements.
 
 **Exit:** both tables rewritten. Record their sizes, free space on both instances, WAL, replica
-lag and the final lock time in the [census](../debug/2026_11_25_staging_storage.md).
+lag and the final lock time in the [census](../debug/storage/README.md).
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
 Keep the coalescing window at zero. The [WAL and backlog samples](storage_representations.md#wal-during-historical-cleanup)
 include migration traffic. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
 found too few total or fresh entries in 77% of packing attempts. The short
-[window between Jobs](../debug/2026_12_18_sampler_storage.md#between-the-history-scan-and-its-retry)
+[window between Jobs](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry)
 measured 41%. Outside maintenance windows, match the zero-window control to the workload of the
 [Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
 with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,

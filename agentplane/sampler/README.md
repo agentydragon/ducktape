@@ -294,7 +294,7 @@ on-disk block profile; none changes the event format or the cursor used to resum
 Staging configures 512 entries and four pages per turn, allowing up to 2,048 events before a
 worker yields the Session. A larger page can retain more bytes in memory per active worker; the
 exporter reads available events immediately once a worker starts. See the
-[sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
+[sequential read model](../debug/storage/2026_11_25_event_compaction.md#sampler-sequential-read-model).
 
 Optional pre-export collection gives a short active-turn backlog time to grow before it occupies
 a worker. Set `history_export_coalesce_window` (0–1s, default 0) and

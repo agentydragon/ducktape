@@ -144,7 +144,7 @@ opaque JSON and retained binary records respectively.
   copies externally authored titles, bodies and other text into a separate document, so it can
   carry the same escapes. GitHub's normalized PR, check and status state also uses `jsonb`
   and compares selected fields in SQL. Body retention, fact fanout and normalized state have
-  separate persistence and readback paths. The [staging inventory](../../debug/2026_11_25_staging_storage.md)
+  separate persistence and readback paths. The [staging inventory](../../debug/storage/README.md)
   measured approximately 4 GiB of webhook TOAST data in November.
 - [Action request and decision envelopes](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/action_service/migrations/actions/00023_baseline.sql)
   store length-checked title, description, notes and idempotency keys as text. This is a separate

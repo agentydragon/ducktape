@@ -52,7 +52,7 @@ cannot price a slower tail reader, an extra index lookup per event, or a longer 
 
 ## What the staging measurements establish
 
-The [November 25 storage census](../debug/2026_11_25_staging_storage.md#options-evaluated-in-the-original-census)
+The [November 25 storage census](../debug/storage/README.md#options-evaluated-in-the-original-census)
 compared encodings on the same sampled values. Sizes are per PostgreSQL instance.
 
 | Observation                                                                                                                                                                                                                                                              | Design consequence                                                                                                                                                                                                                                |
@@ -61,7 +61,7 @@ compared encodings on the same sampled values. Sizes are per PostgreSQL instance
 | In History, 23,639 of 29,018 ordinary boundary entries exceeded the old 128 KiB limit. They accounted for 3.37 GiB, 96% of ordinary boundary payload bytes. Independently gzipping sampled ordinary boundaries used 39% fewer bytes than their stored PostgreSQL datums. | Fix singleton eligibility before tuning multi-entry blocks. This comparison includes the actual datum storage benefit PostgreSQL was already providing; it does not measure a switch to LZ4.                                                      |
 | Of 66 and 48 sampled JavaScript sends, only 6 and 4 canonical tool catalogs were distinct. Sharing catalogs plus gzipping the remainder saved 90–91% against per-send gzip in that model.                                                                                | Use field reuse as a benchmark control. Canonical JSON equality across a sample does not prove byte equality within one session. The estimated 2.41–2.45 GiB opportunity is not a measured table reduction and cannot be added to the 39% saving. |
 
-A [follow-up standby experiment](../debug/2026_11_25_postgres_event_compaction.md) verified exact
+A [follow-up standby experiment](../debug/storage/2026_11_25_event_compaction.md) verified exact
 reconstruction on 94/94 and 110/110 JavaScript sends in two sets of 12 session windows. A
 session-local catalog plus the remaining frame used **92.3–92.4% fewer encoded bytes than the
 existing PostgreSQL datums**. Use this as an upper-bound comparison for sharing the field. Generic zstd
@@ -116,7 +116,7 @@ stored version also declares a hard entry-count limit. T and N are writer settin
    leaving the entries ordinary. Keep the cheaper admissible representation. Incompressible data
    must neither cause a retry loop nor fragment an otherwise packable suffix.
 
-The [ordered-window sweep](../debug/2026_11_25_postgres_event_compaction.md#grouping-and-sealing-on-ordered-journal-windows)
+The [ordered-window sweep](../debug/storage/2026_11_25_event_compaction.md#grouping-and-sealing-on-ordered-journal-windows)
 gives concrete starting profiles: **64 KiB / 128 entries, session order, for Sampler** and
 **64 KiB / 32 entries, per kind, for ordinary History streams**. The Sampler profile cut block count from 128
 to 56 compared with the 2 MiB / 32 control while keeping mean point decode within 2 KiB.
@@ -124,7 +124,7 @@ The History profile trades a 4.0% encoded size premium over the smallest same-ki
 about one ninth of its mean point decode. Test 64 KiB / 256 if the extra index rows or scans
 dominate real History read costs. Treat these as recommendations for the physical storage trial;
 a block-size floor was not established. For History boundary records, use the separate
-[large-event experiment](../debug/2026_11_25_postgres_event_compaction.md#can-generic-blocks-capture-the-large-records-without-parsing-the-catalog):
+[large-event experiment](../debug/storage/2026_11_25_event_compaction.md#can-generic-blocks-capture-the-large-records-without-parsing-the-catalog):
 2 MiB / 32 zstd-3 admits large singletons and brings repeated bytes within codec reach. Test 8 MiB
 for scans, but its roughly 7 MiB average point decode is a material cost.
 
@@ -214,7 +214,7 @@ column and compare pg_total_relation_size after identical loads, including auxil
 indexes. Measure WAL on an otherwise idle instance. pg_column_size alone excludes row and index
 overhead; an in-process LZ4 run is not a measurement of PostgreSQL LZ4.
 
-The [physical PostgreSQL trial](../debug/2026_11_25_postgres_event_compaction.md#physical-postgresql-layouts)
+The [physical PostgreSQL trial](../debug/storage/2026_11_25_event_compaction.md#physical-postgresql-layouts)
 found that stock zstd blocks occupied **4.26 MiB** on the large-boundary sample, including
 indexes and TOAST, versus **16.03 MiB** with one LZ4 row per event and **15.92 MiB** with LZ4
 on the same grouped frames. Stock zstd blocks were also smaller on the two ordered-window

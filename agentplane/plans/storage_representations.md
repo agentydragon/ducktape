@@ -75,7 +75,7 @@ On November 11, before the first History block writer, `session_event` alone occ
 occupied 5.75 GB and `session_event` occupied 4.41 GB. The first packing pass converted 2,953,091
 historical events. After packing and full vacuum, History occupied 4.32 GB, a 24.9% reduction.
 These are dated snapshots across maintenance, so their difference cannot establish an ingestion
-rate. [November 11 relation inventory](../debug/2026_11_11_staging_storage_exhaustion.md#storage-measurements)
+rate. [November 11 relation inventory](../debug/storage/2026_11_11_exhaustion.md#storage-measurements)
 and [November 13 packing and vacuum measurements](../history_service/debug/2026_11_12_event_packing_rollout.md#historical-maintenance).
 
 On November 11 the staging PostgreSQL volume filled at 16 GiB. History event rows, sampler
@@ -85,7 +85,7 @@ measured 24-hour interval, databases grew by 7.99 GiB in total, including 4.37 G
 `sandbox_service` (History) and 3.57 GiB in `central_sampler`. At inspection, History's
 `session_event` occupied 6.57 GiB and the sampler's `sampler_event` occupied 4.63 GiB,
 including indexes and TOAST. Those are relation sizes at one instant. The daily changes above
-were measured per database. Compare the [November 11 incident](../debug/2026_11_11_staging_storage_exhaustion.md),
+were measured per database. Compare the [November 11 incident](../debug/storage/2026_11_11_exhaustion.md),
 [November 12 amplification investigation](../history_service/debug/2026_11_12_retained_request_amplification.md)
 and November 13 measurements above.
 
@@ -190,7 +190,7 @@ acknowledgements, exact replay, filtered reads and rebuilt Threads.
 **Operator decision, December 17.** Stop recording raw HTTP traffic in Sampler and History.
 The frozen request recipe supports retries. Parsed provider events, HTTP status, provider
 request IDs, tool outcomes, usage and continuation records still serve their existing readers.
-The separate [result inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api) covers duplicate parsed
+The separate [result inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api) covers duplicate parsed
 content. Native harness frames and provider-side `store` are independent decisions.
 
 Use Langfuse for routed calls when available. It cannot reproduce every header, SSE frame or
@@ -248,7 +248,7 @@ remains separate.
 
 #### Return journal space to the disk
 
-The [December 20 sizes](../debug/2026_11_25_staging_storage.md#after-the-journal-rewrites-december-20)
+The [December 20 sizes](../debug/storage/README.md#after-the-journal-rewrites-december-20)
 show the HTTP and Code Mode rewrites' space reusable inside the journal tables but not returned
 to the volume. [`JOURNAL_TABLE_SQUEEZE`](task_dag.md#journal_table_squeeze--return-emptied-journal-space-to-the-disk)
 rewrites them. PostgreSQL rewrites do not compact S3 volumes: check
@@ -257,7 +257,7 @@ separately for deleted archive objects.
 
 #### Measure steady-state WAL production
 
-The [25-minute control](../debug/2026_12_18_sampler_storage.md#between-the-history-scan-and-its-retry)
+The [25-minute control](../debug/storage/2026_12_18_sampler.md#between-the-history-scan-and-its-retry)
 excludes cleanup traffic. Extend it across representative traffic and checkpoint mixes.
 
 Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
@@ -718,7 +718,7 @@ the current backup disablement and is not restore evidence for the current state
 
 If the operator later changes direction on backups, establish fresh base and WAL continuity and
 time isolated restores at both ends of the intended recovery window before changing reclamation
-gates. The [November inventory](../debug/2026_11_25_staging_storage.md) has a historical size
+gates. The [November inventory](../debug/storage/README.md) has a historical size
 breakdown.
 
 #### Rollout checks
@@ -805,7 +805,7 @@ Use the [matched probe](../sampler/README.md#model-contracts) on the remaining r
 Record route, proxy path, echoed fields, output and aggregate usage. Compare stream bytes,
 stored audit size and compressed journal bytes separately. Keep ignored or untested routes
 explicit. If a provider ignores the hint, preserve continuation and aggregate usage and
-evaluate removing repeated breakdowns under the [provider inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api).
+evaluate removing repeated breakdowns under the [provider inventory](../debug/storage/2026_12_18_sampler.md#evidence-by-api).
 
 ### Can we send less context on each Responses call?
 

@@ -42,13 +42,13 @@ buckets were measured on the read replica afterward. They are point-in-time valu
 for boundary records (kind 31). The largest sampler Session had 745 MiB of stored `sampler_event`
 payload and 743 MiB in its exported `session_event` payload. These event totals include more than
 model requests; they do not measure request duplication by themselves. Native-event growth remains
-uncharacterized. [Delta settlement](../docs/adr_delta_settlement.md) removes only eligible deltas;
+uncharacterized. [Delta settlement](../../docs/adr_delta_settlement.md) removes only eligible deltas;
 it does not imply that every retained event can be discarded or that deleted space has returned to
 the filesystem.
 
 GitHub deliveries occupied about 3.3 GiB of TOAST and arrived at roughly 0.3–0.5 GiB of
 compressed payload per full day in the observed sample. Rows spanned November 4–11, consistent
-with the documented [seven-day default retention](../github_observer/README.md#github-event-retention).
+with the documented [seven-day default retention](../../github_observer/README.md#github-event-retention).
 This is evidence of volume over a retention window, not quadratic growth. TOAST allocation includes
 space beyond the summed live payload; the two figures are not interchangeable.
 
@@ -73,14 +73,14 @@ every conversation has the same behavior.
 
 There is additional representation amplification:
 
-1. [ProviderRequest](../sampler/internal/sessionstore/types.go) contains both `body` and `wire_request`, derived
-   from the same outgoing bytes in [provider_dispatch.go](../sampler/internal/sessionstore/provider_request.go).
+1. [ProviderRequest](../../sampler/internal/sessionstore/types.go) contains both `body` and `wire_request`, derived
+   from the same outgoing bytes in [provider_dispatch.go](../../sampler/internal/sessionstore/provider_request.go).
    `body` is parsed JSON and `wire_request` retains the exact string. Physical savings from removing
    a field cannot be inferred by summing `pg_column_size` of extracted JSON fields because TOAST
    compresses the whole stored value.
-2. [Begin](../sampler/internal/sessionstore/store.go) stores the intent and records it as boundary evidence in
+2. [Begin](../../sampler/internal/sessionstore/store.go) stores the intent and records it as boundary evidence in
    the sampler's event journal. The exporter copies immutable events to History Service. The
-   [sampler contract](../sampler/SPEC.md#evidence-and-continuation) intentionally retains
+   [sampler contract](../../sampler/SPEC.md#evidence-and-continuation) intentionally retains
    transport evidence and uses the journal for continuation and recovery.
 
 ## Design questions
