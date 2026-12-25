@@ -1,0 +1,16 @@
+/* Mantine's Tooltip inverts the color scheme: dark on a light page, light on a dark one. The app's tooltips
+   follow the scheme instead, on a Popover dropdown's surface, with a border and shadow to set them off from the
+   page. A Tooltip's `color` prop still wins, because it sets `--tooltip-bg` and `--tooltip-color` inline. */
+.agentplane-tooltip {
+  --tooltip-bg: var(--mantine-color-default);
+  --tooltip-color: var(--mantine-color-text);
+  border: 1px solid var(--mantine-color-default-border);
+  box-shadow: var(--mantine-shadow-sm);
+}
+
+/* Mantine gives the arrow `border: 0` and inline transparent colors on the two sides that face the tooltip, as
+   for Popover's arrow, so this border shows only on its outer edges. The child selector outranks Mantine's rule
+   whichever stylesheet loads first. */
+.agentplane-tooltip > .agentplane-tooltip-arrow {
+  border: 1px solid var(--mantine-color-default-border);
+}
