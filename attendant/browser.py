@@ -143,7 +143,7 @@ class Profile:
         manual = self.preferences.manual_login
         url = "about:blank"
         if manual is not None and manual in self.connections:
-            cfg = self.connections[manual].config
+            cfg = self.connections[manual].provider
             url = str(cfg.login_url or cfg.url)
         debugging = ["--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"]
         port_file = self.directory / "DevToolsActivePort"

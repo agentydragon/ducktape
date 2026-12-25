@@ -10,7 +10,7 @@ from playwright.async_api import BrowserContext, Error as PlaywrightError, JSHan
 from pydantic import JsonValue
 from python.runfiles import Runfiles
 
-from attendant.config import ConnectionConfig, Observation, Preferences
+from attendant.config import ConnectionConfig, Observation, Preferences, ProviderConfig
 
 logger = logging.getLogger(__name__)
 
@@ -19,13 +19,16 @@ _RESULT_LIMIT = 4 * 1024 * 1024
 
 
 class Connection:
-    def __init__(self, name: str, config: ConnectionConfig, preferences: Preferences, path: Path):
+    def __init__(
+        self, name: str, config: ConnectionConfig, provider: ProviderConfig, preferences: Preferences, path: Path
+    ):
         self.name = name
         self.config = config
+        self.provider = provider
         self.preferences = preferences
         self.path = path
-        self.source = config.module.read_text()
-        self.origin = urlsplit(str(config.url))[:2]
+        self.source = provider.module.read_text()
+        self.origin = urlsplit(str(provider.url))[:2]
         self.page: Page | None = None
         self.target_id: str | None = None
         self.handle: JSHandle | None = None
@@ -111,7 +114,7 @@ class Connection:
                     self.target_id = (await session.send("Target.getTargetInfo"))["targetInfo"]["targetId"]
                 finally:
                     await session.detach()
-                await self.page.goto(str(self.config.url), wait_until="domcontentloaded")
+                await self.page.goto(str(self.provider.url), wait_until="domcontentloaded")
                 while not self.page.is_closed():
                     if urlsplit(self.page.url)[:2] != self.origin:
                         # An SSO redirect may take arbitrarily long. Never inject on the other origin.
@@ -143,7 +146,7 @@ class Connection:
     async def _observe(self, page: Page) -> None:
         args = {
             "source": self.source,
-            "apiBase": str(self.config.api_base),
+            "apiBase": str(self.provider.api_base),
             "origin": f"{self.origin[0]}://{self.origin[1]}",
         }
         async with asyncio.timeout(self.config.timeout_seconds):

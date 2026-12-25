@@ -15,7 +15,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from attendant.browser import Profile
-from attendant.config import load_connections
+from attendant.config import Config, load_config
 from attendant.metrics import Metrics
 from attendant.owner import owner_config
 from attendant.service import create_app
@@ -39,6 +39,20 @@ def test_require_bound_owner() -> None:
         owner_config("http://example.test", _ENV.copy())
 
 
+def _shop_config(tmp_path: Path) -> Config:
+    path = tmp_path / "attendant.yaml"
+    path.write_text("""\
+profiles:
+  main: {}
+providers:
+  site: {url: https://shop.test, api_base: https://shop.test, module: shop.js}
+connections:
+  shop: {profile: main, provider: site}
+""")
+    (tmp_path / "shop.js").write_text("export default async () => ({})")
+    return load_config(path)
+
+
 def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     @asynccontextmanager
     async def no_browsers(app: Starlette) -> AsyncIterator[None]:
@@ -50,18 +64,13 @@ def test_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("attendant.service.serve_desktop", desktop)
     config = owner_config(_ORIGIN, _ENV.copy())
-    path = tmp_path / "connections.json"
-    path.write_text(
-        '{"shop":{"profile":"main","url":"https://shop.test","api_base":"https://shop.test","module":"shop.js"}}'
-    )
-    (tmp_path / "shop.js").write_text("export default async () => ({})")
     state = tmp_path / "state"
     (state / "main").mkdir(parents=True)
     profile = Profile("main", state / "main", Metrics())
     profile.display = ":1"
     profile.browser = Mock()
     monkeypatch.setattr("attendant.service.Profile", Mock(return_value=profile))
-    app = create_app(["main"], state, "o" * 32, sandbox=True, oidc=config, configs=load_connections(path))
+    app = create_app(_shop_config(tmp_path), state, "o" * 32, sandbox=True, oidc=config)
     app.router.lifespan_context = no_browsers
     claims = {
         "iss": config.issuer,
@@ -113,12 +122,7 @@ def test_owner_ui(tmp_path: Path) -> None:
     """Drive the bundled UI with Chromium's real Origin headers through the ASGI routes."""
     config = owner_config(_ORIGIN, _ENV.copy())
     (tmp_path / "main").mkdir()
-    path = tmp_path / "connections.json"
-    path.write_text(
-        '{"shop":{"profile":"main","url":"https://shop.test","api_base":"https://shop.test","module":"shop.js"}}'
-    )
-    (tmp_path / "shop.js").write_text("export default async () => ({})")
-    app = create_app(["main"], tmp_path, "o" * 32, sandbox=True, oidc=config, configs=load_connections(path))
+    app = create_app(_shop_config(tmp_path), tmp_path, "o" * 32, sandbox=True, oidc=config)
     claims = {
         "iss": config.issuer,
         "aud": config.client_id,

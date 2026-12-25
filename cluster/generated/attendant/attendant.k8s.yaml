@@ -91,6 +91,39 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
+  name: platforms-fetch
+  namespace: attendant
+spec:
+  allowRepeat: true
+  digits: 12
+  length: 48
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: platforms-fetch
+  namespace: attendant
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: platforms-fetch
+  refreshPolicy: CreatedOnce
+  target:
+    immutable: true
+    name: platforms-fetch
+    template:
+      data:
+        token: "{{ .password }}"
+      type: Opaque
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
   name: platforms-billing
   namespace: attendant
 spec:
@@ -127,6 +160,110 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: plaid-mcp
       type: Opaque
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platforms
+  namespace: attendant
+data:
+  attendant.yaml: |
+    profiles:
+      primary: {}
+      alternate: {}
+    providers:
+      openai:
+        url: https://platform.openai.com/settings/organization/billing/overview
+        api_base: https://api.openai.com/
+        module: /providers/openai.js
+        login_url: https://platform.openai.com/login
+      anthropic:
+        url: https://platform.claude.com/settings/billing
+        api_base: https://platform.claude.com/
+        module: /providers/anthropic.js
+        login_url: https://platform.claude.com/
+    connections:
+      openai:
+        profile: primary
+        provider: openai
+        enabled: true
+        timeout_seconds: 30
+      openai-alt:
+        profile: alternate
+        provider: openai
+        enabled: true
+        timeout_seconds: 30
+      anthropic:
+        profile: primary
+        provider: anthropic
+        enabled: true
+        timeout_seconds: 30
+  nginx.conf.template: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log stderr warn;
+    events {}
+
+    http {
+        access_log off;
+        client_body_temp_path /tmp/client;
+        proxy_temp_path /tmp/proxy;
+        fastcgi_temp_path /tmp/fastcgi;
+        uwsgi_temp_path /tmp/uwsgi;
+        scgi_temp_path /tmp/scgi;
+
+        # Authorize the original target including any query, before URI normalization.
+        # nginx map string keys are case-insensitive. Use anchored, case-sensitive regexes.
+        map $request_uri $allowed {
+            default 0;
+            ~^/proxy/openai(-alt)?/v1/dashboard/billing/credit_grants$ 1;
+            ~^/proxy/anthropic/api/organizations$ 1;
+            "~^/proxy/anthropic/api/organizations/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/prepaid/credits$" 1;
+        }
+
+        server {
+            listen 8081;
+
+            location / {
+                if ($http_authorization != "Bearer ${BILLING_TOKEN}") { return 401; }
+                if ($request_method != GET) { return 403; }
+                if ($allowed = 0) { return 403; }
+
+                proxy_pass_request_headers off;
+                proxy_pass_request_body off;
+                proxy_set_header Content-Length "";
+                proxy_set_header Authorization "Bearer ${FETCH_TOKEN}";
+                proxy_pass http://127.0.0.1:8080;
+            }
+        }
+    }
+  nginx.sh: |
+    #!/bin/sh
+    set -eu
+    umask 077
+    # ESO generates alphanumeric tokens. Fail closed on empty or unsafe substitutions.
+    for token in "$BILLING_TOKEN" "$FETCH_TOKEN"; do
+      case "$token" in *[!A-Za-z0-9]*) exit 1 ;; esac
+      test "${#token}" -ge 32
+    done
+    test "$BILLING_TOKEN" != "$FETCH_TOKEN"
+    envsubst '${BILLING_TOKEN} ${FETCH_TOKEN}' </config/nginx.conf.template >/tmp/nginx.conf
+    unset BILLING_TOKEN FETCH_TOKEN token
+    exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing
+  namespace: attendant
+spec:
+  ports:
+    - name: billing
+      port: 8081
+      protocol: TCP
+      targetPort: 8081
+  selector:
+    app.kubernetes.io/name: platforms
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -155,12 +292,14 @@ spec:
             - /data/profiles
             - --host
             - 0.0.0.0
-            - --profile
-            - primary
-            - --profile
-            - alternate
-            - --connections
-            - /providers/connections.json
+            - --config
+            - /config/attendant.yaml
+            - --owner-token-file
+            - /tokens/owner
+            - --evaluation-token-file
+            - /tokens/evaluation
+            - --fetch-token-file
+            - /tokens/fetch
           command:
             - /bin/bash
             - -c
@@ -200,23 +339,6 @@ spec:
                 secretKeyRef:
                   key: ATTENDANT_ALLOWED_SUBJECT
                   name: attendant-oidc
-            - name: ATTENDANT_OWNER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: platforms-owner
-            - name: ATTENDANT_EVALUATION_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: platforms-evaluation
-            - name: ATTENDANT_READ_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: token
-                  name: platforms-billing
-            - name: ATTENDANT_READ_PATHS
-              value: '{"openai": ["/v1/dashboard/billing/credit_grants"], "openai-alt": ["/v1/dashboard/billing/credit_grants"], "anthropic": ["/api/organizations", "/api/organizations/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/prepaid/credits"]}'
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant-runtime:unset
           name: platforms
           ports:
@@ -249,6 +371,12 @@ spec:
             - mountPath: /var/run/public-web-pki
               name: public-web-pki
               readOnly: true
+            - mountPath: /config
+              name: config
+              readOnly: true
+            - mountPath: /tokens
+              name: tokens
+              readOnly: true
             - mountPath: /data
               name: profiles
             - mountPath: /providers
@@ -256,6 +384,47 @@ spec:
               readOnly: true
             - mountPath: /tmp
               name: tmp
+        - command:
+            - /bin/sh
+            - /config/nginx.sh
+          env:
+            - name: BILLING_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-billing
+            - name: FETCH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: platforms-fetch
+          image: mirror.gcr.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:c3bcf3d1a53a027bfa515b9fe4fbbe7bf6b791476a5af853de439ad494b145bd
+          name: billing
+          ports:
+            - containerPort: 8081
+              name: billing
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /config
+              name: config
+              readOnly: true
+            - mountPath: /tmp
+              name: nginx-tmp
       hostUsers: false
       imagePullSecrets:
         - name: ducktape-images-gitlab
@@ -273,6 +442,30 @@ spec:
         - configMap:
             name: public-web-pki
           name: public-web-pki
+        - configMap:
+            name: platforms
+          name: config
+        - name: tokens
+          projected:
+            sources:
+              - secret:
+                  items:
+                    - key: token
+                      path: owner
+                  name: platforms-owner
+              - secret:
+                  items:
+                    - key: token
+                      path: evaluation
+                  name: platforms-evaluation
+              - secret:
+                  items:
+                    - key: token
+                      path: fetch
+                  name: platforms-fetch
+        - emptyDir:
+            medium: Memory
+          name: nginx-tmp
         - name: profiles
           persistentVolumeClaim:
             claimName: platforms

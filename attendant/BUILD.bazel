@@ -208,6 +208,7 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_asyncio",  # keep: pytest async plugin
         "@pypi//pytest_bazel",
+        "@pypi//ruamel_yaml",
     ],
 )
 
@@ -233,7 +234,11 @@ check_vitest_specs()
 py_library(
     name = "config",
     srcs = ["config.py"],
-    deps = ["@pypi//pydantic"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        "@pypi//pydantic",
+        "@pypi//ruamel_yaml",
+    ],
 )
 
 py_library(
