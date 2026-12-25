@@ -21,6 +21,7 @@ from finance.plaid.spend.desktop import daemon as daemon_module
 from finance.plaid.spend.desktop.credentials import EphemeralTokenStore, SecretServiceTokenStore
 from finance.plaid.spend.desktop.daemon import PlaidSpendDaemon
 from finance.plaid.spend.desktop.oauth import AuthenticationRequiredError
+from finance.plaid.spend.testing import dashboard
 from gnome.testing.view_daemon import ViewSignals, assert_daemon_interface
 
 
@@ -71,11 +72,8 @@ def test_packaged_extension_matches_daemon(daemon: PlaidSpendDaemon, runfiles: R
 
 async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
     first = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
-    second = {
-        "generated_at": "2026-10-18T12:01:00Z",
-        "cards": [{"label": "Updated\u2028card"}],
-        "spending": {"status": "unconfigured"},
-    }
+    second = dashboard.spend_view().model_dump(mode="json")
+    second["cards"][0]["label"] = "Updated\u2028card"
     events = api.get("/api/v2/events").respond(
         headers={"content-type": "text/event-stream; charset=utf-8"},
         text=_event(first) + ": keepalive\n\nevent: ignored\ndata: unknown\n\n" + _event(second),
@@ -102,7 +100,8 @@ async def test_successful_html_response_is_not_a_view_stream(daemon: PlaidSpendD
 async def test_invalid_update_keeps_last_valid_view(daemon: PlaidSpendDaemon, api: respx.Router) -> None:
     view = {"generated_at": "2026-10-18T12:00:00Z", "cards": [], "spending": {"status": "unconfigured"}}
     api.get("/api/v2/events").respond(
-        headers={"content-type": "text/event-stream"}, text=f"data: {json.dumps(view)}\n\n" + _event({"cards": []})
+        headers={"content-type": "text/event-stream"},
+        text=f"data: {json.dumps(view)}\n\n" + _event({**view, "spending": {"status": "complete"}}),
     )
     with pytest.raises(RuntimeError, match="invalid view"):
         await daemon._consume_events()
@@ -150,11 +149,7 @@ async def test_keepalives_do_not_extend_token_lifetime(
 
 
 async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path) -> None:
-    view = {
-        "generated_at": "2026-10-18T12:00:00Z",
-        "cards": [{"label": "Cached card"}],
-        "spending": {"status": "unconfigured"},
-    }
+    view = dashboard.spend_view().model_dump(mode="json")
     path = tmp_path / "view.json"
     daemon = PlaidSpendDaemon(view_cache_path=path)
     try:
@@ -167,19 +162,65 @@ async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path)
     try:
         assert restarted.view == view
         assert restarted.status == "offline"
-        assert restarted.error == "Using cached view; last refresh failed: HTTP 503"
+        assert restarted.error == "HTTP 503"
     finally:
         await restarted.close()
 
 
-async def test_pace_history_uses_daemon_auth_and_returns_the_server_payload(
+async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
     daemon: PlaidSpendDaemon, api: respx.Router
 ) -> None:
-    payload = {"status": "active", "windows": []}
+    daemon._set_view(dashboard.spend_view().model_dump(mode="json"))
+    daemon._set_status("ready", "")
+    payload: dict[str, object] = {
+        "generated_at": "2026-10-18T12:01:00Z",
+        "time_zone": "UTC",
+        "currency": "USD",
+        "status": "active",
+        "last_synced_at": None,
+        "daily_reference_minor_units": 1000,
+        "windows": [
+            {
+                "period_id": "rolling_7d",
+                "points": [{"date": "2026-10-18", "observed_daily_minor_units": 250, "coverage_complete": True}],
+            }
+        ],
+        "issues": [],
+        "categories": {},
+        "daily": [],
+    }
     history = api.get("/api/v1/pace-history").respond(json=payload)
     assert json.loads(await daemon.get_pace_history()) == payload
     assert history.call_count == 1
     assert history.calls.last.request.headers["authorization"] == "Bearer test-token"
+
+    history.respond(503)
+    assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
+    history.respond(json={"status": "active", "windows": []})
+    assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
+    daemon._set_status("error", "disconnected")
+    assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
+    assert history.call_count == 3
+    assert "test-token" not in daemon.view_cache_path.read_text()
+    assert daemon.view_cache_path.stat().st_mode & 0o077 == 0
+
+    restarted = PlaidSpendDaemon(view_cache_path=daemon.view_cache_path)
+    try:
+        assert restarted.view == daemon.view
+        for status in ("offline", "connecting"):
+            restarted._set_status(status, "")
+            assert json.loads(await restarted.get_pace_history()) == {**payload, "cached": True}
+        assert history.call_count == 3
+        restarted.auth.access_token = "test-token"
+        restarted.auth.access_token_expires_at = time.monotonic() + 3600
+        restarted._set_status("ready", "")
+        history.respond(json={**payload, "daily_reference_minor_units": 2000})
+        assert json.loads(await restarted.get_pace_history()) == {**payload, "daily_reference_minor_units": 2000}
+        restarted._set_view({**daemon.view, "spending": {"status": "unconfigured"}})
+        restarted._set_status("error", "offline")
+        assert json.loads(await restarted.get_pace_history()) is None
+    finally:
+        await restarted.close()
 
 
 async def test_token_refresh_reconnect_skips_retry_backoff(

@@ -11,6 +11,7 @@
 .plaid-spend-danger {
   color: #ff868c;
 }
+.plaid-spend-offline,
 .plaid-spend-unknown {
   color: #aeb7c2;
 }
