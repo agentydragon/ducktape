@@ -41,6 +41,9 @@ the server reached 131,904 input tokens. Cached additions of 129 and
 513 tokens took 1.53 and 3.94 s to first reasoning, 6.00 and 8.27 s
 to visible text, at 18.4 and 18.9 tokens/s. This experiment used
 synthetic history and a 139,264-position slot.
+[A fresh 128k code prompt](runs/2026-12-23_rugged_coding/README.md#04470453--fresh-source-prefill-and-pause)
+remains unverified. Memory pressure stopped the first attempt during
+prefill and the second ended at the requested pause.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on

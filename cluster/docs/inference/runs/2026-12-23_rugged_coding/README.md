@@ -891,6 +891,7 @@ benchmark generation and reasoning settings change the results.
 | --------------------------------------------------------------------------------------------------------------------------- | -----------------: | ------------------: |
 | [Muse Glimmer 1.5 30B](https://artificialanalysis.ai/articles/meta-muse-glimmer-1-5)                                        |              34.8% |               26.2% |
 | [Qwen4 35B-A3B](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png)                                     |              21.2% |               16.1% |
+| [Inkling 2 Mini](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png)                                    |               5.6% |               15.1% |
 | [MiniCPM5 15B-A2.5B](https://cdn.sanity.io/images/6vfeftx9/articles/0188cf4902dc597d2d15aed0af750984393a62d3-2432x3428.png) |                 0% |                  3% |
 
 [Qwen credits Artificial Analysis for both scores](https://huggingface.co/Qwen/Qwen4-35B-A3B#benchmark-results).
@@ -1690,3 +1691,57 @@ At the deepest request the server reused 131,391 tokens and processed
 in the 139,264-position slot. These results establish cache reuse at
 depth across restarts. The long growth test needed multiple restores.
 The automatic memory stops still matter on a busy desktop.
+
+### 04:47–04:53 · Fresh source prefill and pause
+
+**A fresh 128k code prompt remains unverified.** Use the same
+139,264-position full-offload server with no restored slot. Take the
+first 131,072 tokens of the [b13676 source](https://github.com/ggml-org/llama.cpp/tree/b13676/src),
+joining `llama-model.cpp`, `llama-context.cpp`, `llama-kv-cache.cpp`,
+`llama-model-loader.cpp` and `llama-graph.cpp` with newlines in that
+order. This covers 4,221 distinct token IDs. The short instruction
+and chat template brought the request to 131,115 tokens. Use the AC
+performance profile. Wait for full memory PSI to fall below 2%
+after loading, up to 45 seconds.
+
+- First attempt loaded in 13.32 s. The last reported progress was
+  52,749 tokens in 261.05 s (202.07 prompt tokens/s). The pressure
+  guard stopped it at 26.98% full PSI with 6.60 GiB available.
+  This attempt overlapped a log commit and push.
+- The repeat loaded in 13.06 s. At the requested pause it had
+  processed 9,229 tokens in 34.28 s. Full PSI was 0.06% when stopped.
+  Neither attempt reached generation. The partial prefill rates cover
+  different depths and cannot predict full request latency.
+
+Stopped the temporary server and sampler. Verified balanced mode,
+no test listener, the original router active with all eight profiles
+unloaded and no inference queued. The last saved synthetic slot
+contains 122,975 tokens. A fresh code run starts from zero.
+
+## December 25
+
+### Neutrino-2 feasibility on Arc
+
+[Fermion's Neutrino-2](https://huggingface.co/FermionResearch/Neutrino-2) compresses Inkling 2 Mini
+to 4.8 GB. The reported 98.8% retention averages nine benchmarks with
+a 30,000-token thinking budget. The [coding scores](#independent-coding-evaluations)
+above are for the parent model. I found no matched Terminal-Bench 4.1
+or FrontierCode-AA 2.0 result for Neutrino-2 itself.
+
+Fermion's Linux engine requires NVIDIA. The [independent Vulkan port](https://github.com/danslo/neutrino2-vulkan/tree/b2f73316b31148bb974b6c102c0ff1600ea58b9e)
+converts the server weights to a 5.2 GB packed GGUF. Its default 64k
+configuration uses about 9 GB on a Radeon 8060S. Fermion's 6.3 GB at
+131k used Fermion-KV on a Mac. Arc memory and speed remain open.
+
+| Input to the converter                                                       |         Bytes | SHA-256                                                            |
+| ---------------------------------------------------------------------------- | ------------: | ------------------------------------------------------------------ |
+| [Server weights](https://huggingface.co/FermionResearch/Neutrino-2)          | 4,795,427,584 | `6829da9862772172c0b299a882e1529d4fbdf615f32700a428912c63bdeac7be` |
+| [Server draft head](https://huggingface.co/FermionResearch/Neutrino-2-Draft) |   136,455,910 | `944a3108b1f71405c511f8b38433926332d243b5d76780ad9b2b55e0db810718` |
+
+Checked the 12 patch blobs against the pinned Git tree. The first
+patch fails `git apply --check` on b13676, including the GGML and
+Vulkan headers. Use the port's llama.cpp 1.1.1 pin in isolation.
+On Rugged, `vulkaninfo` reported Mesa 26.3.1, a 32-lane subgroup
+and accelerated signed packed 4×8-bit dot products. The expert shader
+uses `dotPacked4x8EXT`. This was a source and capability check only.
+No build, weight transfer or inference ran for this check.
