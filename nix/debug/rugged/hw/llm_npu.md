@@ -4,38 +4,30 @@
 
 **Hardware**: Lunar Lake NPU (~45 TOPS int8, "Intel AI Boost").
 
-**Update (2026-10-13)**: The September Level Zero failure was caused by missing
-loader/driver library search paths, not a driver-version defect. The active
-1.28.0 driver passed 55/55 filtered tests and separate OpenVINO GenAI models
-generated on the NPU; see <../../../../cluster/docs/inference/rugged_npu_driver.md>.
-The Nix llama.cpp service below is still disabled and its GGUF path has not
-been re-tested. Its environment now includes both libraries and its context
-is bounded, but the September findings remain historical evidence, not a
-fresh service validation.
-
-## Current setup — Nix-native, currently disabled (2026-09-17)
+## Current setup — Nix-native, disabled
 
 Fully native Nix package, no container: `nix/packages/{npu-compiler-libs,openvino-npu,llama-cpp-openvino}.nix`
 build a real `llama-server` against a hermetically-fetched OpenVINO NPU compiler
 library, wired into a systemd service by `nix/nixos/hosts/rugged/local_llm_npu.nix`
 (`ducktape.localLlm.npu`). Router mode serves both `qwen3-4b` and `llama-3.2-1b`
 from one process, OpenAI-compatible API, `--sleep-idle-seconds 300` idle-unload.
-Landed via #7127; **disabled** as of tonight's real-hardware test — see
-"Real-hardware status" below.
+Landed via #7127; **disabled** (`npu.enable = false` in `nix/nixos/hosts/rugged/default.nix`).
 
-Supersedes the Docker image (`llama-openvino:server`) this file used to describe
-as current; that image is no longer used. Its benchmarks below remain a useful
-reference point but were measured against Intel's own bundled Level Zero driver
-inside the container, not NixOS's host driver package — see the status section
-for why that distinction now matters.
+The September test found two defects, both fixed in the service config but not yet
+re-tested on the GGUF path: missing Level Zero loader search paths (the service now
+declares both `LD_LIBRARY_PATH` directories; the October driver investigation in
+<../../../../cluster/docs/inference/rugged_npu_driver.md> showed the active 1.28.0
+driver passes 55/55 filtered tests and separate OpenVINO GenAI models generate on
+the NPU) and an unbounded context (the service now sets `--ctx-size 2048 --parallel 1`).
+The September findings below remain historical evidence, not a fresh service validation.
 
-**Benchmarks (2026-04-18, Docker image, `-c 512`)**:
+**Benchmarks (2026-04-18, Docker image `llama-openvino:server`, `-c 512`)** — reference point only; measured against Intel's own bundled Level Zero driver inside the container, not NixOS's host driver package:
 
-| Model              | Prompt eval | Generation     |
-| ------------------ | ----------- | -------------- |
-| Llama 3.2 1B Q4_0  | 277 tok/s   | **46.7 tok/s** |
-| Qwen 2.5 1.5B Q4_0 | 210 tok/s   | **35.0 tok/s** |
-| Qwen3 4B Q4_0      | 54 tok/s    | **10 tok/s**   |
+| Model              | Prompt eval |     Generation |
+| ------------------ | ----------: | -------------: |
+| Llama 3.2 1B Q4_0  |   277 tok/s | **46.7 tok/s** |
+| Qwen 2.5 1.5B Q4_0 |   210 tok/s | **35.0 tok/s** |
+| Qwen3 4B Q4_0      |    54 tok/s |   **10 tok/s** |
 
 For comparison, Arc GPU (SYCL) with Qwen3 4B Q4_K_M: **~23 tok/s**.
 NPU is ~2.3x slower on the same 4B model but competitive on 1-1.5B.
@@ -47,13 +39,7 @@ shape mismatch. See <gemma4.md>.
 ## Real-hardware status (2026-09-17): disabled, NPU not actually reached
 
 First real-hardware test of the Nix-native service (`rugged-npu-llm.service`).
-The September test exposed library discovery and unbounded-context problems.
-Both configuration changes have since landed, but the service remains disabled
-until a fresh GGUF service test verifies device execution and bounded memory.
-
-**1. NPU discovery failed at the Level Zero layer in September.** The
-[October driver investigation](../../../../cluster/docs/inference/rugged_npu_driver.md)
-identified missing library search paths, which the service now declares. The OpenVINO backend logs this and silently
+**1. NPU discovery failed at the Level Zero layer in September.** The OpenVINO backend logs this and silently
 continues on CPU rather than failing loudly:
 
 ```text
