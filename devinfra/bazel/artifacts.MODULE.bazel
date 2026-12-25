@@ -680,8 +680,8 @@ http_file(
 artifact_pins.file(
     name = "kyverno_install",
     downloaded_file_path = "install.yaml",
-    sha256 = "d3322cb346d3d42dd0f41e230b0d1d7bc5619960e1c36fdac4d9151d724b88e6",
-    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml"],
+    sha256 = "a93cbe980ce77142f6a5b2c0fdee72a2aaa7b1d0434116d2adbed1909dc9483e",
+    urls = ["https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml"],
 )
 
 # Match the volsync chart 0.17.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
