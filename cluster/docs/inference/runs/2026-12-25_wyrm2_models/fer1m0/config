@@ -1,0 +1,2 @@
+18082 -e CUDA_VISIBLE_DEVICES=0 wyrm-dec25-fer:034 --host 127.0.0.1 --port 18082 --ctx 1M --kv compact --parallel 1 --no-spec
+18082 ready after 67 s

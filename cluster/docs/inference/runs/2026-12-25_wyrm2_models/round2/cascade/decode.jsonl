@@ -1,0 +1,3 @@
+{"case": "decode1.0", "port": null, "start": 1798213225.347, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 1.696, "ttft": 0.105, "tps": 321.3}
+{"case": "read32768", "port": null, "start": 1798213227.046, "prompt": 34539, "cached": 6, "out": 199, "finish": "stop", "seconds": 3.359, "ttft": 2.663, "tps": 284.3, "ok": true}
+{"case": "append32768", "port": null, "start": 1798213230.406, "prompt": 34762, "cached": 34737, "out": 143, "finish": "stop", "seconds": 0.588, "ttft": 0.089, "tps": 284.7, "ok": true}

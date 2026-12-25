@@ -206,7 +206,7 @@ def retrieve(args: argparse.Namespace, target: int) -> None:
                 + "\nGive the labels of records A, B and C in order, separated by spaces. No other text."
             )
         ]
-        r, msg = request(args, f"read{target}", history, 1024)
+        r, msg = request(args, f"read{target}", history, args.read_output)
         if (
             r.get("error")
             and any(w in r["error"].lower() for w in ("context", "too long", "exceed", "tokens"))
@@ -221,7 +221,7 @@ def retrieve(args: argparse.Namespace, target: int) -> None:
         emit(r)
         if r["finish"] == "stop":
             history.extend([msg, user("Which label was at record B? Reply with that label only.")])
-            r, msg = request(args, f"append{target}", history, 512)
+            r, msg = request(args, f"append{target}", history, args.append_output)
             r["ok"] = msg["content"].strip() == "Silver-362" and r["finish"] == "stop"
             emit(r)
         break
@@ -332,6 +332,8 @@ def main() -> None:
     p.add_argument("--tools", action="store_true")
     p.add_argument("--speed", type=int, nargs="+", default=[])
     p.add_argument("--read", type=int, nargs="+", default=[])
+    p.add_argument("--read-output", type=int, default=1024)
+    p.add_argument("--append-output", type=int, default=512)
     p.add_argument("--sessions", type=int, default=0, help="Concurrent independent contexts, followed by cache checks")
     p.add_argument("--concurrent", type=int, default=0, help="Number of parallel 256-token bursts on warm histories")
     p.add_argument("--session-ids", action="store_true", help="Send a distinct, stable X-Session-Id per history")

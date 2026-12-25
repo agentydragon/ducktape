@@ -1,14 +1,17 @@
 # Wyrm2 model trials, 2026-12-25
 
-**First run complete.** Production restored at 13:38 UTC on Basalt 0.11.0 with
-its original serving flags. The first pause was at 11:58. All times
-are UTC unless marked otherwise.
+We paused Basalt at 11:58 and restored it at 13:38
+on 0.11.0 with the original flags. After the serving change rolled out, we
+paused it again at 14:28 and restored the four-model router at 16:01:52.
+See [production verification](#production-verification). A third pause
+started at 16:24 for [one million tokens on Muse and Nano](#one-million-tokens-on-muse-and-nano).
+Times are UTC.
 
 ## Recommendation
 
-For private coding agents with long histories, keep **Qwen4 on Basalt
-0.11.0** and use the [20/20 layer split](#qwen4-with-an-equal-layer-split).
-The default placement incurs a host restore at four million-token histories.
+For four private coding agents with long histories, the proven option is
+**stock Qwen4 on Basalt 0.11.0**. Use MTP with the [20/20 layer split](#qwen4-with-an-equal-layer-split).
+Basalt’s automatic split incurred a host restore at four million-token histories.
 The new placement kept all four on GPU and cut the slowest cached first
 delta from 1.034 s to 88 ms. The configuration shipped in
 [the serving PR](https://github.com/agentydragon/ducktape/pull/27758).
@@ -16,9 +19,21 @@ delta from 1.034 s to 88 ms. The configuration shipped in
 For shorter jobs, **Muse Glimmer on one GPU** is the first alternative
 I would try given its published coding results. Leave the other GPU free
 or run a second replica. Use low effort for short retrieval answers.
-**Mistral 5 Nano in peer mode** is the larger option for concurrent use.
+**Mistral 5 Nano in peer mode** took 138 seconds to ingest a million
+tokens, compared with 666 seconds for Muse. Both passed the follow-up
+from cache.
 [Neutrino-2](#neutrino-2) saves checkpoint storage but its million-token
 reads took minutes, even on these GPUs.
+
+The [second run](#follow-up-on-the-deployed-router) confirmed four
+simultaneous Qwen agents at 1M, with a risk of expensive prefix misses
+when a new agent joins. Keep MTP for that use. For 112K sessions,
+[split DFlash2](#qwen-session-ids-and-drafters) improved both warm
+bursts. Pooling was faster with stable IDs but stalled at 1M.
+[Abliterated Qwen4](#smaller-abliterated-option) passed a 986K read
+and is the smaller modified checkpoint in [the proposed roster](https://github.com/agentydragon/ducktape/pull/27781).
+
+### First run
 
 | Configuration               | Single tok/s | Four total tok/s | Successful long input | First delta |
 | --------------------------- | -----------: | ---------------: | --------------------: | ----------: |
@@ -33,7 +48,7 @@ reads took minutes, even on these GPUs.
 Speeds come from short coding prompts, separate from retrieval. The
 long-input column shows what passed. Treat these as lower bounds on
 accepted length. Input sizes differ. Every row passed the tool exchange.
-Only the live Qwen baseline was tested through Kubernetes and LiteLLM.
+In the first run only Qwen went through Kubernetes and LiteLLM.
 The alternatives ran in loopback-only Docker containers on Wyrm2. See [method](#method) below and the [December 25 candidate and runtime review](candidates.md).
 
 ## Follow-up on the deployed router
@@ -189,10 +204,244 @@ reads, two independent workers with fixed routing cut the longest cold
 wait at 112K in half. A 256K option looks useful for agents reusing a
 prefix. Allow over six minutes for four cold loads around 512K.
 
+### Nano with a larger context
+
+[Peer configuration](round2/nanopeer/config), FP8 KV, high effort,
+2,048 MiB display reserve and a 1,048,576-token server ceiling. The
+[tool exchange](round2/nanopeer/tools.jsonl) passed. The deployed route
+still caps each conversation at 131,072. Each row below passed retrieval,
+two 256-token bursts with at least 99% prefix reuse, and the oldest replay.
+
+| Layout                                  | Histories | Cold first delta | Warm first delta | Warm total tok/s |
+| --------------------------------------- | --------- | ---------------: | ---------------: | ---------------: |
+| [Peer](round2/nanopeer/n112000-1.jsonl) | 1 × 112K  |           10.8 s |        52–112 ms |        321 / 307 |
+| [Peer](round2/nanopeer/n112000-2.jsonl) | 2 × 112K  |      10.4–21.8 s |        60–218 ms |        419 / 392 |
+| [Peer](round2/nanopeer/n112000-4.jsonl) | 4 × 112K  |      12.6–50.1 s |       166–418 ms |        573 / 511 |
+| [Peer](round2/nanopeer/n256000-1.jsonl) | 1 × 256K  |           26.8 s |        76–149 ms |        289 / 270 |
+| [Peer](round2/nanopeer/n256000-2.jsonl) | 2 × 256K  |      35.6–67.4 s |       233–491 ms |        310 / 271 |
+| [Peer](round2/nanopeer/n256000-4.jsonl) | 4 × 256K  |     30.9–125.5 s |       471–801 ms |        418 / 366 |
+| [Peer](round2/nanopeer/n512000-1.jsonl) | 1 × 512K  |           57.4 s |        81–356 ms |        249 / 218 |
+| [Peer](round2/nanopeer/n512000-2.jsonl) | 2 × 512K  |     63.2–123.1 s |       315–462 ms |        319 / 292 |
+
+**Two 512K histories or four 256K histories** are the largest stable
+batches we saw on Nano. At [four 512K](round2/nanopeer/n512000-4.jsonl)
+the four initial answers were correct. First deltas took 59–218 s.
+The first burst retained all prefixes but fell to 143 tok/s combined.
+In the second burst one history got zero cached tokens and had to wait
+57.4 s. Throughput fell to 17.6 tok/s. The harness stops on that miss.
+The [conversation cache](round2/nanopeer/observed18080.jsonl) reported
+up to 12.9 GiB, even with the optional host tier set to zero. Basalt also
+parks idle slots to free GPU space. [Peak host use](round2/nanopeer/memory.csv)
+was 42.1 GiB in the cgroup. The display card kept at least 2,048 MiB
+free. GPU 1 reached 600 MiB free.
+
+For a single 512K read, Nano reached first output in a third of the
+time Muse needed. At four concurrent 512K histories, the Muse replicas
+took longer to load but stayed warm and delivered 272 tok/s twice.
+Qwen4 on the deployed split still supports the longest histories.
+
+### Nemotron Labs Cascade 3 on llama.cpp
+
+[Q5_K_M](https://huggingface.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF/tree/c7f1d2f6a84bee199e8f31f2d7ae92b308beb1f5)
+ran on GPU 1 with the official Linux CUDA build of
+[llama.cpp b13710](https://github.com/ggml-org/llama.cpp/releases/tag/b13710).
+We verified the download digests. [One slot](round2/cascade/config),
+131,072 context, Q8_0 K and V, bundled chat template and default
+reasoning settings. [GPU 1](round2/cascade/memory.csv) retained at
+least 5,984 MiB. Cold startup from scratch storage took 344 s. The
+[first tool call](round2/cascade/tool.jsonl) took a further 12.0 s to
+first output. Both parts of the exchange passed.
+
+- [Short decode and retrieval](round2/cascade/decode.jsonl) measured
+  321 tok/s on one short stream. Three labels at 34,539 tokens were
+  correct, with a 2.66 s first delta and 89 ms cached follow-up.
+- At [121,055 tokens](round2/cascade/long.jsonl) the first delta took
+  11.06 s. The request used 1,024 output tokens and returned no visible
+  answer. The prompt fit. Retrieval failed at this output budget.
+
+This is a viable one-GPU candidate for smaller coding tasks with a
+different server. The [published results](candidates.md) vary by task,
+and we have no local basis to replace Qwen4 for long histories.
+
+### Smaller abliterated option
+
+[Shockem's Qwen4 NVFP4 pack](https://huggingface.co/Shockem/Qwen4-35B-A3B-Abliterated-NVFP4-Basalt/tree/7e622c9c3ccd5e838e897199985a0d3db26e3a40)
+is 32.0 GiB. We verified its SHA-256 and used the
+[same split and MTP flags](round2/qabl/config) as stock Qwen4.
+Cold startup from scratch storage took 327 s. The [tool exchange](round2/qabl/basic.jsonl)
+passed and one short run gave 540 tok/s, 1,138 combined at four.
+[Peak host use](round2/qabl/memory.csv) was 36.3 GiB.
+These single measurements do not establish a speedup over stock Qwen4.
+
+| Input tokens                         | First delta | Follow-up first delta | Result                                 |
+| ------------------------------------ | ----------: | --------------------: | -------------------------------------- |
+| [123,303](round2/qabl/context.jsonl) |      2.73 s |                 38 ms | All three labels and follow-up correct |
+| [985,758](round2/qabl/longer.jsonl)  |     21.65 s |                 97 ms | All three labels and follow-up correct |
+
+This is my first candidate for a smaller opt-in route. It takes about
+23 GiB less disk than abliterated Nano, works with the existing engine
+and passed a much longer retrieval. We did not test refusal behavior,
+coding quality, simultaneous million-token sessions or a router switch
+for this pack. The deployed abliterated alias still serves Nano.
+
+### Qwen session IDs and drafters
+
+[Basalt](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/configuration/gpus.md#request-pooling)
+can route conversations by session ID. We repeated the built-in pool
+test with `--session-ids` to send a stable `X-Session-Id` per synthetic
+history. A replacement history gets a new ID. These calls went directly
+to the trial server. [Agentplane's plan](../../../../../agentplane/plans/task_dag.md#basalt_session_affinity--route-basalt-requests-by-session)
+tracks forwarding verified IDs to Basalt through LiteLLM.
+
+[At 112K](round2/qsticky/med.jsonl) all eight continuations reused
+their prefixes. Aggregate throughput was 1,455 and 1,452 tok/s.
+[At 1M](round2/qsticky/qwen.jsonl) all twelve also hit, but throughput
+fell to **169, 28 and 140 tok/s**. Both workers hit the
+[RAM guard](round2/qsticky/guard.txt). The display worker had 1,488 MiB
+free against the 2,048 MiB threshold. All four agents waited over 31 s for
+the second burst. The container [peaked](round2/qsticky/memory.csv) at
+50.7 GiB out of 52. During turnover, all three returning histories got
+zero cached tokens and waited 40.3, 77.8 and 87.7 s to first output.
+
+With the model split across cards, changing just the drafter kept the
+[20/20 placement](round2/qdflash2/placement.txt). The 112K runs used
+the same four prompts (trial 125), no session header and a single model.
+At 1M, trial 25, the MTP comparison uses the original router measurement.
+Here and in the other tables, rates include reasoning tokens. Some
+fixed-length speed prompts never got past reasoning. Only the tool and
+label checks scored the answer.
+
+| Configuration                                     | Last cold 112K | Warm tok/s, 4 × 112K |                         Last cold 1M | Warm tok/s, 4 × 1M |
+| ------------------------------------------------- | -------------: | -------------------: | -----------------------------------: | -----------------: |
+| [Split MTP](round2/qmtp/med.jsonl)                |         11.2 s |            774 / 607 |   [90.7 s](round2/router/qwen.jsonl) |    734 / 470 / 476 |
+| [Split DFlash2](round2/qdflash2/med.jsonl)        |          7.9 s |        1,124 / 1,085 | [92.5 s](round2/qdflash2/qwen.jsonl) |    888 / 440 / 439 |
+| [Pool DFlash2 with IDs](round2/qsticky/med.jsonl) |          5.8 s |        1,455 / 1,452 |  [80.1 s](round2/qsticky/qwen.jsonl) |     169 / 28 / 140 |
+
+DFlash2 on the split improved both 112K bursts. At 1M it won the first
+burst and lost the other two. On turnover, both drafters lost two
+prefixes and the last returning agent waited 67–70 s. Keep the split
+for long sessions. DFlash2 is worth considering for shorter tool loops.
+This test does not measure end-to-end coding time.
+
+**How much do the IDs matter?** On one fresh [pool](round2/qroute/config)
+we interleaved six batches of four new 112K histories. The first burst
+reused over 99% of the prompt in **12/12** continuations with IDs and
+**6/12** without. All cold label checks passed. The probe stops at the
+first burst with a miss, so the first burst is the common denominator.
+
+| Trial                                | Stable ID | Hits on first burst | Aggregate tok/s by burst |
+| ------------------------------------ | --------- | ------------------: | -----------------------: |
+| [201](round2/qroute/plain201.jsonl)  | No        |                 1/4 |                      159 |
+| [202](round2/qroute/sticky202.jsonl) | Yes       |                 4/4 |            1,489 / 1,382 |
+| [203](round2/qroute/sticky203.jsonl) | Yes       |                 4/4 |            1,544 / 1,375 |
+| [204](round2/qroute/plain204.jsonl)  | No        |                 1/4 |                      160 |
+| [205](round2/qroute/plain205.jsonl)  | No        |                 4/4 |              1,612 / 160 |
+| [206](round2/qroute/sticky206.jsonl) | Yes       |                 4/4 |            1,494 / 1,464 |
+
+Even trial 205 lost three histories on the next burst. With IDs every
+warm first delta arrived within 170 ms. That supports testing affinity
+through the proxy before offering a pooled profile. It doesn't fix the
+1M memory problem.
+
+[Tensor parallelism](round2/qtensor/config) with DFlash2 passed the
+[tool exchange](round2/qtensor/basic.jsonl) and reached 622 tok/s on
+one short request, 1,308 combined on four. But the [112K test](round2/qtensor/med.jsonl)
+took 7.1, 14.2, 21.2 and 28.3 s to first output. All four reads and
+the oldest replay were correct. At 1,119 and 992 tok/s the warm bursts
+offered no clear gain over split DFlash2. We skipped the 1M extension
+because the last cold request exceeded the 15 s threshold.
+
+### Production verification
+
+At 16:01:52 the restored Deployment was ready (1/1) with its pre-trial
+spec. The temporary reconciliation annotation was gone and Flux reported
+Ready. The restore timer was disarmed and no trial servers remained.
+After the [direct tool exchange](round2/production/direct.jsonl) and
+[LiteLLM checks](round2/production/litellm.jsonl), the display GPU had
+15,574 MiB free and the other had 16,420 MiB free. Through the proxy,
+Qwen returned the three labels at 123,304 input tokens (3.08 s to first
+delta) and the follow-up (463 ms, 123,427 of 123,451 tokens cached).
+
+LiteLLM advertised all four aliases. The [Agentplane staging sampler](../../../../cdk8s/agentplane/wyrm2.md)
+had two ready replicas and all four routes in its settings. We lacked an
+authenticated Agentplane session, so the following calls started at
+LiteLLM. Before each switch we checked for zero active and queued requests.
+After each completed tool exchange we verified that only the requested alias was loaded.
+
+| Live switch                                                              | First tool delta | Follow-up first delta |
+| ------------------------------------------------------------------------ | ---------------: | --------------------: |
+| [Qwen → Muse](round2/production/switch1.jsonl)                           |           26.5 s |                447 ms |
+| [Muse → Nano](round2/production/switch2.jsonl)                           |           22.5 s |                203 ms |
+| [Nano → abliterated Nano, cold](round2/production/cold3.jsonl)           |   504 at 300.1 s |                     — |
+| [Abliterated Nano, retry while loading](round2/production/switch3.jsonl) |           26.8 s |                166 ms |
+| [Abliterated Nano → Qwen](round2/production/switch0.jsonl)               |           23.9 s |                154 ms |
+
+**A cold switch to abliterated Nano can time out through public LiteLLM.**
+The deployed Cilium gateway had a 300 s [stream idle timeout](https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts)
+and no idle override on the LiteLLM route. Its 2,400 s request timeout
+did not prevent this failure. The client timeout was 915 s. Basalt still
+reported loading after the 504. We retried the synthetic lookup once,
+17 s later. The first tool delta arrived about 344 s after the initial
+request. The retry and every other tool exchange passed. For a real agent,
+check whether the previous request had side effects before retrying.
+
+Agentplane staging's LLM ingress uses the in-cluster LiteLLM Service,
+bypassing that public gateway. Its [sampler](../../../../cdk8s/agentplane/staging.py)
+allows 900 s for Basalt response headers. We did not test a cold switch
+from an Agentplane thread. The switch times include loading
+and the first request. They vary with disk activity and cache state.
+Group jobs by model to avoid repeatedly paying these costs. We left
+Qwen4 loaded.
+
+## One million tokens on Muse and Nano
+
+[Serving PR #27781](https://github.com/agentydragon/ducktape/pull/27781)
+proposes Muse, Nano and abliterated Qwen4 in Agentplane and OpenCode.
+We tested one history per model on Wyrm2 with Basalt 0.11.0 and a
+1,048,576-token context including output. Each run used a 52 GiB host
+memory limit, four slots, a single active request and synthetic data.
+The older 128K and 32K client budgets reflected what we had exercised.
+
+| Pack                             | Input tokens | First delta | Cached follow-up | Uncached follow-up tokens |                    Min free MiB, GPU 0 / 1 |
+| -------------------------------- | -----------: | ----------: | ---------------: | ------------------------: | -----------------------------------------: |
+| [Nano](round3/nano1m/high.jsonl) |    1,005,877 |     137.6 s |            90 ms |                        16 |  [2,048 / 1,190](round3/nano1m/memory.csv) |
+| [Muse](round3/muse1m/high.jsonl) |    1,004,276 |     666.0 s |           621 ms |                        20 | [30,839 / 5,246](round3/muse1m/memory.csv) |
+
+First delta includes prefill and may be reasoning. Times exclude loading
+the checkpoint. “Cached follow-up” is also time to first delta. The last
+column shows the minimum sampled free VRAM per device over the trial.
+Memory samples cannot establish how many additional requests would fit.
+
+For the [probe](probe.py), the model had to return the exact labels of
+three records placed near 5%, 50% and 95% of the input, then look up the
+middle one again with the previous turn in context. We allowed 8,192
+output tokens and 4,096 on the follow-up. This checks retrieval and cache
+reuse. It says little about a long coding task. The value of `--read` seeds
+the word count. Use the reported prompt tokens for comparisons.
+
+    python3 probe.py --effort high --trial 310 --read 1070000 --read-output 8192 --append-output 4096 --timeout 1050
+    python3 probe.py --effort high --trial 310 --read 1027000 --read-output 8192 --append-output 4096 --timeout 1050
+
+Use the first command for [Nano](round3/nano1m/launch.txt) and the
+second for [Muse](round3/muse1m/launch.txt). Nano used FP8 KV and peer
+mode with a 2,048 MiB display reserve. Muse used INT8 KV on GPU 1.
+
+Both models answered both queries exactly at high effort. Muse took
+11 minutes and 6 seconds to reach the first delta. At that latency a
+silent stream through the public gateway can exceed its
+[300-second idle timeout](#production-verification). The proxy change
+in #27781 sends keepalives while waiting for a stream to start.
+
 ## Next four hours on Wyrm2
 
-**Started at 14:28 UTC.** Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
-and [Agentplane budgets](https://github.com/agentydragon/ducktape/blob/f2803608b9/cluster/cdk8s/agentplane/wyrm2.md).
+**Completed early.** This was the initial plan for the second window.
+We added Qwen placement and affinity tests after seeing prefix losses,
+and tried Cascade 3 and abliterated Qwen4 after the [survey](candidates.md).
+The deployed limits stayed unchanged. The results above record which
+context lengths we ran and why we stopped.
+
+Validate the [serving PR](https://github.com/agentydragon/ducktape/pull/27758)
+and [Agentplane budgets](../../../../cdk8s/agentplane/wyrm2.md).
 Optimize for **multiple sessions on the same model**. Give each model both
 5090s when useful. For each layout, report how many histories stay resident
 at each tested context length and how fast agents can keep working. Use the
@@ -525,7 +774,8 @@ include loading weights and vary with storage and page cache.
 ## Method
 
 [probe.py](probe.py) sends synthetic streaming requests at high reasoning
-effort and temperature 0.6. The coding prompt runs for 512 output tokens,
+effort by default and temperature 0.6. We used low effort for Muse unless
+indicated otherwise. The coding prompt runs for 512 output tokens,
 including thought. Its purpose is to measure throughput. The client never
 executes model output. Decode is (output tokens − 1) over time after the
 first text, reasoning or tool delta. Burst throughput includes startup of

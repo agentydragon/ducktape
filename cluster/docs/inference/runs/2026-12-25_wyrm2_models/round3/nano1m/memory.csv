@@ -1,0 +1,2 @@
+port,min_free_gpu0_mib,min_free_gpu1_mib,cgroup_peak_bytes
+18080,2048,1190,28699111424
