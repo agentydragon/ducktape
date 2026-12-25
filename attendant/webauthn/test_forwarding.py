@@ -80,6 +80,7 @@ class Shop(BaseHTTPRequestHandler):
     """The hosted Chrome gets its challenges and returns its assertions over ordinary HTTP."""
 
     ready = Event()
+    clicked = Event()
     abort = Event()
     challenges: Queue[dict[str, str]] = Queue()
     results: Queue[bytes] = Queue()
@@ -96,6 +97,7 @@ class Shop(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if self.path == "/challenge":
+            self.clicked.set()
             options = self.challenges.get(timeout=5)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -122,7 +124,7 @@ class Shop(BaseHTTPRequestHandler):
                 }}
                 await fetch("/", {{method:"POST", body:JSON.stringify(result)}});
             }};
-            fetch("/ready");
+            requestAnimationFrame(() => requestAnimationFrame(() => fetch("/ready")));
             </script>""".encode()
         )
 
@@ -171,7 +173,12 @@ def _exercise(local: BrowserContext, origin: str) -> None:
             break
     assert Shop.ready.is_set()
     Shop.challenges.put({"action": "register"})
-    canvas.click()
+    # The desktop can still be displaying the previous page when /ready arrives.
+    for _ in range(8):
+        canvas.click()
+        if Shop.clicked.wait(1):
+            break
+    assert Shop.clicked.is_set()
     assert json.loads(Shop.results.get(timeout=10)) == "NotAllowedError"
 
     dialog = viewer.get_by_role("dialog")

@@ -100,7 +100,7 @@ class KeyRelay:
             self.notify(action, id=key, **kwargs)
             async with asyncio.timeout(deadline_seconds):
                 result = await future
-                if not isinstance(result, dict) or "error" in result:
+                if not isinstance(result, dict) or (action != "read" and "error" in result):
                     raise ConnectionError("Extension command failed")
                 return result
         finally:

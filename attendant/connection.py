@@ -119,6 +119,11 @@ class Connection:
             return {"error": "outcome_unknown"}
         if not self.is_ready() or identity != (self.generation, self.document, self.account):
             return {"error": "session_changed"}
+        # Only expose known failures. Page data must not become arbitrary metric labels.
+        if "error" in result:
+            if result["error"] in ("session_changed", "result_too_large", "javascript_error"):
+                return {"error": result["error"]}
+            return {"error": "invalid_result"}
         if not isinstance(result.get("json"), str):
             return {"error": "invalid_result"}
         return {"json": result["json"]}

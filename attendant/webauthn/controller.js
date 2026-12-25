@@ -33,7 +33,7 @@ async function observe(entry, frame) {
     return;
   }
   report(entry, { state: "starting" });
-  let timer = setTimeout(() => {
+  const timer = setTimeout(() => {
     if (entry.document === id) report(entry, { state: "integration_error" });
   }, entry.timeout);
   try {
@@ -135,5 +135,18 @@ function dispatch(port, message) {
   const reply = (result) => {
     if (host === port) port.postMessage({ type: "result", id: message.id, result });
   };
+  if (message.action === "configure") {
+    // Configuration is a notification. Surface failures even before there is a tab.
+    task.catch(() => {
+      if (host === port)
+        port.postMessage({
+          type: "state",
+          name: message.name,
+          generation: message.generation,
+          value: { state: "integration_error" },
+        });
+    });
+    return;
+  }
   task.then(reply, () => reply({ error: "javascript_error" }));
 }

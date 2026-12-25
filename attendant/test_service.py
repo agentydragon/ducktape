@@ -199,7 +199,11 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
     )
     profile.keys.connected.set()
     connection.configure()
-    event = {"generation": connection.generation, "document": "a", "value": {"state": "ready", "accountId": "alice"}}
+    event: dict[str, object] = {
+        "generation": connection.generation,
+        "document": "a",
+        "value": {"state": "ready", "accountId": "alice"},
+    }
     connection.observe(event)
     assert connection.is_ready()
     assert Preferences.load(profile.preference_path).accounts == {"shop": "alice"}
@@ -212,6 +216,11 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
         request.side_effect = navigate
         assert await connection.read("/items") == {"error": "session_changed"}
         request.assert_awaited_once()
+        request.side_effect = None
+        request.return_value = {"error": "session_changed"}
+        assert await connection.read("/items") == {"error": "session_changed"}
+        request.return_value = {"error": "untrusted"}
+        assert await connection.read("/items") == {"error": "invalid_result"}
     connection.configure()
     connection.observe(event)
     assert not connection.is_ready()
