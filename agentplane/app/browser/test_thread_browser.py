@@ -1987,9 +1987,11 @@ async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
     await expect_pending_message_bubble(page, command.submit_input.text)
     # No click recovers it: the window follows again, by itself, from the cursor it had read through.
     source.confirm_input(command, message_id="test-command-after-refused-stream")
+    # The pending bubble matches the transcript locator too: wait until a stream after the refused one
+    # delivered the confirmation.
+    await expect_projected_cursor(page, source.entries[-1].cursor)
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect(pending).to_have_count(0)
-    assert len(follows(requests)) >= 2
     assert {following.after_cursor for following in follows(requests)} == {through}
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
 
