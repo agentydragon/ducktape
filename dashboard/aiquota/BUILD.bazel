@@ -1,0 +1,168 @@
+load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "models",
+    srcs = ["models.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "peak_windows",
+    srcs = ["peak_windows.py"],
+    visibility = ["//dashboard/aiquota:__subpackages__"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "pace",
+    srcs = ["pace.py"],
+    visibility = ["//dashboard/aiquota:__subpackages__"],
+    deps = [":models"],
+)
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "collector",
+    srcs = ["collector.py"],
+    visibility = ["//dashboard/server:__pkg__"],
+    deps = [
+        ":config",
+        ":models",
+        ":polling",
+        "//dashboard/aiquota/providers:base",
+        "//dashboard/aiquota/render:view_model_lib",
+        "@pypi//httpx",
+        "@pypi//prometheus_client",
+    ],
+)
+
+py_library(
+    name = "clickhouse",
+    srcs = ["clickhouse.py"],
+    # keep: apply_schema reads it from runfiles; no module imports it.
+    data = ["schema.sql"],
+    visibility = ["//dashboard/server:__pkg__"],
+    deps = [
+        ":models",
+        "@pypi//httpx",
+        "@pypi//sqlparse",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_models",
+    srcs = ["test_models.py"],
+    deps = [
+        ":models",
+        "//:conftest",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_peak_windows",
+    srcs = ["test_peak_windows.py"],
+    deps = [
+        ":peak_windows",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_pace",
+    srcs = ["test_pace.py"],
+    deps = [
+        ":models",
+        ":pace",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_config",
+    srcs = ["test_config.py"],
+    deps = [
+        ":config",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_clickhouse",
+    srcs = ["test_clickhouse.py"],
+    deps = [
+        ":clickhouse",
+        ":collector",
+        ":models",
+        "//:conftest",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "polling",
+    srcs = ["polling.py"],
+    visibility = ["//dashboard/server:__pkg__"],
+    deps = [
+        ":config",
+        ":models",
+        "//dashboard/aiquota/providers:anthropic_platform_lib",
+        "//dashboard/aiquota/providers:base",
+        "//dashboard/aiquota/providers:claude_lib",
+        "//dashboard/aiquota/providers:cli_proxy_lib",
+        "//dashboard/aiquota/providers:client",
+        "//dashboard/aiquota/providers:codex_lib",
+        "//dashboard/aiquota/providers:openai_platform_lib",
+        "//dashboard/aiquota/providers:zai_lib",
+    ],
+)
+
+py_test(
+    name = "test_polling",
+    srcs = ["test_polling.py"],
+    deps = [
+        ":models",
+        ":polling",
+        "//:conftest",
+        "//dashboard/aiquota/providers:base",
+        "//dashboard/aiquota/render:view_model_lib",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_package(
+    name = "aiquota_pkg",
+    packages = ["dashboard.aiquota"],
+    visibility = ["//visibility:public"],
+    deps = ["//dashboard/aiquota/render:view_model_lib"],
+)
+
+py_wheel(
+    name = "aiquota_wheel",
+    distribution = "aiquota",
+    python_requires = ">=3.14",
+    requires = ["pydantic>=2.0"],
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = [":aiquota_pkg"],
+)

@@ -5,8 +5,8 @@ from datetime import UTC, datetime, tzinfo
 
 from rich.text import Text
 
-from dashboard.quota.models import AllQuotas
-from dashboard.quota.render.format import (
+from dashboard.aiquota.models import AllQuotas
+from dashboard.aiquota.render.format import (
     extra_spend_has_hidden_fraction,
     format_age,
     format_burn,
@@ -16,7 +16,7 @@ from dashboard.quota.render.format import (
     format_peak_schedule,
     format_reset_credit_summary,
 )
-from dashboard.quota.render.view_model import (
+from dashboard.aiquota.render.view_model import (
     AllQuotasView,
     BalanceView,
     GrantView,

@@ -1,7 +1,7 @@
 /**
  * Holds this package's formatters to the Python ones they are a port of.
  *
- * `dashboard/quota/render/format.py` and `dashboard/quota/pace.py` are canonical. Both JavaScript surfaces
+ * `dashboard/aiquota/render/format.py` and `dashboard/aiquota/pace.py` are canonical. Both JavaScript surfaces
  * consume `dashboard/shared/presentation.js`; these cases hold its browser adapters to Python's
  * output for the shared scenarios. The GNOME render test also loads the packaged copy.
  */

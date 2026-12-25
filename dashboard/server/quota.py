@@ -13,18 +13,18 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from dashboard.health import Freshness, HealthStatus, SourceHealth
-from dashboard.quota.clickhouse import ClickHouseSnapshotSink
-from dashboard.quota.collector import (
+from dashboard.aiquota.clickhouse import ClickHouseSnapshotSink
+from dashboard.aiquota.collector import (
     BackgroundCollector,
     CollectorMetrics,
     HistoryCollector,
     QuotaService,
     SnapshotFeed,
 )
-from dashboard.quota.config import load
-from dashboard.quota.models import FetchSuccess, QuotaSnapshot, account_capture_key
-from dashboard.quota.render.view_model import AllQuotasView, to_view
+from dashboard.aiquota.config import load
+from dashboard.aiquota.models import FetchSuccess, QuotaSnapshot, account_capture_key
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
+from dashboard.health import Freshness, HealthStatus, SourceHealth
 from dashboard.server.settings import QuotaSettings
 
 

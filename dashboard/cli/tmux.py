@@ -1,6 +1,6 @@
 """Compact tmux status summary, using the shared provider window selection."""
 
-from dashboard.quota.render.view_model import ProviderView
+from dashboard.aiquota.render.view_model import ProviderView
 
 # Nerd Font cod-sparkle (U+EC10), the de-facto "AI" glyph in dev tooling.
 _AI_GLYPH = "\uec10"

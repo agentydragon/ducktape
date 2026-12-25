@@ -35,7 +35,7 @@ it unset for quota-only deployments and agent access. The two machine secrets
 must differ. A request with an explicit Authorization header is authorized
 using that credential, even if it also has a cookie.
 
-The [quota endpoints](../quota/README.md#endpoints) and [spend endpoints](../../finance/plaid/spend/README.md#api)
+The [AI quota endpoints](../aiquota/README.md#endpoints) and [spend endpoints](../../finance/plaid/spend/README.md#api)
 retain independent polling and notification streams. Configuration is loaded at
 process startup. Postgres read connections open lazily, the spend listener
 reconnects independently, and ClickHouse schema preparation retries on writes.

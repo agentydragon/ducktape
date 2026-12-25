@@ -18,6 +18,8 @@ from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
 from httpx_sse import aconnect_sse
 
+from dashboard.aiquota.models import AllQuotas
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache import spend as spend_cache
 from dashboard.cache.quota import QuotaCache
 from dashboard.client import API_URL, HISTORY_PATH
@@ -35,8 +37,6 @@ from dashboard.dbus.session import (
     StreamState,
 )
 from dashboard.health import Freshness, SourceHealth
-from dashboard.quota.models import AllQuotas
-from dashboard.quota.render.view_model import AllQuotasView, to_view
 from finance.plaid.spend.pace_history_models import PaceHistory
 from util.network_monitor import NetworkMonitor
 

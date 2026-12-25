@@ -16,9 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Locator, Page, Playwright, Route, ViewportSize, expect
 from python.runfiles import Runfiles
 
+from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.view_model import to_view
 from dashboard.frontend.spend.testing import sustainability, transactions
-from dashboard.quota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from dashboard.quota.render.view_model import to_view
 from devinfra.testing.output_writer import BoundTestOutputs
 from finance.plaid.spend.account_history import AccountHistory, CoverageGap, DocumentedHistory
 from finance.plaid.spend.allowance import EstimatePeriodId

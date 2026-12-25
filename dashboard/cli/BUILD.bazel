@@ -7,9 +7,9 @@ py_library(
         ":quota_text_lib",
         ":tmux_lib",
         "//dashboard:client",
+        "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/dbus:session",
-        "//dashboard/quota/render:view_model_lib",
         "@pypi//dbus_fast",
         "@pypi//httpx",
         "@pypi//rich",
@@ -80,10 +80,10 @@ py_test(
     deps = [
         ":quota",
         "//:conftest",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
         "//dashboard/cache:quota",
         "//dashboard/dbus:session",
-        "//dashboard/quota:models",
-        "//dashboard/quota/render:view_model_lib",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//typer",
@@ -113,9 +113,9 @@ py_library(
     name = "quota_text_lib",
     srcs = ["quota_text.py"],
     deps = [
-        "//dashboard/quota:models",
-        "//dashboard/quota/render:format_lib",
-        "//dashboard/quota/render:view_model_lib",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:format_lib",
+        "//dashboard/aiquota/render:view_model_lib",
         "@pypi//rich",
     ],
 )
@@ -130,10 +130,10 @@ py_test(
     deps = [
         ":quota_text_lib",
         "//:conftest",
-        "//dashboard/quota:models",
-        "//dashboard/quota/render:format_lib",
-        "//dashboard/quota/render:view_model_lib",
-        "//dashboard/quota/testing:quota_fixtures",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:format_lib",
+        "//dashboard/aiquota/render:view_model_lib",
+        "//dashboard/aiquota/testing:quota_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//syrupy",
@@ -143,7 +143,7 @@ py_test(
 py_library(
     name = "tmux_lib",
     srcs = ["tmux.py"],
-    deps = ["//dashboard/quota/render:view_model_lib"],
+    deps = ["//dashboard/aiquota/render:view_model_lib"],
 )
 
 py_test(
@@ -152,9 +152,9 @@ py_test(
     deps = [
         ":tmux_lib",
         "//:conftest",
-        "//dashboard/quota:models",
-        "//dashboard/quota/render:view_model_lib",
-        "//dashboard/quota/testing:quota_fixtures",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
+        "//dashboard/aiquota/testing:quota_fixtures",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

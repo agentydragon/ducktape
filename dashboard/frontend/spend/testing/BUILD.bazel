@@ -51,8 +51,8 @@ py_library(
     deps = [
         ":sustainability",
         ":transactions",
-        "//dashboard/quota:models",
-        "//dashboard/quota/render:view_model_lib",
+        "//dashboard/aiquota:models",
+        "//dashboard/aiquota/render:view_model_lib",
         "//devinfra/testing:output_writer",
         "//finance/plaid/spend:account_history",
         "//finance/plaid/spend:allowance",

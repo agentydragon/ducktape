@@ -22,7 +22,7 @@ py_library(
     ],
     deps = [
         "//dashboard:health",
-        "//dashboard/quota/render:format_lib",
+        "//dashboard/aiquota/render:format_lib",
         "@pypi//dbus_fast",
         "@pypi//pydantic",
     ],

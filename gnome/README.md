@@ -34,8 +34,8 @@ settings database, cache and session bus. It detects a hand-installed copy of th
 to stop the shell and its checkout daemon.
 
 By default, Spending shows a synthetic allowance and pace history. Supply another
-[spend fixture](../dashboard/gnome/spend/fixtures/) or a [quota fixture](../dashboard/quota/testing/fixtures/)
-converted to the API view JSON with `dashboard.quota.testing.quota_fixtures.load_quota_view_fixture`.
+[spend fixture](../dashboard/gnome/spend/fixtures/) or a [quota fixture](../dashboard/aiquota/testing/fixtures/)
+converted to the API view JSON with `dashboard.aiquota.testing.quota_fixtures.load_quota_view_fixture`.
 
 - `--live` starts the checkout daemon with in-memory credentials. Sign in from either menu.
   The loopback callback port is shared with the installed daemon, so run one login attempt at a time.

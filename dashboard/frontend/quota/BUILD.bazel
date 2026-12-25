@@ -129,8 +129,8 @@ genrule(
     outs = [
         "fixtures/scenes.json",
     ],
-    cmd = "$(location //dashboard/quota/testing:export_web_fixtures_bin) --scenes $(location fixtures/scenes.json)",
-    tools = ["//dashboard/quota/testing:export_web_fixtures_bin"],
+    cmd = "$(location //dashboard/aiquota/testing:export_web_fixtures_bin) --scenes $(location fixtures/scenes.json)",
+    tools = ["//dashboard/aiquota/testing:export_web_fixtures_bin"],
 )
 
 js_library(
@@ -258,7 +258,7 @@ py_visual_test(
     env = {"FIXTURE_CATALOG": "$(rlocationpath :scenes_json)"},
     harness = ":harness/bundle.js",
     test_deps = [
-        "//dashboard/quota/testing:quota_fixtures",
+        "//dashboard/aiquota/testing:quota_fixtures",
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:viewports",
         "@pypi//playwright",

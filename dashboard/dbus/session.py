@@ -10,8 +10,8 @@ from dbus_fast.constants import MessageType
 from dbus_fast.errors import DBusError, InvalidAddressError
 from pydantic import BaseModel, ConfigDict
 
+from dashboard.aiquota.render.format import format_age
 from dashboard.health import Freshness, HealthStatus
-from dashboard.quota.render.format import format_age
 
 BUS_NAME = "works.allegedly.Dashboard"
 BUS_ERRORS = (DBusError, InvalidAddressError, OSError, RuntimeError, EOFError)

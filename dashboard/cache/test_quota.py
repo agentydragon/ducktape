@@ -5,8 +5,7 @@ from pathlib import Path
 import pytest
 import pytest_bazel
 
-from dashboard.cache.quota import QuotaCache
-from dashboard.quota.models import (
+from dashboard.aiquota.models import (
     AllQuotas,
     FetchSuccess,
     ProviderFetch,
@@ -14,7 +13,8 @@ from dashboard.quota.models import (
     QuotaWindow,
     SuccessfulProviderFetch,
 )
-from dashboard.quota.render.view_model import to_view
+from dashboard.aiquota.render.view_model import to_view
+from dashboard.cache.quota import QuotaCache
 
 if __name__ == "__main__":
     pytest_bazel.main()

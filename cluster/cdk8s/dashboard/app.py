@@ -31,7 +31,7 @@ from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
-from dashboard.quota.config import (
+from dashboard.aiquota.config import (
     AnthropicPlatformSettings,
     ClaudeSettings,
     CLIProxyAPISettings,

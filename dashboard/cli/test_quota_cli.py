@@ -5,11 +5,11 @@ import pytest
 import pytest_bazel
 from typer.testing import CliRunner
 
+from dashboard.aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
+from dashboard.aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.cache.quota import QuotaCache
 from dashboard.cli import quota
 from dashboard.dbus.session import StreamState
-from dashboard.quota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from dashboard.quota.render.view_model import AllQuotasView, to_view
 
 
 def test_details_option(monkeypatch: pytest.MonkeyPatch) -> None:

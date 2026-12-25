@@ -22,7 +22,7 @@ credentials use the [HTTP client](client.py) and bypass local user data.
 The browser and GNOME share [quota formatting](shared/presentation.ts).
 
 The `dashboard-desktop` wheel packages both Python programs. The extension ships
-as a separate ZIP in the same release. [Quota](quota/) owns provider polling,
+as a separate ZIP in the same release. The [AI quota package](aiquota/) owns provider polling,
 history, models and presentation. The `aiquota` wheel supplies the shared models
 and formatting to the desktop programs and the Claude Code status line.
 Spending policy and database access live in
@@ -89,7 +89,7 @@ running. The last successful data stays visible with an offline warning. If the
 daemon is down, the CLI can still read each snapshot. The Claude Code status line
 reads the quota snapshot without making provider requests.
 
-See [quota presentation](quota/README.md#presentation) and
+See [AI quota presentation](aiquota/README.md#presentation) and
 [spending and offline behavior](cli/spending.md).
 
 ## Access boundaries
@@ -127,7 +127,7 @@ Browser and desktop sign-in each provide access to both sections.
 2. Wait for the release pin sync on `devel` before rebuilding desktops. Check
    `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`
    together with the `aiquota` library and `claude-statusline`. The two Python
-   applications import `dashboard.quota` from the same wheel. Update external
+   applications import `dashboard.aiquota` from the same wheel. Update external
    bookmarks and Haku's private quota reference to the new host and `/api/quota/v1/quotas`.
 3. From the updated checkout, run `sudo nixos-rebuild switch --flake .#wyrm2`
    or `sudo nixos-rebuild switch --flake .#rugged` on the corresponding machine.

@@ -325,8 +325,8 @@ let
     format = "wheel";
     src = artifacts.aiquota;
     pythonImportsCheck = [
-      "dashboard.quota.models"
-      "dashboard.quota.render.view_model"
+      "dashboard.aiquota.models"
+      "dashboard.aiquota.render.view_model"
     ];
     # Remove with the old dependencies once sync-pins switches both consumers.
     postInstall = ''

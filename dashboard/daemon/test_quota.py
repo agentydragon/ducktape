@@ -12,9 +12,9 @@ import pytest_bazel
 import respx
 from python.runfiles import Runfiles
 
+from dashboard.aiquota.models import AllQuotas
 from dashboard.cache.quota import QuotaCache
 from dashboard.daemon.main import API_URL, DashboardDaemon, QuotaStream, _bounded_error
-from dashboard.quota.models import AllQuotas
 from gnome.testing.view_daemon import ViewSignals, assert_daemon_interface
 
 NOW = datetime(2026, 10, 18, 12, tzinfo=UTC)

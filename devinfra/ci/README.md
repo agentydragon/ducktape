@@ -179,7 +179,7 @@ checked-out pin file.
 The dashboard wheel and GNOME Shell ZIP share one release tag. Changing
 either publishes both. `nix/packages/dashboard-desktop.nix` consumes both
 assets and the separately released `aiquota` library, which also feeds
-the Claude Code status line. The move to `dashboard.quota` changes the Python
+the Claude Code status line. The move to `dashboard.aiquota` changes the Python
 imports in both consumers. Pin sync keeps all four assets together during the move.
 
 ## Release refs

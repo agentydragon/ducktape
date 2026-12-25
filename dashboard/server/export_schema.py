@@ -5,8 +5,8 @@ import json
 
 from fastapi import FastAPI, Request
 
-from dashboard.quota.collector import SnapshotFeed
-from dashboard.quota.models import QuotaSnapshot
+from dashboard.aiquota.collector import SnapshotFeed
+from dashboard.aiquota.models import QuotaSnapshot
 from dashboard.server import quota, spend
 
 
