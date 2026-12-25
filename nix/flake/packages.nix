@@ -20,6 +20,7 @@
 ducktapePkgs
 // gafferPkgs
 // {
+  rugged-opencode-eval = import ../debug/rugged/opencode-eval.nix { inherit pkgs pkgsUnstable; };
   github-actions-ci-image = import ../../devinfra/ci/github_actions_image.nix {
     inherit pkgs;
     inherit (ducktapePkgs) bb bbapi;

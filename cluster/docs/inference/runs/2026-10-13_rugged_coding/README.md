@@ -6,8 +6,12 @@ a full HumanEval+ leaderboard result or a Terminal-Bench score.
 
 ## Local OpenCode profile
 
-The Home Manager host module `nix/home/hosts/rugged-opencode.nix` adds the
-`rugged-opencode-eval` command. It copies a minimal OpenCode config into a
+Home Manager installed `rugged-opencode-eval` for this October run.
+For the current launcher, run `nix build .#rugged-opencode-eval` at the
+repository root and pass `result/bin/rugged-opencode-eval` to `--launcher`.
+The following notes describe the original setup.
+
+The launcher copies a minimal OpenCode config into a
 fresh writable home, disables plugins and MCP, disables delegation, and permits
 only local file and shell tools. It connects directly to host-loopback Ollama;
 `RUGGED_OPENCODE_BACKEND_PORT` selects the port and defaults to `11436`. Local
