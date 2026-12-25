@@ -153,6 +153,8 @@ def create_app(
     @app.get("/spending")
     async def frontend(request: Request) -> Response:
         if current_session(request, login) is None:
+            # TODO: After sign-in, return to the requested dashboard section instead of always opening Overview.
+            # Restrict destinations to known dashboard routes. Spending tabs use a browser-only URL fragment.
             return RedirectResponse(url="/auth/login", status_code=status.HTTP_303_SEE_OTHER)
         return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-store"})
 
