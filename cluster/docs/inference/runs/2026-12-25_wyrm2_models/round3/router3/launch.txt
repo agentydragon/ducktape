@@ -1,0 +1,3 @@
+Fri Dec 25 16:47:50 UTC 2026
+52g --config /config/models.json --host 127.0.0.1 --port 18080 --max-running 4 --answer-room 0
+18080 ready after 28 s

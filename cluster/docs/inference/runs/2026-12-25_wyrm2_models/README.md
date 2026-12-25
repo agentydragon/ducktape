@@ -4,7 +4,7 @@ We paused Basalt at 11:58 and restored it at 13:38
 on 0.11.0 with the original flags. After the serving change rolled out, we
 paused it again at 14:28 and restored the four-model router at 16:01:52.
 See [production verification](#production-verification). A third pause
-started at 16:24 for [one million tokens on Muse and Nano](#one-million-tokens-on-muse-and-nano).
+ran from 16:24 to 16:51 for [one million tokens on Muse and Nano](#one-million-tokens-on-muse-and-nano).
 Times are UTC.
 
 ## Recommendation
@@ -131,8 +131,9 @@ simultaneous decodes.
 
 [Independent workers](round2/qpairmtp/config) used 26 GiB each and MTP.
 We pinned each conversation to one port. Direct n-gram reads from
-`/games` avoided two 10.7 GiB RAM tables. The guest reports this device
-as rotational. A scratch checksum overlapped this run. At
+`/games` avoided two 10.7 GiB RAM tables. Atlas backs this device with
+[NVMe](#storage-for-repeats) despite the guest's rotational flag.
+A scratch checksum overlapped this run. At
 [112K](round2/qpairmtp/med.jsonl) four agents got 677 and 452 tok/s
 combined. At 1M the two workers retained as few as 7,369 and 6,567
 expert slots each. Even when prefix hits were perfect, the three bursts
@@ -402,14 +403,17 @@ We tested one history per model on Wyrm2 with Basalt 0.11.0 and a
 memory limit, four slots, a single active request and synthetic data.
 The older 128K and 32K client budgets reflected what we had exercised.
 
-| Pack                             | Input tokens | First delta | Cached follow-up | Uncached follow-up tokens |                    Min free MiB, GPU 0 / 1 |
-| -------------------------------- | -----------: | ----------: | ---------------: | ------------------------: | -----------------------------------------: |
-| [Nano](round3/nano1m/high.jsonl) |    1,005,877 |     137.6 s |            90 ms |                        16 |  [2,048 / 1,190](round3/nano1m/memory.csv) |
-| [Muse](round3/muse1m/high.jsonl) |    1,004,276 |     666.0 s |           621 ms |                        20 | [30,839 / 5,246](round3/muse1m/memory.csv) |
+| Pack                                             | Input tokens | First delta | Cached follow-up | Uncached follow-up tokens |                    Min free MiB, GPU 0 / 1 |
+| ------------------------------------------------ | -----------: | ----------: | ---------------: | ------------------------: | -----------------------------------------: |
+| [Nano](round3/nano1m/high.jsonl)                 |    1,005,877 |     137.6 s |            90 ms |                        16 |  [2,048 / 1,190](round3/nano1m/memory.csv) |
+| [Muse](round3/muse1m/high.jsonl)                 |    1,004,276 |     666.0 s |           621 ms |                        20 | [30,839 / 5,246](round3/muse1m/memory.csv) |
+| [Nano abliterated](round3/abl1m/high.jsonl)      |    1,005,877 |     144.0 s |           148 ms |                        16 |   [2,047 / 1,190](round3/abl1m/memory.csv) |
+| [Qwen4 abliterated](round3/router3/route2.jsonl) |    1,005,897 |      22.4 s |           114 ms |                        24 | [2,047 / 7,520](round3/router3/memory.csv) |
 
 First delta includes prefill and may be reasoning. Times exclude loading
 the checkpoint. “Cached follow-up” is also time to first delta. The last
 column shows the minimum sampled free VRAM per device over the trial.
+Qwen ran last in the router trial. Its minima cover **all three models**.
 Memory samples cannot establish how many additional requests would fit.
 
 For the [probe](probe.py), the model had to return the exact labels of
@@ -422,15 +426,81 @@ the word count. Use the reported prompt tokens for comparisons.
     python3 probe.py --effort high --trial 310 --read 1070000 --read-output 8192 --append-output 4096 --timeout 1050
     python3 probe.py --effort high --trial 310 --read 1027000 --read-output 8192 --append-output 4096 --timeout 1050
 
-Use the first command for [Nano](round3/nano1m/launch.txt) and the
-second for [Muse](round3/muse1m/launch.txt). Nano used FP8 KV and peer
-mode with a 2,048 MiB display reserve. Muse used INT8 KV on GPU 1.
+Use the first command for [Nano](round3/nano1m/launch.txt) and
+[abliterated Nano](round3/abl1m/launch.txt), the second for
+[Muse](round3/muse1m/launch.txt). Both Nanos used FP8 KV and peer mode
+with a 2,048 MiB display reserve. Muse used INT8 KV on GPU 1.
 
-Both models answered both queries exactly at high effort. Muse took
-11 minutes and 6 seconds to reach the first delta. At that latency a
-silent stream through the public gateway can exceed its
-[300-second idle timeout](#production-verification). The proxy change
-in #27781 sends keepalives while waiting for a stream to start.
+All four packs answered both queries exactly at high effort.
+Muse spent 11 minutes and 6 seconds on the cold read. The earlier
+[shorter Muse trial](#muse-with-one-worker-per-gpu) exhausted its
+1,024-token reply budget. This time Muse used 324 tokens. The prompt
+and sampling also changed, so the larger budget alone cannot explain
+the outcome.
+
+Abliterated Nano's old 32K route was a conservative setting.
+The model handled the same input as stock Nano. The bigger operational
+cost was a 365 s load on its current disk, compared with 30 s for
+stock Nano. We kept only stock Nano in the proposed picker.
+
+### Three-model router
+
+Load the [generated config](round3/router3/models.json) with
+[these flags](round3/router3/launch.txt). We checked the
+[loaded model](round3/router3/loaded.jsonl) after each model’s checks.
+The first two tool exchanges used `python3 probe.py --model ALIAS --tools --timeout 1050`
+for [Muse](round3/router3/route0.jsonl) and [Nano](round3/router3/route1.jsonl).
+For [abliterated Qwen4](round3/router3/route2.jsonl), add
+`--trial 313 --read 1070000 --read-output 8192 --append-output 4096`.
+The Qwen pack used MTP, NVFP4 KV, RAM for the n-gram table and a 20/20 split.
+
+Muse was ready after 28 s. All three packs requested the expected
+tool with the correct argument and returned its result. Time to first
+delta on the tool request was 144 ms on preloaded Muse, 36.8 s to
+switch to Nano and 36.3 s to switch to abliterated Qwen4. Each switch
+left just the requested checkpoint loaded. The long Qwen request used
+a fresh history after its short tool exchange.
+
+These runs went directly to a loopback server. OpenCode crosses the public
+gateway, where [300 seconds of silence](#production-verification) can end
+a stream. The proposed LiteLLM change sends SSE comments every 30 seconds.
+The [proxy test](https://app.buildbuddy.io/invocation/ef96705c-6235-48d8-8094-45c4dd9b5e64)
+held upstream headers until the client saw a comment, then checked that
+the answer and completion marker arrived. Agentplane staging uses an internal
+Service. We did not test a 1M prompt through either deployed client.
+
+### Storage for repeats
+
+On December 25 we matched Wyrm2's mount sources and PCI paths to the
+[VM disks](../../../../terraform/main/proxmox-vms.tf) and checked VM 110's
+zvol sizes and pool devices on Atlas. Use `findmnt -T` on the pack path.
+The guest's `ROTA` flag alone cannot tell these virtual disks apart.
+
+| Guest location                       | Atlas storage | Third run                     |
+| ------------------------------------ | ------------- | ----------------------------- |
+| `/games/llm-models`                  | rpool, NVMe   | Nano and restored stock Qwen4 |
+| `/var/lib/llm-models-ssd`            | rpool, NVMe   | Muse and abliterated Qwen4    |
+| `/var/cache/agentydragon/llm-models` | tank, HDD     | abliterated Nano              |
+| `/tmp`                               | tank, HDD     | scripts and measurements      |
+
+Basalt reported the same initial placement for [Nano](round3/nano1m/placement.txt) and
+[abliterated Nano](round3/abl1m/placement.txt), 4.3 GiB on
+GPU 1, 27.5 GiB on GPU 0 and 21.8 GiB in host RAM. The 365 s vs 30 s
+startup comparison includes different source disks. It cannot establish
+a speed penalty from abliteration. We did not measure per-request
+physical disk reads. Stage the weights on SSD when inference depends
+on disk. For load-time comparisons use the same storage tier and
+record cache conditions.
+
+### Third restoration
+
+At 16:51 UTC the original four-model Basalt Deployment was ready (1/1).
+The restored spec matched its pre-trial value, Flux was ready, and both
+staging sampler replicas were available. Stock Qwen4 passed the
+[direct tool exchange](round3/production/direct.jsonl) and
+[LiteLLM tools, 123,304-token read and follow-up](round3/production/litellm.jsonl).
+We confirmed stock Qwen4 was the sole loaded model, disarmed the recovery
+timer and found no remaining trial containers.
 
 ## Next four hours on Wyrm2
 
