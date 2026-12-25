@@ -135,11 +135,12 @@ def create_app(
 
         return authorized
 
-    def profile_status() -> dict[str, dict[str, bool | str | None]]:
+    def profile_status() -> dict[str, dict[str, bool | str | int | None]]:
         return {
             name: {
                 "ready": p.ready,
                 "manualLogin": p.preferences.manual_login,
+                "resumeIn": p.resume_in,
                 "attached": p.attached,
                 "viewing": p.viewing,
                 "paused": p.preferences.paused,
@@ -165,8 +166,6 @@ def create_app(
         if action in ("pause", "resume"):
             profile.preferences.paused = action == "pause"
             profile.preferences.save(profile.preference_path)
-        elif action == "finish-login":
-            return Response(status_code=202 if profile.switch_login(None) else 409)
         elif profile.restarting:
             return Response(status_code=409)
         elif action == "window":
@@ -193,13 +192,13 @@ def create_app(
         if time.monotonic() >= expiry or ticket not in client.scope["subprotocols"]:
             return await client.close()
         profile.ticket = None
-        profile.viewing = True
+        profile.set_viewing(True)
         display = profile.display
         try:
             await client.accept(subprotocol=ticket)
             await serve_desktop(client, display)
         finally:
-            profile.viewing = False
+            profile.set_viewing(False)
             with suppress(WebSocketDisconnect):
                 await client.close()
 

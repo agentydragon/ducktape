@@ -74,14 +74,15 @@ ticket valid for 20 seconds. x11vnc runs only for an attached viewer.
 **Manual sign-in** restarts Chrome for that profile with no debugging socket,
 Playwright attachment or providers. This closes all its windows. First exit
 the desktop, disconnect any debugger and wait for active requests to finish.
-The browser opens the selected site's login URL. Complete the login, exit the
-desktop, then choose **Finish and restart Chrome**. Only state Chrome persisted
-survives the restart. Manual mode survives closing the viewer and restarting
-the service. Other profiles keep running.
+The browser opens the selected site's login URL. Sign in, then exit the
+desktop or close the dashboard tab. Attendant waits 15 seconds for reconnects,
+then restarts Chrome and resumes the providers. Only state Chrome persisted
+survives the restart. If no viewer connects, including after a service restart,
+providers resume after two minutes. Other profiles keep running.
 
 `GET /connections` reports the last observed state. The dashboard uses authenticated
 POSTs to `/connections/{name}/{enable,disable,retry,login,manual-login,focus}` and
-`/profiles/{profile}/{pause,resume,window,desktop,finish-login}`. Pause blocks new evaluations
+`/profiles/{profile}/{pause,resume,window,desktop}`. Pause blocks new evaluations
 across that profile. Disable retires one provider. Both settings survive restart.
 
 ## Evaluate a function

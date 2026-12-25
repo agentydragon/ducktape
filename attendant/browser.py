@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 import re
 import signal
@@ -67,6 +68,7 @@ class Profile:
         self.endpoint: str | None = None
         self.attached = False
         self.viewing = False
+        self._resume_at: float | None = None
         self.ticket: tuple[str, float] | None = None
         self.busy = False
         self.restarting = False
@@ -83,6 +85,18 @@ class Profile:
     def ready(self) -> bool:
         return self.display is not None and not self.restarting
 
+    @property
+    def resume_in(self) -> int | None:
+        if self._resume_at is None:
+            return None
+        return max(0, math.ceil(self._resume_at - time.monotonic()))
+
+    def set_viewing(self, active: bool) -> None:
+        self.viewing = active
+        if self.preferences.manual_login is not None:
+            # A reload or a short network loss should leave time to reconnect.
+            self._resume_at = None if active else time.monotonic() + 15
+
     def switch_login(self, connection: str | None) -> bool:
         # Do not interrupt a desktop, debugger or in-flight request. Block new
         # work immediately, before the supervisor starts draining the browser.
@@ -93,6 +107,7 @@ class Profile:
         updated = self.preferences.model_copy(update={"manual_login": connection})
         updated.save(self.preference_path)
         self.preferences.manual_login = connection
+        self._resume_at = None
         self.ticket = None
         self.restarting = True
         return True
@@ -157,11 +172,17 @@ class Profile:
                 ready = time.monotonic()
                 self.metrics.startup.labels(self.name).observe(ready - started)
                 self.metrics.up.labels(self.name).set(1)
+                # Recover without operator intervention if a viewer never arrives,
+                # including a service restart during manual sign-in.
+                if manual is not None and self._resume_at is None and not self.viewing:
+                    self._resume_at = time.monotonic() + 120
                 self.endpoint = endpoint
                 self.display = f":{number.decode('ascii')}"
                 controller = asyncio.create_task(self._manage(playwright, endpoint)) if endpoint else None
                 try:
                     while not self.restarting and chrome.returncode is None and x.returncode is None:
+                        if self.resume_in == 0 and self.switch_login(None):
+                            break
                         if controller and controller.done():
                             await controller
                         self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)

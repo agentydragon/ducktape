@@ -58,8 +58,8 @@ and cross-origin login redirects alone.
 
 For a site that requires a human-operated browser, the owner can explicitly
 switch one profile to manual sign-in. Restart Chrome without remote debugging
-and keep providers and evaluations off until the owner finishes. Persist that
-choice through disconnects and service restarts. Switching in either direction
+and keep providers and evaluations off during the desktop session. Resume
+automatically after a reconnect window. Switching in either direction
 closes all windows in this profile and can lose session-only state.
 
 ### Owner controls

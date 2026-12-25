@@ -37,6 +37,7 @@ import { RFB } from "../../util/frontend/rfb";
 interface Profile {
   ready: boolean;
   manualLogin: string | null;
+  resumeIn: number | null;
   attached: boolean;
   busy: boolean;
   paused: boolean;
@@ -242,16 +243,7 @@ function App({ initial }: { initial: Dashboard | null }) {
                   >
                     Open desktop
                   </Button>
-                  {p.manualLogin ? (
-                    <Button
-                      leftSection={<IconRefresh size={16} aria-hidden="true" />}
-                      size="xs"
-                      disabled={p.viewing}
-                      onClick={() => void act(`/profiles/${name}/finish-login`)}
-                    >
-                      Finish and restart Chrome
-                    </Button>
-                  ) : (
+                  {!p.manualLogin && (
                     <>
                       <Button
                         leftSection={<IconWindow size={16} aria-hidden="true" />}
@@ -284,8 +276,11 @@ function App({ initial }: { initial: Dashboard | null }) {
                 </Group>
                 {p.manualLogin ? (
                   <Text size="sm">
-                    Providers and debugging are off. Complete sign-in on the desktop, exit the desktop, then finish to
-                    restart Chrome with the saved profile.
+                    {p.viewing
+                      ? "Sign in on the desktop. Providers resume automatically after you leave."
+                      : p.resumeIn != null
+                        ? `Providers resume in ${p.resumeIn}s. Reopen the desktop to continue signing in.`
+                        : "Restarting Chrome…"}
                   </Text>
                 ) : (
                   <Table className="providers" aria-label={`${name} providers`} verticalSpacing="sm">
@@ -380,8 +375,8 @@ function App({ initial }: { initial: Dashboard | null }) {
           {confirmation && (
             <Stack>
               <Text>
-                This closes all windows in {confirmation.profile}. Providers and debugging will stop until you finish
-                signing in to {confirmation.id}.
+                This closes all windows in {confirmation.profile}. Providers and debugging pause while you sign in to{" "}
+                {confirmation.id} and resume automatically after you leave the desktop.
               </Text>
               <Group justify="end">
                 <Button
