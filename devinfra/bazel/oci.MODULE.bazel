@@ -17,6 +17,16 @@ bazel_dep(name = "rules_pkg", version = "1.3.0")
 
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 
+# Full Chromium and Xvfb for Attendant. Match the Playwright wheel in pyproject.toml.
+oci.pull(
+    name = "attendant_playwright",
+    digest = "sha256:59cd210e49bfff2705f50a78ee85563b73f2e2f8875808533c69a3f8d83063f1",
+    image = "mcr.microsoft.com/playwright/python",
+    platforms = ["linux/amd64"],
+    tag = "v1.65.3-noble",
+)
+use_repo(oci, "attendant_playwright", "attendant_playwright_linux_amd64")
+
 # Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
 oci.pull(
     name = "grafana_visual",
