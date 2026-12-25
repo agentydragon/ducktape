@@ -1,0 +1,8 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "health",
+    srcs = ["health.py"],
+    visibility = ["//visibility:public"],
+    deps = ["@pypi//pydantic"],
+)

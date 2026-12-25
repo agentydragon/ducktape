@@ -13,8 +13,13 @@ on-disk caches survive the switch.
 
 ```sh
 dashboard login          # sign in once for both quotas and spending
-dashboard status         # show each stream and its latest error
+dashboard status         # check authentication, connection, source health and freshness
+dashboard status --json  # include observation and retry timestamps
+dashboard refresh        # reconnect and read both latest snapshots
+dashboard logout         # clear credentials on this desktop and retain the caches
 dashboard                # summarize both, even if one fails
+dashboard --details      # expand both sections
+dashboard --json         # include each section's view and state
 dashboard quota --details
 dashboard spend --pace-window 30d
 dashboard quota --json
@@ -22,15 +27,37 @@ dashboard spend --json
 ```
 
 `aiquota` and `plaid-spend` invoke those same subcommands. The CLI and GNOME read
-`works.allegedly.Dashboard` on the session bus. The objects under
-`/works/allegedly/Dashboard/` are `Quota` and `Spend`. Both expose `GetView`,
-`ViewChanged` and `Login`. Spending also exposes `GetPaceHistory`.
+`works.allegedly.Dashboard` on the session bus. The `Session1` interface at
+`/works/allegedly/Dashboard` owns `Login`, `Refresh`, `Logout`, `GetStatus`,
+`WaitForLoad` and `GetSnapshot`. A snapshot contains the session status and both
+views from the same turn of the daemon's event loop. The child objects `Quota`
+and `Spend` expose `GetView`, `ViewChanged` and the same stream properties.
+Spending also exposes `GetPaceHistory`.
+
+The overview exits successfully when at least one section has data. Each
+section command exits with status 1 when it has no view. Its `--json` option
+keeps the original view on stdout and sends warnings to stderr. Use the
+overview's `--json` option for structured status and a null view for any
+missing section. Session actions are top-level commands only.
+
+`Status` tracks the desktop connection. `SourceHealth` and `SourceDetail`
+describe the service behind it. A connected stream can be waiting for its
+first reading, degraded, or unable to load its source. The server sends
+`health` events independently of `view` events, so a working heartbeat
+cannot mask a failed database listener. `Freshness` distinguishes current,
+stale, cached and unknown data. `ObservedAt` is the source timestamp in Unix
+seconds, with zero for unknown. On disconnect, the daemon retains the last
+view and clears the previous source health.
 
 `dashboard login` opens the browser and waits for the daemon to receive both
 initial snapshots. The server sends its latest quota reading immediately without
 polling providers again. If a stream fails or is still loading 30 seconds after
 authorization, the command exits with an error identifying that stream.
-The daemon keeps running and the other section stays available.
+The daemon keeps running and the other section stays available. Refresh
+reopens both subscriptions and uses the same wait. It does not force a new
+bank sync or provider poll. Logout removes the desktop refresh token from
+Secret Service and clears the in-memory token. The browser has its own
+session and sign-out control.
 
 The desktop uses the public `dashboard-desktop` client with PKCE. Secret Service
 stores only the refresh token. A network failure on one stream leaves the other

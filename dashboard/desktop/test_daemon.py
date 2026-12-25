@@ -68,6 +68,7 @@ async def test_ephemeral_credentials_are_session_local() -> None:
 
 def test_packaged_extension_matches_daemon(daemon: SpendStream, runfiles: Runfiles) -> None:
     assert_daemon_interface(daemon.bus_interface, runfiles.root())
+    assert_daemon_interface(daemon.dashboard.session, runfiles.root())
 
 
 async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: SpendStream, api: respx.Router) -> None:
@@ -86,7 +87,8 @@ async def test_stream_views_are_emitted_through_the_dbus_interface(daemon: Spend
     assert events.calls.last.request.headers["authorization"] == "Bearer test-token"
     assert events.calls.last.request.headers["accept"] == "text/event-stream"
     assert [json.loads(view) for view in recorder.views] == [first, second]
-    assert recorder.properties == [{"Status": Variant("s", "ready")}]
+    assert recorder.properties[0]["Status"] == Variant("s", "live")
+    assert recorder.properties[-1]["ObservedAt"].value == daemon.observed_at
     assert daemon.view == second
     assert daemon._retry_delay == 2.0
 
@@ -160,7 +162,7 @@ async def test_view_survives_daemon_restart_and_is_marked_cached(tmp_path: Path)
     daemon = DashboardDaemon(view_cache_path=path).spend
     try:
         daemon._set_view(view)
-        daemon._set_status("error", "HTTP 503")
+        daemon._set_status("offline", "HTTP 503")
     finally:
         await daemon.dashboard.close()
 
@@ -177,7 +179,7 @@ async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
     daemon: SpendStream, api: respx.Router
 ) -> None:
     daemon._set_view(dashboard.spend_view().model_dump(mode="json"))
-    daemon._set_status("ready", "")
+    daemon._set_status("live", "")
     payload: dict[str, object] = {
         "generated_at": "2026-10-18T12:01:00Z",
         "time_zone": "UTC",
@@ -204,7 +206,7 @@ async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
     assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
     history.respond(json={"status": "active", "windows": []})
     assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
-    daemon._set_status("error", "disconnected")
+    daemon._set_status("offline", "disconnected")
     assert json.loads(await daemon.get_pace_history()) == {**payload, "cached": True}
     assert history.call_count == 3
     assert "test-token" not in daemon.view_cache_path.read_text()
@@ -219,11 +221,11 @@ async def test_pace_history_survives_refresh_failure_and_restart_until_replaced(
         assert history.call_count == 3
         restarted.auth.access_token = "test-token"
         restarted.auth.access_token_expires_at = time.monotonic() + 3600
-        restarted._set_status("ready", "")
+        restarted._set_status("live", "")
         history.respond(json={**payload, "daily_reference_minor_units": 2000})
         assert json.loads(await restarted.get_pace_history()) == {**payload, "daily_reference_minor_units": 2000}
         restarted._set_view({**daemon.view, "spending": {"status": "unconfigured"}})
-        restarted._set_status("error", "offline")
+        restarted._set_status("offline", "offline")
         assert json.loads(await restarted.get_pace_history()) is None
     finally:
         await restarted.dashboard.close()
@@ -433,6 +435,81 @@ async def test_network_recovery_during_login_does_not_restart_stream(
 
     assert attempts == 2
     assert maximum_active == 1
+
+
+async def test_source_outage_and_recovery_on_open_connection(daemon: SpendStream, api: respx.Router) -> None:
+    view = dashboard.spend_view().model_dump(mode="json")
+    outage = {
+        "source": "spend",
+        "status": "unavailable",
+        "detail": "database unavailable",
+        "observed_at": None,
+        "freshness": "unknown",
+    }
+    events = api.get(daemon.endpoint).respond(
+        headers={"content-type": "text/event-stream"},
+        text=_event(view) + f"event: health\ndata: {json.dumps(outage)}\n\n: keepalive\n\n",
+    )
+    assert not await daemon._consume_events()
+    assert events.called
+    state = daemon.state()
+    assert state.status == "live"
+    assert not state.loaded
+    assert state.source_health == "unavailable"
+    assert state.source_detail == "database unavailable"
+    assert state.freshness == "cached"
+    assert state.observed_at > 0
+    assert daemon.view == view
+    assert await daemon.get_pace_history() == "null"
+    daemon.accept_event(json.dumps(view))
+    daemon.accept_health(
+        json.dumps(
+            {**outage, "status": "healthy", "detail": "", "observed_at": view["generated_at"], "freshness": "current"}
+        )
+    )
+    assert daemon.state().loaded
+    assert daemon.state().freshness == "current"
+    observed = daemon.state().observed_at
+    daemon.accept_event(json.dumps({**view, "generated_at": "2030-01-01T10:04:00Z"}))
+    assert daemon.state().observed_at == observed
+    daemon._set_status("offline", "connection lost")
+    assert daemon.state().source_health == "unknown"
+    assert daemon.state().freshness == "cached"
+
+
+async def test_corrupt_metadata_keeps_valid_spend_view_and_allows_startup(tmp_path: Path) -> None:
+    path = tmp_path / "view.json"
+    view = dashboard.spend_view().model_dump(mode="json")
+    path.write_text(
+        json.dumps(
+            {
+                "view": view,
+                "last_attempt_at": {"bad": 1},
+                "last_success_at": -100,
+                "last_error_at": "not a timestamp",
+                "pace_history": [False],
+            }
+        )
+    )
+    instance = DashboardDaemon(view_cache_path=path, ephemeral_credentials=True)
+    try:
+        assert instance.spend.view == view
+        assert instance.spend.state().freshness == "cached"
+        assert instance.spend.last_attempt_at == 0
+        assert await instance.spend.get_pace_history() == "null"
+        await instance.token_store.save_refresh_token("test")
+        instance.auth.access_token = "access"
+        await instance.logout()
+        assert instance.auth.access_token is None
+        assert await instance.token_store.load_refresh_token() is None
+        assert instance.status().authentication == "authentication-required"
+        assert instance.spend.view == view
+        await instance.refresh()
+        async with asyncio.timeout(3):
+            status = await instance.wait_for_load()
+        assert status.authentication == status.spend.status == status.quota.status == "authentication-required"
+    finally:
+        await instance.close()
 
 
 if __name__ == "__main__":

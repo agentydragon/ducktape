@@ -23,6 +23,20 @@ class Stream extends EventTarget {
       })
     );
   }
+  health(status: "healthy" | "degraded" | "unavailable"): void {
+    this.dispatchEvent(
+      new MessageEvent("health", {
+        data: JSON.stringify({
+          source: "quota",
+          status,
+          detail: status === "healthy" ? "" : "Synthetic source issue",
+          observed_at: "2026-01-15T12:00:00Z",
+          freshness: status === "healthy" ? "current" : "stale",
+          waiting: false,
+        }),
+      })
+    );
+  }
 }
 
 let container: HTMLDivElement;
@@ -45,11 +59,11 @@ describe("quota subscription", () => {
   it("subscribes to server views without fetching or polling", () => {
     const stream = Stream.instances[0]!;
     expect(stream.url).toBe("/api/quota/v1/events");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Connecting to live updates…");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Connecting to quota updates");
     expect(container.querySelector("button")).toBeNull();
 
     act(() => stream.view("2026-01-15T12:00:00Z"));
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Quota transport connected · health pending");
     expect(container.textContent).toContain("No quota providers are available.");
     expect(container.querySelector(".aiquota-connection-help")).toBeNull();
     act(() => {
@@ -65,14 +79,14 @@ describe("quota subscription", () => {
     const initialBoard = container.querySelector(".aiquota-board")?.textContent;
 
     act(() => stream.onerror?.());
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Reconnecting to quota updates");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("browser is retrying");
-    expect(container.querySelector(".aiquota-connection-help")?.textContent).toBe(
-      "The last quota view remains visible while the browser retries the live stream. Data freshness is shown on each provider."
+    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain(
+      "last quota view remains visible"
     );
     expect(container.querySelector(".aiquota-board")?.textContent).toBe(initialBoard);
     act(() => stream.view("2026-01-15T12:01:00Z"));
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Quota transport connected · health pending");
   });
 
   it("automatically replaces a closed stream", () => {
@@ -80,7 +94,7 @@ describe("quota subscription", () => {
     stream.readyState = Stream.CLOSED;
     act(() => stream.onerror?.());
 
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Reconnecting to quota updates");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("retrying the live stream");
     expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("automatically");
     act(() => {
@@ -89,7 +103,19 @@ describe("quota subscription", () => {
     expect(stream.close).toHaveBeenCalledOnce();
     expect(Stream.instances).toHaveLength(2);
     act(() => Stream.instances[1]!.view("2026-01-15T12:01:00Z"));
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Quota transport connected · health pending");
+  });
+
+  it("keeps transport and unavailable source health distinct", () => {
+    const stream = Stream.instances[0]!;
+    act(() => {
+      stream.view("2026-01-15T12:00:00Z");
+      stream.health("unavailable");
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Quota source unavailable");
+    expect(container.textContent).toContain("Synthetic source issue");
+    expect(container.textContent).not.toContain("Quota source healthy");
+    expect(container.textContent).toContain("No quota providers are available.");
   });
 
   it("reconnects immediately when connectivity returns", () => {

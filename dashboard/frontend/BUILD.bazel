@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
@@ -12,6 +13,8 @@ ts_library(
     srcs = ["main.tsx"],
     tsconfig = ":tsconfig",
     deps = [
+        ":event_stream",
+        ":main_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/@types/react-dom",
@@ -20,10 +23,16 @@ ts_library(
         "//aiquota/frontend:app",
         "//aiquota/frontend:board_css",
         "//aiquota/frontend:page_css",
+        "//aiquota/frontend:quotas",
         "//finance/plaid/spend/ui:app",
         "//finance/plaid/spend/ui:styles",
         "//finance/plaid/spend/ui:summary",
     ],
+)
+
+js_library(
+    name = "main_css",
+    srcs = ["main.css"],
 )
 
 vite_bundle(
@@ -36,5 +45,19 @@ vite_bundle(
     visibility = [
         "//dashboard/server:__pkg__",
         "//finance/plaid/spend/ui:__pkg__",
+    ],
+)
+
+ts_library(
+    name = "event_stream",
+    srcs = ["event_stream.ts"],
+    tsconfig = ":tsconfig",
+    visibility = [
+        "//aiquota/frontend:__pkg__",
+        "//finance/plaid/spend/ui:__pkg__",
+    ],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
     ],
 )

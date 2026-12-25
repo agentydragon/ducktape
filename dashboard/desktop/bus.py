@@ -1,18 +1,23 @@
-"""Session bus addresses shared by the two dashboard views."""
+"""Shared desktop session and stream state, including the D-Bus wire contract."""
 
-import asyncio
 import os
+import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
-from dbus_fast import Message, Variant
+from dbus_fast import Message
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import MessageType
 from dbus_fast.errors import DBusError, InvalidAddressError
+from pydantic import BaseModel, ConfigDict
+
+from aiquota.render.format import format_age
+from dashboard.health import Freshness, HealthStatus
 
 BUS_NAME = "works.allegedly.Dashboard"
 API_URL = os.environ.get("DASHBOARD_API_URL", "https://dashboard.allegedly.works").rstrip("/")
 BUS_ERRORS = (DBusError, InvalidAddressError, OSError, RuntimeError, EOFError)
+type Connection = Literal["starting", "connecting", "live", "offline", "authorizing", "authentication-required"]
 
 
 def machine_token() -> str | None:
@@ -28,18 +33,25 @@ def require_desktop() -> None:
         raise RuntimeError("Unset DASHBOARD_BEARER_TOKEN to use the desktop session")
 
 
-@dataclass(frozen=True)
-class StreamState:
-    status: str
+class StreamState(BaseModel):
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+    status: Connection
     error: str = ""
+    source_health: HealthStatus | Literal["unknown", "waiting"] = "unknown"
+    source_detail: str = ""
+    freshness: Freshness | Literal["cached"] = Freshness.UNKNOWN
+    observed_at: float = 0
+    last_attempt_at: float = 0
+    next_retry_at: float = 0
 
     @property
-    def live(self) -> bool:
-        return self.status in ("connected", "ready")
+    def loaded(self) -> bool:
+        """This connection has delivered a usable view, possibly with partial or stale data."""
+        return self.status == "live" and self.source_health not in ("unavailable", "waiting")
 
     @property
     def loading(self) -> bool:
-        return self.status in ("starting", "connecting") and not self.error
+        return self.source_health == "waiting" or (self.status in ("starting", "connecting") and not self.error)
 
     @property
     def prompt(self) -> str:
@@ -51,13 +63,36 @@ class StreamState:
 
     @property
     def detail(self) -> str:
-        if self.status == "authentication-required" and self.error == "Dashboard needs you to sign in":
-            return ""
-        return self.error
+        error = "" if self.prompt and self.error == "Dashboard needs you to sign in" else self.error
+        return " · ".join(filter(None, (error, self.source_detail if self.source_health != "healthy" else "")))
 
-    @property
-    def message(self) -> str:
-        return " ".join(filter(None, (self.prompt, self.detail))) or self.status
+    def notice(self, *, shared: str = "", include_prompt: bool = True) -> str:
+        parts = [self.prompt] if include_prompt and self.prompt else []
+        if self.loading:
+            parts.append("loading")
+        elif self.status == "offline":
+            parts.append("offline")
+        elif self.source_health in ("unavailable", "degraded"):
+            parts.append(f"source {self.source_health}")
+        if self.freshness == "stale":
+            parts.append("stale")
+        if self.observed_at and (not self.loaded or self.freshness == "stale"):
+            age = format_age(max(0, time.time() - self.observed_at))
+            parts.append(f"{'observed' if self.loaded else 'cached'} {age} ago")
+        elif not self.observed_at and not self.loaded:
+            parts.append("no cached data")
+        if self.detail and self.detail != shared:
+            parts.append(self.detail)
+        return " · ".join(parts)
+
+
+type Authentication = Literal["unknown", "authorizing", "authentication-required", "signed-in"]
+
+
+class SessionStatus(BaseModel):
+    authentication: Authentication
+    quota: StreamState
+    spend: StreamState
 
 
 @dataclass(frozen=True)
@@ -65,7 +100,8 @@ class Address:
     path: str
     interface: str
 
-    async def _request(self, bus: MessageBus, request: Message) -> list[Any]:
+    async def call(self, bus: MessageBus, member: str) -> list[Any]:
+        request = Message(destination=BUS_NAME, path=self.path, interface=self.interface, member=member)
         reply = await bus.call(request)
         if reply is None:
             raise RuntimeError("Dashboard returned no reply")
@@ -75,76 +111,19 @@ class Address:
             raise RuntimeError(str(reply.body[0]) if reply.body else reply.error_name)
         return reply.body
 
-    async def call(self, bus: MessageBus, member: str) -> list[Any]:
-        return await self._request(
-            bus, Message(destination=BUS_NAME, path=self.path, interface=self.interface, member=member)
-        )
 
-    async def state(self, bus: MessageBus) -> StreamState:
-        # Read both properties together so a transition cannot pair a new error with the previous status.
-        reply = await self._request(
-            bus,
-            Message(
-                destination=BUS_NAME,
-                path=self.path,
-                interface="org.freedesktop.DBus.Properties",
-                member="GetAll",
-                signature="s",
-                body=[self.interface],
-            ),
-        )
-        if not reply or not isinstance(reply[0], dict):
-            raise RuntimeError("Dashboard returned invalid stream properties")
-
-        def field(name: str) -> str:
-            prop = reply[0].get(name)
-            if not isinstance(prop, Variant) or not isinstance(prop.value, str):
-                raise RuntimeError(f"Dashboard returned an invalid {name} property")
-            return prop.value
-
-        return StreamState(field("Status"), field("LastError"))
+SESSION = Address("/works/allegedly/Dashboard", f"{BUS_NAME}.Session1")
+QUOTA = Address(f"{SESSION.path}/Quota", f"{BUS_NAME}.Quota1")
+SPEND = Address(f"{SESSION.path}/Spend", f"{BUS_NAME}.Spend1")
 
 
-QUOTA = Address("/works/allegedly/Dashboard/Quota", f"{BUS_NAME}.Quota1")
-SPEND = Address("/works/allegedly/Dashboard/Spend", f"{BUS_NAME}.Spend1")
+@dataclass(frozen=True)
+class Snapshot:
+    session: SessionStatus
+    quota: str
+    spend: str
 
-# Allow time for the five-minute browser callback, discovery and token exchange.
-_SIGN_IN_SECONDS = 360
-_INITIAL_LOAD_SECONDS = 30
-
-
-async def login_and_load(bus: MessageBus) -> None:
-    """Wait for both first events. GNOME can still start Login without waiting."""
-    await QUOTA.call(bus, "Login")
-    print("Finish signing in to Dashboard in your browser.", flush=True)
-    states: dict[str, StreamState] = {}
-    loading = False
-    try:
-        async with asyncio.timeout(_SIGN_IN_SECONDS) as deadline:
-            while True:
-                states = {"Quotas": await QUOTA.state(bus), "Spending": await SPEND.state(bus)}
-                if all(state.live for state in states.values()):
-                    print("Signed in. Quotas and spending loaded.")
-                    return
-                if not any(state.status == "authorizing" for state in states.values()):
-                    if not any(state.loading for state in states.values()):
-                        break
-                    if not loading:
-                        loading = True
-                        deadline.reschedule(asyncio.get_running_loop().time() + _INITIAL_LOAD_SECONDS)
-                        print("Loading quotas and spending…", flush=True)
-                await asyncio.sleep(0.25)
-    except TimeoutError as exc:
-        if not deadline.expired():
-            raise
-        if not loading:
-            raise RuntimeError("Timed out waiting for Dashboard sign-in. Check `dashboard status`.") from exc
-
-    if all(state.status == "authentication-required" for state in states.values()):
-        raise RuntimeError(states["Quotas"].error or "Dashboard sign-in failed")
-    problems = [
-        f"{label}: {state.detail or ('still loading' if state.loading else state.status)}"
-        for label, state in states.items()
-        if not state.live
-    ]
-    raise RuntimeError(". ".join([*problems, "Check `dashboard status`."]))
+    @classmethod
+    async def read(cls, bus: MessageBus) -> Snapshot:
+        status, quota, spend = await SESSION.call(bus, "GetSnapshot")
+        return cls(SessionStatus.model_validate_json(status), quota, spend)

@@ -222,6 +222,12 @@ class Authenticator:
         self._accept_token_response(token_response)
         await self.token_store.save_refresh_token(refresh_token)
 
+    async def logout(self) -> None:
+        async with self._token_lock:
+            self.access_token = None
+            self.access_token_expires_at = 0.0
+            await self.token_store.clear()
+
     async def access_token_for_api(self, *, rejected_token: str | None = None) -> str:
         # Both streams and on-demand history requests share one rotating refresh token.
         async with self._token_lock:

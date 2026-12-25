@@ -8,6 +8,14 @@ import Atk from "gi://Atk";
 
 import { ViewDaemon } from "./dbus.js";
 import { exportShellTest } from "./shellTest.js";
+import {
+  addDashboardMenuActions,
+  dashboardHeader,
+  formatDesktopTiming,
+  hasCurrentData,
+  readDashboardProperties,
+  sourceHealthText,
+} from "./status.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
@@ -65,11 +73,6 @@ function decodeBytes(bytes) {
 
 function errorMessage(error) {
   return error?.message ?? String(error);
-}
-
-function unpackString(value, fallback = null) {
-  const unpacked = value?.deep_unpack();
-  return typeof unpacked === "string" ? unpacked : fallback;
 }
 
 function formatDuration(seconds) {
@@ -238,11 +241,12 @@ const PROVIDER_DEFS = [
 
 export const QuotaIndicator = GObject.registerClass(
   class QuotaIndicator extends PanelMenu.Button {
-    _init(settings, extensionPath, openPreferences, busAddress) {
+    _init(settings, extensionPath, openPreferences, busAddress, session) {
       super._init(0.0, "AI Quota Tracker", false);
 
       this._iconsDir = `${extensionPath}/icons`;
       this._openPreferences = openPreferences;
+      this._session = session;
       this._settings = settings;
       this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
         if (key === "panel-show-pace-unit") this._renderPanel();
@@ -250,7 +254,7 @@ export const QuotaIndicator = GObject.registerClass(
       });
       this._displayTickId = null;
       this._destroyed = false;
-      const disconnected = (error) => this._setStreamState("disconnected", errorMessage(error));
+      const disconnected = (error) => this._connectionFailed(error);
       this._daemon = new ViewDaemon({
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Quota",
@@ -270,6 +274,10 @@ export const QuotaIndicator = GObject.registerClass(
       });
       this._streamStatus = "starting";
       this._streamError = "";
+      this._sourceHealth = "unknown";
+      this._sourceDetail = "";
+      this._observedAt = 0;
+      this._freshness = "unknown";
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._testNow = null;
@@ -279,8 +287,12 @@ export const QuotaIndicator = GObject.registerClass(
       const fixturePath = GLib.getenv("AI_QUOTA_FIXTURE");
       if (fixturePath) {
         this._fixtureMode = true;
-        this._streamStatus = "connected";
+        this._streamStatus = "live";
         this._streamError = "";
+        this._sourceHealth = "healthy";
+        this._sourceDetail = "";
+        this._observedAt = 0;
+        this._freshness = "current";
         const [ok, bytes] = GLib.file_get_contents(fixturePath);
         if (!ok) throw new Error(`fixture not readable: ${fixturePath}`);
         this._initUI({});
@@ -324,7 +336,7 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _loadFixtureView(rawView) {
-      this._streamStatus = "connected";
+      this._streamStatus = "live";
       this._streamError = "";
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
@@ -503,16 +515,18 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      this._lastAttemptAt = lastAttemptAt;
-      this._nextRetryAt = nextRetryAt;
-      if (!proxy.g_name_owner) {
-        this._setStreamState("disconnected", "Dashboard service unavailable");
-        return;
-      }
-      const status = unpackString(proxy.get_cached_property("Status"));
-      const error = unpackString(proxy.get_cached_property("LastError"));
-      if (status !== null) this._streamStatus = status;
-      if (error !== null) this._streamError = error;
+      const properties = readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, {
+        hasView: Boolean(this._remoteView),
+        previousObservedAt: this._observedAt,
+      });
+      this._lastAttemptAt = properties.lastAttemptAt;
+      this._nextRetryAt = properties.nextRetryAt;
+      this._streamStatus = properties.status;
+      this._streamError = properties.lastError;
+      this._sourceHealth = properties.sourceHealth;
+      this._sourceDetail = properties.sourceDetail;
+      this._observedAt = properties.observedAt;
+      this._freshness = properties.freshness;
       this._renderPanel();
       this._renderPopup();
     }
@@ -524,39 +538,37 @@ export const QuotaIndicator = GObject.registerClass(
       this._renderPopup();
     }
 
+    _connectionFailed(error) {
+      this._streamStatus = "offline";
+      this._streamError = errorMessage(error);
+      this._sourceHealth = "unknown";
+      this._sourceDetail = "";
+      this._freshness = this._remoteView ? "cached" : "unknown";
+      this._renderPanel();
+      this._renderPopup();
+    }
+
     _renderStreamStatus() {
       if (!this._statusRow) return;
       this._statusRow.visible = true;
-      if (this._streamStatus === "connected") this._statusRow._summaryLabel.add_style_class_name("quota-stream-live");
+      const current = hasCurrentData(this._streamStatus, this._sourceHealth, this._freshness);
+      if (current) this._statusRow._summaryLabel.add_style_class_name("quota-stream-live");
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
-      if (this._streamStatus === "connected") {
-        this._statusRow._summaryLabel.set_text(
-          this._viewConnectionError ? `Connected · quota refresh error: ${this._viewConnectionError}` : "Connected"
-        );
-      } else if (this._streamStatus === "authentication-required") {
-        this._statusRow._summaryLabel.set_text("Sign in to connect this computer");
-      } else if (this._streamStatus === "authorizing") {
-        this._statusRow._summaryLabel.set_text("Waiting for Authentik sign-in…");
-      } else if (this._streamStatus === "disconnected") {
-        const now = this._testNow ?? nowMs() / 1000;
-        const lastAttempt =
-          this._lastAttemptAt > 0
-            ? `last attempt ${formatAge(Math.max(0, now - this._lastAttemptAt))} ago`
-            : "no attempt yet";
-        const retry = this._nextRetryAt > 0 ? `retry in ${formatAge(this._nextRetryAt - now)}` : "no retry scheduled";
-        this._statusRow._summaryLabel.set_text(`Disconnected · ${lastAttempt} · ${retry}`);
-      } else {
-        this._statusRow._summaryLabel.set_text("Connecting");
-      }
+      const now = this._testNow ?? nowMs() / 1000;
+      const source = sourceHealthText(this._sourceHealth, this._sourceDetail, this._freshness, this._observedAt, now);
+      const header = dashboardHeader(this._streamStatus);
+      const timing = formatDesktopTiming(this._streamStatus, this._lastAttemptAt, this._nextRetryAt, now);
+      this._statusRow._summaryLabel.set_text([header, source, timing].filter(Boolean).join("\n"));
       const authRequired = this._streamStatus === "authentication-required";
-      this._signInItem.visible = authRequired;
+      this._actions.setLoginVisible(authRequired);
       const errors = [];
       if (authRequired && this._streamError && this._streamError !== "Dashboard needs you to sign in")
         errors.push(`Sign-in error: ${this._streamError}`);
-      if (this._streamStatus === "disconnected" && this._streamError)
+      if (this._streamStatus === "offline" && this._streamError)
         errors.push(`Desktop sync error: ${this._streamError}`);
-      if (this._streamStatus !== "connected" && this._viewConnectionError)
-        errors.push(`Quota refresh error: ${this._viewConnectionError}`);
+      if (this._streamStatus === "live" && this._streamError && this._streamError !== this._sourceDetail)
+        errors.push(`Desktop data error: ${this._streamError}`);
+      if (this._viewConnectionError) errors.push(`Quota refresh error: ${this._viewConnectionError}`);
       this._connectionErrorRow.visible = errors.length > 0;
       this._connectionErrorRow._summaryLabel.set_text(errors.join("\n"));
     }
@@ -575,7 +587,12 @@ export const QuotaIndicator = GObject.registerClass(
         this._renderPanel();
         this._renderPopup();
       } catch (error) {
-        this._setStreamState("disconnected", errorMessage(error));
+        this._viewConnectionError = errorMessage(error);
+        this._sourceHealth = "unavailable";
+        this._sourceDetail = "invalid quota view";
+        this._freshness = this._remoteView ? "cached" : "unknown";
+        this._renderPanel();
+        this._renderPopup();
       }
     }
 
@@ -648,19 +665,17 @@ export const QuotaIndicator = GObject.registerClass(
       this.menu.addMenuItem(this._statusRow);
       this._connectionErrorRow = this._makeTextRow();
       this.menu.addMenuItem(this._connectionErrorRow);
-      this._signInItem = new PopupMenu.PopupMenuItem("Sign in with Authentik…");
-      this._signInItem.visible = false;
-      this._signInItem.connect("activate", () =>
-        this._daemon.proxy?.call("Login", null, Gio.DBusCallFlags.NONE, -1, null, null)
-      );
-      this.menu.addMenuItem(this._signInItem);
+      this._signInItem = { visible: false };
       const subscriptions = this._providers.filter(({ id }) => !isApiProvider(id));
       const apiProviders = this._providers.filter(({ id }) => isApiProvider(id));
       if (subscriptions.length) this._addProviderSection("Subscriptions", subscriptions);
       if (apiProviders.length) this._addProviderSection("API balances", apiProviders);
-      const preferences = new PopupMenu.PopupMenuItem("Preferences…");
-      preferences.connect("activate", () => this._openPreferences());
-      this.menu.addMenuItem(preferences);
+      this._actions = addDashboardMenuActions(this.menu, {
+        openPreferences: this._openPreferences,
+        session: this._session,
+        dashboardUrl: "https://dashboard.allegedly.works/quotas",
+      });
+      this._signInItem = this._actions.login;
     }
 
     _addProviderSection(title, providers) {
@@ -1021,8 +1036,9 @@ export const QuotaIndicator = GObject.registerClass(
     _renderProvider(state, icon, paceLabel) {
       if (!paceLabel) return;
       const { windows, staleAge } = effectiveState(state);
+      const current = hasCurrentData(this._streamStatus, this._sourceHealth, this._freshness);
       if (state.errorSummary && windows.length === 0) {
-        this._setTint(icon, paceLabel, "error");
+        this._setTint(icon, paceLabel, current ? "error" : "stale");
         paceLabel.set_text("!");
         return;
       }
@@ -1039,7 +1055,8 @@ export const QuotaIndicator = GObject.registerClass(
         overPlan,
         paidCredits: paidCreditsActive,
       } = quotaActivity(liveWindows, stale, state.currentlyOverPlan, state.paidCreditsActive);
-      const tint = resetPending || stale ? "stale" : overPlan || paidCreditsActive ? "hot" : state.summaryTint;
+      const tint =
+        !current || resetPending || stale ? "stale" : overPlan || paidCreditsActive ? "hot" : state.summaryTint;
       this._setTint(icon, paceLabel, tint);
       const fullPace = state.summaryIndex == null ? "" : (liveWindows[state.summaryIndex]?.pace ?? "");
       const paceText = this._settings.get_boolean("panel-show-pace-unit") ? fullPace : fullPace.replace(/ pp$/, "");

@@ -179,7 +179,7 @@ def settings_override(session: GnomeSession) -> Iterator[Callable[[str, str], No
 def _reload_fixture(session: GnomeSession, fixture_name: str) -> None:
     session.close_menu()
     session.reload(f"/fixtures/{fixture_name}.json")
-    assert string_reply(session.call("GetStreamStatus")) == "Connected"
+    assert string_reply(session.call("GetStreamStatus")).startswith("Dashboard connected\nSource healthy · current")
 
 
 def _multiple_accounts_with_mixed_pace() -> str:
@@ -474,7 +474,7 @@ def test_disconnected_view_drops_paid_signal_at_live_deadline(
         provider["stale_at"] = data["fetched_at"]
     else:
         provider["display_windows"][0]["reset_at"] = data["fetched_at"]
-    session.call("SetStreamStatus", "disconnected", "cached view retained")
+    session.call("SetStreamStatus", "offline", "cached view retained")
     session.call("SetViewForTest", json.dumps(data))
     assert "⚡" not in popup.panel
     assert "paid credits available" not in popup.status
@@ -668,7 +668,7 @@ def test_stale_observation(session: GnomeSession, capture_menu: GnomeMenuCapture
     assert len(windows) == 1
     assert "pace:" not in windows[0]
 
-    session.call("SetStreamStatus", "disconnected", "cached view retained")
+    session.call("SetStreamStatus", "offline", "cached view retained")
     disconnected_status = claude.status
     disconnected_panel = claude.panel
     assert "Stale · observation" in disconnected_status
@@ -807,7 +807,7 @@ def test_disconnected_fallback_uses_provider_and_balance_age_deadlines(
     claude["stale_at"] = "2026-01-15T12:10:00Z"
     claude["error_summary"] = "Refresh failed"
     claude["balances"][0].update(stale_since=None, observed_at="2026-01-15T11:55:00Z", stale_at="2026-01-15T12:05:00Z")
-    session.call("SetStreamStatus", "disconnected", "cached view retained")
+    session.call("SetStreamStatus", "offline", "cached view retained")
     session.call("SetViewForTest", json.dumps(data))
     popup = _ProviderPopup(session, "claude")
     assert "Stale" not in popup.status
@@ -895,9 +895,9 @@ def test_view_connection_error_is_visible(session: GnomeSession, fixture_json_di
     _reload_fixture(session, "hot")
     data = json.loads((fixture_json_dir / "hot.json").read_text())
     data["connection_error"] = "ConnectError: DNS lookup failed"
-    session.call("SetStreamStatus", "connected", "")
+    session.call("SetStreamStatus", "live", "")
     session.call("SetViewForTest", json.dumps(data))
-    assert "ConnectError: DNS lookup failed" in string_reply(session.call("GetStreamStatus"))
+    assert "ConnectError: DNS lookup failed" in string_reply(session.call("GetConnectionDetails"))
 
 
 def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
@@ -909,7 +909,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
         session.call("ConnectDaemon")
         wait_until(lambda: daemon.counters()[0] == 1, "extension did not request initial view")
         daemon.call("ReleaseGetView")
-        daemon.call("EmitStreamStatus", "disconnected", error)
+        daemon.call("EmitStreamStatus", "offline", error)
         wait_until(
             lambda: string_reply(session.call("GetConnectionDetails")) == f"Desktop sync error: {error}",
             "daemon LastError property did not reach the visible popup row",
@@ -918,9 +918,9 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
 
         session.call("SetSyncState", "958", "1019", "1000")
         stream_status = string_reply(session.call("GetStreamStatus"))
-        assert stream_status == "Disconnected · last attempt 42s ago · retry in 19s"
+        assert stream_status.endswith("Last attempt 42s ago · Retry in 19s")
         session.call("SetSyncState", "958", "1019", "1001")
-        assert string_reply(session.call("GetStreamStatus")) == "Disconnected · last attempt 43s ago · retry in 18s"
+        assert string_reply(session.call("GetStreamStatus")).endswith("Last attempt 43s ago · Retry in 18s")
         session.call("SetSyncState", "958", "1019", "1000")
         geometry = session.open_menu()
         try:
@@ -928,11 +928,13 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
         finally:
             session.close_menu()
 
-        daemon.call("EmitStreamStatus", "connected", "")
+        daemon.call("EmitStreamStatus", "live", "")
         wait_until(
             lambda: (
                 string_reply(session.call("GetConnectionDetails")) == ""
-                and string_reply(session.call("GetStreamStatus")) == "Connected"
+                and string_reply(session.call("GetStreamStatus")).startswith(
+                    "Dashboard connected\nSource healthy · current"
+                )
             ),
             "popup did not clear the error on reconnect",
         )
@@ -955,11 +957,44 @@ def test_sign_in_action_calls_dashboard_daemon(session: GnomeSession) -> None:
     wait_until(lambda: string_reply(session.call("GetDaemonOwner")) == "", "extension did not observe daemon shutdown")
 
 
+def test_source_health_transitions_keep_transport_connected(session: GnomeSession) -> None:
+    with fake_daemon(session) as daemon:
+        session.call("ConnectDaemon")
+        wait_until(lambda: daemon.counters()[2] == 1, "extension did not request initial view")
+        daemon.call("ReleaseGetView")
+
+        daemon.call("EmitSourceState", "degraded", "quota API is delayed", "1792324800", "current")
+        wait_until(
+            lambda: "Source degraded · current" in string_reply(session.call("GetStreamStatus")),
+            "extension did not show degraded source health",
+        )
+        status = string_reply(session.call("GetStreamStatus"))
+        assert status.startswith("Dashboard connected\n")
+        assert "quota API is delayed" in status
+        assert "Sign in with Authentik" not in string_reply(session.call("GetMenuText"))
+
+        daemon.call("EmitSourceState", "unavailable", "provider request failed", "1792324800", "cached")
+        wait_until(
+            lambda: "Source unavailable · cached" in string_reply(session.call("GetStreamStatus")),
+            "extension did not show unavailable source health",
+        )
+        status = string_reply(session.call("GetStreamStatus"))
+        assert status.startswith("Dashboard connected\n")
+        assert "provider request failed" in status
+        assert "Sign in with Authentik" not in string_reply(session.call("GetMenuText"))
+
+        daemon.call("EmitSourceState", "healthy", "", "1792324800", "current")
+        wait_until(
+            lambda: "Source healthy · current" in string_reply(session.call("GetStreamStatus")),
+            "extension did not restore healthy source status",
+        )
+
+
 def test_render_disconnected_without_snapshot(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     _reload_fixture(session, _EMPTY_FIXTURE)
     empty_view = json.dumps({"fetched_at": "2026-10-18T12:00:00Z", "providers": []})
     session.call("SetViewForTest", empty_view)
-    session.call("SetStreamStatus", "disconnected", "Dashboard service unavailable")
+    session.call("SetStreamStatus", "offline", "Dashboard service unavailable")
     session.wait_for_paint()
     geometry = session.open_menu()
     try:
@@ -985,7 +1020,7 @@ def test_view_signal_wins_getter_and_owner_restart_invalidates_reply(session: Gn
         daemon.call("ReleaseGetView")
         assert string_reply(session.call("GetCurrentView")) == signal_view
         assert daemon.counters() == (1, 1, 0)
-        assert string_reply(session.call("GetStreamStatus")) == "Connected"
+        assert string_reply(session.call("GetStreamStatus")).startswith("Dashboard connected\nSource healthy · current")
 
         daemon.call("SetViewSilently", _view_json(3))
         session.call("FetchView")

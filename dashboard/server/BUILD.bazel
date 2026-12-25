@@ -59,6 +59,7 @@ py_test(
         "//:conftest",
         "//aiquota:api",
         "//aiquota:models",
+        "//dashboard:health",
         "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:configuration",
         "//finance/plaid/spend:models",

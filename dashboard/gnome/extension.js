@@ -5,6 +5,7 @@ import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
 import { QuotaIndicator } from "./quota.js";
+import { DashboardSession } from "./session.js";
 import { SPEND_SCHEMA, QUOTA_SCHEMA } from "./settings.js";
 import { PlaidSpendIndicator } from "./spend.js";
 
@@ -14,8 +15,9 @@ export default class DashboardExtension extends Extension {
     const quotaSettings = this.getSettings(QUOTA_SCHEMA);
     const spendSettings = this.getSettings(SPEND_SCHEMA);
     const openPreferences = () => this.openPreferences();
-    this._quota = new QuotaIndicator(quotaSettings, this.path, openPreferences, busAddress);
-    this._spend = new PlaidSpendIndicator(spendSettings, openPreferences, busAddress);
+    this._session = new DashboardSession(busAddress);
+    this._quota = new QuotaIndicator(quotaSettings, this.path, openPreferences, busAddress, this._session);
+    this._spend = new PlaidSpendIndicator(spendSettings, openPreferences, busAddress, this._session);
     for (const [id, indicator, settings] of [
       ["quota", this._quota, quotaSettings],
       ["spend", this._spend, spendSettings],
@@ -30,5 +32,7 @@ export default class DashboardExtension extends Extension {
     this._spend?.destroy();
     this._quota = null;
     this._spend = null;
+    this._session?.destroy();
+    this._session = null;
   }
 }

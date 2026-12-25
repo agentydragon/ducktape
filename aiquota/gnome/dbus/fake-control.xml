@@ -14,6 +14,12 @@
       <arg name="status" type="s" direction="in"/>
       <arg name="error" type="s" direction="in"/>
     </method>
+    <method name="EmitSourceState">
+      <arg name="health" type="s" direction="in"/>
+      <arg name="detail" type="s" direction="in"/>
+      <arg name="observedAt" type="d" direction="in"/>
+      <arg name="freshness" type="s" direction="in"/>
+    </method>
     <method name="ReleaseGetView"/>
     <method name="ReleaseName"/>
     <method name="AcquireName"/>

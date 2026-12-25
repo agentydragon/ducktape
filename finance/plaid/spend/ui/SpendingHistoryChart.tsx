@@ -15,6 +15,7 @@ import { chartPalette, mountChart, movingAverageColor } from "./chart";
 import { ChartLegend, toggleLegendItem } from "./chart_legend";
 import type { PaceHistory } from "./schema";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
+import { redirectToDashboardLogin } from "../../../../dashboard/frontend/event_stream";
 import { money } from "./spend_display";
 
 export function SpendingHistoryChart({ revision }: { revision: string }) {
@@ -47,7 +48,7 @@ export function SpendingHistoryChart({ revision }: { revision: string }) {
           signal: controller.signal,
         });
         if (response.status === 401) {
-          window.location.assign("/auth/login");
+          redirectToDashboardLogin();
           return;
         }
         if (!response.ok) throw new Error(`History request returned ${response.status}`);

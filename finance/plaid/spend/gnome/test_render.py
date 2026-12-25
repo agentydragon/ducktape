@@ -287,6 +287,32 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
         assert daemon.counters() == (1, 1, 0)
         assert string_reply(session.call("GetPanelLabel")) == "$20"
 
+        daemon.call("EmitSourceState", "degraded", "Plaid sync is delayed", "1792065600", "current")
+        wait_until(
+            lambda: "Source degraded · current" in string_reply(session.call("GetMenuText")),
+            "extension did not show degraded source health",
+        )
+        status_text = string_reply(session.call("GetMenuText"))
+        assert "Dashboard connected" in status_text
+        assert "Plaid sync is delayed" in status_text
+        assert "Sign in with Authentik" not in status_text
+
+        daemon.call("EmitSourceState", "unavailable", "Plaid request failed", "1792065600", "cached")
+        wait_until(
+            lambda: "Source unavailable · cached" in string_reply(session.call("GetMenuText")),
+            "extension did not show unavailable source health",
+        )
+        status_text = string_reply(session.call("GetMenuText"))
+        assert "Dashboard connected" in status_text
+        assert "Plaid request failed" in status_text
+        assert "Sign in with Authentik" not in status_text
+
+        daemon.call("EmitSourceState", "healthy", "", "1792065600", "current")
+        wait_until(
+            lambda: "Source healthy · current" in string_reply(session.call("GetMenuText")),
+            "extension did not restore healthy source status",
+        )
+
         test_clock = datetime.fromisoformat("2026-10-15T12:00:00+00:00").timestamp()
         daemon.call("SetTiming", str(test_clock - 75), str(test_clock + 20))
         wait_until(
@@ -305,7 +331,12 @@ def test_view_signal_wins_initial_get_and_owner_restart_rehydrates(session: Gnom
         )
         assert "Last attempt" not in string_reply(session.call("GetMenuText"))
         assert string_reply(session.call("GetPanelLabel")) == "$20"
-        assert "Offline · cached view from" in string_reply(session.call("GetMenuText"))
+        menu_text = string_reply(session.call("GetMenuText"))
+        assert "Dashboard offline" in menu_text
+        assert "Source health unknown · cached" in menu_text
+        assert "observed" in menu_text
+        assert "Plaid sync is delayed" not in menu_text
+        assert "Plaid request failed" not in menu_text
         assert json.loads(string_reply(session.call("GetPanelState")))["level"] == "offline"
         daemon.call("AcquireName")
         wait_until(lambda: daemon.counters()[0] == 2, "extension did not rehydrate after daemon restart")
@@ -386,11 +417,12 @@ def test_card_status(
             assert "No card data is available." in menu_text
             assert "Details: The Plaid Spend service is unavailable." in menu_text
         elif fixture_name == "offline_cached_card":
-            assert "Offline · cached view from" in menu_text
+            assert "Dashboard offline" in menu_text
+            assert "Source health unknown · cached" in menu_text
             assert "Spend: $123 / no limit set" in menu_text
             assert "Details: The network is unavailable." in menu_text
         elif fixture_name == "offline_no_detail":
-            assert "Connection problem" in menu_text
+            assert "Dashboard offline" in menu_text
             assert "figures may be stale" not in menu_text
             assert "No card data is available." in menu_text
             assert "Details:" not in menu_text
@@ -493,7 +525,8 @@ def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
         assert state["level"] == "offline"
         assert state["items"] == ["status", "balance", "pace-window", "pace", "sparkline"]
         menu_text = string_reply(session.call("GetMenuText"))
-        assert "Offline · cached view from" in menu_text
+        assert "Dashboard offline" in menu_text
+        assert "Source health unknown · cached" in menu_text
         assert "$12,345 available" in menu_text
         assert "7d $22/day (110%) · 30d $28/day (140%)" in menu_text
         assert "Pace history cached from" in menu_text
@@ -555,7 +588,7 @@ def test_custom_panel_items_and_pace_window(
         }
         assert "$12,345 available" in string_reply(session.call("GetMenuText"))
         assert "7d $22/day (110%) · 30d $28/day (140%)" in string_reply(session.call("GetMenuText"))
-        assert "Customize panel" in string_reply(session.call("GetMenuText"))
+        assert "Preferences" in string_reply(session.call("GetMenuText"))
         assert "Use 30-day pace" not in string_reply(session.call("GetMenuText"))
         assert "Pace history has coverage gaps" in string_reply(session.call("GetMenuText"))
         capture_menu.capture(geometry, label="custom panel 7d with sparkline", checkpoint="7d", left_padding=160)
@@ -716,7 +749,9 @@ def test_history_from_daemon_drops_stale_replies(
         daemon.call("ReleaseName")
         wait_until(lambda: not string_reply(session.call("GetDaemonOwner")), "daemon still connected")
         assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["status", "sparkline"]
-        assert "Offline · cached view from" in string_reply(session.call("GetMenuText"))
+        menu_text = string_reply(session.call("GetMenuText"))
+        assert "Dashboard offline" in menu_text
+        assert "Source health unknown · cached" in menu_text
         _assert_no_extension_error(session)
 
 

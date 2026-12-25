@@ -4,12 +4,15 @@
     <method name="GetView">
       <arg name="view" type="s" direction="out"/>
     </method>
-    <method name="Login"/>
     <signal name="ViewChanged">
       <arg name="view" type="s"/>
     </signal>
     <property name="Status" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
+    <property name="SourceHealth" type="s" access="read"/>
+    <property name="SourceDetail" type="s" access="read"/>
+    <property name="ObservedAt" type="d" access="read"/>
+    <property name="Freshness" type="s" access="read"/>
     <property name="LastAttemptAt" type="d" access="read"/>
     <property name="NextRetryAt" type="d" access="read"/>
   </interface>

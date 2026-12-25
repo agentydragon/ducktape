@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 
+import {
+  redirectToDashboardLogin,
+  streamStatusLabel,
+  useEventStream,
+  type EventStreamState,
+  type StreamHealth,
+} from "../../../../dashboard/frontend/event_stream";
 import type { SpendConfigurationView, SpendTransactionsView, SpendView } from "./schema";
 import type { EstimatePeriodId, SpendTab, TransactionPeriodId } from "./types";
 
@@ -7,21 +14,29 @@ export function useSpendData({
   activeTab,
   selectedEstimatePeriodId,
   transactionPeriodId,
+  stream,
+  enabled = true,
 }: {
   activeTab: SpendTab;
   selectedEstimatePeriodId: EstimatePeriodId | null;
   transactionPeriodId: TransactionPeriodId;
+  stream?: EventStreamState<SpendView>;
+  enabled?: boolean;
 }) {
-  const [view, setView] = useState<SpendView | null>(null);
-  const [connectionState, setConnectionState] = useState("Connecting");
-  const [error, setError] = useState<string | null>(null);
+  const estimateQuery = selectedEstimatePeriodId ? `?estimate_period_id=${selectedEstimatePeriodId}` : "";
+  const ownStream = useEventStream<SpendView>(`/api/spend/v2/events${estimateQuery}`, stream === undefined && enabled);
+  const activeStream = stream ?? ownStream;
+  const view = activeStream.view;
+  const health: StreamHealth | null = activeStream.health;
+  const connectionState = streamStatusLabel(activeStream, "Spend");
+  const error = activeStream.error;
   const [configuration, setConfiguration] = useState<SpendConfigurationView | null>(null);
   const [configurationLoading, setConfigurationLoading] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<SpendTransactionsView | null>(null);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
   const [transactionsError, setTransactionsError] = useState<string | null>(null);
-  const [viewRevision, setViewRevision] = useState(0);
+  const viewRevision = activeStream.revision;
   const spending = view?.spending;
   const allowance = spending?.status === "complete" ? spending.allowance : null;
   const estimatePeriodId =
@@ -31,70 +46,7 @@ export function useSpendData({
       : "rolling_7d");
 
   useEffect(() => {
-    let mounted = true;
-    let authProbe: AbortController | undefined;
-    let authProbeStarted = false;
-    const estimateQuery = selectedEstimatePeriodId ? `?estimate_period_id=${selectedEstimatePeriodId}` : "";
-    const events = new EventSource(`/api/spend/v2/events${estimateQuery}`);
-    events.addEventListener("view", (event) => {
-      try {
-        if (mounted) {
-          const snapshot: SpendView = JSON.parse(event.data);
-          authProbe?.abort();
-          setView(snapshot);
-          setError(null);
-          setConnectionState("Live updates");
-          setViewRevision((revision) => revision + 1);
-        }
-      } catch (cause) {
-        if (mounted) setError(cause instanceof Error ? cause.message : "Could not read live update");
-      }
-    });
-    events.onopen = () => {
-      authProbeStarted = false;
-    };
-    events.onerror = () => {
-      if (!mounted) return;
-      setConnectionState("Reconnecting");
-      if (events.readyState !== EventSource.CLOSED || authProbeStarted) return;
-
-      // EventSource hides HTTP status codes. Probe once after a terminal failure
-      // so an expired browser session can still return to the login flow.
-      authProbeStarted = true;
-      const controller = new AbortController();
-      authProbe = controller;
-      void fetch(`/api/spend/v2/view${estimateQuery}`, {
-        cache: "no-store",
-        credentials: "same-origin",
-        signal: controller.signal,
-      })
-        .then((response) => {
-          if (!mounted || controller.signal.aborted) return;
-          if (response.status === 401) {
-            window.location.assign("/auth/login");
-          } else if (!response.ok) {
-            throw new Error(`Connection check returned ${response.status}`);
-          } else {
-            setConnectionState("Unable to connect");
-            setError("The live update stream closed unexpectedly");
-          }
-        })
-        .catch((cause: unknown) => {
-          if (mounted && !controller.signal.aborted) {
-            setConnectionState("Unable to connect");
-            setError(cause instanceof Error ? cause.message : "Connection check failed");
-          }
-        });
-    };
-    return () => {
-      mounted = false;
-      authProbe?.abort();
-      events.close();
-    };
-  }, [selectedEstimatePeriodId]);
-
-  useEffect(() => {
-    if (activeTab !== "configuration" || configuration != null) return;
+    if (!enabled || activeTab !== "configuration" || configuration != null) return;
     let mounted = true;
     const load = async () => {
       setConfigurationLoading(true);
@@ -105,7 +57,7 @@ export function useSpendData({
           credentials: "same-origin",
         });
         if (response.status === 401) {
-          window.location.assign("/auth/login");
+          redirectToDashboardLogin();
           return;
         }
         if (!response.ok) throw new Error(`Configuration request returned ${response.status}`);
@@ -121,10 +73,10 @@ export function useSpendData({
     return () => {
       mounted = false;
     };
-  }, [activeTab, configuration]);
+  }, [activeTab, configuration, enabled]);
 
   useEffect(() => {
-    if (activeTab !== "transactions") return;
+    if (!enabled || activeTab !== "transactions") return;
     const controller = new AbortController();
     const requestedPeriod = transactionPeriodId;
     const load = async () => {
@@ -137,7 +89,7 @@ export function useSpendData({
           signal: controller.signal,
         });
         if (response.status === 401) {
-          window.location.assign("/auth/login");
+          redirectToDashboardLogin();
           return;
         }
         if (!response.ok) throw new Error(`Transactions request returned ${response.status}`);
@@ -153,7 +105,7 @@ export function useSpendData({
     };
     void load();
     return () => controller.abort();
-  }, [activeTab, transactionPeriodId, viewRevision]);
+  }, [activeTab, transactionPeriodId, viewRevision, enabled]);
 
   const estimatePending =
     selectedEstimatePeriodId != null &&
@@ -164,7 +116,7 @@ export function useSpendData({
     view,
     connectionState,
     error,
-    clearViewError: () => setError(null),
+    health,
     configuration,
     configurationLoading,
     configurationError,

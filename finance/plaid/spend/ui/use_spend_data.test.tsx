@@ -145,13 +145,13 @@ it("returns to live state when the EventSource reconnects and delivers a view", 
   expect(outputText()).not.toContain("|no-error|");
 
   await act(async () => stream.failWhileConnecting());
-  expect(outputText()).toMatch(/^Reconnecting\|/);
+  expect(outputText()).toMatch(/^Reconnecting to spend updates\|/);
 
   await act(async () => {
     stream.open();
     stream.sendView(spendView());
   });
-  expect(outputText()).toBe("Live updates|no-error|no-period|loaded");
+  expect(outputText()).toBe("Spend transport connected · health pending|no-error|no-period|loaded");
 });
 
 it("aborts and ignores transaction data for a period that was replaced", async () => {

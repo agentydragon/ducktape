@@ -31,9 +31,17 @@ pytest_plugins = ("util.playwright", "finance.plaid.spend.ui.testing.spend_page"
 async def test_overview_loads_both_streams_and_links_to_each_dashboard(
     page: Page, view: VisualPage, dashboard_url: str
 ) -> None:
+    event_requests: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            event_requests.append(request.url) if "/api/" in request.url and "/events" in request.url else None
+        ),
+    )
     await page.goto(dashboard_url, wait_until="domcontentloaded")
     await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
-    await expect(page.get_by_text("Live updates", exact=True)).to_have_count(2)
+    await expect(page.get_by_text("Quota source healthy", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Spend source healthy", exact=True)).to_be_visible()
     await expect(page.get_by_role("heading", name="Codex")).to_be_visible()
     await expect(page.get_by_text("Available allowance", exact=True)).to_be_visible()
     await expect(page.get_by_text("Allowance needs review. These figures are provisional.")).to_be_visible()
@@ -41,8 +49,60 @@ async def test_overview_loads_both_streams_and_links_to_each_dashboard(
     await page.get_by_role("link", name="Open quotas").click()
     await expect(page.get_by_role("heading", name="AI quota")).to_be_visible()
     await expect(page).to_have_url(f"{dashboard_url}/quotas")
+    await page.get_by_role("navigation", name="Dashboard").get_by_role("link", name="Overview").click()
+    await expect(page.get_by_role("heading", name="Overview")).to_be_visible()
     await page.get_by_role("navigation", name="Dashboard").get_by_role("link", name="Spending").click()
     await expect(page.get_by_role("navigation", name="Spending navigation")).to_be_visible()
+    await page.get_by_role("tab", name="Transactions").click()
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/transactions")
+    await page.go_back()
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/spending")
+    await page.go_back()
+    await expect(page).to_have_url(f"{dashboard_url}/")
+    await page.go_forward()
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/spending")
+    await expect(page.get_by_role("navigation", name="Spending navigation")).to_be_visible()
+    assert sum("/api/quota/v1/events" in url for url in event_requests) == 1
+    assert sum("/api/spend/v2/events" in url for url in event_requests) == 1
+
+
+async def test_overview_mobile_dark_theme(page: Page, view: VisualPage, dashboard_url: str) -> None:
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.emulate_media(color_scheme="dark")
+    await page.goto(dashboard_url, wait_until="domcontentloaded")
+    await expect(page.get_by_text("Quota source healthy", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Spend source healthy", exact=True)).to_be_visible()
+    await expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme", "dark")
+    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    view.errors.assert_none(context="Mobile dashboard overview")
+    await view.capture("dashboard-overview-mobile-dark", label="390px dark overview", full_page=True)
+
+
+async def test_expired_session_after_closed_stream_restores_spending_deep_link(page: Page, dashboard_url: str) -> None:
+    session_checks = 0
+    login_finished = asyncio.Event()
+
+    async def serve_session(route: Route) -> None:
+        nonlocal session_checks
+        session_checks += 1
+        await route.fulfill(status=401 if session_checks == 2 else 200)
+
+    async def close_stream(route: Route) -> None:
+        await route.fulfill(status=204)
+
+    async def finish_login(route: Route) -> None:
+        await route.fulfill(status=302, headers={"location": "/"})
+        login_finished.set()
+
+    await page.route("**/api/session", serve_session)
+    await page.route("**/api/quota/v1/events", close_stream)
+    await page.route("**/api/spend/v2/events*", close_stream)
+    await page.route("**/auth/login", finish_login)
+    await page.goto(f"{dashboard_url}/spending#/transactions", wait_until="domcontentloaded")
+    await asyncio.wait_for(login_finished.wait(), timeout=12)
+    await expect(page).to_have_url(f"{dashboard_url}/spending#/transactions", timeout=12_000)
+    await expect(page.get_by_role("tab", name="Transactions")).to_have_attribute("aria-selected", "true")
+    assert session_checks >= 3
 
 
 @pytest.mark.parametrize(
@@ -65,7 +125,7 @@ async def test_header_navigation_and_sign_out(
     await expect(
         page.get_by_role("navigation", name="Dashboard").get_by_role("link", name="Spending")
     ).to_have_attribute("aria-current", "page")
-    badge = page.get_by_role("navigation", name="Spending navigation").get_by_text("Live updates", exact=True)
+    badge = page.get_by_role("navigation", name="Spending navigation").get_by_text("Spend source healthy", exact=True)
     await expect(badge).to_be_visible()
     await expect(direct_sign_out).to_be_visible()
     assert await direct_sign_out.locator("xpath=ancestor::form").get_attribute("action") == "/auth/logout"
@@ -211,7 +271,7 @@ async def test_spending_decision_render(
     await page.get_by_text("$200", exact=True).wait_for()
     await expect(page.get_by_role("heading", name="Spending", level=1)).to_have_count(1)
     await expect(
-        page.get_by_role("navigation", name="Spending navigation").get_by_text("Live updates", exact=True)
+        page.get_by_role("navigation", name="Spending navigation").get_by_text("Spend source healthy", exact=True)
     ).to_be_visible()
     await expect(page.get_by_text("Bars include recorded positive flexible purchases", exact=False)).to_be_hidden()
     await page.get_by_text("How this chart works", exact=True).click()

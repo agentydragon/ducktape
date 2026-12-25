@@ -1,20 +1,18 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import httpx
 import pytest
 import pytest_bazel
 from typer.testing import CliRunner
 
-from aiquota.cache import QuotaCache, QuotaService
-from aiquota.config import Config, RemoteAPISettings
+from aiquota.cache import QuotaCache
 from aiquota.models import AllQuotas, FetchSuccess, ProviderFetch, ProviderQuota, QuotaWindow
-from aiquota.remote import QuotaAPIClient
 from aiquota.render.view_model import AllQuotasView, to_view
 from dashboard.desktop import quota as cli
+from dashboard.desktop.bus import StreamState
 
 
-def test_details_option_works_for_default_and_explicit_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_details_option(monkeypatch: pytest.MonkeyPatch) -> None:
     now = datetime(2026, 1, 15, 12, tzinfo=UTC)
     view = to_view(
         AllQuotas(
@@ -34,19 +32,17 @@ def test_details_option_works_for_default_and_explicit_fetch(monkeypatch: pytest
         now,
     )
 
-    class Service:
-        async def fetch_view(self) -> AllQuotasView:
-            return view
+    async def read() -> tuple[AllQuotasView, StreamState]:
+        return view, StreamState(status="live", observed_at=now.timestamp())
 
-    monkeypatch.setattr(cli, "read_view", Service().fetch_view)
+    monkeypatch.setattr(cli, "read_snapshot", read)
     runner = CliRunner()
     default = runner.invoke(cli.app, [])
     assert default.exit_code == 0, default.output
     assert "pace" not in default.output
-    for args in (["--details"], ["--details", "fetch"], ["fetch", "--details"]):
-        detailed = runner.invoke(cli.app, args)
-        assert detailed.exit_code == 0, detailed.output
-        assert "pace +10 pp" in detailed.output
+    detailed = runner.invoke(cli.app, ["--details"])
+    assert detailed.exit_code == 0, detailed.output
+    assert "pace +10 pp" in detailed.output
 
 
 def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,18 +64,19 @@ def test_cli_shows_reason_for_failed_cached_request(tmp_path: Path, monkeypatch:
             ],
         )
     )
-    service = QuotaService(config=Config(remote_api=RemoteAPISettings(url="https://aiquota.test")), cache=cache)
+    monkeypatch.setattr(cli, "QuotaCache", lambda: cache)
+    monkeypatch.delenv("DASHBOARD_BEARER_TOKEN", raising=False)
 
-    async def fail_fetch(_self: QuotaAPIClient) -> AllQuotasView:
-        raise httpx.ReadTimeout("")
+    class Offline:
+        async def connect(self) -> None:
+            raise OSError("No session bus")
 
-    monkeypatch.setattr(QuotaAPIClient, "fetch", fail_fetch)
-    monkeypatch.setattr(cli, "read_view", service.fetch_view)
+    monkeypatch.setattr(cli, "MessageBus", Offline)
     result = CliRunner().invoke(cli.app, [])
     assert result.exit_code == 0, result.output
-    assert "Offline · cached snapshot from 3m ago" in result.output
-    assert "connection error: ReadTimeout" in result.output
-    assert "Stale data" not in result.output
+    assert "offline · cached 3m ago" in result.output
+    assert "No session bus" in result.output
+    assert "60%" in result.output
 
 
 if __name__ == "__main__":

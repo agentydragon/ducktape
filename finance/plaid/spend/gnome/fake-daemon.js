@@ -16,8 +16,12 @@ let history = "null";
 const pendingHistory = [];
 daemon.run(
   {
-    Status: "ready",
+    Status: "live",
     LastError: "",
+    SourceHealth: "healthy",
+    SourceDetail: "",
+    ObservedAt: 1792065600,
+    Freshness: "current",
     GetPaceHistoryAsync(_parameters, invocation) {
       pendingHistory.push({ invocation, history });
     },
@@ -25,6 +29,14 @@ daemon.run(
   {
     SetHistory(value) {
       history = value;
+    },
+    EmitSourceState(health, detail, observedAt, freshness) {
+      daemon.emitProperties("works.allegedly.Dashboard.Spend1", {
+        SourceHealth: new GLib.Variant("s", health),
+        SourceDetail: new GLib.Variant("s", detail),
+        ObservedAt: new GLib.Variant("d", observedAt),
+        Freshness: new GLib.Variant("s", freshness),
+      });
     },
     GetHistoryPending() {
       return String(pendingHistory.length);

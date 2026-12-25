@@ -23,6 +23,7 @@ import { money, time } from "./spend_display";
 import { SustainabilityHistoryChart } from "./SustainabilityHistoryChart";
 import type { SustainabilityPortfolio, SustainabilitySource } from "./types";
 import { HelpTooltip } from "../../../../util/frontend/help_tooltip";
+import { redirectToDashboardLogin } from "../../../../dashboard/frontend/event_stream";
 import { useTooltipInteraction } from "../../../../util/frontend/tooltip_interaction";
 
 type AccountCoverage = NonNullable<SustainabilityView["account_coverage"]>[number];
@@ -664,7 +665,7 @@ export function SustainabilityPage() {
           signal: controller.signal,
         });
         if (response.status === 401) {
-          window.location.assign("/auth/login");
+          redirectToDashboardLogin();
           return;
         }
         if (!response.ok) throw new Error(`Sustainability request returned ${response.status}`);

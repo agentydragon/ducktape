@@ -10,7 +10,7 @@ plaid-spend --details   # full allowance and card details
 plaid-spend --pace-window 30d --history-days 14 --scale auto
 plaid-spend --no-sparkline  # do not request pace history
 plaid-spend --json      # print the API view as JSON
-plaid-spend status      # show daemon connection and sign-in state
+dashboard status        # show the shared session and both sources
 dashboard login         # sign in for both quotas and spending
 ```
 
@@ -92,7 +92,11 @@ The D-Bus interface is `works.allegedly.Dashboard.Spend1` at `/works/allegedly/D
 D-Bus doubles; zero means there has been no attempt or no retry is scheduled. The daemon records an attempt before
 opening the event connection, clears the retry time when an attempt starts or the daemon stops, and wakes a retry when
 the network returns. Authentication-required and authorizing states have no automatic retry. The panel's desktop
-attempt age is separate from the server's `last_synced_at` time. `Login()` starts the browser flow.
+attempt age is separate from the server's `last_synced_at` time. The shared
+[session interface](../../../../dashboard/README.md#desktop) handles login and refresh.
+`SourceHealth`, `SourceDetail`, `ObservedAt` and `Freshness` describe the source independently
+of the connection. If the database listener fails, retained figures are marked cached even
+while the event stream remains open.
 
 ## Deployment assumptions
 

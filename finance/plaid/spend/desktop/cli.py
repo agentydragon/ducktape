@@ -18,22 +18,13 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
-from dashboard.desktop.bus import (
-    API_URL,
-    BUS_ERRORS,
-    SPEND,
-    StreamState,
-    login_and_load,
-    machine_token,
-    require_desktop,
-)
+from dashboard.desktop.bus import API_URL, BUS_ERRORS, SPEND, Snapshot, StreamState, machine_token
 from finance.plaid.spend.allowance import ActiveAllowance
 from finance.plaid.spend.desktop import cache
 from finance.plaid.spend.models import CardView, RecentSpending, SpendingView, SpendView
 from finance.plaid.spend.pace_history_models import PaceHistory
 
 _call = SPEND.call
-_state = SPEND.state
 
 
 def _format_money(minor_units: int | None, currency: str | None) -> str:
@@ -124,29 +115,8 @@ def _format_allowance(allowance: ActiveAllowance, recent: RecentSpending) -> str
     return "\n".join(lines)
 
 
-def _cached_notice(view: SpendView, status: str, color: bool) -> str:
-    label = "Offline" if status in ("offline", "error", "connecting", "starting") else "Disconnected"
-    if color:
-        label = f"\x1b[90m● {label}\x1b[0m"
-    return f"{label} · cached view from {_format_timestamp(view.generated_at)}"
-
-
-def _connection_details(status: str, last_error: str) -> list[str]:
-    if status == "ready":
-        return []
-    details = []
-    state = StreamState(status, last_error)
-    if state.prompt:
-        return [state.message]
-    if status in ("connecting", "starting"):
-        details.append(f"Desktop client: {status}.")
-    if last_error:
-        details.append(last_error)
-    return details
-
-
-def _format_view(view: SpendView, status: str, last_error: str, *, color: bool = False) -> str:
-    lines = [] if status == "ready" else [_cached_notice(view, status, color)]
+def format_details(view: SpendView, *, live: bool) -> str:
+    lines: list[str] = []
     cards = view.cards
     spending = view.spending
     if spending.status == "complete" and spending.allowance.status == "active":
@@ -159,7 +129,7 @@ def _format_view(view: SpendView, status: str, last_error: str, *, color: bool =
         lines.append("No card data is available.")
     else:
         lines.append(f"Cards ({len(cards)})")
-        if status == "ready":
+        if live:
             lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
 
     for card in cards:
@@ -198,7 +168,6 @@ def _format_view(view: SpendView, status: str, last_error: str, *, color: bool =
         lines.append(f"  Alert: {alert}")
         lines.append(f"  Last synced: {_format_timestamp(card.last_synced_at)}")
 
-    lines.extend(_connection_details(status, last_error))
     return "\n".join(lines)
 
 
@@ -306,15 +275,6 @@ def _allowance_summary(allowance: ActiveAllowance, recent: RecentSpending, windo
     return lines
 
 
-def _format_summary(
-    view: SpendView, status: str, last_error: str, window: str, history_line: str | None, *, color: bool = False
-) -> str:
-    lines = ["Spending" if status == "ready" else f"Spending · {_cached_notice(view, status, color)}"]
-    lines.extend(summary_lines(view, window, history_line, live=status == "ready"))
-    lines.extend(_connection_details(status, last_error))
-    return "\n".join(lines)
-
-
 def summary_lines(view: SpendView, window: str, history_line: str | None, *, live: bool) -> list[str]:
     lines: list[str] = []
     spending = view.spending
@@ -410,7 +370,24 @@ async def _direct(token: str, window: str, days: int, scale: str, sparkline: boo
                 line = _sparkline(PaceHistory.model_validate_json(history.content), window, days, scale, color)
             except ValueError, httpx.HTTPError:
                 line = "Pace history unavailable"
-        return SpendingSnapshot(response.json(), StreamState("ready"), line)
+        return SpendingSnapshot(
+            response.json(), StreamState(status="live", observed_at=view.generated_at.timestamp()), line
+        )
+
+
+def parse(snapshot: Snapshot) -> SpendingSnapshot:
+    return SpendingSnapshot(json.loads(snapshot.spend), snapshot.session.spend)
+
+
+def offline(error: str) -> tuple[SpendingSnapshot, dict[str, Any]]:
+    view, snapshot = cache.read_cached_snapshot(cache.view_cache_path())
+    observed = cache.observed_at(view) if view else 0
+    state = (
+        StreamState(status="offline", error=error, observed_at=observed, freshness="cached")
+        if view
+        else StreamState(status="offline", error=error)
+    )
+    return SpendingSnapshot(view or {}, state), snapshot
 
 
 async def read_snapshot(
@@ -428,23 +405,12 @@ async def read_snapshot(
     try:
         try:
             bus = await MessageBus().connect()
-            state = await _state(bus)
-            result = await _call(bus, "GetView")
-            if not result or not isinstance(result[0], str):
-                raise RuntimeError("Dashboard returned an invalid spending view")
-            view = json.loads(result[0])
+            reading = parse(await Snapshot.read(bus))
         except BUS_ERRORS as exc:
-            view, snapshot = cache.read_cached_snapshot(cache.view_cache_path())
-            if view is None:
-                raise
-            state = StreamState("offline", str(exc))
-
-        if not isinstance(view, dict) or not isinstance(view.get("cards"), list):
-            raise RuntimeError("Dashboard returned an invalid spending view")
-        reading = SpendingSnapshot(view, state)
+            reading, snapshot = offline(str(exc))
         if show_sparkline and (parsed := reading.view) and parsed.spending.status != "unconfigured":
             line = await _history_line(bus if snapshot is None else None, window, history_days, scale, color, snapshot)
-            return SpendingSnapshot(view, state, line)
+            return SpendingSnapshot(reading.raw, reading.state, line)
         return reading
     finally:
         if bus is not None:
@@ -452,7 +418,6 @@ async def read_snapshot(
 
 
 async def _run(
-    command: str,
     json_output: bool,
     *,
     details: bool = False,
@@ -462,20 +427,6 @@ async def _run(
     show_sparkline: bool = True,
     color: bool = False,
 ) -> None:
-    if command != "show":
-        require_desktop()
-        bus = await MessageBus().connect()
-        try:
-            if command == "login":
-                await login_and_load(bus)
-            else:
-                state = await _state(bus)
-                print(f"Status: {state.status}")
-                if state.prompt or state.detail:
-                    print(state.message)
-        finally:
-            bus.disconnect()
-        return
     reading = await read_snapshot(
         window=window,
         history_days=history_days,
@@ -484,27 +435,25 @@ async def _run(
         color=color,
     )
     state = reading.state
+    view = reading.view
+    notice = state.notice()
+    if not view:
+        raise RuntimeError(notice or "No spending data")
     if json_output:
-        if not state.live:
-            generated = reading.raw.get("generated_at")
-            note = f"cached view from {generated}" if generated else "no cached view"
-            print(f"Spending: {state.message} · {note}", file=sys.stderr)
+        if notice:
+            print(f"Spending · {notice}", file=sys.stderr)
         print(json.dumps(reading.raw, indent=2, ensure_ascii=False))
         return
-    view = reading.view
-    if view is None:
-        print(state.message)
-        print("No cached spending data.")
-    elif details:
-        print(_format_view(view, state.status, state.error, color=color))
+    if notice and color:
+        notice = f"\x1b[90m● {notice}\x1b[0m"
+    print("Spending" + (f" · {notice}" if notice else ""))
+    if details:
+        print(format_details(view, live=state.loaded))
     else:
-        print(_format_summary(view, state.status, state.error, window, reading.history_line, color=color))
+        print("\n".join(summary_lines(view, window, reading.history_line, live=state.loaded)))
 
 
 def show(
-    command: Annotated[
-        Literal["show", "status", "login"], typer.Argument(help="Show spending, check the connection or sign in.")
-    ] = "show",
     details: Annotated[bool, typer.Option("--details", help="Show full allowance and card details.")] = False,
     json_output: Annotated[bool, typer.Option("--json", help="Print the spending view as JSON.")] = False,
     pace_window: Annotated[Literal["7d", "30d"], typer.Option(help="Rolling average for daily spending.")] = "7d",
@@ -519,7 +468,6 @@ def show(
     try:
         asyncio.run(
             _run(
-                command,
                 json_output,
                 details=details,
                 window=pace_window,

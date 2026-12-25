@@ -12,26 +12,33 @@ const daemon = new FakeViewDaemon({
 let loginCalls = 0;
 daemon.run(
   {
-    Status: "connected",
+    Status: "live",
     LastError: "",
-    Login() {
-      loginCalls += 1;
-    },
+    SourceHealth: "healthy",
+    SourceDetail: "",
+    ObservedAt: 1792324800,
+    Freshness: "current",
   },
   {
     GetLoginCalls: () => loginCalls,
     EmitStreamStatus(status, error) {
-      Gio.DBus.session.emit_signal(
-        null,
-        path,
-        "org.freedesktop.DBus.Properties",
-        "PropertiesChanged",
-        new GLib.Variant("(sa{sv}as)", [
-          "works.allegedly.Dashboard.Quota1",
-          { Status: new GLib.Variant("s", status), LastError: new GLib.Variant("s", error) },
-          [],
-        ])
-      );
+      daemon.emitProperties("works.allegedly.Dashboard.Quota1", {
+        Status: new GLib.Variant("s", status),
+        LastError: new GLib.Variant("s", error),
+      });
+    },
+    EmitSourceState(health, detail, observedAt, freshness) {
+      daemon.emitProperties("works.allegedly.Dashboard.Quota1", {
+        SourceHealth: new GLib.Variant("s", health),
+        SourceDetail: new GLib.Variant("s", detail),
+        ObservedAt: new GLib.Variant("d", observedAt),
+        Freshness: new GLib.Variant("s", freshness),
+      });
+    },
+  },
+  {
+    Login() {
+      loginCalls += 1;
     },
   }
 );

@@ -6,6 +6,14 @@ import Clutter from "gi://Clutter";
 
 import { DBusGetter, ViewDaemon } from "./dbus.js";
 import { actorGeometry, exportShellTest } from "./shellTest.js";
+import {
+  addDashboardMenuActions,
+  dashboardHeader,
+  formatDesktopTiming,
+  hasCurrentData,
+  readDashboardProperties,
+  sourceHealthText,
+} from "./status.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
@@ -25,14 +33,6 @@ let TEST_NOW_MS = TEST_START_NOW_MS;
 
 function decodeBytes(bytes) {
   return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
-}
-
-function unpackString(value, fallback = "") {
-  try {
-    return value?.deep_unpack() ?? fallback;
-  } catch (_error) {
-    return fallback;
-  }
 }
 
 function relativeNowMs() {
@@ -205,38 +205,23 @@ function formatSyncAge(timestamp) {
   return `${Math.floor(elapsed / 1440)}d`;
 }
 
-function formatDuration(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
-  if (total < 60) return `${total}s`;
-  if (total < 3600) return `${Math.floor(total / 60)}m ${total % 60}s`;
-  if (total < 86400) return `${Math.floor(total / 3600)}h ${Math.floor((total % 3600) / 60)}m`;
-  return `${Math.floor(total / 86400)}d ${Math.floor((total % 86400) / 3600)}h`;
-}
-
-function desktopTimingLabel(status, lastAttemptAt, nextRetryAt) {
-  const now = relativeNowMs() / 1000;
-  const attempt = lastAttemptAt > 0 ? `Last attempt ${formatDuration(now - lastAttemptAt)} ago` : "No desktop attempt";
-  if (nextRetryAt > 0) return `${attempt} · Retry in ${formatDuration(nextRetryAt - now)}`;
-  if (status === "authentication-required") return lastAttemptAt > 0 ? attempt : null;
-  if (status === "authorizing")
-    return lastAttemptAt > 0 ? `${attempt} · Signing in` : "Signing in · no automatic retry";
-  if (lastAttemptAt <= 0) return null;
-  if (status === "ready") return `${attempt} · Connected`;
-  if (status === "connecting") return `${attempt} · Connecting`;
-  return `${attempt} · No retry scheduled`;
-}
-
 export const PlaidSpendIndicator = GObject.registerClass(
   class PlaidSpendIndicator extends PanelMenu.Button {
-    _init(settings, openPreferences, busAddress) {
+    _init(settings, openPreferences, busAddress, session) {
       super._init(0.0, "Plaid Spend", false);
 
       this._settings = settings;
       this._openPreferences = openPreferences;
+      this._session = session;
       this._destroyed = false;
       this._view = { cards: [], generated_at: null };
       this._status = "starting";
+      this._daemonStatus = "starting";
       this._error = "";
+      this._sourceHealth = "unknown";
+      this._sourceDetail = "";
+      this._observedAt = 0;
+      this._freshness = "unknown";
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._hasView = false;
@@ -313,20 +298,30 @@ export const PlaidSpendIndicator = GObject.registerClass(
     _daemonConnectFailed(error) {
       if (this._destroyed) return;
       this._error = error.message;
-      this._status = "error";
+      this._status = "offline";
+      this._sourceHealth = "unknown";
+      this._sourceDetail = "";
+      this._freshness = this._hasView ? "cached" : "unknown";
       this._render();
     }
 
     _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      this._lastAttemptAt = lastAttemptAt;
-      this._nextRetryAt = nextRetryAt;
+      const properties = readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, {
+        hasView: this._hasView,
+        previousObservedAt: this._observedAt,
+      });
+      this._lastAttemptAt = properties.lastAttemptAt;
+      this._nextRetryAt = properties.nextRetryAt;
       const previousStatus = this._status;
-      this._status = proxy.g_name_owner ? unpackString(proxy.get_cached_property("Status"), "starting") : "offline";
-      if (this._awaitingView && this._status === "ready") this._status = "connecting";
-      this._error = proxy.g_name_owner
-        ? unpackString(proxy.get_cached_property("LastError"))
-        : "Desktop service unavailable";
-      if (previousStatus !== "ready" && this._status === "ready") this._fetchHistory();
+      this._daemonStatus = properties.status;
+      this._status = properties.status;
+      this._sourceHealth = properties.sourceHealth;
+      this._sourceDetail = properties.sourceDetail;
+      this._observedAt = properties.observedAt;
+      this._freshness = properties.freshness;
+      if (this._awaitingView && this._status === "live") this._status = "connecting";
+      this._error = properties.lastError;
+      if (previousStatus !== "live" && this._status === "live") this._fetchHistory();
       this._render();
     }
 
@@ -350,7 +345,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
 
     _updateTimingItem() {
       if (!this._timingItem) return;
-      const text = desktopTimingLabel(this._status, this._lastAttemptAt, this._nextRetryAt);
+      const text = formatDesktopTiming(this._status, this._lastAttemptAt, this._nextRetryAt, relativeNowMs() / 1000);
       if (text) this._timingItem.label.set_text(text);
     }
 
@@ -360,7 +355,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         !this._sparklineEnabled ||
         this._destroyed ||
         !this._hasView ||
-        (this._status !== "ready" && this._history) ||
+        (this._status !== "live" && this._history) ||
         !this._view?.spending ||
         this._view.spending.status === "unconfigured"
       ) {
@@ -493,7 +488,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         if (!view.generated_at) return;
         if (this._awaitingView) {
           this._awaitingView = false;
-          this._status = unpackString(this._daemon.proxy.get_cached_property("Status"), "starting");
+          this._status = this._daemonStatus;
         }
         this._view = view;
         this._hasView = true;
@@ -505,7 +500,9 @@ export const PlaidSpendIndicator = GObject.registerClass(
         this._render();
       } catch (error) {
         this._error = error.message;
-        this._status = "error";
+        this._sourceHealth = "unavailable";
+        this._sourceDetail = "invalid spending view";
+        this._freshness = this._hasView ? "cached" : "unknown";
         this._render();
       }
     }
@@ -520,22 +517,27 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const configured = spending && spending.status !== "unconfigured";
       const window = this._settings.get_string("pace-window");
       const active = allowance?.status === "active";
-      const disconnected = this._status !== "ready";
-      const cached = disconnected && this._hasView;
+      const transportOffline = this._status === "offline";
+      const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
+      const cached = this._hasView && !current;
       let signal = active
         ? panelSignal(allowance, recent, window)
         : partial
           ? { level: "caution", label: "Partial coverage" }
           : { level: "unknown", label: "Unavailable" };
-      if (cached || this._status === "error" || this._status === "offline")
-        signal = { level: "offline", label: "Offline" };
+      if (transportOffline) signal = { level: "offline", label: "Offline" };
+      else if (!current)
+        signal = {
+          level: "unknown",
+          label: this._sourceHealth === "unavailable" ? "Source unavailable" : "Data not current",
+        };
       else if (!configured && cards.some((card) => card.alert_state === "exceeded"))
         signal = { level: "danger", label: "Card limit exceeded" };
       else if (!configured && cards.some((card) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
       const pace = active ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("panel-visible"));
-      if (cached) visible.add("status");
+      if (!current) visible.add("status");
       const labels = [];
       const points = this._historyPoints();
       const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
@@ -543,8 +545,9 @@ export const PlaidSpendIndicator = GObject.registerClass(
       let fallback = null;
       if (!cached && this._status === "authentication-required") fallback = "Sign in";
       else if (!cached && this._status === "authorizing") fallback = "Signing in…";
-      else if (!this._hasView && signal.level === "offline") fallback = "Offline";
-      else if (!this._hasView && disconnected) fallback = "Connecting…";
+      else if (!this._hasView && transportOffline) fallback = "Offline";
+      else if (!this._hasView && this._status !== "live") fallback = "Connecting…";
+      else if (!this._hasView && !current) fallback = "Data unavailable";
       else if (partial) fallback = formatPaceSummary(null, recent, window);
       else if (allowance?.status === "pending_activation") fallback = "Scheduled";
       else if (configured && !active) fallback = "Unavailable";
@@ -603,7 +606,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this.accessible_name =
         active && !fallback
           ? `Plaid Spend: ${signal.label}; ${formatExactMoney(allowance.available_minor_units, allowance.currency)} available; ${window} pace ${pace ? `${Math.round(pace.ratio * 100)}% of leash` : "unavailable"}`
-          : `Plaid Spend: ${cached ? "Offline; " : ""}${partial ? "Partial coverage; " : ""}${fallback ?? signal.label}`;
+          : `Plaid Spend: ${transportOffline ? "Offline; " : !current ? `${this._sourceHealth} source; ${this._freshness} data; ` : ""}${partial ? "Partial coverage; " : ""}${fallback ?? signal.label}`;
       this._renderPopup();
     }
 
@@ -615,7 +618,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       if (!fixture.view || !Array.isArray(fixture.view.cards)) {
         throw new Error("fixture must contain a view with a cards array");
       }
-      this._status = fixture.status || "ready";
+      this._status = { ready: "live", error: "offline" }[fixture.status] ?? fixture.status ?? "live";
       this._error = fixture.error || "";
       TEST_NOW_MS = TEST_START_NOW_MS;
       const now = relativeNowMs() / 1000;
@@ -635,6 +638,13 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._history = fixture.pace_history ?? null;
       this._historyError = fixture.history_error === true;
       this._hasView = fixture.has_view !== false;
+      this._sourceHealth = fixture.source_health ?? (this._status === "live" ? "healthy" : "unknown");
+      this._sourceDetail = fixture.source_detail ?? "";
+      this._observedAt =
+        fixture.observed_at ?? (this._view.generated_at ? Date.parse(this._view.generated_at) / 1000 : 0);
+      this._freshness =
+        fixture.freshness ??
+        (this._status === "live" ? "current" : this._hasView && this._observedAt > 0 ? "cached" : "unknown");
       this._render();
     }
 
@@ -672,6 +682,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         GetMenuText: () =>
           this.menu
             ._getMenuItems()
+            .filter((item) => item.visible)
             .map((item) => item.label?.get_text() || "")
             .join("\n"),
         GetSparklineGeometry: () => actorGeometry(this._sparkline),
@@ -696,33 +707,29 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const partial = spending?.status === "partial";
       const configured = spending && spending.status !== "unconfigured";
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
-      const cached = this._hasView && this._status !== "ready";
-      if (cached) {
-        this._addReadOnly(
-          `Offline · cached view from ${formatTimestamp(this._view.generated_at)}`,
-          "plaid-spend-header"
-        );
-      } else {
-        const statusText = {
-          starting: "Starting desktop client…",
-          connecting: "Connecting to Plaid Spend…",
-          authorizing: "Waiting for Authentik sign-in…",
-          error: this._error ? null : "Connection problem",
-          offline: "Offline",
-          ready: configured ? null : "Statement-cycle spend",
-        }[this._status];
-        if (statusText) this._addReadOnly(statusText, "plaid-spend-header");
-      }
+      const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
+      const cached = this._hasView && !current;
+      this._addReadOnly(dashboardHeader(this._status), "plaid-spend-header");
+      this._addReadOnly(
+        sourceHealthText(
+          this._sourceHealth,
+          this._sourceDetail,
+          this._freshness,
+          this._observedAt,
+          relativeNowMs() / 1000
+        ),
+        "plaid-spend-caption"
+      );
+      if (cached && this._view.generated_at)
+        this._addReadOnly(`View observed ${formatTimestamp(this._view.generated_at)}`, "plaid-spend-caption");
+      else if (this._status === "live" && !configured) this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
 
-      if (this._status === "authentication-required") {
-        const login = new PopupMenu.PopupMenuItem("Sign in with Authentik…");
-        login.connect("activate", () =>
-          this._daemon.proxy?.call("Login", null, Gio.DBusCallFlags.NONE, -1, null, null)
-        );
-        this.menu.addMenuItem(login);
-      }
-
-      const timingText = desktopTimingLabel(this._status, this._lastAttemptAt, this._nextRetryAt);
+      const timingText = formatDesktopTiming(
+        this._status,
+        this._lastAttemptAt,
+        this._nextRetryAt,
+        relativeNowMs() / 1000
+      );
       if (timingText) this._timingItem = this._addReadOnly(timingText, "plaid-spend-caption");
 
       if (allowance?.status === "active") {
@@ -837,10 +844,14 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
       const genericSignIn =
         this._status === "authentication-required" && this._error === "Dashboard needs you to sign in";
-      if (this._error && !genericSignIn) this._addReadOnly(`Details: ${this._error.slice(0, 120)}`);
-      const preferences = new PopupMenu.PopupMenuItem("Customize panel…");
-      preferences.connect("activate", () => this._openPreferences());
-      this.menu.addMenuItem(preferences);
+      if (this._error && !genericSignIn && this._error !== this._sourceDetail)
+        this._addReadOnly(`Details: ${this._error.slice(0, 120)}`);
+      addDashboardMenuActions(this.menu, {
+        openPreferences: this._openPreferences,
+        session: this._session,
+        dashboardUrl: "https://dashboard.allegedly.works/spending",
+        loginVisible: this._status === "authentication-required",
+      });
     }
 
     destroy() {

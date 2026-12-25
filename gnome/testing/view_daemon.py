@@ -24,7 +24,7 @@ def assert_daemon_interface(service: ServiceInterface, runfiles_root: Path) -> N
     with ZipFile(runfiles_root / os.environ["GNOME_EXTENSION_ZIP"]) as archive:
         clients = (
             interface
-            for path in ("dbus/quota.xml", "dbus/spend.xml")
+            for path in ("dbus/quota.xml", "dbus/spend.xml", "dbus/session.xml")
             for interface in Node.parse(archive.read(path).decode()).interfaces
         )
         (client,) = (interface for interface in clients if interface.name == service.name)

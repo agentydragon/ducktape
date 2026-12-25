@@ -1,9 +1,11 @@
-"""Unified terminal entry point. Both sections can be read independently."""
+"""One desktop session with independent quota and spending views."""
 
 import asyncio
+import json
+import os
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import typer
@@ -11,10 +13,9 @@ from dbus_fast.aio import MessageBus
 from rich.console import Console
 from rich.text import Text
 
-from aiquota.render.format import format_age
 from aiquota.render.human import render_view
 from dashboard.desktop import quota
-from dashboard.desktop.bus import BUS_ERRORS, QUOTA, SPEND, StreamState, login_and_load, require_desktop
+from dashboard.desktop.bus import BUS_ERRORS, SESSION, SessionStatus, Snapshot, StreamState, require_desktop
 from finance.plaid.spend.desktop import cli as spend
 
 
@@ -26,78 +27,127 @@ def _shared_notice(states: list[StreamState]) -> tuple[str, str]:
     return " ".join(prompts), common_error
 
 
-async def _session(command: str) -> None:
+async def _session(command: str, json_output: bool) -> None:
     require_desktop()
     bus = await MessageBus().connect()
     try:
-        if command == "login":
-            await login_and_load(bus)
+        if command != "GetStatus":
+            await SESSION.call(bus, command)
+        if command == "Logout":
+            print("Signed out of Dashboard on this desktop. Cached readings were kept.")
             return
-        states = [await address.state(bus) for address in (QUOTA, SPEND)]
-        notice, common_error = _shared_notice(states)
-        if notice:
-            print(notice)
-        for label, state in zip(("Quota", "Spending"), states, strict=True):
-            error = state.detail if state.detail != common_error else ""
-            print(f"{label}: {state.status}" + (f" · {error}" if error else ""))
+        if command == "Login":
+            print("Finish signing in to Dashboard in your browser.", flush=True)
+        with_load = command in ("Login", "Refresh")
+        (raw,) = await SESSION.call(bus, "WaitForLoad" if with_load else "GetStatus")
+        session = SessionStatus.model_validate_json(raw)
     finally:
         bus.disconnect()
+    if json_output:
+        print(session.model_dump_json(indent=2))
+        return
+    states = [session.quota, session.spend]
+    notice, common_error = _shared_notice(states)
+    if with_load:
+        problems = [
+            f"{label}: {state.detail or ('still loading' if state.loading else state.notice())}"
+            for label, state in (("Quotas", session.quota), ("Spending", session.spend))
+            if not state.loaded
+        ]
+        if problems:
+            if session.authentication in ("authorizing", "authentication-required"):
+                raise RuntimeError(notice or "Sign-in required")
+            raise RuntimeError(". ".join([*problems, "Check `dashboard status`."]))
+        prefix = "Signed in. " if command == "Login" else ""
+        print(prefix + "Quotas and spending loaded.")
+        for label, state in (("Quotas", session.quota), ("Spending", session.spend)):
+            if warning := state.notice():
+                print(f"{label}: {warning}", file=sys.stderr)
+        return
+    print(f"Session: {session.authentication}")
+    if notice:
+        print(notice)
+    for label, state in zip(("Quota", "Spending"), states, strict=True):
+        detail = state.detail if state.detail != common_error else ""
+        connection = "connected" if state.status == "live" else state.status
+        parts = [connection, f"source {state.source_health}", state.freshness, detail]
+        print(f"{label}: " + " · ".join(filter(None, parts)))
 
 
 @dataclass(frozen=True)
 class Section:
     title: str
     state: StreamState
-    observed: datetime | None
+    view: dict[str, Any] | None
     body: Text
 
-    def render(self, now: datetime, common_error: str) -> Text:
+    def render(self, common_error: str) -> Text:
         heading = Text(self.title, style="bold")
-        if self.state.loading:
-            heading.append(" · loading", style="dim")
-        if self.observed is None:
-            heading.append(" · no cached data", style="dim")
-        elif not self.state.live:
-            age = format_age((now - self.observed).total_seconds())
-            label = "cached" if self.state.prompt or self.state.loading else "offline · cached"
-            heading.append(f" · {label} {age} ago", style="dim")
-        if self.state.detail and self.state.detail != common_error:
-            heading.append(f" · {self.state.detail}", style="yellow")
+        if notice := self.state.notice(shared=common_error, include_prompt=False):
+            heading.append(f" · {notice}", style="dim" if not self.state.loaded else "yellow")
         return Text("\n").join([heading, self.body]) if self.body else heading
 
 
-async def _overview() -> None:
+async def _snapshot() -> Snapshot:
+    bus = await MessageBus().connect()
+    try:
+        return await Snapshot.read(bus)
+    finally:
+        bus.disconnect()
+
+
+async def _overview(*, details: bool, json_output: bool) -> None:
+    snapshot = None
+    error = ""
+    direct = "DASHBOARD_BEARER_TOKEN" in os.environ
+    if not direct:
+        try:
+            snapshot = await _snapshot()
+        except (*BUS_ERRORS, ValueError) as exc:
+            error = str(exc)
     sections = []
     try:
-        quotas, state = await quota.read_snapshot()
-        sections.append(
-            Section(
-                "AI quotas",
-                state,
-                quotas.fetched_at if quotas else None,
-                render_view(quotas, details=False) if quotas else Text(),
+        if direct:
+            quotas, state = await quota.read_snapshot()
+        else:
+            quotas, state = quota.parse(snapshot) if snapshot else quota.offline(error)
+        body = render_view(quotas, details=details) if quotas and not json_output else Text()
+        sections.append(Section("AI quotas", state, quotas.model_dump(mode="json") if quotas else None, body))
+    except (*BUS_ERRORS, ValueError, TypeError, OverflowError, httpx.HTTPError) as exc:
+        sections.append(Section("AI quotas", StreamState(status="offline", error=str(exc)), None, Text()))
+    try:
+        if direct:
+            reading = await spend.read_snapshot()
+        else:
+            reading = spend.parse(snapshot) if snapshot else spend.offline(error)[0]
+        spending = reading.view
+        lines = ""
+        if spending and not json_output:
+            if details:
+                lines = spend.format_details(spending, live=reading.state.loaded)
+            else:
+                lines = "\n".join(spend.summary_lines(spending, "7d", None, live=reading.state.loaded))
+        sections.append(Section("Spending", reading.state, reading.raw if spending else None, Text(lines)))
+    except (*BUS_ERRORS, ValueError, TypeError, OverflowError, httpx.HTTPError) as exc:
+        sections.append(Section("Spending", StreamState(status="offline", error=str(exc)), None, Text()))
+
+    if json_output:
+        result = {
+            key: {"state": section.state.model_dump(mode="json"), "view": section.view}
+            for key, section in zip(("quota", "spend"), sections, strict=True)
+        }
+        print(
+            json.dumps(
+                {"authentication": snapshot.session.authentication if snapshot else "unknown", **result}, indent=2
             )
         )
-    except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
-        print(f"Quota unavailable: {exc}", file=sys.stderr)
-    try:
-        reading = await spend.read_snapshot()
-        spending = reading.view
-        lines = spend.summary_lines(spending, "7d", None, live=reading.state.live) if spending else []
-        sections.append(
-            Section("Spending", reading.state, spending.generated_at if spending else None, Text("\n".join(lines)))
-        )
-    except (*BUS_ERRORS, ValueError, httpx.HTTPError) as exc:
-        print(f"Spending unavailable: {exc}", file=sys.stderr)
-
-    notice, common_error = _shared_notice([section.state for section in sections])
-    now = datetime.now(UTC)
-    blocks = [Text(notice, style="yellow")] if notice else []
-    blocks.extend(section.render(now, common_error) for section in sections)
-    if blocks:
+    else:
+        notice, common_error = _shared_notice([section.state for section in sections])
+        blocks = [Text(notice, style="yellow")] if notice else []
+        blocks.extend(section.render(common_error) for section in sections)
         Console().print(Text("\n\n").join(blocks), highlight=False)
-    if not any(section.observed for section in sections):
-        raise SystemExit(1)
+    if not any(section.view for section in sections):
+        raise typer.Exit(1)
 
 
 app = typer.Typer(
@@ -108,16 +158,22 @@ app.command("spend")(spend.show)
 
 
 @app.callback()
-def overview(ctx: typer.Context) -> None:
+def overview(
+    ctx: typer.Context,
+    details: bool = typer.Option(False, "--details", help="Expand both sections."),
+    json_output: bool = typer.Option(False, "--json", help="Include both views and their states as JSON."),
+) -> None:
     """Show AI quotas and spending together. Choose a section for more detail."""
     if ctx.invoked_subcommand is None:
-        asyncio.run(_overview())
+        asyncio.run(_overview(details=details, json_output=json_output))
+    elif details or json_output:
+        raise typer.BadParameter("Put section options after the command name")
 
 
-def _session_command(command: str) -> None:
+def _session_command(command: str, *, json_output: bool = False) -> None:
     try:
-        asyncio.run(_session(command))
-    except BUS_ERRORS as exc:
+        asyncio.run(_session(command, json_output))
+    except (*BUS_ERRORS, ValueError) as exc:
         typer.echo(f"Dashboard session unavailable: {exc}", err=True)
         raise typer.Exit(1) from exc
 
@@ -125,13 +181,25 @@ def _session_command(command: str) -> None:
 @app.command()
 def login() -> None:
     """Sign in through the browser and wait for both sections to load."""
-    _session_command("login")
+    _session_command("Login")
 
 
 @app.command()
-def status() -> None:
-    """Check the desktop connection for each section."""
-    _session_command("status")
+def logout() -> None:
+    """Forget this desktop's credentials and keep cached readings."""
+    _session_command("Logout")
+
+
+@app.command()
+def refresh() -> None:
+    """Reconnect and load both sections from the server."""
+    _session_command("Refresh")
+
+
+@app.command()
+def status(json_output: bool = typer.Option(False, "--json")) -> None:
+    """Check authentication, connections, source health and freshness."""
+    _session_command("GetStatus", json_output=json_output)
 
 
 def main() -> None:

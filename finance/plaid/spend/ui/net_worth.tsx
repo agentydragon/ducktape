@@ -16,6 +16,7 @@ import { type Scale } from "chart.js";
 import { chartPalette, mountChart, seriesColor } from "./chart";
 import { ChartLegend, toggleLegendItem } from "./chart_legend";
 import type { NetWorthHistory } from "./schema";
+import { redirectToDashboardLogin } from "../../../../dashboard/frontend/event_stream";
 import { money } from "./spend_display";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact" });
@@ -238,9 +239,11 @@ export function NetWorthPage() {
       try {
         const response = await fetch("/api/spend/v1/net-worth", { signal: controller.signal });
         if (!response.ok) {
-          throw new Error(
-            response.status === 401 ? "Sign in again to see net worth." : "Net worth could not be loaded."
-          );
+          if (response.status === 401) {
+            redirectToDashboardLogin();
+            return;
+          }
+          throw new Error("Net worth could not be loaded.");
         }
         const result = (await response.json()) as NetWorthHistory;
         if (!controller.signal.aborted) setHistory(result);

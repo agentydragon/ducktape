@@ -43,6 +43,7 @@ from aiquota.providers.claude import PROFILE_URL, USAGE_URL
 from aiquota.providers.codex import USAGE_URL as CODEX_USAGE_URL
 from aiquota.render.view_model import AllQuotasView, refresh_view
 from aiquota.settings import Settings
+from dashboard.health import HealthStatus, SourceHealth
 from testing.asgi import serve_app_in_loop
 
 if __name__ == "__main__":
@@ -442,6 +443,15 @@ def _make_snapshot(used_percent: float, fetched_at: datetime) -> QuotaSnapshot:
 
 
 async def _read_view(lines: AsyncIterator[str]) -> AllQuotasView:
+    while True:
+        event, data = await _read_event(lines)
+        if event == "health":
+            continue
+        assert event == "view"
+        return AllQuotasView.model_validate_json(data)
+
+
+async def _read_event(lines: AsyncIterator[str]) -> tuple[str, str]:
     event: str | None = None
     data: str | None = None
     async for line in lines:
@@ -450,10 +460,52 @@ async def _read_view(lines: AsyncIterator[str]) -> AllQuotasView:
         elif line.startswith("data: "):
             data = line.removeprefix("data: ")
         elif not line and event is not None:
-            assert event == "view"
             assert data is not None
-            return AllQuotasView.model_validate_json(data)
-    raise AssertionError("event stream ended before a view")
+            return event, data
+    raise AssertionError("event stream ended before an event")
+
+
+async def test_events_report_failed_initial_fetch_and_recover_after_new_view() -> None:
+    class FlakyFetcher:
+        def __init__(self) -> None:
+            self.failed = True
+            self.snapshot = _make_snapshot(45.0, datetime.now(UTC))
+
+        async def fetch(self, force_refresh: bool = False) -> QuotaSnapshot:
+            del force_refresh
+            if self.failed:
+                raise OSError("provider backend is offline")
+            return self.snapshot
+
+    fetcher = FlakyFetcher()
+    feed = SnapshotFeed(fetcher)
+    app = create_app(fetcher=feed)
+    auth = {"Authorization": "Bearer test-bearer"}
+
+    async with (
+        serve_app_in_loop(app) as url,
+        httpx.AsyncClient(base_url=url) as client,
+        client.stream("GET", "/api/quota/v1/events", headers=auth) as response,
+    ):
+        lines = response.aiter_lines().__aiter__()
+        event, data = await _read_event(lines)
+        assert event == "health"
+        failed = SourceHealth.model_validate_json(data)
+        assert failed.status is HealthStatus.UNAVAILABLE
+        assert not failed.waiting
+        assert failed.observed_at is None
+
+        fetcher.failed = False
+        refreshed = await client.get("/api/quota/v1/quotas", headers=auth)
+        assert refreshed.status_code == 200
+        event, _ = await _read_event(lines)
+        assert event == "view"
+        event, data = await _read_event(lines)
+        assert event == "health"
+        healthy = SourceHealth.model_validate_json(data)
+        assert healthy.status is HealthStatus.HEALTHY
+        assert not healthy.waiting
+        assert healthy.freshness.value == "current"
 
 
 async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -534,6 +586,11 @@ async def test_events_send_current_view_and_broadcast_on_demand_refresh(monkeypa
             stale_update.providers[0].display
             == AllQuotasView.model_validate(stale_response.json()).providers[0].display
         )
+        event, data = await _read_event(first_lines)
+        assert event == "health"
+        provider_health = SourceHealth.model_validate_json(data)
+        assert provider_health.status is HealthStatus.DEGRADED
+        assert provider_health.freshness.value == "current"
         stale_provider = stale_update.providers[0]
         assert isinstance(stale_provider.last_output.result, FetchError)
         assert stale_provider.last_success is not None
@@ -656,11 +713,20 @@ async def test_scheduled_only_polling_serves_every_read_from_the_collector(tmp_p
 
 async def test_clickhouse_failure_does_not_block_snapshot_publication() -> None:
     class FailingSink:
+        def __init__(self) -> None:
+            self.fail = True
+            self.attempted = asyncio.Event()
+
         async def write(self, snapshot: QuotaSnapshot) -> int:
-            raise OSError("ClickHouse unavailable")
+            del snapshot
+            self.attempted.set()
+            if self.fail:
+                raise OSError("ClickHouse unavailable")
+            return 1
 
     feed = SnapshotFeed(FakeFetcher())
-    collector = BackgroundCollector(feed, FailingSink(), interval=timedelta(seconds=300), metrics=CollectorMetrics())
+    sink = FailingSink()
+    collector = BackgroundCollector(feed, sink, interval=timedelta(seconds=300), metrics=CollectorMetrics())
     app = create_app(fetcher=feed, collector=collector)
     transport = httpx.ASGITransport(app=app)
     async with (
@@ -668,9 +734,28 @@ async def test_clickhouse_failure_does_not_block_snapshot_publication() -> None:
         app.router.lifespan_context(app),
     ):
         await feed.wait_after(0)
+        await sink.attempted.wait()
         assert feed.latest is not None
         assert not collector.has_persisted
         assert (await client.get("/readyz/quota")).status_code == 503
+        async with client.stream("GET", "/api/quota/v1/events") as response:
+            lines = response.aiter_lines().__aiter__()
+            event, _ = await _read_event(lines)
+            assert event == "view"
+            event, data = await _read_event(lines)
+            assert event == "health"
+            degraded = SourceHealth.model_validate_json(data)
+            assert degraded.status is HealthStatus.DEGRADED
+            assert degraded.detail.startswith("Quota collection failed")
+
+            sink.fail = False
+            await collector.poll_once()
+            event, _ = await _read_event(lines)
+            assert event == "view"
+            event, data = await _read_event(lines)
+            assert event == "health"
+            recovered = SourceHealth.model_validate_json(data)
+            assert recovered.status is HealthStatus.HEALTHY
 
 
 async def test_peak_transition_republishes_without_fetching(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -694,6 +779,7 @@ async def test_old_peak_timer_cannot_replace_a_newer_snapshot() -> None:
     fetcher = FakeFetcher()
     feed = SnapshotFeed(fetcher)
     subscription = await feed.open_subscription()
+    assert subscription.snapshot is not None
     newer = _make_snapshot(60.0, datetime.now(UTC) + timedelta(seconds=1))
     newer_revision = await feed.publish(newer)
 

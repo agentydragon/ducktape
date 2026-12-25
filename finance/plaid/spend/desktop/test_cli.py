@@ -11,7 +11,7 @@ import pytest
 import pytest_bazel
 from syrupy.assertion import SnapshotAssertion
 
-from dashboard.desktop.bus import StreamState
+from dashboard.desktop.bus import SessionStatus, Snapshot, StreamState
 from finance.plaid.spend.allowance import (
     AllowanceSpendPeriod,
     AllowanceView,
@@ -24,7 +24,7 @@ from finance.plaid.spend.allowance import (
     UnmatchedCharges,
 )
 from finance.plaid.spend.desktop import cache, cli
-from finance.plaid.spend.desktop.cli import _format_money, _format_summary, _format_timestamp, _format_view, _sparkline
+from finance.plaid.spend.desktop.cli import _format_money, _format_timestamp, _sparkline, format_details, summary_lines
 from finance.plaid.spend.models import (
     AlertState,
     CardView,
@@ -119,8 +119,8 @@ def active_spending(allowance: AllowanceView) -> CompleteSpending:
 
 
 def test_formats_active_allowance_and_cards() -> None:
-    output = _format_view(
-        SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance())), "ready", ""
+    output = format_details(
+        SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance())), live=True
     )
     assert "Available: $88" in output
     assert "Monthly credit: $100" in output
@@ -142,7 +142,7 @@ def test_formats_active_allowance_and_cards() -> None:
 
 def test_compact_summary_preserves_pace_and_actionable_information() -> None:
     view = SpendView(generated_at=NOW, cards=[sample_card()], spending=active_spending(sample_allowance()))
-    output = _format_summary(view, "ready", "", "7d", "history")
+    output = "\n".join(summary_lines(view, "7d", "history", live=True))
     assert "Available: $88" in output
     assert "7d pace: $12/day · 51% of ~$23/day leash" in output
     assert "Unmatched: 2 ($3)" in output
@@ -155,7 +155,7 @@ def test_compact_summary_preserves_pace_and_actionable_information() -> None:
 def test_compact_summary_does_not_hide_unknown_source_sync() -> None:
     card = sample_card().model_copy(update={"last_synced_at": None})
     view = SpendView(generated_at=NOW, cards=[card], spending=active_spending(sample_allowance()))
-    assert "Oldest linked sync: unknown" in _format_summary(view, "ready", "", "7d", None)
+    assert "Oldest linked sync: unknown" in "\n".join(summary_lines(view, "7d", None, live=True))
 
 
 def test_sparkline_scale_thresholds_gaps_and_history_span() -> None:
@@ -225,15 +225,18 @@ async def test_compact_cli_snapshot(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def state(_bus: object) -> StreamState:
-        return StreamState("ready")
+    async def read(bus: object) -> Snapshot:
+        state = StreamState(status="live", observed_at=NOW.timestamp())
+        return Snapshot(
+            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
+        )
 
     format_timestamp = cli._format_timestamp
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_state", state)
+    monkeypatch.setattr(Snapshot, "read", read)
     monkeypatch.setattr(cli, "_format_timestamp", lambda value: format_timestamp(value, now=NOW, tz=UTC))
-    await cli._run("show", False)
+    await cli._run(False)
     assert capsys.readouterr().out.rstrip("\n") == snapshot
 
 
@@ -263,35 +266,36 @@ async def test_offline_cli_retains_allowance_and_history(
     async def call(_bus: object, member: str) -> list[str]:
         if member == "GetPaceHistory":
             return [json.dumps({**history.model_dump(mode="json"), "cached": True})]
-        assert member == "GetView"
+        assert member == "GetSnapshot"
         return [json.dumps(view)]
 
-    async def state(_bus: object) -> StreamState:
-        return StreamState("error", "network down")
+    async def read(bus: object) -> Snapshot:
+        state = StreamState(status="offline", error="network down", observed_at=NOW.timestamp(), freshness="cached")
+        return Snapshot(SessionStatus(authentication="signed-in", quota=state, spend=state), "", json.dumps(view))
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_state", state)
-    await cli._run("show", False)
+    monkeypatch.setattr(Snapshot, "read", read)
+    await cli._run(False)
     output = capsys.readouterr().out
-    assert "Offline · cached view from" in output.splitlines()[0]
+    assert "offline · cached" in output.splitlines()[0]
     assert "Available: $88" in output
     assert "7d pace · last 7 days" in output
     assert "Pace history cached from" in output
     assert "\x1b[" not in output
     assert ("network down" if daemon_available else "no session bus") in output
-    await cli._run("show", False, details=True, color=True)
+    await cli._run(False, details=True, color=True)
     output = capsys.readouterr().out
-    assert "\x1b[90m● Offline" in output
+    assert "\x1b[90m● offline" in output
     assert "Available: $88" in output
-    await cli._run("show", True)
+    await cli._run(True)
     result = capsys.readouterr()
     assert json.loads(result.out) == view
-    assert "cached view from" in result.err
+    assert "cached " in result.err
     if not daemon_available:
         path.write_text("not JSON")
-        with pytest.raises(OSError, match="no session bus"):
-            await cli._run("show", False)
+        with pytest.raises(RuntimeError, match="no session bus"):
+            await cli._run(False)
 
 
 async def test_partial_cli_marks_incomplete_history_without_color(
@@ -340,13 +344,16 @@ async def test_partial_cli_marks_incomplete_history_without_color(
     async def call(_bus: object, member: str) -> list[str]:
         return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
 
-    async def state(_bus: object) -> StreamState:
-        return StreamState("ready")
+    async def read(bus: object) -> Snapshot:
+        state = StreamState(status="live", observed_at=NOW.timestamp())
+        return Snapshot(
+            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
+        )
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_state", state)
-    await cli._run("show", False, color=False)
+    monkeypatch.setattr(Snapshot, "read", read)
+    await cli._run(False, color=False)
     output = capsys.readouterr().out
     assert "7d pace · last 3 days" in output
     assert "!!  (! incomplete coverage)" in output
@@ -375,21 +382,24 @@ async def test_cli_history_failure_does_not_hide_current_view(
             raise RuntimeError("offline")
         return [json.dumps(view)]
 
-    async def state(_bus: object) -> StreamState:
-        return StreamState("ready")
+    async def read(bus: object) -> Snapshot:
+        state = StreamState(status="live", observed_at=NOW.timestamp())
+        return Snapshot(
+            SessionStatus(authentication="signed-in", quota=state, spend=state), "", (await call(bus, "GetSnapshot"))[0]
+        )
 
     monkeypatch.setattr(cli, "MessageBus", Bus)
     monkeypatch.setattr(cli, "_call", call)
-    monkeypatch.setattr(cli, "_state", state)
-    await cli._run("show", False)
+    monkeypatch.setattr(Snapshot, "read", read)
+    await cli._run(False)
     output = capsys.readouterr().out
     assert "Available: $88" in output
     assert "Pace history unavailable" in output
-    assert calls == ["GetView", "GetPaceHistory"]
+    assert calls == ["GetSnapshot", "GetPaceHistory"]
     calls.clear()
-    await cli._run("show", True)
+    await cli._run(True)
     assert json.loads(capsys.readouterr().out) == view
-    assert calls == ["GetView"]
+    assert calls == ["GetSnapshot"]
 
 
 async def test_history_response_uses_shared_wire_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -433,7 +443,7 @@ def test_cli_distinguishes_unknown_and_zero_pace_forecasts() -> None:
         }
     )
     warming = allowance.model_copy(update={"forecast": warming_forecast, "spending_signal": PaceAlert.UNAVAILABLE})
-    warming_output = _format_view(SpendView(generated_at=NOW, cards=[], spending=active_spending(warming)), "ready", "")
+    warming_output = format_details(SpendView(generated_at=NOW, cards=[], spending=active_spending(warming)), live=True)
     assert "Projected exhaustion (no future credits): unknown (pace warming up)" in warming_output
     assert "no recent spend" not in warming_output
 
@@ -446,19 +456,19 @@ def test_cli_distinguishes_unknown_and_zero_pace_forecasts() -> None:
         }
     )
     zero_pace = allowance.model_copy(update={"forecast": zero_forecast, "spending_signal": PaceAlert.NORMAL})
-    zero_output = _format_view(SpendView(generated_at=NOW, cards=[], spending=active_spending(zero_pace)), "ready", "")
+    zero_output = format_details(SpendView(generated_at=NOW, cards=[], spending=active_spending(zero_pace)), live=True)
     assert "Projected exhaustion (no future credits): not projected (zero pace)" in zero_output
 
     missing_projection = zero_forecast.model_copy(update={"daily_pace_minor_units": 1})
     inconsistent = allowance.model_copy(update={"forecast": missing_projection})
-    inconsistent_output = _format_view(
-        SpendView(generated_at=NOW, cards=[], spending=active_spending(inconsistent)), "ready", ""
+    inconsistent_output = format_details(
+        SpendView(generated_at=NOW, cards=[], spending=active_spending(inconsistent)), live=True
     )
     assert "Projected exhaustion (no future credits): unknown (forecast unavailable)" in inconsistent_output
 
     exhausted = allowance.model_copy(update={"available_minor_units": 0})
-    exhausted_output = _format_view(
-        SpendView(generated_at=NOW, cards=[], spending=active_spending(exhausted)), "ready", ""
+    exhausted_output = format_details(
+        SpendView(generated_at=NOW, cards=[], spending=active_spending(exhausted)), live=True
     )
     assert "Projected exhaustion (no future credits): already exhausted" in exhausted_output
 
@@ -474,7 +484,7 @@ def test_formats_partial_spending_in_both_cli_views() -> None:
             recent=sample_recent(sample_allowance()),
         ),
     )
-    for output in (_format_view(view, "ready", ""), _format_summary(view, "ready", "", "7d", None)):
+    for output in (format_details(view, live=True), "\n".join(summary_lines(view, "7d", None, live=True))):
         assert "Recorded flexible spending · partial coverage" in output
         assert "Example Checking is missing from the latest Plaid account list." in output
         assert "7d recorded: $84 · $12/day · 2 unmatched ($3)" in output
@@ -487,15 +497,15 @@ def test_formats_unavailable_spending_without_inventing_balance() -> None:
     view = SpendView(
         generated_at=NOW, cards=[], spending=UnavailableSpending(reason="no_usable_data", account_issues=[])
     )
-    output = _format_view(view, "ready", "")
+    output = format_details(view, live=True)
     assert "No recent spending data is available." in output
     assert "Available:" not in output
     assert "No card data is available." in output
 
 
 def test_without_allowance_keeps_existing_card_output() -> None:
-    output = _format_view(
-        SpendView(generated_at=NOW, cards=[sample_card()], spending=UnconfiguredSpending()), "ready", ""
+    output = format_details(
+        SpendView(generated_at=NOW, cards=[sample_card()], spending=UnconfiguredSpending()), live=True
     )
     assert "Sample card" in output
     assert "Spend: $12" in output

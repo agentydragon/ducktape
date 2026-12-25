@@ -44,6 +44,7 @@ py_library(
         "//aiquota:cache",
         "//aiquota:models",
         "//aiquota/render:view_model_lib",
+        "//dashboard:health",
         "//finance/plaid/spend:pace_history_models",
         "//finance/plaid/spend/desktop:cache",
         "//util:network_monitor",
@@ -79,7 +80,12 @@ py_library(
     name = "bus",
     srcs = ["bus.py"],
     visibility = ["//finance/plaid/spend/desktop:__pkg__"],
-    deps = ["@pypi//dbus_fast"],
+    deps = [
+        "//aiquota/render:format_lib",
+        "//dashboard:health",
+        "@pypi//dbus_fast",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(
@@ -88,7 +94,6 @@ py_library(
     deps = [
         ":bus",
         "//aiquota:cache",
-        "//aiquota:config",
         "//aiquota:remote",
         "//aiquota/render:human_lib",
         "//aiquota/render:tmux_lib",
@@ -109,7 +114,6 @@ py_library(
     deps = [
         ":bus",
         ":quota",
-        "//aiquota/render:format_lib",
         "//aiquota/render:human_lib",
         "//finance/plaid/spend/desktop:cli",
         "@pypi//dbus_fast",
@@ -137,14 +141,12 @@ py_test(
     name = "test_quota_cli",
     srcs = ["test_quota_cli.py"],
     deps = [
+        ":bus",
         ":quota",
         "//:conftest",
         "//aiquota:cache",
-        "//aiquota:config",
         "//aiquota:models",
-        "//aiquota:remote",
         "//aiquota/render:view_model_lib",
-        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//typer",
@@ -173,7 +175,7 @@ py_test(
 py_package(
     name = "dashboard_desktop_pkg",
     packages = [
-        "dashboard.desktop",
+        "dashboard",
         "finance",
     ],
     deps = [

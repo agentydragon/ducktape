@@ -76,6 +76,31 @@ def test_packaged_extension_matches_daemon(quota_daemon: QuotaStream, runfiles: 
     assert_daemon_interface(quota_daemon.bus_interface, runfiles.root())
 
 
+@pytest.mark.parametrize("damaged", ["quota", "spend"])
+async def test_corrupt_cache_does_not_hide_other_section(quota_daemon: QuotaStream, damaged: str) -> None:
+    daemon = quota_daemon.dashboard
+    quota_daemon.accept_event(json.dumps(view_payload()))
+    spend = {"generated_at": NOW.isoformat(), "cards": [], "spending": {"status": "unconfigured"}}
+    daemon.spend.accept_event(json.dumps(spend))
+    path = quota_daemon.cache.path if damaged == "quota" else daemon.spend.view_cache_path
+    path.write_text("{invalid")
+    restarted = DashboardDaemon(
+        ephemeral_credentials=True, quota_cache=quota_daemon.cache, view_cache_path=daemon.spend.view_cache_path
+    )
+    try:
+        if damaged == "quota":
+            assert not restarted.quota.view_json
+            assert restarted.spend.view == spend
+            assert restarted.spend.state().freshness == "cached"
+        else:
+            assert restarted.spend.view["generated_at"] is None
+            assert json.loads(restarted.quota.view_json)["providers"][0]["provider"] == "codex"
+            assert restarted.quota.state().freshness == "cached"
+        assert path.read_text() == "{invalid"
+    finally:
+        await restarted.close()
+
+
 def test_view_event_updates_dbus_and_raw_offline_cache(quota_daemon: QuotaStream) -> None:
     recorder = ViewSignals(quota_daemon.bus_interface)
     payload = view_payload()
@@ -83,7 +108,7 @@ def test_view_event_updates_dbus_and_raw_offline_cache(quota_daemon: QuotaStream
     quota_daemon.accept_event(raw_json)
 
     assert json.loads(quota_daemon.view_json) == payload
-    assert quota_daemon.status == "connected"
+    assert quota_daemon.status == "live"
     assert quota_daemon.last_attempt_at == 0
     assert quota_daemon.next_retry_at == 0
     cached = quota_daemon.cache.read()
@@ -124,8 +149,8 @@ async def test_login_replaces_both_ready_views_from_the_new_session(
     quota_daemon: QuotaStream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     daemon = quota_daemon.dashboard
-    daemon.quota._set_status("connected", "")
-    daemon.spend._set_status("ready", "")
+    daemon.quota._set_status("live", "")
+    daemon.spend._set_status("live", "")
 
     async def authorize() -> None:
         daemon.auth.access_token = "new-session"
@@ -145,8 +170,10 @@ async def test_login_replaces_both_ready_views_from_the_new_session(
                 yield sse_view(spending)
                 spend_loaded.set()
             else:
+                yield b'event: health\ndata: {"source":"quota","status":"unavailable","waiting":true,"observed_at":null,"freshness":"unknown","detail":"Waiting"}\n\n'
                 await send_quota.wait()
                 yield sse_view()
+                yield b'event: health\ndata: {"source":"quota","status":"degraded","observed_at":null,"freshness":"stale","detail":"Partial quota data"}\n\n'
                 quota_loaded.set()
             await asyncio.Future()
 
@@ -158,14 +185,22 @@ async def test_login_replaces_both_ready_views_from_the_new_session(
         daemon.start_login()
         daemon.quota.accept_event(json.dumps(view_payload()))
         assert daemon.quota.cache.read() is None
-        assert daemon.quota.status == daemon.spend.status == "authorizing"
+        assert daemon.status().authentication == "authorizing"
+        assert daemon.spend.state().status == "authorizing"
+        waiting = asyncio.create_task(daemon.wait_for_load())
         await spend_loaded.wait()
+        assert not waiting.done()
         assert daemon.spend.view == spending
-        assert daemon.spend.status == "ready"
-        assert daemon.quota.status == "connecting"
+        assert daemon.spend.status == "live"
+        assert daemon.quota.state().loading
         send_quota.set()
         await quota_loaded.wait()
-        assert daemon.quota.status == "connected"
+        loaded = await waiting
+        assert loaded.quota.source_health == "degraded"
+        assert loaded.quota.loaded
+        assert loaded.spend.loaded
+        assert loaded.authentication == "signed-in"
+        assert daemon.quota.status == "live"
         assert daemon.quota.cache.read() is not None
 
 
@@ -201,8 +236,8 @@ async def test_two_streams_one_session_and_independent_recovery(quota_daemon: Qu
                 await asyncio.gather(quota_received.wait(), retrying.wait())
             assert spend.calls.last.request.headers["authorization"] == "Bearer shared-token"
             assert quota.call_count == spend.call_count == 1
-            assert daemon.quota.status == "connected"
-            assert daemon.spend.status == "error"
+            assert daemon.quota.status == "live"
+            assert daemon.spend.status == "offline"
             assert daemon.spend.next_retry_at > 0
             assert daemon.quota.cache.read() is not None
             await daemon.close()

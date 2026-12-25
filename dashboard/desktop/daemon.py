@@ -10,7 +10,7 @@ import signal
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 from dbus_fast.aio import MessageBus
@@ -21,11 +21,23 @@ from httpx_sse import aconnect_sse
 from aiquota.cache import QuotaCache
 from aiquota.models import AllQuotas
 from aiquota.render.view_model import AllQuotasView, to_view
+from dashboard.health import Freshness, SourceHealth
 from finance.plaid.spend.desktop import cache
 from finance.plaid.spend.pace_history_models import PaceHistory
 from util.network_monitor import NetworkMonitor
 
-from .bus import API_URL, BUS_NAME, QUOTA, SPEND, Address
+from .bus import (
+    API_URL,
+    BUS_NAME,
+    QUOTA,
+    SESSION,
+    SPEND,
+    Address,
+    Authentication,
+    Connection,
+    SessionStatus,
+    StreamState,
+)
 from .credentials import EphemeralTokenStore, SecretServiceTokenStore
 from .oauth import AuthenticationRequiredError, Authenticator, OAuthConfig
 
@@ -33,15 +45,48 @@ OIDC_ISSUER = os.environ.get("DASHBOARD_OIDC_ISSUER", "https://auth.allegedly.wo
 OIDC_CLIENT_ID = os.environ.get("DASHBOARD_OIDC_CLIENT_ID", "dashboard-desktop")
 
 if TYPE_CHECKING:
+    DBusSnapshot = list[str]
     DBusString = str
     DBusDouble = float
 else:
     # dbus-fast inspects runtime annotations for literal wire signatures.
+    DBusSnapshot = "sss"
     DBusString = "s"
     DBusDouble = "d"
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
+
+
+class SessionInterface(ServiceInterface):
+    def __init__(self, owner: DashboardDaemon) -> None:
+        super().__init__(SESSION.interface)
+        self.owner = owner
+
+    @method(name="Login")
+    def login(self) -> None:
+        self.owner.start_login()
+
+    @method(name="Refresh")
+    async def refresh(self) -> None:
+        await self.owner.refresh()
+
+    @method(name="Logout")
+    async def logout(self) -> None:
+        await self.owner.logout()
+
+    @method(name="GetStatus")
+    def get_status(self) -> DBusString:
+        return self.owner.status().model_dump_json()
+
+    @method(name="GetSnapshot")
+    def get_snapshot(self) -> DBusSnapshot:
+        # All three values come from one turn of the event loop.
+        return [self.owner.status().model_dump_json(), self.owner.quota.view_json, self.owner.spend.view_json]
+
+    @method(name="WaitForLoad")
+    async def wait_for_load(self) -> DBusString:
+        return (await self.owner.wait_for_load()).model_dump_json()
 
 
 class ViewInterface(ServiceInterface):
@@ -53,9 +98,21 @@ class ViewInterface(ServiceInterface):
     def get_view(self) -> DBusString:
         return self.owner.view_json
 
-    @method(name="Login")
-    def login(self) -> None:
-        self.owner.dashboard.start_login()
+    @dbus_property(access=PropertyAccess.READ, name="ObservedAt")
+    def observed_at(self) -> DBusDouble:
+        return self.owner.state().observed_at
+
+    @dbus_property(access=PropertyAccess.READ, name="SourceHealth")
+    def source_health(self) -> DBusString:
+        return self.owner.state().source_health
+
+    @dbus_property(access=PropertyAccess.READ, name="SourceDetail")
+    def source_detail(self) -> DBusString:
+        return self.owner.state().source_detail
+
+    @dbus_property(access=PropertyAccess.READ, name="Freshness")
+    def freshness(self) -> DBusString:
+        return self.owner.state().freshness
 
     @dbus_property(access=PropertyAccess.READ, name="Status")
     def status(self) -> DBusString:
@@ -101,8 +158,7 @@ def _bounded_error(exc: Exception, token: str | None) -> str:
 class ViewStream(ABC):
     address: Address
     endpoint: str
-    ready_status: str
-    failure_status: str
+    source: str
     bus_interface: ViewInterface
 
     def __init__(self, dashboard: DashboardDaemon) -> None:
@@ -110,7 +166,17 @@ class ViewStream(ABC):
         self.auth = dashboard.auth
         self.http = dashboard.http
         self.last_attempt_at = 0.0
-        self.status = "starting"
+        self.status: Connection = "starting"
+        self.health: SourceHealth | None = None
+        self.observed_at = 0.0
+        self._published: dict[str, Any] = {
+            "Status": "starting",
+            "LastError": "",
+            "SourceHealth": "unknown",
+            "SourceDetail": "",
+            "Freshness": "unknown",
+            "ObservedAt": 0.0,
+        }
         self.error = ""
         self.next_retry_at = 0.0
         self.stream_task: asyncio.Task[None] | None = None
@@ -146,21 +212,63 @@ class ViewStream(ABC):
         """Wake a pending retry or interrupt a stream that stalled while offline."""
         self._network_wake.set()
 
-    def _set_status(self, status: str, error: str) -> None:
-        changed: dict[str, str] = {}
-        if status != self.status:
-            self.status = status
-            changed["Status"] = status
-        if error != self.error:
-            self.error = error
-            changed["LastError"] = error
-        if status in ("error", "authentication-required") and error:
+    def state(self) -> StreamState:
+        return StreamState(
+            status=self.status,
+            error=self.error,
+            last_attempt_at=self.last_attempt_at,
+            next_retry_at=self.next_retry_at,
+            observed_at=self.observed_at,
+            source_health=("waiting" if self.health.waiting else self.health.status) if self.health else "unknown",
+            source_detail=self.health.detail if self.health else "",
+            freshness=self.freshness,
+        )
+
+    @property
+    def freshness(self) -> Freshness | Literal["cached"]:
+        if self.status != "live" or (self.health and self.health.status == "unavailable"):
+            return "cached" if self.observed_at else Freshness.UNKNOWN
+        return self.health.freshness if self.health else Freshness.UNKNOWN
+
+    def _publish(self) -> None:
+        state = self.state()
+        values = {
+            "Status": state.status,
+            "LastError": state.error,
+            "SourceHealth": state.source_health,
+            "SourceDetail": state.source_detail,
+            "ObservedAt": state.observed_at,
+            "Freshness": state.freshness,
+        }
+        changed = {name: value for name, value in values.items() if self._published.get(name) != value}
+        self._published = values
+        if changed:
+            self.bus_interface.emit_properties_changed(changed)
+        self.dashboard.changed.set()
+
+    def _set_status(self, status: Connection, error: str) -> None:
+        self.status, self.error = status, error
+        if status != "live":
+            self.health = None
+        if status in ("offline", "authentication-required") and error:
             self._last_error_at = time.time()
             self._persist_cache()
         if status in ("authentication-required", "authorizing"):
             self._set_next_retry_at(0.0)
-        if changed:
-            self.bus_interface.emit_properties_changed(changed)
+        self._publish()
+
+    def accept_health(self, raw: str) -> None:
+        if self.status in ("authorizing", "authentication-required"):
+            return
+        health = SourceHealth.model_validate_json(raw)
+        if health.source != self.source:
+            raise RuntimeError("Dashboard sent health for the wrong source")
+        if health.status != "unavailable" and self.status != "live":
+            raise RuntimeError("Dashboard sent health before the first view")
+        self.health = health
+        if health.observed_at is not None and health.status != "unavailable":
+            self.observed_at = health.observed_at.timestamp()
+        self._set_status("live", "")
 
     def _set_last_attempt_at(self, timestamp: float) -> None:
         if timestamp == self.last_attempt_at:
@@ -189,16 +297,16 @@ class ViewStream(ABC):
                         continue
                     if self.shutting_down:
                         return
-                    self._set_status("connecting", "The event stream closed; reconnecting")
+                    self._set_status("offline", "The event stream closed")
                 except AuthenticationRequiredError as exc:
-                    self._set_status("authentication-required", str(exc))
+                    self.dashboard.authentication_required(str(exc))
                     return
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     message = _bounded_error(exc, self.auth.access_token)
                     logger.warning("%s connection failed: %s", self.address.interface, message)
-                    self._set_status(self.failure_status, message)
+                    self._set_status("offline", message)
 
                 if self.shutting_down or self.status in ("authentication-required", "authorizing"):
                     return
@@ -248,12 +356,12 @@ class ViewStream(ABC):
 
     def accept_event(self, raw: str) -> None:
         # An old stream may still deliver an event while login cancels it.
-        if self.status == "authorizing":
+        if self.status in ("authorizing", "authentication-required"):
             return
         self.receive(raw)
         self._retry_delay = 2.0
         self.bus_interface.view_changed(self.view_json)
-        self._set_status(self.ready_status, "")
+        self._set_status("live", "")
 
     async def _consume_events(self) -> bool:
         """Consume one stream; return true when a refreshed token should reconnect immediately."""
@@ -280,9 +388,10 @@ class ViewStream(ABC):
                     async for event in source.aiter_sse():
                         if self.shutting_down:
                             return False
-                        if event.event not in ("view", "message") or not event.data:
-                            continue
-                        self.accept_event(event.data)
+                        if event.event == "health":
+                            self.accept_health(event.data)
+                        elif event.event in ("view", "message") and event.data:
+                            self.accept_event(event.data)
             except TimeoutError:
                 return True
         return False
@@ -291,14 +400,21 @@ class ViewStream(ABC):
 class QuotaStream(ViewStream):
     address = QUOTA
     endpoint = "/api/quota/v1/events"
-    ready_status = "connected"
-    failure_status = "disconnected"
+    source = "quota"
 
     def __init__(self, dashboard: DashboardDaemon, quota_cache: QuotaCache) -> None:
         super().__init__(dashboard)
         self.cache = quota_cache
-        self._cached = self.cache.read()
-        self._view_json = to_view(self._cached).model_dump_json() if self._cached else ""
+        self._cached: AllQuotas | None = None
+        self._view_json = ""
+        try:
+            if cached := self.cache.read():
+                self._view_json = to_view(cached).model_dump_json()
+                self._cached = cached
+                self.observed_at = cached.fetched_at.timestamp()
+                self.status = "offline"
+        except ValueError, TypeError, OverflowError, OSError:
+            logger.warning("Ignoring unreadable quota cache")
         self.bus_interface = ViewInterface(self)
 
     @property
@@ -315,14 +431,15 @@ class QuotaStream(ViewStream):
         if quotas != self._cached:
             self.cache.write(quotas)
             self._cached = quotas
+        if self.health is None or self.health.observed_at is None:
+            self.observed_at = view.fetched_at.timestamp()
         self._view_json = raw
 
 
 class SpendStream(ViewStream):
     address = SPEND
     endpoint = "/api/spend/v2/events"
-    ready_status = "ready"
-    failure_status = "error"
+    source = "spend"
 
     def __init__(self, dashboard: DashboardDaemon, view_cache_path: Path) -> None:
         super().__init__(dashboard)
@@ -334,10 +451,12 @@ class SpendStream(ViewStream):
             "spending": {"status": "unconfigured"},
         }
         self._history = cache.cached_history(metadata)
-        self.last_attempt_at = float(metadata.get("last_attempt_at", 0.0) or 0.0)
-        self._last_error_at = float(metadata.get("last_error_at", 0.0) or 0.0)
-        self._last_success_at = float(metadata.get("last_success_at", 0.0) or 0.0)
-        self.status = "offline" if self.view.get("generated_at") is not None else "starting"
+        self.last_attempt_at = cache.timestamp(metadata.get("last_attempt_at"))
+        self._last_error_at = cache.timestamp(metadata.get("last_error_at"))
+        self._last_success_at = cache.timestamp(metadata.get("last_success_at"))
+        if cached_view:
+            self.observed_at = cache.observed_at(cached_view)
+            self.status = "offline"
         cached_error = metadata.get("last_error")
         self.error = cached_error if isinstance(cached_error, str) else ""
         self.bus_interface = SpendInterface(self)
@@ -353,6 +472,9 @@ class SpendStream(ViewStream):
         return json.dumps(self.view, separators=(",", ":"))
 
     def _set_view(self, view: dict[str, Any]) -> None:
+        # A regenerated view may still reflect the same bank observation.
+        if self.health is None or self.health.observed_at is None:
+            self.observed_at = cache.observed_at(view)
         self.view = view
         if view["spending"]["status"] == "unconfigured":
             self._history = None
@@ -368,24 +490,27 @@ class SpendStream(ViewStream):
             self.view,
             pace_history=self._history,
             last_attempt_at=self.last_attempt_at,
-            last_error=self.error if self.status in ("error", "authentication-required") else "",
+            last_error=self.error if self.status in ("offline", "authentication-required") else "",
             last_error_at=self._last_error_at,
             last_success_at=self._last_success_at,
         )
 
     async def get_pace_history(self) -> str:
         """Never wait for the network while serving a disconnected view."""
-        if self.status == "ready":
+        if self.state().loaded:
             view = self.view
             try:
                 history = await self._fetch_history()
+            except AuthenticationRequiredError as exc:
+                if self.state().loaded:
+                    self.dashboard.authentication_required(str(exc))
             except Exception:
                 if self._history is None:
                     raise
                 logger.warning("Pace history refresh failed, using cached history")
             else:
                 # An older in-flight request must not repopulate a superseded view's cache.
-                if self.view is view:
+                if self.view is view and self.state().loaded:
                     self._history = history
                     self._persist_cache()
                     return history.model_dump_json()
@@ -423,12 +548,65 @@ class DashboardDaemon:
         )
         self.bus: MessageBus | None = None
         self.login_task: asyncio.Task[None] | None = None
+        self._authentication: Authentication = "unknown"
+        self.changed = asyncio.Event()
+        self._actions = asyncio.Lock()
+        self.session = SessionInterface(self)
         self.spend = SpendStream(self, view_cache_path or cache.view_cache_path())
         self.quota = QuotaStream(self, quota_cache or QuotaCache())
         self.streams: tuple[ViewStream, ...] = (self.quota, self.spend)
 
+    def status(self) -> SessionStatus:
+        authentication = self._authentication
+        if (
+            authentication == "unknown"
+            and self.auth.access_token
+            and self.auth.access_token_expires_at > time.monotonic()
+        ):
+            authentication = "signed-in"
+        return SessionStatus(authentication=authentication, quota=self.quota.state(), spend=self.spend.state())
+
+    async def wait_for_load(self) -> SessionStatus:
+        # Browser authorization has its own timeout. Start the load deadline after that.
+        try:
+            async with asyncio.timeout(360):
+                while self.status().authentication == "authorizing":
+                    self.changed.clear()
+                    await self.changed.wait()
+            async with asyncio.timeout(30):
+                while any(stream.state().loading for stream in self.streams):
+                    self.changed.clear()
+                    await self.changed.wait()
+        except TimeoutError:
+            pass
+        return self.status()
+
+    def authentication_required(self, message: str) -> None:
+        self._authentication = "authentication-required"
+        for stream in self.streams:
+            if stream.stream_task is not None and stream.stream_task is not asyncio.current_task():
+                stream.stream_task.cancel()
+            stream._set_status("authentication-required", message)
+
+    async def refresh(self) -> None:
+        async with self._actions:
+            if self.login_task and not self.login_task.done():
+                return
+            await asyncio.gather(*(stream.stop_stream() for stream in self.streams))
+            self.start_streams()
+
+    async def logout(self) -> None:
+        async with self._actions:
+            if self.login_task is not None:
+                self.login_task.cancel()
+                await asyncio.gather(self.login_task, return_exceptions=True)
+            await asyncio.gather(*(stream.stop_stream() for stream in self.streams))
+            self.authentication_required("")
+            await self.auth.logout()
+
     async def connect_bus(self) -> None:
         self.bus = await MessageBus().connect()
+        self.bus.export(SESSION.path, self.session)
         for stream in self.streams:
             self.bus.export(stream.address.path, stream.bus_interface)
         await self.bus.request_name(BUS_NAME)
@@ -438,12 +616,16 @@ class DashboardDaemon:
             stream.network_online()
 
     def start_streams(self) -> None:
+        self._authentication = "unknown"
         for stream in self.streams:
             stream._set_status("connecting", "")
             stream._ensure_stream_task()
 
     def start_login(self) -> None:
+        if self._actions.locked():
+            raise RuntimeError("Dashboard session change already in progress")
         if self.login_task is None or self.login_task.done():
+            self._authentication = "authorizing"
             # Invalidate the previous session's ready states before replying to Login.
             for stream in self.streams:
                 stream._set_status("authorizing", "")
@@ -455,8 +637,7 @@ class DashboardDaemon:
             await self.auth.login()
         except Exception as exc:
             message = _bounded_error(exc, self.auth.access_token)
-            for stream in self.streams:
-                stream._set_status("authentication-required", message)
+            self.authentication_required(message)
             return
         self.start_streams()
 

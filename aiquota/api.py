@@ -15,7 +15,7 @@ import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -38,6 +38,7 @@ from aiquota.models import (
 )
 from aiquota.providers.base import SupportsHistory
 from aiquota.render.view_model import AllQuotasView, to_view
+from dashboard.health import Freshness, HealthStatus, SourceHealth
 
 _CACHE_CONTROL = {"Cache-Control": "no-store"}
 _MAX_CAPTURE_BYTES = 1024 * 1024
@@ -66,7 +67,8 @@ class HistorySink(Protocol):
 class SnapshotSubscription:
     token: int
     revision: int
-    snapshot: QuotaSnapshot
+    view_revision: int
+    snapshot: QuotaSnapshot | None
 
 
 class SnapshotFeed:
@@ -83,13 +85,19 @@ class SnapshotFeed:
         self._fetch_lock = asyncio.Lock()
         self._snapshot: QuotaSnapshot | None = None
         self._revision = 0
+        self._view_revision = 0
         self._fetch_revision = 0
+        self._last_fetch_error: str | None = None
         self._next_subscriber = 0
         self._subscribers: set[int] = set()
 
     @property
     def latest(self) -> QuotaSnapshot | None:
         return self._snapshot
+
+    @property
+    def last_fetch_error(self) -> str | None:
+        return self._last_fetch_error
 
     async def fetch(self, force_refresh: bool = False) -> QuotaSnapshot:
         # Non-forced calls let the source's cache decide whether to poll providers.
@@ -100,9 +108,19 @@ class SnapshotFeed:
         async with self._fetch_lock:
             if self._fetch_revision != observed_fetch_revision and self._snapshot is not None:
                 return self._snapshot
-            snapshot = await self._fetcher.fetch(force_refresh=force_refresh)
+            try:
+                snapshot = await self._fetcher.fetch(force_refresh=force_refresh)
+            except (httpx.HTTPError, OSError, TimeoutError) as error:
+                self._last_fetch_error = type(error).__name__
+                await self.signal()
+                raise
             self._fetch_revision += 1
+            had_fetch_error = self._last_fetch_error is not None
+            had_same_snapshot = self._snapshot == snapshot
+            self._last_fetch_error = None
             await self.publish(snapshot)
+            if had_fetch_error and had_same_snapshot:
+                await self.signal()
             return snapshot
 
     async def publish(self, snapshot: QuotaSnapshot) -> int:
@@ -111,6 +129,7 @@ class SnapshotFeed:
                 return self._revision
             self._snapshot = snapshot
             self._revision += 1
+            self._view_revision += 1
             self._condition.notify_all()
             return self._revision
 
@@ -119,16 +138,22 @@ class SnapshotFeed:
             if self._revision != expected_revision or self._snapshot is not snapshot:
                 return
             self._revision += 1
+            self._view_revision += 1
+            self._condition.notify_all()
+
+    async def signal(self) -> None:
+        """Wake subscribers for a health-only transition without a new view."""
+        async with self._condition:
+            self._revision += 1
             self._condition.notify_all()
 
     async def subscribe_current(self) -> SnapshotSubscription:
         async with self._condition:
-            assert self._snapshot is not None
             self._next_subscriber += 1
             token = self._next_subscriber
             self._subscribers.add(token)
             self._condition.notify_all()
-            return SnapshotSubscription(token, self._revision, self._snapshot)
+            return SnapshotSubscription(token, self._revision, self._view_revision, self._snapshot)
 
     async def open_subscription(self) -> SnapshotSubscription:
         await self.fetch()
@@ -148,6 +173,11 @@ class SnapshotFeed:
             await self._condition.wait_for(lambda: self._revision > revision)
             assert self._snapshot is not None
             return self._revision, self._snapshot
+
+    async def wait_for_change(self, revision: int) -> tuple[int, int, QuotaSnapshot | None]:
+        async with self._condition:
+            await self._condition.wait_for(lambda: self._revision > revision)
+            return self._revision, self._view_revision, self._snapshot
 
     async def _wait_for_snapshot(self) -> tuple[int, QuotaSnapshot]:
         async with self._condition:
@@ -194,6 +224,70 @@ def _next_view_transition(snapshot: QuotaSnapshot) -> datetime | None:
 def _view_event(snapshot: QuotaSnapshot, poll_interval: timedelta | None) -> bytes:
     view = to_view(snapshot.quotas, poll_interval=poll_interval)
     return f"event: view\ndata: {view.model_dump_json()}\n\n".encode()
+
+
+def _quota_health(
+    snapshot: QuotaSnapshot | None,
+    *,
+    fetch_error: str | None,
+    collector_error: str | None,
+    poll_interval: timedelta | None,
+) -> SourceHealth:
+    if snapshot is None:
+        detail = (
+            f"Quota collection failed ({fetch_error or collector_error})."
+            if fetch_error is not None or collector_error is not None
+            else "Waiting for the first quota reading."
+        )
+        return SourceHealth(
+            source="quota",
+            status=HealthStatus.UNAVAILABLE,
+            detail=detail,
+            observed_at=None,
+            freshness=Freshness.UNKNOWN,
+            waiting=fetch_error is None and collector_error is None,
+        )
+
+    providers = to_view(snapshot.quotas, poll_interval=poll_interval).providers
+    if not providers:
+        return SourceHealth(
+            source="quota",
+            status=HealthStatus.UNAVAILABLE,
+            detail="No quota providers are configured.",
+            observed_at=None,
+            freshness=Freshness.UNKNOWN,
+        )
+
+    observed = [provider.display.observed_at for provider in providers if provider.display.observed_at is not None]
+    stale = any(provider.stale_since is not None for provider in providers)
+    unknown = len(observed) != len(providers)
+    fresh = sum(isinstance(provider.last_output.result, FetchSuccess) for provider in providers)
+    provider_failure = fresh != len(providers)
+    partial_balance_failure = any(balance.error is not None for provider in providers for balance in provider.balances)
+    observed_at = min(observed, default=None)
+    freshness = Freshness.STALE if stale else Freshness.UNKNOWN if unknown else Freshness.CURRENT
+
+    if fresh == 0 and unknown:
+        status = HealthStatus.UNAVAILABLE
+    elif stale or provider_failure or partial_balance_failure or fetch_error is not None or collector_error is not None:
+        status = HealthStatus.DEGRADED
+    else:
+        status = HealthStatus.HEALTHY
+
+    if collector_error is not None:
+        detail = f"Quota collection failed ({collector_error})."
+    elif fetch_error is not None:
+        detail = f"Quota refresh failed ({fetch_error})."
+    elif stale:
+        detail = "One or more quota readings passed their freshness deadline."
+    elif partial_balance_failure:
+        detail = "A quota provider returned partial billing data."
+    elif provider_failure:
+        detail = "One or more quota provider refreshes failed."
+    else:
+        detail = ""
+
+    return SourceHealth(source="quota", status=status, detail=detail, observed_at=observed_at, freshness=freshness)
 
 
 class CollectorMetrics:
@@ -245,6 +339,8 @@ class BackgroundCollector:
         self.has_persisted = False
         self.is_running = False
         self._has_collected = False
+        self.last_error: str | None = None
+        self._feed: SnapshotFeed | None = fetcher if isinstance(fetcher, SnapshotFeed) else None
 
     @property
     def requires_persistence_for_readiness(self) -> bool:
@@ -253,6 +349,7 @@ class BackgroundCollector:
     def bind_fetcher(self, fetcher: SnapshotFetcher) -> None:
         """Use the app's publication feed for collector snapshots as well."""
         self._fetcher = fetcher
+        self._feed = fetcher if isinstance(fetcher, SnapshotFeed) else None
 
     async def run(self) -> None:
         self.is_running = True
@@ -269,7 +366,10 @@ class BackgroundCollector:
             # polls preserve the configured unconditional refresh cadence.
             snapshot = await self._fetcher.fetch(force_refresh=self._has_collected)
             self._has_collected = True
-        except httpx.HTTPError, OSError:
+        except (httpx.HTTPError, OSError, TimeoutError) as error:
+            self.last_error = type(error).__name__
+            if self._feed is not None:
+                await self._feed.signal()
             self.metrics.polls.labels(result="error").inc()
             logger.exception("aiquota quota fetch failed")
             return
@@ -285,19 +385,30 @@ class BackgroundCollector:
                 )
             )
         if self._sink is None:
+            recovered = self.last_error is not None
+            self.last_error = None
             self.metrics.polls.labels(result="success").inc()
+            if recovered and self._feed is not None:
+                await self._feed.signal()
             return
         try:
             rows = await self._sink.write(snapshot)
-        except httpx.HTTPError, OSError:
+        except (httpx.HTTPError, OSError, TimeoutError) as error:
+            self.last_error = type(error).__name__
+            if self._feed is not None:
+                await self._feed.signal()
             self.metrics.polls.labels(result="error").inc()
             self.metrics.clickhouse_writes.labels(result="error").inc()
             logger.exception("aiquota ClickHouse write failed")
             return
+        recovered = self.last_error is not None
+        self.last_error = None
         self.metrics.polls.labels(result="success").inc()
         self.metrics.clickhouse_writes.labels(result="success").inc()
         self.metrics.clickhouse_rows.inc(rows)
         self.metrics.last_success.set(datetime.now(UTC).timestamp())
+        if recovered and self._feed is not None:
+            await self._feed.signal()
         self.metrics.ready.set(1)
         self.has_persisted = True
 
@@ -520,27 +631,68 @@ def create_router(
 
     @router.get("/api/quota/v1/events", dependencies=[Depends(authorize)])
     async def events(request: Request) -> StreamingResponse:
-        await read_snapshot()
+        if refresh_on_read and feed.latest is None:
+            # Feed state carries the failure for the health event; keep SSE open
+            # so background collection or another successful read can recover it.
+            with suppress(httpx.HTTPError, OSError, TimeoutError):
+                await feed.fetch()
 
         async def event_stream() -> AsyncIterator[bytes]:
             subscription = await feed.subscribe_current()
             revision = subscription.revision
+            view_revision = subscription.view_revision
             snapshot = subscription.snapshot
+            last_health = _quota_health(
+                snapshot,
+                fetch_error=feed.last_fetch_error,
+                collector_error=collector.last_error if collector is not None else None,
+                poll_interval=poll_interval,
+            )
             try:
-                yield _view_event(snapshot, poll_interval)
+                if snapshot is None:
+                    yield last_health.sse()
+                else:
+                    yield _view_event(snapshot, poll_interval)
+                    yield last_health.sse()
                 while True:
                     if await request.is_disconnected():
                         return
+                    published_view = False
                     try:
-                        revision, snapshot = await asyncio.wait_for(
-                            feed.wait_after(revision), timeout=_VIEW_UPDATE_SECONDS
+                        revision, next_view_revision, next_snapshot = await asyncio.wait_for(
+                            feed.wait_for_change(revision), timeout=_VIEW_UPDATE_SECONDS
                         )
                     except TimeoutError:
                         if await request.is_disconnected():
                             return
-                        yield _view_event(snapshot, poll_interval)
+                        next_view_revision = view_revision
+                        next_snapshot = snapshot
+                        if snapshot is None:
+                            yield b": keepalive\n\n"
+                        else:
+                            yield _view_event(snapshot, poll_interval)
+                            published_view = True
                     else:
-                        yield _view_event(snapshot, poll_interval)
+                        if next_view_revision != view_revision and next_snapshot is not None:
+                            snapshot = next_snapshot
+                            view_revision = next_view_revision
+                            yield _view_event(snapshot, poll_interval)
+                            published_view = True
+                    health = _quota_health(
+                        snapshot,
+                        fetch_error=feed.last_fetch_error,
+                        collector_error=collector.last_error if collector is not None else None,
+                        poll_interval=poll_interval,
+                    )
+                    if health != last_health:
+                        # A healthy state is evidence of a successful source
+                        # read. Include the view first even if a persistence-only
+                        # collector transition reused an equal snapshot.
+                        if health.status is HealthStatus.HEALTHY and not published_view:
+                            assert snapshot is not None
+                            yield _view_event(snapshot, poll_interval)
+                        yield health.sse()
+                        last_health = health
             finally:
                 await feed.close_subscription(subscription.token)
 

@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<node>
+  <interface name="works.allegedly.Dashboard.Session1">
+    <method name="Login"/>
+    <method name="Logout"/>
+    <method name="Refresh"/>
+    <method name="GetStatus">
+      <arg name="status" type="s" direction="out"/>
+    </method>
+    <method name="WaitForLoad">
+      <arg name="status" type="s" direction="out"/>
+    </method>
+    <method name="GetSnapshot">
+      <arg name="status" type="s" direction="out"/>
+      <arg name="quota" type="s" direction="out"/>
+      <arg name="spend" type="s" direction="out"/>
+    </method>
+  </interface>
+</node>

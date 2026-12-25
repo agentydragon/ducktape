@@ -1,13 +1,20 @@
 import { Anchor, Badge, Card, Group, Stack, Text, Title } from "@mantine/core";
+import type { MouseEvent } from "react";
 
 import { Money } from "./spend_display";
+import type { SpendView } from "./schema";
+import type { EventStreamState } from "../../../../dashboard/frontend/event_stream";
 import { useSpendData } from "./use_spend_data";
 
-export function SpendSummary() {
-  const { view, connectionState, error } = useSpendData({
+export function SpendSummary({
+  stream,
+  onNavigate,
+}: { stream?: EventStreamState<SpendView>; onNavigate?: () => void } = {}) {
+  const { view, connectionState, error, health } = useSpendData({
     activeTab: "spending",
     selectedEstimatePeriodId: null,
     transactionPeriodId: "rolling_30d",
+    stream,
   });
   const spend = view?.spending;
   const allowance = spend?.status === "complete" ? spend.allowance : null;
@@ -18,7 +25,7 @@ export function SpendSummary() {
           <Title id="spending-summary" order={2} size="h3">
             Spending
           </Title>
-          <Badge color={connectionState === "Live updates" ? "teal" : "gray"} variant="dot" aria-live="polite">
+          <Badge color={connectionState === "Spend source healthy" ? "teal" : "gray"} variant="dot" aria-live="polite">
             {connectionState}
           </Badge>
         </Group>
@@ -59,12 +66,29 @@ export function SpendSummary() {
                   ? "Spending allowance is not configured."
                   : allowance?.status === "pending_activation"
                     ? "Spending allowance has not started."
-                    : error
-                      ? "No spending view loaded."
-                      : "Loading spending data…"}
+                    : health?.waiting
+                      ? "Waiting for the first spending source reading…"
+                      : error
+                        ? "No spending view loaded."
+                        : "Loading spending data…"}
           </Text>
         )}
-        <Anchor href="/spending">Open spending</Anchor>
+        {health?.observed_at && (
+          <Text size="xs" c="dimmed">
+            Source checked {new Date(health.observed_at).toLocaleString()}
+          </Text>
+        )}
+        <Anchor
+          href="/spending"
+          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+            if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+              return;
+            event.preventDefault();
+            onNavigate();
+          }}
+        >
+          Open spending details
+        </Anchor>
       </Stack>
     </Card>
   );

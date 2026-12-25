@@ -107,6 +107,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/decimal.js",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
     ],
 )
 
@@ -154,6 +155,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
         "//util/frontend:help_tooltip",
     ],
 )
@@ -242,6 +244,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/decimal.js",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
         "//util/frontend:help_tooltip",
         "//util/frontend:tooltip_interaction",
     ],
@@ -282,6 +285,7 @@ ts_library(
         ":types",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
     ],
 )
 
@@ -314,6 +318,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/chart.js",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
     ],
 )
 
@@ -325,6 +330,7 @@ ts_library(
     deps = [
         ":configuration",
         ":net_worth",
+        ":schema",
         ":spending",
         ":sustainability",
         ":transactions",
@@ -333,6 +339,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
     ],
 )
 
@@ -342,11 +349,13 @@ ts_library(
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/frontend:__pkg__"],
     deps = [
+        ":schema",
         ":spend_display",
         ":use_spend_data",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//dashboard/frontend:event_stream",
     ],
 )
 

@@ -122,12 +122,17 @@ class SpendService:
         self._accounting_cache = AccountingPreparationCache()
         self._read_sessions: async_sessionmaker[AsyncSession] | None = None
         self._listening = asyncio.Event()
+        self._listener_error: str | None = None
         self._revision = 0
         self._subscribers: set[asyncio.Queue[None]] = set()
 
     @property
     def listening(self) -> asyncio.Event:
         return self._listening
+
+    @property
+    def listener_error(self) -> str | None:
+        return self._listener_error
 
     @property
     def revision(self) -> int:
@@ -156,6 +161,17 @@ class SpendService:
 
     def report_day(self, instant: datetime) -> date:
         return instant.astimezone(self._configuration.time_zone).date()
+
+    def view_expired(self, view: SpendView, now: datetime) -> bool:
+        """Re-evaluate coverage even when no transaction change wakes the stream."""
+        if self.report_day(view.generated_at) != self.report_day(now):
+            return True
+        policy = self._configuration.allowance
+        if policy is None or not isinstance(view.spending, (CompleteSpending, PartialSpending)):
+            return False
+        # This is the oldest sync among accounts still usable in the published view.
+        synced = view.spending.recent.last_synced_at
+        return synced is not None and now - synced > timedelta(hours=policy.max_sync_age_hours)
 
     def subscribe(self) -> asyncio.Queue[None]:
         queue: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
@@ -593,15 +609,18 @@ class SpendService:
                 terminated = asyncio.Event()
                 connection.add_termination_listener(lambda _, event=terminated: event.set())
                 await connection.add_listener(_CHANNEL, self._on_notification)
+                self._listener_error = None
                 self._listening.set()
                 self._wake_subscribers()
                 await terminated.wait()
+                self._listener_error = "PostgreSQL listener connection terminated"
             except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError) as error:
+                self._listener_error = type(error).__name__
                 logger.warning("Postgres spend listener disconnected (%s); reconnecting", type(error).__name__)
             finally:
                 if self._listening.is_set():
                     self._listening.clear()
-                    self._wake_subscribers()
+                self._wake_subscribers()
                 if connection is not None:
                     await connection.close(timeout=2)
             await asyncio.sleep(3)

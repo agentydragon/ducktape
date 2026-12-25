@@ -142,6 +142,11 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
         return FileResponse(ui_dir / "index.html")
 
     app.add_api_route("/api/spend/v2/view", dashboard.spend_view, methods=["GET"], response_model=SpendView)
+
+    @app.get("/api/session")
+    def session() -> Response:
+        return Response(status_code=200)
+
     app.add_api_route(
         "/api/spend/v1/configuration", dashboard.configuration, methods=["GET"], response_model=SpendConfigurationView
     )
@@ -184,6 +189,20 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                     "recent": payload["spending"]["recent"],
                 }
             yield f"event: view\ndata: {json.dumps(payload)}\n\n"
+            yield (
+                "event: health\ndata: "
+                + json.dumps(
+                    {
+                        "source": "spend",
+                        "status": "healthy",
+                        "detail": "",
+                        "observed_at": payload["generated_at"],
+                        "freshness": "current",
+                        "waiting": False,
+                    }
+                )
+                + "\n\n"
+            )
             while True:
                 await asyncio.sleep(60)
                 yield ": keepalive\n\n"
@@ -213,6 +232,20 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                 ],
             )
             yield f"event: view\ndata: {to_view(quotas, now).model_dump_json()}\n\n"
+            yield (
+                "event: health\ndata: "
+                + json.dumps(
+                    {
+                        "source": "quota",
+                        "status": "healthy",
+                        "detail": "",
+                        "observed_at": now.isoformat(),
+                        "freshness": "current",
+                        "waiting": False,
+                    }
+                )
+                + "\n\n"
+            )
             await asyncio.Event().wait()
 
         return StreamingResponse(updates(), media_type="text/event-stream")

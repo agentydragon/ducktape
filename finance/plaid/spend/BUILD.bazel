@@ -25,7 +25,9 @@ py_library(
         ":pace_history_models",
         ":service",
         ":sustainability",
+        "//dashboard:health",
         "@pypi//fastapi",
+        "@pypi//sqlalchemy",
     ],
 )
 
