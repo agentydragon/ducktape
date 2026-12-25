@@ -59,7 +59,10 @@ switches.
 
 Build `//attendant:image` or load it with `bb run //attendant:load`. Mount a
 persistent state directory writable by UID 1000 and give each installation its
-own directory. Mount the configuration, provider modules and token files
+own directory. Only Attendant may launch Chrome with these profiles. After
+taking its exclusive directory lock on startup, it removes a leftover Chrome
+lock symlink if the linked socket disappeared with the previous pod.
+Mount the configuration, provider modules and token files
 read-only. Provide a writable `/tmp` for the extension and runtime files. Run
 with an init process to reap browser descendants and support Chrome's sandbox.
 

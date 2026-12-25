@@ -6,8 +6,8 @@ import os
 import shutil
 import signal
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 
 import psutil
@@ -123,11 +123,24 @@ class Profile:
             else:
                 shutil.rmtree(child)
 
-    def claim(self) -> FileLock:
+    @contextmanager
+    def claim(self) -> Iterator[None]:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.directory.is_symlink():
             raise ValueError("Profile directory cannot be a symlink")
-        return FileLock(self.directory / ".attendant.lock", timeout=0)
+        with FileLock(self.directory / ".attendant.lock", timeout=0):
+            # Attendant exclusively owns this profile. After pod replacement the
+            # old hostname in SingletonLock prevents Chrome from starting, even
+            # though its socket in the previous pod's private /tmp is gone.
+            lock = self.directory / "SingletonLock"
+            socket = self.directory / "SingletonSocket"
+            if lock.is_symlink() and socket.is_symlink():
+                try:
+                    socket.stat()
+                except FileNotFoundError:
+                    logger.info("profile=%s removing stale Chrome lock", self.name)
+                    lock.unlink(missing_ok=True)
+            yield
 
     async def supervise(self, *, sandbox: bool) -> None:
         while True:
