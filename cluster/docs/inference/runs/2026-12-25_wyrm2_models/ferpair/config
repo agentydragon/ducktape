@@ -1,0 +1,1 @@
+CUDA_VISIBLE_DEVICES=1 wyrm-dec25-fer:034 --host 127.0.0.1 --port 18082 --ctx 1004544 --kv compact --parallel 2 --no-spec

@@ -1,0 +1,2 @@
+18080 -e CUDA_VISIBLE_DEVICES=1 wyrm-dec25-fer:034 --host 127.0.0.1 --port 18080 --parallel 4 --ctx 131k
+18080 ready after 27 s

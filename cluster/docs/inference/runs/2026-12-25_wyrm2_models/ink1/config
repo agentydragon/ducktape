@@ -1,0 +1,2 @@
+18080 wyrm-dec25-basalt:pr011 /models/Inkling-2-Mini-NVFP4-MX8.basalt --alias trial --health-loading 503 --answer-room 0 --gpu 1 --host 127.0.0.1 --port 18080 --max-running 4 --max-context 1048576 --kv fp8
+18080 ready after 141 s

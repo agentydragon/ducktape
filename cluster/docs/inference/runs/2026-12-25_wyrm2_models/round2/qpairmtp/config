@@ -1,0 +1,6 @@
+Fri Dec 25 14:47:05 UTC 2026
+26g /models/Qwen4-35B-A3B-NVFP4.basalt --alias trial --gpu 1 --host 127.0.0.1 --port 18080 --max-running 2 --answer-room 0 --kv nvfp4 --vram-reserve-mib 1792 --ple-io direct --drafter mtp --max-context 1048576
+18080 ready after 37 s
+Fri Dec 25 14:47:45 UTC 2026
+26g /models/Qwen4-35B-A3B-NVFP4.basalt --alias trial --gpu 0 --host 127.0.0.1 --port 18081 --max-running 2 --answer-room 0 --kv nvfp4 --vram-reserve-mib 1792 --ple-io direct --drafter mtp --max-context 1048576
+18081 ready after 40 s
