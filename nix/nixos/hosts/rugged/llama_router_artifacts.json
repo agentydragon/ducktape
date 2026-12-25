@@ -26,26 +26,6 @@
       "sha256": "4cb21b935cd7e79daed76f3154e82f2f160ad7a9d8d22cb5f14c7b93d5fb38ba",
       "size_bytes": 991552256
     },
-    "qwen25-coder-7b-model": {
-      "url": "https://registry.ollama.ai/v2/library/qwen2.5-coder/blobs/sha256:60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
-      "sha256": "60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
-      "size_bytes": 4683074048
-    },
-    "qwen3-8b-model": {
-      "url": "https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
-      "sha256": "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
-      "size_bytes": 5225374496
-    },
-    "qwen35-0.8b-model": {
-      "url": "https://registry.ollama.ai/v2/library/qwen3.5/blobs/sha256:889ea3b9143cdc32146c7d530ce5f3d452ec18069086f6f4167ce9ae72a9691f",
-      "sha256": "889ea3b9143cdc32146c7d530ce5f3d452ec18069086f6f4167ce9ae72a9691f",
-      "size_bytes": 811843520
-    },
-    "qwen35-0.8b-projector": {
-      "url": "https://registry.ollama.ai/v2/library/qwen3.5/blobs/sha256:5ba2eb9bf28c5b5ff7a705f07bd9269f0f2dbd6cb2b4c46d5f98ed8d15d18883",
-      "sha256": "5ba2eb9bf28c5b5ff7a705f07bd9269f0f2dbd6cb2b4c46d5f98ed8d15d18883",
-      "size_bytes": 207346304
-    },
     "qwen35-9b-model": {
       "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
@@ -87,33 +67,15 @@
       "alias": "qwen3:4b-instruct-2507-q4_K_M",
       "model_artifact": "qwen3-4b-model"
     },
-    "rugged-gemma4-e2b-it-qat": {
-      "alias": "gemma4:e2b-it-qat",
-      "model_artifact": "gemma-e2b-model",
-      "projector_artifact": "gemma-e2b-projector"
-    },
     "rugged-gemma4-e4b": {
       "alias": "gemma4:e4b",
       "model_artifact": "gemma-e4b-model",
       "projector_artifact": "gemma-e4b-projector"
     },
-    "rugged-qwen2.5-coder-7b": {
-      "alias": "qwen2.5-coder:7b",
-      "model_artifact": "qwen25-coder-7b-model"
-    },
-    "rugged-qwen3-8b": {
-      "alias": "qwen3:8b",
-      "model_artifact": "qwen3-8b-model"
-    },
     "rugged-gemma4-e2b-it-qat-long-128k-b128": {
       "alias": "gemma4:e2b-it-qat-long-128k-b128",
       "model_artifact": "gemma-e2b-model",
       "projector_artifact": "gemma-e2b-projector"
-    },
-    "rugged-qwen35-0.8b-256k": {
-      "alias": "qwen3.5:0.8b-long-256k-b256",
-      "model_artifact": "qwen35-0.8b-model",
-      "projector_artifact": "qwen35-0.8b-projector"
     },
     "rugged-qwen35-9b-128k": {
       "alias": "qwen3.5:9b-q4_K_M-128k",

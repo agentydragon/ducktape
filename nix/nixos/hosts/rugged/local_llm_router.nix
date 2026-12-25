@@ -1,7 +1,6 @@
 # Experimental single-model llama.cpp router on rugged's Intel Arc iGPU.
-# Five base profiles preserve the existing 32k OpenCode/LiteLLM client IDs;
-# longer-context aliases below remain experimental pending further qualification.
-# Qwen3.5's 262,144-token profile is experimental pending long-context verification.
+# Two 32k presets and the long Gemma preset serve LiteLLM. The other six
+# presets are the OpenCode picker. Longer contexts remain experimental.
 # No draft model is provisioned. The presets disable speculation.
 # Model artifacts are pinned by digest in llama_router_artifacts.json and are
 # provisioned into /var/lib/rugged-llm/models independently of router startup.
@@ -75,28 +74,6 @@ let
         profile ? projector_artifact
       ) "mmproj = ${artifactBlobPath profile.projector_artifact}"}
     '';
-  gemmaLongProfile = "rugged-gemma4-e2b-it-qat-long-128k-b128";
-  qwenLongProfile = "rugged-qwen35-0.8b-256k";
-  qwen9bProfile = "rugged-qwen35-9b-128k";
-  miniCPMProfile = "rugged-minicpm5-15b-160k";
-  flintProfile = "rugged-flint11-40b-160k";
-  qwen4Profile = "rugged-qwen4-35b-128k";
-  museProfile = "rugged-muse-glimmer-30b-32k";
-  neutrinoProfile = "rugged-neutrino2-64k";
-  baseModelPresets = lib.concatMapStringsSep "\n" profilePreset (
-    builtins.attrNames (
-      builtins.removeAttrs artifactManifest.profiles [
-        gemmaLongProfile
-        qwenLongProfile
-        qwen9bProfile
-        miniCPMProfile
-        flintProfile
-        qwen4Profile
-        museProfile
-        neutrinoProfile
-      ]
-    )
-  );
 
   # Qwen drops thinking blocks at the next user message, invalidating
   # the cached prefix. Keep replayed reasoning when llama.cpp requests
@@ -147,22 +124,15 @@ let
     reasoning = off
     spec-type = none
 
-    ${baseModelPresets}
+    ${profilePreset "rugged-gemma4-e4b"}
+    ${profilePreset "rugged-qwen3-4b-instruct-2507-q4_K_M"}
 
-    ${profilePreset gemmaLongProfile}
+    ${profilePreset "rugged-gemma4-e2b-it-qat-long-128k-b128"}
     ctx-size = 131072
     batch-size = 128
     ubatch-size = 128
 
-    ${profilePreset qwenLongProfile}
-    ctx-size = 262144
-    batch-size = 256
-    ubatch-size = 256
-    cache-type-k = q4_0
-    cache-type-v = q4_0
-    flash-attn = on
-
-    ${profilePreset qwen9bProfile}
+    ${profilePreset "rugged-qwen35-9b-128k"}
     ctx-size = 139264
     reasoning = on
     chat-template-file = ${qwen9bTemplate}
@@ -175,7 +145,7 @@ let
     flash-attn = on
     fit = off
 
-    ${profilePreset miniCPMProfile}
+    ${profilePreset "rugged-minicpm5-15b-160k"}
     ctx-size = 163840
     load-mode = dio
     batch-size = 512
@@ -185,19 +155,19 @@ let
     flash-attn = on
     fit = off
 
-    ${reasoningPreset flintProfile 163840 "q4_0"}
+    ${reasoningPreset "rugged-flint11-40b-160k" 163840 "q4_0"}
     temp = 1.0
     top-p = 0.95
     top-k = 20
     min-p = 0
 
-    ${reasoningPreset qwen4Profile 139264 "q4_0"}
+    ${reasoningPreset "rugged-qwen4-35b-128k" 139264 "q4_0"}
     lazy-mode = on
     override-tensor = per_layer_token_embd=CPU
 
-    ${reasoningPreset museProfile 32768 "q4_0"}
+    ${reasoningPreset "rugged-muse-glimmer-30b-32k" 32768 "q4_0"}
 
-    ${reasoningPreset neutrinoProfile 65536 "f16"}
+    ${reasoningPreset "rugged-neutrino2-64k" 65536 "f16"}
     reasoning-budget = 4096
   '';
 in
