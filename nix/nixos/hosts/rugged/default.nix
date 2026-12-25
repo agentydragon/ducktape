@@ -77,8 +77,10 @@ in
     nodeLabels = {
       "topology.kubernetes.io/region" = "roaming";
       "node.kubernetes.io/role" = "roaming";
-      # Kubelet applies this only at registration; the live node was labelled by hand.
+      # Kubelet applies these only at registration; the live node was labelled by hand.
       "storage.allegedly.works/piraeus-ready" = "true";
+      # Root (kubelet /var) and the Piraeus pool are both on the NVMe.
+      "storage.allegedly.works/tier" = "ssd";
     };
     nodeTaints = [ "node-role.kubernetes.io/roaming=true:NoSchedule" ];
   };
