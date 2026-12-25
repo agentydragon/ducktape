@@ -1,21 +1,26 @@
-"""Langfuse's raw-event archiver (`llm_archive`): a suspended CronJob, its Borg repository volume, its
-S3 identity and egress policy. Trigger a run by hand: `kubectl -n langfuse create job --from=cronjob/<NAME>`.
+"""Langfuse's raw-event archiver (`llm_archive`): its own namespace, a suspended CronJob, its Borg
+repository volume, its S3 identity and egress policy. Trigger a run by hand:
+`kubectl -n llm-archive create job --from=cronjob/<NAME>`.
 
-Rendered into the `langfuse` unit; the bucket grants `IDENTITY` read-write (SeaweedFS's `Write`
-covers delete).
+A namespace apart from `langfuse`, so agents can read the archiver's state and logs without reading
+Langfuse's. The Langfuse bucket grants `IDENTITY` read-write (SeaweedFS's `Write` covers delete).
+Hand-written beside the generated output: `image-pins/`, whose image-automation marker overrides
+the placeholder image tag.
 """
 
 from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from cdk8s import ApiObjectMetadata
+from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
 from constructs import Construct
 
-from cluster.cdk8s import cilium, node_scheduling, piraeus_storage, pod_policy
+from cluster.cdk8s import cilium, namespaces, node_scheduling, piraeus_storage, pod_policy
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
+from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
+from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3, S3_HTTP_URL
@@ -25,14 +30,31 @@ from llm_archive.settings import Settings
 from util.settings_contract import env_name
 
 NAME = "langfuse-archive"
-IDENTITY = NAME
+NAMESPACE = "llm-archive"
+OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/{NAMESPACE}"
+# IAM identity names are cluster-global; `langfuse-archive` stays claimed in `langfuse`.
+IDENTITY = NAMESPACE
+# CLEANUP(added 2026-12-25): Remove with its langfuse.py S3Identity/S3Credentials once a run in
+#   `llm-archive` has read and deleted through `IDENTITY`.
+LEGACY_IDENTITY = NAME
+# The PersistentVolume the Borg repository has lived on since 2026-12-16, released by the claim
+# of the same name in `langfuse` (reclaim policy `Retain`) and bound here by name. Recreating it
+# would lose the only copy of the days already deleted from the bucket.
+_VOLUME = "pvc-79ea1c4d-d7f6-4237-81ef-e9520360933b"
 # The tag comes from image-pins/kustomization.yaml.
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/llm-archive:unset"
 _DATA = PurePosixPath("/var/lib/llm-archive")
 _UID = 1000
 
 
-def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
+def chart(app: App, *, bucket: str) -> Chart:
+    chart = Chart(app, NAMESPACE, disable_resource_name_hashes=True)
+    namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
+    _archiver(chart, namespace=NAMESPACE, bucket=bucket)
+    return chart
+
+
+def _archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
     pods = Pods.for_app(namespace=namespace, name=NAME)
     credentials = SecretRef(namespace=namespace, name=f"{NAME}-s3-credentials")
     s3.identity(scope, "archive-identity", name=IDENTITY, namespace=namespace)
@@ -65,6 +87,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         spec=k8s.PersistentVolumeClaimSpec(
             access_modes=["ReadWriteOnce"],
             storage_class_name=piraeus_storage.HDD_REPLICATED,
+            volume_name=_VOLUME,
             resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("400Gi")}),
         ),
     )

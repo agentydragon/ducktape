@@ -54,6 +54,7 @@ from cluster.cdk8s import (
     kube_system,
     kubectl_passthrough_mcp,
     langfuse,
+    langfuse_archive,
     loki_read_proxy,
     mcp_oauth_state,
     metrics_server,
@@ -1398,17 +1399,25 @@ def generate_manifests(root: Path) -> None:
     langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
     langfuse.langfuse(
         flux_chart,
-        write_directory(
-            root,
-            langfuse_artifact,
-            langfuse.chart,
-            siblings=["langfuse-secrets.sops.yaml"],
-            components=["./image-pins"],
-        ),
+        write_directory(root, langfuse_artifact, langfuse.chart, siblings=["langfuse-secrets.sops.yaml"]),
         cnpg_kustomization,
         valkey_kustomization,
         seaweedfs_operator_kustomization,
         external_secrets_operator_kustomization,
+    )
+    llm_archive_artifact = artifact(langfuse_archive.NAMESPACE, langfuse_archive.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        langfuse_archive.NAMESPACE,
+        write_directory(
+            root,
+            llm_archive_artifact,
+            functools.partial(langfuse_archive.chart, bucket=langfuse.BUCKET),
+            components=["./image-pins"],
+        ),
+        # The Borg repository volume.
+        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        depends_on=flux.flux_kustomization_depends_on_many(seaweedfs_operator_kustomization),
     )
     crossplane_litellm_provider_artifact = artifact(
         crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
@@ -2307,6 +2316,7 @@ def generate_manifests(root: Path) -> None:
             kubevirt_operator_artifact,
             kubevirt_vpa_artifact,
             langfuse_artifact,
+            llm_archive_artifact,
             matrix_app_artifact,
             matrix_user_provisioner_artifact,
             metrics_server_artifact,

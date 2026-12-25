@@ -1,8 +1,7 @@
 """Langfuse: its namespace, Postgres, S3 bucket, identity and credentials, route,
 queue/cache Valkey and Helm release, and the `langfuse` Flux Kustomization owning them.
 
-Hand-written beside the generated output: `langfuse-secrets.sops.yaml`, and `image-pins/`, whose
-image-automation markers override the archiver's placeholder image tag.
+Hand-written beside the generated output: `langfuse-secrets.sops.yaml`.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ from cluster.cdk8s.valkey import valkey_instance
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/langfuse"
 _NAME = "langfuse"
+BUCKET = _NAME
 _NAMESPACE = "langfuse"
 # The chart's web Service (`langfuse.selectorLabels` plus `app: web`), for release `_NAME`.
 WEB = ServiceRef(
@@ -82,7 +82,21 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
         description="Langfuse event, export, and media objects.",
         secret_name="langfuse-seaweedfs-credentials",
         key_fields=s3.SecretKeyFields(access_key="s3-access-key-id", secret_key="s3-secret-access-key"),
-        additional_read_write_identities=[langfuse_archive.IDENTITY],
+        additional_read_write_identities=[langfuse_archive.IDENTITY, langfuse_archive.LEGACY_IDENTITY],
+    )
+
+
+def _legacy_archive_identity(scope: Construct) -> None:
+    """The archiver's identity and key from before it moved to `llm-archive` (see
+    `langfuse_archive.LEGACY_IDENTITY`)."""
+    s3.identity(scope, "archive-identity", name=langfuse_archive.LEGACY_IDENTITY, namespace=_NAMESPACE)
+    s3.credentials(
+        scope,
+        "archive-credentials",
+        identity=langfuse_archive.LEGACY_IDENTITY,
+        namespace=_NAMESPACE,
+        secret=f"{langfuse_archive.LEGACY_IDENTITY}-s3-credentials",
+        key_fields=s3.AWS_ENV_KEY_FIELDS,
     )
 
 
@@ -273,7 +287,7 @@ def chart(app: App) -> Chart:
         storage_size=Size.gibibytes(2),
     )
     _helm_release(chart, storage=storage)
-    langfuse_archive.archiver(chart, namespace=_NAMESPACE, bucket=_NAME)
+    _legacy_archive_identity(chart)
     langfuse_clickhouse_retention.retention(chart, credentials=_CLICKHOUSE_CREDENTIALS)
     return chart
 

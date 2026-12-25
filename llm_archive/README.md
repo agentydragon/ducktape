@@ -15,11 +15,11 @@ First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<p
 
 ## Deployment
 
-[`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py): CronJob `langfuse-archive` in namespace `langfuse`, **suspended**, deletion on, 90-day window. Repository and `BORG_BASE_DIR` on PVC `langfuse-archive` (`piraeus-hdd-2`). The repository is unencrypted and created by the first run, so there is no key or passphrase to keep.
+[`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py): CronJob `langfuse-archive` in namespace `llm-archive`, **suspended**, deletion on, 90-day window. Repository and `BORG_BASE_DIR` on PVC `langfuse-archive` (`piraeus-hdd-2`). The repository is unencrypted and created by the first run, so there is no key or passphrase to keep.
 
 ```bash
-kubectl -n langfuse create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)
-kubectl -n langfuse logs -f job/langfuse-archive-manual-…
+kubectl -n llm-archive create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)
+kubectl -n llm-archive logs -f job/langfuse-archive-manual-…
 ```
 
 **Gotcha:** `concurrencyPolicy: Forbid` does not cover Jobs created by hand; start one only when none is running (Borg's repository lock would fail the second anyway).
