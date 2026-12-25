@@ -17,7 +17,7 @@ This is **bold** and this is _italic_. You can also do ~~strikethrough~~.
 
 [Link text](https://example.com)
 
-![Alt text](image.png)
+![Alt text](https://example.com/image.png)
 
 ## Code
 

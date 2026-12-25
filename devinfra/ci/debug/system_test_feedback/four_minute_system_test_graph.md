@@ -177,7 +177,7 @@ BuildBuddy physical TestRunner records and retained `test-spans.jsonl` for
 Pod/VM, [suite input declaration](../../../../agentplane/system_tests/k3s/defs.bzl),
 [Pod batch](../../../../agentplane/system_tests/suites/test_pod.py),
 [VM batch](../../../../agentplane/system_tests/suites/test_vm.py), and
-[MCP Action batch](../../../../agentplane/system_tests/suites/mcp/test_actions.py).
+`agentplane/system_tests/suites/mcp/test_actions.py` (deleted since this report).
 The 2e817 MCP trace blobs were advertised but returned 404 when fetched;
 there is no per-case MCP attribution here. The historical report's source
 predates current `devel`; its timings cannot be attributed to #15188 or #15897.
