@@ -6,8 +6,8 @@ from pathlib import PurePosixPath
 import pytest_bazel
 from cdk8s import App
 
-from cluster.cdk8s.ollama import app
-from cluster.cdk8s.ollama.backend import BASALT_API_BASE
+from cluster.cdk8s.inference import app
+from cluster.cdk8s.inference.backend import BASALT_API_BASE
 from model_catalog.catalog import BASALT_ROUTES, TokenLimits
 
 

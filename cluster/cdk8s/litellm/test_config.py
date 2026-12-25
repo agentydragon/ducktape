@@ -19,12 +19,12 @@ from litellm.litellm_core_utils.litellm_logging import (
 from litellm.proxy.litellm_pre_call_utils import LiteLLMProxyRequestSetup
 from litellm.types.llms.openai import AllMessageValues
 
+from cluster.cdk8s.inference.backend import BASALT_API_BASE
 from cluster.cdk8s.litellm.config import main_proxy_config, model_entry
 from cluster.cdk8s.litellm.crossplane_keys import chart as crossplane_keys_chart
 from cluster.cdk8s.litellm.proxy import LiteLLMProxy
 from cluster.cdk8s.litellm.secrets import LANGFUSE_EXPORTERS_TEMPLATE
 from cluster.cdk8s.litellm.upstreams import RUGGED_LOCAL_LLM_API_BASE, RUGGED_LOCAL_LLM_KEY_ENV
-from cluster.cdk8s.ollama.backend import BASALT_API_BASE
 from cluster.cdk8s.testing.manifests import find_resource
 from model_catalog.catalog import (
     BASALT_MUSE,

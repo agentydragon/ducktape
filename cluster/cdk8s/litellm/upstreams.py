@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from cluster.cdk8s.ollama.backend import BASALT_API_BASE
+from cluster.cdk8s.inference.backend import BASALT_API_BASE
 from model_catalog.catalog import (
     ANTHROPIC_API,
     ANTHROPIC_SUBSCRIPTION,

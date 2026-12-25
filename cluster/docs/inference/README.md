@@ -23,7 +23,7 @@ and how the inference config holds up under it.
 
 Docs hub for LLM inference on the cluster. Notes that should outlive any
 one deployment go here; reusable service scripts live with the workload
-(`cluster/cdk8s/ollama/`, `x/local_llm/`), shared experiment tools under
+(`cluster/cdk8s/inference/`, `x/local_llm/`), shared experiment tools under
 `runs/`, and run-specific evidence with its dated record.
 
 ## What's here
@@ -64,7 +64,7 @@ one deployment go here; reusable service scripts live with the workload
 
 ## Current state
 
-[Basalt](../../cdk8s/ollama/README.md#basalt) offers the same three models in
+[Basalt](../../cdk8s/inference/README.md#basalt) offers the same three models in
 Agentplane staging and OpenCode. New Haku threads use Muse at high effort.
 For large cold prompts, try Mistral 5 Nano or abliterated Qwen4.
 See [Agentplane's picker and budgets](../../cdk8s/agentplane/wyrm2.md).
@@ -132,6 +132,6 @@ agent results; E1–E5 are completed historical baselines. Record runs per
 
 ## See also
 
-- <../../cdk8s/ollama/> — Basalt deployment and retained storage
+- <../../cdk8s/inference/> — Basalt deployment and retained storage
 - <../../../x/local_llm/> — wyrm2 host scripts (vLLM/Ollama/comfyui)
 - <../gpu.md> — GPU/CDI runtime stack on wyrm2

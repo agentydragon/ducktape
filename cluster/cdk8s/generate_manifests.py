@@ -164,6 +164,7 @@ from cluster.cdk8s.home_assistant import (
     db as home_assistant_db,
     namespace as home_assistant_namespace,
 )
+from cluster.cdk8s.inference import app as inference_app
 from cluster.cdk8s.infra_drift import drift_watch
 from cluster.cdk8s.kubevirt import (
     app as kubevirt_app,
@@ -208,7 +209,6 @@ from cluster.cdk8s.monitoring import (
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic, attic_crossplane
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
-from cluster.cdk8s.ollama import app as ollama_app
 from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations, haku_openclaw_spike_backup
 from cluster.cdk8s.plaid_mcp import component as plaid_mcp_component
 from cluster.cdk8s.platform_sessions import app as platform_sessions_app, remote as platform_sessions_remote
@@ -1088,10 +1088,10 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
-    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
-    ollama_app.ollama(
+    inference_app_artifact = artifact("ollama-app", inference_app.OUTPUT_DIR, inference_app.PINS_DIR)
+    inference_app.inference(
         flux_chart,
-        write_directory(root, ollama_app_artifact, ollama_app.chart, include_copied_components=True),
+        write_directory(root, inference_app_artifact, inference_app.chart, include_copied_components=True),
         kyverno_kustomization,
         monitoring_crds_kustomization,
     )
@@ -2309,7 +2309,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,
             oci_cache_artifact,
-            ollama_app_artifact,
+            inference_app_artifact,
             piraeus_operator_artifact,
             piraeus_cluster_artifact,
             platform_monitoring_artifact,

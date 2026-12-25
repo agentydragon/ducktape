@@ -9,10 +9,10 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 
 from cluster.cdk8s import namespaces, piraeus_storage
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.inference import basalt, gpu
+from cluster.cdk8s.inference.backend import NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.ollama import basalt, gpu
-from cluster.cdk8s.ollama.backend import NAMESPACE
 from cluster.cdk8s.volume_claim import volume_claim
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/ollama"
@@ -89,7 +89,7 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def ollama(
+def inference(
     chart: Chart, directory: RenderedDirectory, kyverno: Kustomization, monitoring_crds: Kustomization
 ) -> Kustomization:
     return flux_kustomization(

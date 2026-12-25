@@ -109,7 +109,7 @@ that total by its 859 ms partial-prefill duration would be a misleading input ra
 
 ## Reproduction
 
-Deployment sources, shard manifest and operational notes: `cluster/cdk8s/ollama/`.
+[Archived deployment sources, shard manifests and operational notes](https://github.com/agentydragon/ducktape/tree/3c3c1ffe504/cluster/cdk8s/ollama/).
 Verify the setup Job, mounts and blob links before generation.
 Keep index workers and the generative health probe paused, and stop exclusive host
 inference. Port-forward the serving pod in a separate terminal:

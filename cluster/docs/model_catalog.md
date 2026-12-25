@@ -72,4 +72,4 @@ assignments.
 [Staging model selection](../cdk8s/agentplane/model_selections.py) offers Basalt
 via the central sampler. New Haku threads default to Muse at high effort. Agentplane and
 OpenCode share the same three Basalt routes and context budgets. See the [picker, client budgets
-and measurements](../cdk8s/agentplane/wyrm2.md) and [server rollout instructions](../cdk8s/ollama/README.md#basalt).
+and measurements](../cdk8s/agentplane/wyrm2.md) and [server rollout instructions](../cdk8s/inference/README.md#basalt).

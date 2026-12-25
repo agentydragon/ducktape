@@ -92,7 +92,3 @@ The namespace and Flux Kustomization keep the name `ollama`. The inactive
 `models` and `qwen38-iq4` PVCs hold the former registry and SSD shards.
 See the [archived provisioning notes](https://github.com/agentydragon/ducktape/blob/3c3c1ffe504/cluster/cdk8s/ollama/README.md#ollama-provisioning)
 and [inference history](../../docs/inference/README.md#earlier-wyrm2-deployments).
-
-TODO: Rename the source package from `cluster/cdk8s/ollama` to
-`cluster/cdk8s/inference`. Keep the namespace, Flux ownership, storage
-bindings and Basalt service address stable.

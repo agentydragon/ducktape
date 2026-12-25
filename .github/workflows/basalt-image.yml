@@ -3,7 +3,7 @@ name: Basalt Image
 on:
   push:
     branches: [devel]
-    paths: [".github/workflows/basalt-image.yml", "cluster/cdk8s/ollama/basalt-image/**"]
+    paths: [".github/workflows/basalt-image.yml", "cluster/cdk8s/inference/basalt-image/**"]
   workflow_dispatch:
 
 concurrency:
@@ -26,4 +26,4 @@ jobs:
           registry: registry-gitlab.allegedly.works
           login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
           login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
-          context: cluster/cdk8s/ollama/basalt-image
+          context: cluster/cdk8s/inference/basalt-image

@@ -15,8 +15,8 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 
 from cluster.cdk8s.container_resources import quantities
 from cluster.cdk8s.gitlab import image_automation
-from cluster.cdk8s.ollama import gpu
-from cluster.cdk8s.ollama.backend import BASALT_NAME, BASALT_PORT, NAMESPACE
+from cluster.cdk8s.inference import gpu
+from cluster.cdk8s.inference.backend import BASALT_NAME, BASALT_PORT, NAMESPACE
 from cluster.cdk8s.service_ref import Port, ServiceRef
 from model_catalog.catalog import BASALT_CONTEXT_TOKENS, BASALT_MUSE, BASALT_NANO, BASALT_QWEN4_ABLITERATED
 
