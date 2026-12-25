@@ -164,15 +164,14 @@ bbr test "$p/..." --config=ci
 
 Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused checks and longer experiments, use the following commands with the same `p`:
 
-| Task                                                | Command                                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Debundle CLI tests                                  | `bbr test "$p/cli/..."`                                                               |
-| Audit the shared proofs                             | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:checker_axioms_test"`          |
-| Compare module evaluation order across 500 graphs   | `bbr test "$p/x/es_order:es_order_sweep_test"`                                        |
-| Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
-| Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
-| Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
-| Lower public library bundles and check their splits | [Bundle commands](x/experiments/README.md#6-lower-the-ast-into-lean)                  |
+| Task                                              | Command                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Debundle CLI tests                                | `bbr test "$p/cli/..."`                                                               |
+| Audit the shared proofs                           | `bbr test "$p:axioms_test" "$p:corejs_axioms_test" "$p:checker_axioms_test"`          |
+| Compare module evaluation order across 500 graphs | `bbr test "$p/x/es_order:es_order_sweep_test"`                                        |
+| Check translation fixtures and effect cases       | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
+| Run a larger translation fuzz sample              | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
+| Run the broad CoreJS comparison                   | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
 
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
 
@@ -187,8 +186,8 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 - [How the checker compares two statement orders](cli/ALGORITHM.md)
 - [Checker steps not built yet](cli/PLAN.md)
 - [Glossary](docs/glossary.md)
-- [Structural checker commands and Node comparisons](x/experiments/README.md)
-- [Historical scale measurements](x/experiments/README.md#5-how-far-does-the-check-scale)
+- [Historical experiment results and proof limits](x/experiments/README.md)
+- [Retired checker scale measurements](x/experiments/README.md#historical-checker-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Kanban split by source file](integration/kanban/README.md)
