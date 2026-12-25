@@ -22,7 +22,7 @@ the owner session stops forwarding. A later viewer must enable it again.
 
 ## How it works
 
-The [browser controller](../PLAN.md#one-installation-per-managed-document)
+The [browser controller](../README.md#managed-documents)
 and security key forwarding share one Chrome extension. At service startup
 Attendant bundles the mounted providers with esbuild and packs the extension
 with a temporary signing key.
