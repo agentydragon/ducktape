@@ -21,28 +21,22 @@ function stringProperty(proxy, name, fallback) {
 }
 
 export function readDashboardProperties(proxy, lastAttemptAt, nextRetryAt, { hasView, previousObservedAt = 0 }) {
-  if (!proxy.g_name_owner) {
-    return {
-      status: "offline",
-      lastError: "Desktop service unavailable",
-      lastAttemptAt,
-      nextRetryAt,
-      sourceHealth: "unknown",
-      sourceDetail: "",
-      observedAt: previousObservedAt,
-      freshness: hasView ? "cached" : "unknown",
-    };
-  }
-  const observedAt = property(proxy, "ObservedAt");
+  const available = Boolean(proxy.g_name_owner);
+  const status = available ? stringProperty(proxy, "Status", "starting") : "offline";
+  // A transport change can arrive before the other properties. Never show
+  // the previous connection's healthy/current state while disconnected.
+  const live = status === "live";
+  const observedAt = available ? property(proxy, "ObservedAt") : previousObservedAt;
+  const retained = hasView || observedAt > 0;
   return {
-    status: stringProperty(proxy, "Status", "starting"),
-    lastError: stringProperty(proxy, "LastError", ""),
+    status,
+    lastError: available ? stringProperty(proxy, "LastError", "") : "Desktop service unavailable",
     lastAttemptAt,
     nextRetryAt,
-    sourceHealth: stringProperty(proxy, "SourceHealth", "unknown"),
-    sourceDetail: stringProperty(proxy, "SourceDetail", ""),
+    sourceHealth: live ? stringProperty(proxy, "SourceHealth", "unknown") : "unknown",
+    sourceDetail: live ? stringProperty(proxy, "SourceDetail", "") : "",
     observedAt: Number.isFinite(observedAt) ? observedAt : 0,
-    freshness: stringProperty(proxy, "Freshness", "unknown"),
+    freshness: live ? stringProperty(proxy, "Freshness", "unknown") : retained ? "cached" : "unknown",
   };
 }
 

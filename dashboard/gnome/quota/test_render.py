@@ -918,6 +918,7 @@ def test_render_disconnected_stream(session: GnomeSession, capture_menu: GnomeMe
 
         session.call("SetSyncState", "958", "1019", "1000")
         stream_status = string_reply(session.call("GetStreamStatus"))
+        assert stream_status.startswith("Dashboard offline\nSource health unknown · cached")
         assert stream_status.endswith("Last attempt 42s ago · Retry in 19s")
         session.call("SetSyncState", "958", "1019", "1001")
         assert string_reply(session.call("GetStreamStatus")).endswith("Last attempt 43s ago · Retry in 18s")
