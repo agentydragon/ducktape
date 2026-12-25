@@ -15,6 +15,9 @@ The operator listed the directions without ranking them.
 
 ## Open plans and gates
 
+- [Policy Actions](policy_actions.md) — agent requests for user-approved policy administration
+  and temporary access through PolicyService.
+
 - [Control plane rollout](control_plane_rollout.md) — current deployment split, lifecycle
   handoff and management consolidation. See [component boundaries](control_plane_components.md).
 
