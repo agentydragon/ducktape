@@ -114,6 +114,7 @@ def _node_collector(
     stability_level: str,
     env: list[k8s.EnvVar],
     host_mounts: tuple[tuple[str, str, str], ...],
+    capabilities: k8s.Capabilities | None = None,
     sidecar_volumes: list[k8s.Volume],
     sidecars: list[k8s.Container],
     node_selector: Mapping[str, str],
@@ -235,7 +236,9 @@ def _node_collector(
                                 initial_delay_seconds=10,
                             ),
                             # Root reads every pod's log files and, on NixOS, the journal.
-                            security_context=k8s.SecurityContext(run_as_user=0, read_only_root_filesystem=True),
+                            security_context=k8s.SecurityContext(
+                                run_as_user=0, read_only_root_filesystem=True, capabilities=capabilities
+                            ),
                             resources=_NODE_RESOURCES,
                             volume_mounts=[
                                 k8s.VolumeMount(name="config", mount_path="/etc/alloy", read_only=True),
@@ -343,6 +346,9 @@ def chart(app: App) -> Chart:
         # kube-apiserver's audit log; it exists only on control planes, so workers get an empty
         # directory.
         host_mounts=(("kube-audit", "/var/log/audit/kube", "DirectoryOrCreate"),),
+        # UID 65534 owns the 0700 directory and 0600 audit log. Even UID 0 needs read/search
+        # permission after hardening drops all capabilities. Keep the directory mount read-only.
+        capabilities=k8s.Capabilities(drop=["ALL"], add=["DAC_READ_SEARCH"]),
         # Only the `talos-runtime` exporter sees the host cgroups.
         sidecar_volumes=[_host_volume("cgroup", "/sys/fs/cgroup", "Directory")],
         sidecars=[

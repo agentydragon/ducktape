@@ -57,6 +57,21 @@ receiver restart on 2026-12-17 lost no audit record. Its buffer holds about 5000
 service (about 10 s of `auditd` on a busy node), so a longer outage loses lines. The Loki
 writer's queue is in memory (indefinite retries, including HTTP 429; no WAL or volume).
 
+## Kubernetes audit logs
+
+On Talos control planes, [`kube-audit.alloy`](../kube-audit.alloy) tails
+`/var/log/audit/kube/kube-apiserver.log`. UID 65534 owns the directory (0700) and file
+(0600). The Talos Alloy container has `DAC_READ_SEARCH` so it can read them after dropping
+all other capabilities. This applies to every file visible to that container on every Talos
+node. The audit directory is mounted read-only. A new reader starts at EOF.
+
+After a rollout, query Loki for
+`sum by (node) (count_over_time({job="kube-apiserver-audit"}[5m]))`.
+Expect recent events from each control plane. If one is missing, check
+`loki_source_file_files_active_total{component_id="loki.source.file.kube_audit"}` on its
+Alloy pod. An unreadable directory can leave this at zero while the pod stays Ready.
+Workers have no audit file.
+
 ## State and verification
 
 Preserve `/var/lib/alloy-node`: both OS collectors keep their predecessor's path. It holds
