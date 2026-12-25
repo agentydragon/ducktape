@@ -136,6 +136,7 @@ data:
   attendant.yaml: |
     profiles:
       primary: {}
+      openai-main: {}
       alternate: {}
     providers:
       openai:
@@ -150,9 +151,9 @@ data:
         login_url: https://platform.claude.com/
     connections:
       openai:
-        profile: primary
+        profile: openai-main
         provider: openai
-        enabled: true
+        enabled: false
         timeout_seconds: 30
       openai-alt:
         profile: alternate
@@ -316,10 +317,10 @@ spec:
           resources:
             limits:
               cpu: "2"
-              memory: 3Gi
+              memory: 4Gi
             requests:
               cpu: 250m
-              memory: 1Gi
+              memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

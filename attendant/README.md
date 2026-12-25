@@ -180,8 +180,8 @@ The [deployment](../cluster/cdk8s/attendant.py) generates `attendant.yaml`
 and mounts provider JavaScript from a separate image. The cluster blocks
 nested user namespaces. Chrome runs with `--no-sandbox` in a nonroot pod with
 its own user namespace, runtime-default seccomp, no capabilities or service
-account token, and a read-only root filesystem. Treat both profiles as one
-trust boundary. A compromised renderer could access both profiles.
+account token, and a read-only root filesystem. Treat all profiles in the pod as one
+trust boundary. A compromised renderer could access every profile.
 
 ## Write a provider
 
