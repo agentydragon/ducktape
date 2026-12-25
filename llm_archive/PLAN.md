@@ -1,23 +1,14 @@
-# Plan: Langfuse OTel backlog run, then the schedule
+# Langfuse archive rollout
 
-Measurements and the incident behind this plan: [docs/design.md](docs/design.md) § Measurements, § Operation.
+## Finish the backlog
 
-## Status (2026-12-17 17:20 UTC)
+1. Check [Job progress](README.md#deployment) against the [December 25 checkpoint](docs/design.md#december-25). Keep the schedule suspended during catch-up. Check Jobs and Pods directly before any retry. A suspended CronJob can have a manual run in progress.
+2. Watch `archived`, `deleted`, read retries, [SeaweedFS heartbeat loss](docs/design.md#december-17) and HDD contention. If a run fails, check [Borg locks](README.md#recovery) and wait for 10 minutes without `unregister disconnected volume server` or `vacuum … on` on the leader before retrying. Review vacuum mitigation if disruption recurs.
+3. Before retiring [the legacy identity and credentials](../cluster/cdk8s/langfuse.py), verify a run in `llm-archive` both read **and deleted** through [the new identity](../cluster/cdk8s/langfuse_archive.py). An archive receipt alone cannot establish deletion.
+4. After catch-up, record coverage by UTC day, pending deletions, whole-repository `borg info` and PVC usage with the [measurements](docs/design.md#measurements). Recalculate daily growth and headroom using deduplicated and compressed sizes. Verify a [restore](README.md#restore) and compare deletion volume with [physical space reclaimed](../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation).
+5. With manual runs stopped, enable nightly scheduling in [the CronJob](../cluster/cdk8s/langfuse_archive.py). Check the first scheduled pass archives the previous day and deletes only verified days outside the live window.
 
-- Deletion on (#25894); CronJob `langfuse/langfuse-archive` still **suspended**.
-- Retired `events/<project>/trace/` prefix: archived as `langfuse-trace-legacy` and deleted from the bucket (#25491, Job removed in #25836).
-- Hand run, Job `langfuse/langfuse-archive-first-delete` (15:11 UTC): archived and deleted every day 2026-06-05…08-05. Failed while archiving 08-06 during a SeaweedFS vacuum / heartbeat storm; nothing of 08-06 was deleted. **Job suspended** at 17:15:46 so its retry would not add load.
-- Left in `events/otel/langfuse-litellm-project/2026/` (`fs.du`, 2026-12-17 ~16:40): Jul 2.2 GB (now deleted), Aug 210 GB, Sep 62 GB, Oct 156 GB, Nov 425 GB, Dec 842 GB. Deletion applies up to ~09-17 (90-day window); the rest is archived only.
+## Later decisions
 
-## Next
-
-1. **Wait for SeaweedFS to settle:** no `unregister disconnected volume server` and no `vacuum … on` lines in the leader master's log for 10 min (`kubectl -n seaweedfs logs seaweedfs-master-2 --since=10m`).
-2. **Decide how to keep vacuum from destabilizing SeaweedFS** before resuming (options in design.md § Operation). Resuming unchanged will likely trigger more vacuums as August days (~7 GB/day) are deleted.
-3. **Check the repository lock**, then resume:
-   - `kubectl -n langfuse delete job langfuse-archive-first-delete`.
-   - One-off Job from the CronJob's `jobTemplate` (current image tag), command `sh -c 'B=$(find / -name borg_bin -path "*third_party/borg*" | head -1); $B list /var/lib/llm-archive/repository'`. A `lock` error with no archiver pod running → same Job with `$B break-lock …`.
-   - `kubectl -n langfuse create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)`; it resumes at 08-06 (finished days are skipped, pending deletions finish).
-4. **Watch the run:** `kubectl -n langfuse logs job/<name> | grep -E 'archived|deleted'`; master unregister count as above. Expect at most 4 MB/s (the read cap) plus ~2.5 min per day; ~1.7 TB → ~5¼ days (within the 7-day `activeDeadlineSeconds`; a timed-out run just resumes).
-5. **After it completes:** `borg info` on the whole repository (one-off Job as in 3) → record the dedup/compression split in design.md § Measurements.
-6. **Unsuspend the CronJob:** `suspend=False` in [`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py) (nightly 02:00 UTC; each run archives yesterday and deletes the day leaving the window).
-7. **Later:** tighten `live_window_days` (bucket grows until the 90-day window fills, ~50 GB/day raw); ClickHouse TTL (#15330); offsite copy to atlas. The 400 Gi PVC holds the projected ~85 GB plus ~2–3 GB/day for years.
+- Review shortening the live window, [ClickHouse retention](https://github.com/agentydragon/ducktape/issues/15330) and an offsite copy on Atlas. Check retry, replay and trace needs before changing retention.
+- [S3 repositories](docs/design.md#alternatives-with-s3-repositories) — explain why rustic ignored 4 KiB chunks. Rerun [the comparison](demo_rustic_vs_borg.sh) once effective sizes match. Then assess a public streaming entry point for `ReadSource`. Recheck packed S3 objects at Borg 2 release.

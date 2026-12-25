@@ -155,4 +155,4 @@ uv run --with numpy python3 -I compare_thin_ext4.py thin7.xml dumpe2fs.txt
 - [`evidence/dumpe2fs_0-3.txt.gz`](evidence/dumpe2fs_0-3.txt.gz) — ext4 group free lists, ~00:35.
 - The 11 MB `thin_dump` is not committed; regenerate with the procedure above.
 
-Related: [langfuse raw archive handover](../../../llm_archive/PLAN.md) (vacuum storm, deletion run).
+[Langfuse archive deletion and SeaweedFS heartbeat loss](../../../llm_archive/docs/design.md#december-17)
