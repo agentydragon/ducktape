@@ -37,6 +37,7 @@ NAME = "attendant"
 HOST = "attendant.allegedly.works"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
+_OIDC_KEYS = ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "SESSION_SECRET", "ALLOWED_SUBJECT")
 
 
 def chart(app: App) -> Chart:
@@ -59,7 +60,7 @@ def chart(app: App) -> Chart:
         env[f"ATTENDANT_{role.upper().replace('-', '_')}_TOKEN"] = token.env_value(chart, f"{role}-ref")
 
     oidc = SecretRef(namespace=NAME, name="attendant-oidc")
-    for key in ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "SESSION_SECRET", "ALLOWED_SUBJECT"):
+    for key in _OIDC_KEYS:
         var = f"ATTENDANT_{key}"
         env[var] = oidc.key(var).env_value(chart, f"oidc-{key.lower().replace('_', '-')}")
     # OIDC discovery runs on httpx2, which verifies against the system trust store.
@@ -110,7 +111,7 @@ def chart(app: App) -> Chart:
     public_web_pki.mount(chart, desktop)
     pod_policy.harden(deployment)
     Service(chart, "service", metadata=metadata, selector=deployment, ports=[ServicePort(name="http", port=port)])
-    owner = ServiceRef(name="owner", pods=owner_pods, port=Port(name="http", number=port))
+    owner = _platforms(chart, oidc)
     k8s.KubeService(
         chart,
         "owner-service",
@@ -126,16 +127,26 @@ def chart(app: App) -> Chart:
         paths=["/", "/main.js", "/main.css", "/auth/login", "/auth/callback", "/auth/logout", "/auth/signed-out"],
         path_prefix="/owner",
     )
-    _platforms(chart)
+    # Vite splits the dashboard into fingerprinted JS and CSS chunks.
+    gateway.https_route(
+        chart,
+        "owner-chunks",
+        metadata=ApiObjectMetadata(name="owner-chunks", namespace=NAME),
+        hostnames=[HOST],
+        backend=owner,
+        path_prefix="/chunks",
+    )
     return chart
 
 
-def _platforms(chart: Chart) -> None:
-    """Private dashboard and evaluation API, separate from the OIDC pilot and its profile."""
+def _platforms(chart: Chart, oidc: SecretRef) -> ServiceRef:
+    """Expose only pods configured for owner login to the dashboard gateway."""
     name = "platforms"
     metadata = k8s.ObjectMeta(name=name, namespace=NAME)
     pods = Pods(namespace=NAME, labels=(("app.kubernetes.io/name", name),))
     port = Port(name="http", number=8080)
+    # Keep the Deployment selector stable. Only the new revision can serve the public route.
+    owner_pods = Pods(namespace=NAME, labels=(*pods.labels, ("attendant.allegedly.works/owner-auth", "platforms")))
     profiles = PersistentVolumeClaim(
         chart,
         "platforms-profiles",
@@ -146,7 +157,10 @@ def _platforms(chart: Chart) -> None:
         storage_class_name=piraeus_storage.SSD_REPLICATED,
         storage=Size.gibibytes(4),
     )
-    env = []
+    env = [public_web_pki.SSL_CERT_FILE]
+    for key in _OIDC_KEYS:
+        var = f"ATTENDANT_{key}"
+        env.append(oidc.key(var).env_var(var))
     for role in ("owner", "evaluation"):
         token = SecretRef(namespace=NAME, name=f"{name}-{role}").key("token")
         mint_bearer_secret(chart, f"{name}-{role}", target=token, immutable=True)
@@ -174,6 +188,8 @@ exec /attendant/service_image_bin "$@"
         args=[
             # RuntimeDefault blocks nested namespaces even inside a pod user namespace.
             "--no-sandbox",
+            "--owner-origin",
+            f"https://{HOST}",
             "--state-dir",
             "/data/profiles",
             "--host",
@@ -192,6 +208,7 @@ exec /attendant/service_image_bin "$@"
         resources=container_resources(cpu="250m", cpu_limit="2", memory="1Gi", memory_limit="3Gi"),
         security_context=k8s.SecurityContext(read_only_root_filesystem=True),
         volume_mounts=[
+            public_web_pki.VOLUME_MOUNT,
             k8s.VolumeMount(name="profiles", mount_path="/data"),
             k8s.VolumeMount(name="providers", mount_path="/providers", read_only=True),
             k8s.VolumeMount(name="tmp", mount_path="/tmp"),
@@ -209,6 +226,7 @@ exec /attendant/service_image_bin "$@"
         ),
         containers=[runtime],
         volumes=[
+            public_web_pki.VOLUME,
             k8s.Volume(
                 name="profiles", persistent_volume_claim=k8s.PersistentVolumeClaimVolumeSource(claim_name=profiles.name)
             ),
@@ -230,7 +248,7 @@ exec /attendant/service_image_bin "$@"
             replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
             selector=k8s.LabelSelector(match_labels=pods.selector),
-            template=k8s.PodTemplateSpec(metadata=k8s.ObjectMeta(labels=pods.selector), spec=pod),
+            template=k8s.PodTemplateSpec(metadata=k8s.ObjectMeta(labels=owner_pods.selector), spec=pod),
         ),
     )
     pod_policy.harden(deployment)
@@ -240,6 +258,7 @@ exec /attendant/service_image_bin "$@"
         metadata=metadata,
         spec=k8s.ServiceSpec(selector=pods.selector, ports=[port.k8s_service_port()]),
     )
+    return ServiceRef(name="owner", pods=owner_pods, port=port)
 
 
 def attendant(
