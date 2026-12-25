@@ -1,13 +1,18 @@
 # Attendant v0 — delegate requests through a signed-in web application
 
-**Proposal.** Sign in once through a remote browser. Attendant runs the real frontend in a
+Sign in once through a remote browser. Attendant runs the real frontend in a
 dedicated tab and lets trusted callers use its authenticated API. Notify the owner when the
 site needs attention. Measure success by how often the owner has to intervene and whether
 the intended API calls still work after a restart or token expiry.
 
-Start fresh in both repositories. Keep the existing services running until their consumers
-can switch. The first test is reading OpenAI Platform credits for two accounts and Anthropic
-Console credits. ChatGPT conversation history follows.
+**Implemented in this PR.** The [browser service](README.md) runs persistent
+profiles and exposes browser status, metrics and an owner endpoint for the Chrome
+DevTools Protocol (CDP). The PR includes the TypeScript contract and example.
+The desktop UI, provider host, proxy and recording below are planned work.
+Existing deployments stay on their current images.
+
+Start with OpenAI Platform credits for two accounts and Anthropic Console credits.
+ChatGPT conversation history follows.
 
 ## How does a login get into Attendant?
 
@@ -26,7 +31,7 @@ be transferred. Keep interactive sign-in available even if an importer exists.
 One service in one pod. Give each active **profile** its own Chromium process, private
 persistent user data directory and exclusive writer. A **connection** names
 a platform in a profile. A profile can host several connections. A connection owns one
-application page while active. Give headed sessions a virtual display.
+application page while active.
 
 | Connection        | Profile     | First useful request                         |
 | ----------------- | ----------- | -------------------------------------------- |
@@ -35,78 +40,94 @@ application page while active. Give headed sessions a virtual display.
 | `anthropic`       | `primary`   | List organizations and read prepaid credits  |
 | `chatgpt` (later) | `primary`   | List conversations and page through messages |
 
-## How should interactive sign-in coexist with managed pages?
+## How do the desktop, debugger and proxy coexist?
 
-**Open decision.** Prefer headless managed pages when the login flow and ongoing access
-work equally well. Prefer keeping the proxy available while the owner uses the browser.
-A temporary lock on the active profile is acceptable. Keep other profiles available.
-Opening an owner session should preserve healthy application tabs where feasible.
+**Use one headed Chromium on one Xvfb display per profile.** The owner opens a
+separate window in that same browser. Keep managed tabs alive and visible for
+debugging. Desktop use, a CDP debugger and proxy requests can all run at once.
+There is no takeover lock. The exclusive lock on the persistent directory only
+prevents a second browser from writing the same profile.
 
-### What Chrome constrains
+### Owner controls
 
-- **No per-window `$DISPLAY` on X11.** [Chromium's Linux notes](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md)
-  rule out splitting one instance across X displays. Concurrent instances also need
-  distinct user data directories. Two windows on one display can use different window-manager
-  workspaces. Chromium warns about D-Bus interference across display sessions for one
-  Linux user. Test simultaneous profiles or give each its own OS session.
-- [Chrome Headless](https://developer.chrome.com/docs/automation-and-testing/headless)
-  is a launch mode. Its windows have no visible UI. Plan for a browser restart to switch
-  modes. A hidden page inside a headed browser is a separate option.
-- **Separate pages still share account state.** Cookies, origin storage,
-  service workers and logout effects can cross windows. A fresh top-level page has its
-  own [session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage),
-  potentially initialized from its opener. Create the owner window independently, then
-  preserve opener relationships within the site's own sign-in flow. A token held only in
-  one page's memory may never reach a sibling. Prove access from the managed page.
-- [Chrome can freeze or discard background pages](https://developer.chrome.com/docs/web-platform/page-lifecycle-api).
-  Check renewal and fetch completion under real background conditions. Keeping a tab
-  open alone cannot guarantee its timers run.
+Group the dashboard by profile. Show browser availability, resource use and CDP
+attachment at the top. Each connection row shows its saved provider toggle, actual
+health, last verified account and next action. Open the row for recent observations,
+requests and failures.
 
-### Options to compare
+| Control                 | Scope      | Effect                                                                                                               |
+| ----------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| Open desktop / Exit     | Profile    | Connect or disconnect the authenticated noVNC viewer. Leave windows, providers, CDP and request admission unchanged. |
+| New window              | Profile    | Open an unmanaged Chrome window for the owner.                                                                       |
+| CDP                     | Profile    | Show the WebSocket URL and attached debugger. Let the owner disconnect it independently.                             |
+| Pause / Resume requests | Profile    | Stop or resume admission of external API calls. Leave observation, desktop and CDP running.                          |
+| Provider on / off       | Connection | Persist whether Attendant should maintain the managed tab and its installation.                                      |
+| Sign in                 | Connection | Open the desktop and an unmanaged window at the configured login URL. Allow redirects and popups.                    |
+| Focus tab               | Connection | Bring an existing managed tab into view for inspection.                                                              |
 
-| Approach                                  | Interactive sign-in                                                                                                            | Cost and uncertainty                                                                                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Headless throughout                       | Stream the owner page and route input to it. Follow newly opened login targets and return focus to the opener.                 | Preserves managed pages. The viewer has to handle multi-window flows. Test native prompts, MFA and popup closure.                          |
-| Headless normally, headed during takeover | Drain work, shut down cleanly, open the same directory in headed Chrome on a virtual desktop. Reverse this on Resume.          | Full browser UI and simple viewer. Requires a profile lock and loses in-memory state twice. Test whether the login survives both switches. |
-| Headed with hidden managed pages          | Give the owner a normal Chrome desktop. Create managed pages outside the tab strip through the Chrome DevTools Protocol (CDP). | Keeps native UI and potentially live managed pages without workspace routing. Experimental, requires a persistent controller.              |
-| Headed with separate windows              | One virtual display, ordinary Chrome windows for owner and automation. Optionally put them on separate workspaces.             | Simple baseline. A desktop owner can switch windows. Check focus stealing, popup placement and accidental interference.                    |
+Keep controls outside the remote display so the owner can use them during a browser
+dialog. Request pause is explicit. Reject new calls before dispatch, show any calls
+still in flight and let them finish. Preserve the pause across viewer disconnects
+and service restarts. Resuming admission still requires a healthy connection.
+Other profiles stay available.
 
-For the third option, [CDP's `Target.createTarget`](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createTarget)
-supports experimental `hidden: true` with `background: true`. The target lives only as long
-as the creating protocol session. [Chromium checks remote debugging and browser context](https://github.com/chromium/chromium/blob/main/content/browser/devtools/protocol/target_handler.cc#L1472-L1515).
-Keep the controller independent of the viewer connection. Test the shipped browser and
-driver for persistent-profile access, diagnostic recording, script injection and recovery
-after controller loss. This option still runs a headed browser.
+For example, to debug a login failure, pause external requests, leave the provider
+on and attach a debugger. Sign in through the desktop while watching the managed
+page. Once the provider verifies the intended account, resume requests. To debug
+an actual proxy call, leave requests enabled throughout. Closing the viewer or
+debugger changes neither toggle.
 
-Compare the options on the same cross-origin redirect, popup callback and reconnect
-fixture, then on actual OpenAI and Anthropic sign-ins. Include a Google-style new-window
-flow, browser dialogs, a slow viewer link, application renewal and a billing read after
-Resume. Record which steps required owner intervention. Use the simplest option that
-supports the real sign-ins and dependable unattended calls. No layout is selected yet.
+### What does enabling a provider guarantee?
 
-### Can requests continue during sign-in?
+**Enabled is desired state.** For each enabled connection Attendant works to
+maintain one managed tab with one live installation. Show starting, ready, needs
+sign-in, challenge, account mismatch, outage or integration failure separately.
+An enabled connection can be unavailable. Track tabs by handles Attendant created,
+never by URL or focus. Never adopt or close an unmanaged tab.
 
-Window placement and request admission are separate decisions. A hidden managed page can
-still send a request with cookies the owner just changed.
+| Event                                     | Supervisor action                                                                                                                                         |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enable                                    | Create the managed tab at the application URL, install the provider and wait for verified access.                                                         |
+| Same-document navigation                  | Keep the installation. Let the provider observe the application change.                                                                                   |
+| Reload or new application document        | Invalidate the old installation and install afresh in the new document.                                                                                   |
+| Sign-in redirect or challenge             | Show the required action. Wait for return to the application or owner retry. Never inject into the identity provider or spawn a loop of replacement tabs. |
+| Owner navigates away from the application | Relinquish the tab to the owner and create a replacement. If the destination might be a login step, wait for the owner to resolve it.                     |
+| Tab closes or crashes                     | Recreate the tab while enabled. Back off on repeated failures.                                                                                            |
+| Browser restarts                          | Restore saved settings and rebuild enabled connections. Leave restored tabs of uncertain ownership alone.                                                 |
+| Disable                                   | Stop admission, abort the installation and close only the tab still owned by this connection. Stop recovery attempts.                                     |
 
-- **Concurrent use preferred.** Keep serving independent profiles. Within a shared profile,
-  test whether the adapter can bind a request to the intended account even if the owner
-  switches accounts between verification and dispatch. A previous identity check or
-  separate window cannot establish this. Consider independent connections first. Shared
-  SSO may link two sites. Arbitrary JS can span multiple requests and change shared state.
-- **Exclusive takeover is acceptable.** For unconstrained JS or uncertain account binding,
-  stop admitting work for the affected profile, drain active calls and pause maintenance
-  before giving the owner input. Report busy before dispatch. The frontend itself can still
-  run. A lock does not require closing healthy tabs. Persist the pause for reconnect.
-- **Resume.** Revoke viewer input, retire temporary login pages and recreate each affected
-  provider in place. Recheck the current account from each managed page.
-  An old bearer may still work after switching accounts. Reuse a healthy page, reload a
-  stale one and block ambiguous or changed identities. A dropped viewer can reconnect to
-  a surviving login flow. Never resume a locked profile just because the socket closed.
+A successful login in the owner window can leave the managed page stale. Offer a
+retry that reloads the managed application and verifies it there. Do not treat a
+successful popup callback, an idle prompt click or the viewer disconnecting as
+proof of access.
 
-Track managed pages by handles Attendant created. Never adopt a page by URL or focus.
-Keep hooks off owner pages and login popups. Rebuild missing pages from configuration
-after a crash or restart, respecting any persisted pause. Verify before resuming service.
+### What can go wrong with shared browser state?
+
+Windows share cookies, origin storage, service workers and logout effects.
+[Session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)
+and in-memory credentials can differ between pages. Start owner windows independently
+of the managed tab, then preserve opener relationships within the site's login flow.
+
+A manual account switch can race a proxy call. Show this risk while external requests
+are enabled. Pause and drain before a deliberate switch. Block calls on a detected
+identity mismatch until the owner confirms the new binding. Even a recent check
+cannot guarantee which account an arbitrary script will use. Put accounts that
+require isolation in separate profiles. Before unattended billing cutover, test
+whether each provider can bind reads to the intended account or refuse the call.
+
+### Why start headed?
+
+A regular desktop handles redirects, popups and browser dialogs while the owner
+and debugger can inspect the actual managed page. [Chromium's Linux notes](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md)
+explain the display and profile constraints. Do not rely on assigning different
+X displays to windows of the same browser. If focus interference becomes a problem,
+try separate workspaces on the same display.
+
+Revisit [headless Chrome](https://developer.chrome.com/docs/automation-and-testing/headless)
+if measured savings justify streaming and routing input across multiple targets.
+Switching modes for login would lose live document state. Experimental
+[hidden targets](https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-createTarget)
+would complicate inspection and depend on the creating CDP session.
 
 ## What a caller gets
 
@@ -128,10 +149,12 @@ async ({ org }) => {
 a browser `Request` and uses the current installation's fetch path. The response stays
 in the page until the caller selects what to return. Trusted evaluation code can also
 use the page directly. Browser origin and CORS rules still apply. Pass arguments as
-data. Serialize caller operations per profile initially. Reject a busy or paused profile before
-dispatch. Give each call a deadline and response size limit. On tab loss, timeout or
-disconnect after dispatch, treat effects as unknown. Never replay automatically. Retire a
-wedged tab before accepting more work and recheck the connection.
+data. Serialize external calls per profile initially. Reject a busy or paused profile
+and disabled or unverified connections before dispatch. Desktop and CDP presence
+alone never make a profile busy. Give each call a deadline and response size limit.
+On tab loss, timeout or disconnect after dispatch, treat effects as unknown. Never
+replay automatically. Retire a wedged tab and recheck the connection before
+accepting more work.
 
 **Treat the bearer as control of every signed-in account.** Code can change data, read
 sensitive responses and send data elsewhere. Keep evaluation on a private listener,
@@ -146,7 +169,7 @@ path. Keep the [two OpenAI account URLs and Anthropic URL](../cluster/cdk8s/aiqu
 independently configurable. Only the billing interface needs to support these clients.
 Defer general agent delegation until a specific consumer needs it.
 
-### Optional CDP WebSocket API
+### CDP WebSocket API
 
 Expose a browser-level WebSocket at `wss://<host>/profiles/{profile}/cdp`. A program
 can attach directly to a running profile and debug the live managed pages even with
@@ -161,9 +184,8 @@ const browser = await chromium.connectOverCDP("wss://attendant.example/profiles/
 Authenticate the owner on the HTTP upgrade. Resolve the profile to its local browser
 from server configuration. Keep the bearer out of URLs and the upstream handshake.
 Reject missing credentials with `401`, insufficient authority with `403`, an unknown
-profile with `404` and a conflicting viewer or debugger with `409`. Pause new work
-and drain active calls on that profile before accepting. If attachment fails, release
-the pause. After `101`, relay native CDP messages in both directions. Clients can use
+profile with `404`, a second debugger with `409` and a starting browser with `503`.
+After `101`, relay native CDP messages in both directions. Clients can use
 `Target.getTargets` and attach to pages without an Attendant SDK or local helper.
 
 **Browser-wide authority.** A debugger can affect sibling tabs and
@@ -172,9 +194,9 @@ Selecting a target does not restrict authority. Neither the evaluation bearer no
 billing credential opens a tunnel. Keep Chrome's debugging socket private.
 
 Give the debugger a separate upstream connection from Attendant's controller. Close
-both ends of the tunnel on disconnect, expiry or owner revocation. Check page health
-and account identity before resuming. Recover a paused or missing page if necessary.
-Closing the tunnel cannot undo debugger actions.
+both ends of the tunnel on disconnect or owner revocation. Debugger actions can
+navigate, suspend or close a managed page. Apply the usual supervision and call
+deadlines. Closing the tunnel cannot undo debugger actions.
 
 ## JavaScript provider interface
 
@@ -184,8 +206,16 @@ module and API notes. Plain JavaScript works. Attendant calls `install` in the
 managed document's main JS world on an allowed application origin. Never install on
 owner pages or identity-provider popups.
 
-Each call returns an `Installation`. Its `observeSession()` and optional `fetch(request)`
-share the same closure. [The example](example.ts) acquires a site client once during
+**V0 assumes one document is enough.** Each installation runs in the main frame
+of one managed tab. It can use the page's DOM, storage and exposed application
+client. Its JS state lives only in that document. There is no extension, separate
+background worker or injection into other tabs. Treat a document replacement as
+the end of that installation, even if a browser later restores the old document.
+[Background pages can freeze or be discarded](https://developer.chrome.com/docs/web-platform/page-lifecycle-api).
+Test actual renewal and request completion before relying on a background timer.
+
+Each call to `install` returns an `Installation`. Its `observeSession()` and optional
+`fetch(request)` share the same closure. [The example](example.ts) acquires a site client once during
 setup. A site that replaces its client during renewal can instead look it up on each
 call. Keep state local to the installation, including when reinstalling in the same
 document.
@@ -209,8 +239,8 @@ Providers own polling intervals, retry limits and backoff. Share helpers for
 common polling and abortable waits. Retry only known-safe verification reads,
 within a bounded deadline. Report sign-in and challenge states without retrying.
 Attendant owns notifications, identity comparisons and supervision. It consumes
-the stream outside the caller request queue so waiting for a change never holds
-the profile lock.
+the stream outside the caller request queue so waiting for a change never blocks
+a proxy call.
 
 If the stream fails or ends unexpectedly, mark the observation stale. After the
 iterator settles, Attendant may start a fresh stream on the same installation.
@@ -244,11 +274,11 @@ and any caller cancellation into `request.signal`. Cancelling a single request
 leaves its siblings and the observation stream alone. Cancellation is cooperative
 and cannot undo a dispatched request.
 
-Before exclusive takeover or replacement, stop admitting work, retire the
+On disable or replacement, stop admitting work for that connection, retire the
 installation and abort its controller. Ignore late setup completions, observations
 and fetch results. On navigation the old document may disappear before cleanup
-runs. Install afresh on Resume and verify the first observation before resuming
-caller traffic.
+runs. Wait for verified access from the new installation. Attaching a viewer or
+debugger and pausing external requests leave the installation alive.
 
 Let the frontend renew its own credentials. Verify the intended account where the site
 exposes a stable identity. Require explicit owner confirmation to change that binding.
@@ -266,36 +296,44 @@ failures from login problems. Keep the profile and last success through failed c
 Record unredacted browser HTTP requests and responses by default, including headers and
 available bodies. Proposed initial bounds per profile are 24 hours and 256 MiB, evicting
 oldest first. Mark missing or truncated bodies. Store privately, separate from logs and
-metrics. Offer owner-only HAR export. Pause capture before interactive sign-in by default.
-Explicit opt-in during sign-in can capture passwords and MFA. Even ordinary recordings can
-contain reusable credentials. Show capture state and provide a delete control.
+metrics. Offer owner-only HAR export. Exclude owner windows and login
+popups by default. Pause profile capture before opening a sign-in window from the
+dashboard. Explicit opt-in during sign-in can capture passwords and MFA. Even
+ordinary recordings can contain reusable credentials. Show capture state and
+provide a delete control.
 
 ## Delivery and acceptance
 
-1. **Browser and handoff.** On RBE exercise a synthetic cross-origin login with redirects,
-   a popup returning to its opener, owner navigation, dropped viewer, resume, account
-   switch and process restart. Verify the state that survives each option. Race account
-   changes against a proxy call. Require the original account or a refusal before dispatch.
-   Check that repeated handoffs do not accumulate tabs or interrupt a second profile.
-2. **Debug API.** Exercise cookie-only fetch and a provider using a rotating application
-   client with recording disabled. Check cross-origin reads, listener cleanup on Resume,
-   stalled calls, lost responses without replay and notification deduplication. Trigger a
-   challenge during a verification read and verify the stale response is discarded.
-   Restart observation while a fetch runs. Cancel one of two sibling fetches and
-   verify the other completes. Retire an installation during retry backoff and
-   verify no further read occurs and late results are ignored. Test recording eviction and
-   owner-only viewer and recording access. Connect directly with Playwright over CDP,
-   verify denial with an evaluation bearer, attach to a running page, revoke access
-   mid-session and confirm a subsequent provider read works without a fresh login.
-3. **Billing.** Sign in afresh. For each OpenAI account prove the dashboard frontend can
-   authorize a cross-origin credit read from a fresh managed tab. For Anthropic prove
-   organization discovery and a permitted credit read. Compare each with AIQuota, repeat
-   after a pod restart, and observe a real credential renewal before claiming unattended
-   renewal. Record unresolved limits per platform. Verify the restricted billing credential
-   cannot evaluate JS. Switch AIQuota and check its next scheduled poll for all three.
-4. **ChatGPT.** Exercise conversation pagination and an expired bearer through the real
-   frontend. Check account continuity and demonstrate recovery or a useful owner alert.
-5. **Retirement.** Inventory remaining callers in both repos. Migrate or explicitly retire
-   each before removing the old services, credentials and code. Keep rollback available
-   through verified cutover. Preserve API research and private data. Defer Thrive, Blue
-   Shield and both Quest applications. SFPL printing remains a standalone tool.
+1. **Desktop.** Exercise an owner window on the existing headed profile. Use a
+   synthetic cross-origin sign-in with redirects, an opener and a popup on RBE.
+   Check focus, slow links and viewer reconnect without closing windows, losing
+   the login flow or interrupting another profile. Keep CDP attached throughout.
+2. **Provider supervision.** Enable two connections in one profile. Exercise the
+   lifecycle table above, including a login redirect that waits without creating
+   more tabs. Assert one current installation per enabled connection, no calls
+   through stale installations and no changes to unmanaged tabs. Restart the
+   service with one connection disabled and the profile paused. Verify both
+   settings survive. Check stream restart, listener cleanup and retry backoff.
+3. **Proxy and debugging.** With the desktop and CDP both connected, run a real
+   proxy call through a synthetic site using a rotating client. Also exercise
+   cookie-only fetch and cross-origin reads. Pause new calls during a request,
+   let it finish and confirm observations continue. Resume without reinstalling.
+   Race account changes and challenges against verification and dispatch.
+   Exercise timeouts, cancellation of one of two sibling fetches, lost responses
+   without replay, owner-only recording access, eviction and alert deduplication.
+4. **OpenAI Platform and Anthropic Console.** Validate the single-document
+   assumption on both sites before switching AIQuota. For each OpenAI account,
+   read credits across origins. For Anthropic, discover organizations and read
+   prepaid credits. Compare with AIQuota. Repeat after reload and pod restart.
+   Leave the managed tab in the background through a real credential renewal,
+   then verify a useful call, detection of session loss and recovery after login.
+   Record any failure that requires another page. Test that the billing credential
+   cannot evaluate JS. Verify all three scheduled reads after cutover.
+5. **ChatGPT.** Exercise conversation pagination and an expired bearer through
+   the real frontend. Check account continuity and recovery or a useful alert.
+6. **Retirement.** The previous Ducktape runtime and viewer are removed here.
+   Keep the deployed images and Gaffer-private pin until the private adapters
+   have replacements or are explicitly retired. Inventory remaining callers in
+   both repos before removing services or credentials. Preserve rollback, API
+   research and private data. Defer Thrive, Blue Shield and both Quest applications.
+   SFPL printing remains a standalone tool.
