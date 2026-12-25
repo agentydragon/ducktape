@@ -1,6 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Stack, Table, Text } from "@mantine/core";
 import type { TraceSearch } from "../../public_config_pb";
-import type { ThreadView } from "./client";
+import { useMutation } from "@tanstack/react-query";
+import { archiveThread, type ThreadView } from "./client";
 import { GrafanaIcon } from "../ui/brand_icons";
 import { IconDotsVertical, MENU_ITEM_ICON_SIZE } from "../ui/icons";
 import type { JSX } from "react";
@@ -10,7 +11,9 @@ import { attachedHarness } from "./harness_behavior";
 import { traceSearchUrl } from "../observability/trace_search";
 
 import { TimeAgo } from "../ui/time_ago";
-import { archiveBlockReason, threadDisplayStatus } from "./thread_status";
+import { archiveBlockReason, threadArchiveChange, threadDisplayStatus } from "./thread_status";
+import { useMutationProgress } from "../transport/query";
+import { ChangeFailure } from "../ui/change_failure";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { timestampLabel } from "./thread_presentation";
 
@@ -20,14 +23,12 @@ export function SandboxThreadsTable({
   traceSearch,
   fresh,
   onOpen,
-  onArchive,
 }: {
   threads: ThreadView[];
   traceSearch: TraceSearch | null;
   /** Whether the snapshot's Thread states are being kept current. */
   fresh: boolean;
   onOpen: (threadId: string) => void;
-  onArchive: (threadId: string, action: "archive" | "unarchive") => void;
 }): JSX.Element {
   return (
     <Table>
@@ -41,91 +42,118 @@ export function SandboxThreadsTable({
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {threads.map((thread) => {
-          const threadId = thread.metadata.threadId;
-          const metadata = thread.metadata;
-          const summary = thread.summary;
-          const spec = summary.attached?.spec;
-          const status = threadDisplayStatus(thread, fresh);
-          const archiveBlock = archiveBlockReason(thread, fresh);
-          const lastEventAt = timestampLabel(summary.lastEventAt);
-          const activity = lastEventAt ? <TimeAgo value={lastEventAt} /> : "No events yet";
-          return (
-            <Table.Tr key={threadId}>
-              <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                <ThreadStatusIndicator
-                  threadId={threadId}
-                  kind={status.kind}
-                  label={status.label}
-                  stale={status.stale}
-                  closed={status.closed}
-                />
-              </Table.Td>
-              <Table.Td>
-                {/* The id is only useful once you're in the Thread's own detail view (which
-                  shows it beside the name); the list links by name where one exists. */}
-                <Button variant="subtle" px="xs" onClick={() => onOpen(threadId)}>
-                  {metadata.name ?? threadId}
-                </Button>
-                {/* On a phone the other columns fold under the name, leaving room for the actions. */}
-                <Stack gap={0} px="xs" hiddenFrom="sm">
-                  <Text size="xs" c="dimmed">
-                    {harnessLabel(attachedHarness(summary.attached))}
-                    {spec?.model ? ` · ${spec.model}` : ""}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {activity}
-                  </Text>
-                </Stack>
-              </Table.Td>
-              <Table.Td visibleFrom="sm">
-                <Text size="sm">{harnessLabel(attachedHarness(summary.attached))}</Text>
-                {spec?.model && (
-                  <Text size="xs" c="dimmed">
-                    {spec.model}
-                  </Text>
-                )}
-              </Table.Td>
-              <Table.Td visibleFrom="sm">{activity}</Table.Td>
-              <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                <Group justify="flex-end">
-                  <Menu position="bottom-end">
-                    <Menu.Target>
-                      <ActionIcon variant="subtle" aria-label={`More actions for ${threadId}`}>
-                        <IconDotsVertical size={16} />
-                      </ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      {traceSearch && (
-                        <Menu.Item
-                          component="a"
-                          href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
-                          target="_blank"
-                          rel="noreferrer"
-                          leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
-                        >
-                          Thread traces Grafana
-                        </Menu.Item>
-                      )}
-                      {metadata.archived ? (
-                        <Menu.Item onClick={() => onArchive(threadId, "unarchive")}>Unarchive</Menu.Item>
-                      ) : (
-                        <Menu.Item
-                          disabled={archiveBlock !== null}
-                          title={archiveBlock ?? undefined}
-                          onClick={() => onArchive(threadId, "archive")}
-                        >
-                          {archiveBlock ?? "Archive"}
-                        </Menu.Item>
-                      )}
-                    </Menu.Dropdown>
-                  </Menu>
-                </Group>
-              </Table.Td>
-            </Table.Tr>
-          );
-        })}
+        {threads.map((thread) => (
+          <SandboxThreadRow
+            key={thread.metadata.threadId}
+            thread={thread}
+            traceSearch={traceSearch}
+            fresh={fresh}
+            onOpen={onOpen}
+          />
+        ))}
       </Table.Tbody>
     </Table>
+  );
+}
+
+/** One Thread's row; its archive or unarchive holds and reports only this row. No refresh after one: the live
+ * stream carries the Thread's new state back. */
+function SandboxThreadRow({
+  thread,
+  traceSearch,
+  fresh,
+  onOpen,
+}: {
+  thread: ThreadView;
+  traceSearch: TraceSearch | null;
+  fresh: boolean;
+  onOpen: (threadId: string) => void;
+}): JSX.Element {
+  const threadId = thread.metadata.threadId;
+  const change = threadArchiveChange(threadId);
+  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveThread(threadId, archived) });
+  const archiving = useMutationProgress(change.mutationKey);
+  const metadata = thread.metadata;
+  const summary = thread.summary;
+  const spec = summary.attached?.spec;
+  const status = threadDisplayStatus(thread, fresh);
+  const archiveBlock = archiveBlockReason(thread, fresh);
+  const lastEventAt = timestampLabel(summary.lastEventAt);
+  const activity = lastEventAt ? <TimeAgo value={lastEventAt} /> : "No events yet";
+  return (
+    <Table.Tr>
+      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+        <ThreadStatusIndicator
+          threadId={threadId}
+          kind={status.kind}
+          label={status.label}
+          stale={status.stale}
+          closed={status.closed}
+        />
+      </Table.Td>
+      <Table.Td>
+        {/* The id is only useful once you're in the Thread's own detail view (which
+          shows it beside the name); the list links by name where one exists. */}
+        <Button variant="subtle" px="xs" onClick={() => onOpen(threadId)}>
+          {metadata.name ?? threadId}
+        </Button>
+        {/* On a phone the other columns fold under the name, leaving room for the actions. */}
+        <Stack gap={0} px="xs" hiddenFrom="sm">
+          <Text size="xs" c="dimmed">
+            {harnessLabel(attachedHarness(summary.attached))}
+            {spec?.model ? ` · ${spec.model}` : ""}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {activity}
+          </Text>
+        </Stack>
+        <ChangeFailure error={archiving.error} size="xs" px="xs" />
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        <Text size="sm">{harnessLabel(attachedHarness(summary.attached))}</Text>
+        {spec?.model && (
+          <Text size="xs" c="dimmed">
+            {spec.model}
+          </Text>
+        )}
+      </Table.Td>
+      <Table.Td visibleFrom="sm">{activity}</Table.Td>
+      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+        <Group justify="flex-end">
+          <Menu position="bottom-end">
+            <Menu.Target>
+              {/* The archive runs from the menu, so its progress shows on the menu's button. */}
+              <ActionIcon variant="subtle" aria-label={`More actions for ${threadId}`} loading={archiving.pending}>
+                <IconDotsVertical size={16} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {traceSearch && (
+                <Menu.Item
+                  component="a"
+                  href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<GrafanaIcon size={MENU_ITEM_ICON_SIZE} />}
+                >
+                  Thread traces Grafana
+                </Menu.Item>
+              )}
+              {metadata.archived ? (
+                <Menu.Item onClick={() => archive.mutate(false)}>Unarchive</Menu.Item>
+              ) : (
+                <Menu.Item
+                  disabled={archiveBlock !== null}
+                  title={archiveBlock ?? undefined}
+                  onClick={() => archive.mutate(true)}
+                >
+                  {archiveBlock ?? "Archive"}
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        </Group>
+      </Table.Td>
+    </Table.Tr>
   );
 }

@@ -10,7 +10,7 @@ import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
+import { findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
 import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
@@ -231,16 +231,6 @@ export function SandboxPage({
     }
     if (projectedPendingThread) openProjectedPending(pendingThreadId);
   }, [pendingThreadId, projectedPendingThread]);
-
-  // No refresh after an action: the live stream carries the thread's new archived state back.
-  async function threadAct(threadId: string, action: "archive" | "unarchive"): Promise<void> {
-    try {
-      await archiveThread(threadId, action === "archive");
-      setError(null);
-    } catch (failure: unknown) {
-      setError(displayableError(failure));
-    }
-  }
 
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
@@ -652,7 +642,6 @@ export function SandboxPage({
                 traceSearch={traceSearch}
                 fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
-                onArchive={(threadId, action) => void threadAct(threadId, action)}
               />
             )}
             {currentThreads?.more && (

@@ -208,7 +208,9 @@ In the conversation gutter, both kinds of Dismiss button sit right-aligned below
 The UI disables archive while it observes unfinished work or unknown activity. Archive calls
 Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
-readable. An archive response does not prove that in-flight execution has stopped.
+readable. An archive response does not prove that in-flight execution has stopped. Archive and
+Unarchive hold only their own Thread while they are sent, and a refusal shows in that Thread's row
+of the sidebar or the Sandbox page's Threads table.
 
 The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
 for retained History IDs that have no live Session. These rows appear by default, contribute to the

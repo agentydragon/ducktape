@@ -11,6 +11,7 @@ import type { Live } from "../transport/live";
 import type { ThreadTabStatus } from "../shell/tab_metadata";
 import type { ThreadView } from "./client";
 import { turnErrorLabel } from "./history_rows";
+import { itemMutation } from "../transport/query";
 
 /** Activity is current only after Dispatcher's checkpoint, and becomes unknown as soon as its watch drops. */
 export function sessionActivityFresh(live: Live<{ activity_current: boolean }>): boolean {
@@ -41,6 +42,11 @@ export function observedSession(thread: ThreadView | undefined, fresh: boolean):
   )
     return undefined;
   return session;
+}
+
+/** The `useMutation` key and scope of archiving or unarchiving one Thread, from whichever view shows it. */
+export function threadArchiveChange(threadId: string): ReturnType<typeof itemMutation> {
+  return itemMutation("thread", threadId, "archive");
 }
 
 export function archiveBlockReason(thread: ThreadView, fresh: boolean): string | null {
