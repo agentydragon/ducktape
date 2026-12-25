@@ -5,6 +5,7 @@ metadata:
     description: Redis operator for managing Valkey instances
   labels:
     goldilocks.fairwinds.com/vpa-update-mode: "off"
+    rbac.ducktape.io/agent-readable-logs: "true"
   name: valkey-system
 spec: {}
 ---
