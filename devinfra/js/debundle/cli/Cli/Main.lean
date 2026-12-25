@@ -86,7 +86,7 @@ private def runOne (flagged : Flags) (args : List String)
         flagged.host.given (flagged.freshGlobals ++ flagged.absentGlobals) flagged.allowCompilation then
       emit (verdict "rejected" [("reason", .str "global observations require an isolated reference world")])
       return 1
-  let { keepGoing, host, emptyMap, hostModules, .. } := flagged
+  let { keepGoing, host, emptyMap, hostModules, baseUrl, .. } := flagged
   let standIns := flagged.goal == .preview && flagged.standIns
   let frameMap ← IO.mkRef (none : Option Json)
   let guarantees : ReportSink :=
@@ -111,6 +111,7 @@ private def runOne (flagged : Flags) (args : List String)
     let fields := fields ++ deployment.json?.toList.map fun json => ("deployment", json)
     let fields := if emptyMap then fields ++ [("browserEmptyImportMap", .bool true)] else fields
     let fields := if hostModules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson hostModules)]
+    let fields := fields ++ baseUrl.toList.map fun url => ("baseUrl", .str url)
     let checked ← kept.get
     let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
       (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
@@ -192,7 +193,7 @@ private def runOne (flagged : Flags) (args : List String)
       let renameMembers := flagged.renames.getD false
       let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
-        runAuthored promises hostModules emptyMap entry (outDir.getD work) work tree chunkModules standIns
+        runAuthored promises hostModules baseUrl emptyMap entry (outDir.getD work) work tree chunkModules standIns
           flagged.maxImportDepth renameMembers kept refusal selectorFailure selectorSelection guarantees trial selectorsOnly
       match done with
       | some result => return ← finish result []
@@ -237,7 +238,7 @@ private def runOne (flagged : Flags) (args : List String)
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
-        runSource promises hostModules emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
+        runSource promises hostModules baseUrl emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
           record
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
@@ -303,7 +304,7 @@ private def runRepl (flagged : Flags) (entry : String) : IO UInt32 := do
   let path : System.FilePath := entry
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let load ← prepareAuthoredInput path name flagged.host.given .openWorldReferences
-    (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules)
+    (renameMembers := flagged.renames.getD false) (hostModules := flagged.hostModules) (baseUrl := flagged.baseUrl)
   let cache ← IO.mkRef (some (← load []))
   let nonce ← IO.monoNanosNow
   let snapshot := s!"snapshot-{nonce}"

@@ -49,9 +49,24 @@ private def readNative (path : System.FilePath) (collectConstructorOffsets : Boo
     return (parsed.resolved, some parsed.constructorOffsets)
   return (← NativeJs.readModule path identifierSpans, none)
 
+/-- Read each static request below `baseUrl` in module `name` as the relative request for the same file. The source
+text keeps its spelling, so an untouched module is still published byte for byte. -/
+private def relativeRequests (baseUrl : Option String) (name : String) (program : ESTree.Program) : ESTree.Program :=
+  let relative (source : ESTree.Literal) : ESTree.Literal :=
+    match source.string?.bind (underBaseUrl? baseUrl) with
+    | some target => { value := some (.string (relativeUrlSpecifier name target)) }
+    | none => source
+  { program with body := program.body.map fun top => { top with item := match top.item with
+    | .import_ d => .import_ { d with source := relative d.source }
+    | .exportNamed d => .exportNamed { d with source := d.source.map relative }
+    | .exportAll d => .exportAll { d with source := relative d.source }
+    | item => item } }
+
+/-- Parse the file at `path`, which is module `name` of a graph served at `baseUrl` (`relativeRequests`). -/
 def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
-    (identifierSpans := false) : IO ParsedModule := do
+    (identifierSpans := false) (baseUrl : Option String := none) (name := path.fileName.getD "") : IO ParsedModule := do
   let (resolved, constructorOffsets) ← readNative path collectConstructorOffsets identifierSpans
+  let resolved := { resolved with program := relativeRequests baseUrl name resolved.program }
   return {
     program := if identifierSpans then withoutIdentifierSpans resolved.program else resolved.program
     writtenImports := some resolved.writtenImports.toList
@@ -59,7 +74,7 @@ def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
     resolvedWithSpans := if identifierSpans then some resolved else none }
 
 private def readProviders (root : System.FilePath) (requests : Array String)
-    (read : System.FilePath → IO α) : IO (Std.TreeMap String α) := do
+    (read : String → System.FilePath → IO α) : IO (Std.TreeMap String α) := do
   IO.ofExcept (EsmSplit.validateModulePaths requests.toList)
   let root ← IO.FS.realPath root
   let mut files : Std.TreeMap String α := {}
@@ -70,20 +85,23 @@ private def readProviders (root : System.FilePath) (requests : Array String)
       throw (IO.userError s!"unsupported module alias: {name}")
     unless (← path.metadata).type == .file do
       throw (IO.userError s!"expected a regular module file: {name}")
-    files := files.insert name (← read path)
+    files := files.insert name (← read name path)
   return files
 
 /-- Parse a dependency layer while the caller checks the preceding one. -/
 def startReadModules (root : System.FilePath) (requests : Array String)
-    (collectConstructorOffsets := false) : IO (Task (Except IO.Error (Std.TreeMap String ParsedModule))) :=
-  IO.asTask (readProviders root requests (fun path => loadModule path collectConstructorOffsets)) Task.Priority.dedicated
+    (collectConstructorOffsets := false) (baseUrl : Option String := none) :
+    IO (Task (Except IO.Error (Std.TreeMap String ParsedModule))) :=
+  let read name path := loadModule path collectConstructorOffsets (baseUrl := baseUrl) (name := name)
+  IO.asTask (readProviders root requests read) Task.Priority.dedicated
 
 /-- Summarize requests for opaque stand-ins alongside any full module reads. -/
-def startSummarizeModules (root : System.FilePath) (requests : Array String) :
+def startSummarizeModules (root : System.FilePath) (requests : Array String) (baseUrl : Option String := none) :
     IO (Task (Except IO.Error (Std.TreeMap String ESTree.StandInSummary.Summary))) := do
-  let read path := do
+  let read name path := do
     let parsed ← NativeJs.readModule path
-    IO.ofExcept ((ESTree.StandInSummary.summarize parsed.program parsed.writtenImports.toList).mapError
+    let program := relativeRequests baseUrl name parsed.program
+    IO.ofExcept ((ESTree.StandInSummary.summarize program parsed.writtenImports.toList).mapError
       fun why => s!"{path}: {why}")
   let summarize := do
     try

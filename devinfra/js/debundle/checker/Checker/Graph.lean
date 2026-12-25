@@ -194,7 +194,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
-  let scanned ← LocationUses.scan (input.files.toList.filterMap fun (file, _, _) =>
+  let scanned ← LocationUses.scan input.baseUrl (input.files.toList.filterMap fun (file, _, _) =>
     if input.standIns.contains file.name then none else some (file.name, file.nodes))
   let uses : LocationUses :=
     { dependent := scanned.dependent || input.standInUses.dependent

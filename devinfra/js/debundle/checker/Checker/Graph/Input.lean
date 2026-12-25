@@ -30,6 +30,8 @@ structure GraphInput where
   decodes with those its own code cannot add (`ModuleLocation.absentImportMetaKeys`). -/
   absentKeys : List String := []
   emptyMap : Bool := false
+  /-- The absolute URL path the entry's directory is served at, before and after the change. -/
+  baseUrl : Option String := none
   /-- Authored atomic placement may check the same source again with new import lists. -/
   repeatSelections : Bool := false
   /-- Shared by every concrete module and the staged output decoder. -/
@@ -85,8 +87,8 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   for req in original.imports do
     checkDependency req.source
     deps := deps.push req.source
-  let targets ← summary.dynamicImports.mapM fun request =>
-    (dynamicResource name request).mapError fun why => s!"dynamic import {request}: {why}"
+  let targets ← summary.dynamicImports.filterMapM fun request =>
+    (reservedResource? input.baseUrl name request).mapError fun why => s!"dynamic import {request}: {why}"
   let uses := input.standInUses
   let uses : LocationUses :=
     { dependent := uses.dependent || summary.dependent

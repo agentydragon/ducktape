@@ -51,6 +51,8 @@ def _lean_debundle_impl(ctx):
         args.add_all(["--chunk", chunk, _relative_path(path)])
     args.add_all(ctx.attr.host_promises, before_each = "--host-promise")
     args.add_all(ctx.attr.host_modules, before_each = "--host-module")
+    if ctx.attr.base_url:
+        args.add("--base-url", ctx.attr.base_url)
     ctx.actions.run(
         executable = ctx.attr._driver[DefaultInfo].files_to_run,
         arguments = [args],
@@ -83,6 +85,7 @@ Use `equivalence_only = True` for real bundles without a startup witness and
 """,
     attrs = {
         "chunk_modules": attr.string_dict(mandatory = True, doc = "Authored chunk IDs mapped to paths relative to the entry's directory."),
+        "base_url": attr.string(doc = "Absolute URL path, such as `/app/`, that the entry's directory is served at."),
         "deployment": attr.label(allow_single_file = [".json"], doc = "Versioned deployment JSON for the Debundle startup witness."),
         "entry": attr.label(allow_single_file = True, doc = "Entry file for a graph declared in srcs."),
         "entry_path": attr.string(doc = "Entry path relative to source_tree."),

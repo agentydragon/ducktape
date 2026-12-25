@@ -92,32 +92,36 @@ def dynamicResource (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate (dir.reverse.filter (!·.isEmpty))
 
-/-- Reserve relative literal resources even for pinned requests the
+/-- The file that a literal request may load from a graph served at `baseUrl`; a bare request names none. -/
+def reservedResource? (baseUrl : Option String) (importer request : String) : Except String (Option String) := do
+  if request.startsWith "./" || request.startsWith "../" then
+    return some (← dynamicResource importer request)
+  let some path := baseUrl.bind fun url => request.dropPrefix? url | return none
+  return some (← dynamicResource "" path.toString)
+
+/-- Reserve literal resources even for pinned requests the
 static linker cannot resolve. -/
-private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
+private partial def literalDynamicTargets (baseUrl : Option String) (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
   let own ← if let .expr (.importCall (.literal l) _) := n then do
-      let request ← ESTreeName.stringLiteral l
-      if request.startsWith "./" || request.startsWith "../" then
-        pure [← dynamicResource importer request]
-      else pure []
+      pure (← reservedResource? baseUrl importer (← ESTreeName.stringLiteral l)).toList
     else pure []
-  return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
+  return own ++ (← n.children.toList.flatMapM (literalDynamicTargets baseUrl importer))
 
 /-- Whether any original unit uses `import()` or `import.meta`, and the targets of
-relative string-literal `import()` requests. -/
+its string-literal `import()` requests (`reservedResource?`). -/
 structure LocationUses where
   dependent : Bool := false
   targets : List String := []
 
 /-- `files` pairs each original module path with its units. -/
-def LocationUses.scan (files : List (String × Array ESTree.TopLevel)) : Except String LocationUses := do
+def LocationUses.scan (baseUrl : Option String) (files : List (String × Array ESTree.TopLevel)) : Except String LocationUses := do
   let mut uses : LocationUses := {}
   for (name, nodes) in files do
     for node in nodes do
       let node := ESTree.Node.ofModuleItem node.item
       if ModuleLocation.dependent [] node then
-        uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets name node).mapError
+        uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets baseUrl name node).mapError
           fun why => s!"{name}: {why}") }
   return uses
 

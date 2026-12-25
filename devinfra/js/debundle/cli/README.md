@@ -1240,6 +1240,22 @@ as `host:fs/promises`. The emitted files keep the original specifiers. A
 namespace import (`import * as fs from "fs"`) works only for host modules. The
 [host modules test](tests/publication/host_modules_test.mjs) covers these forms.
 
+### Absolute import paths
+
+Some bundlers write imports of the bundle's own files as absolute paths, such as
+Bun's `/$bunfs/root/chunk.js`. `--base-url /$bunfs/root/` (`base_url` in
+`lean_debundle`) says which URL path the entry's directory has, and the checker
+reads such an import as a request for that file.
+
+**Premise (base URL).** The host serves the input's and the output's directory
+at that path, so an absolute request below it and the relative request for the
+same file load one module.
+
+A changed file imports by relative path; an unchanged file keeps its bytes. An
+absolute import outside the base path is refused. A literal absolute `import()`
+keeps its text, and no new module can take the path it names. The
+[base URL test](tests/publication/base_url_test.mjs) covers these forms.
+
 ### Dynamic imports and `import.meta`
 
 `import("<relative path>")` without options lowers to a request for the

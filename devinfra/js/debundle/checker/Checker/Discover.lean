@@ -17,12 +17,12 @@ stops it. With `standIns`, a dependency that no operation names as its source
 is summarized and uses a stand-in, with concrete rows for a recognized field helper.
 
 `hostModules` are the specifiers the host is assumed to answer itself: evaluating one runs no module of the graph,
-and it exports every name the graph imports from it. -/
+and it exports every name the graph imports from it. `baseUrl` is the absolute URL path that `root` is served at. -/
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
-    (standIns : Bool) (sources absentKeys : List String) (hostModules : List String := [])
+    (standIns : Bool) (sources absentKeys : List String) (hostModules : List String := []) (baseUrl : Option String := none)
     (emptyMap := false) (collectConstructorOffsets := false) (profile : CoreJS.HostProfile := .openWorldReferences) :
     IO GraphInput := do
-  let mut result : GraphInput := { absentKeys, emptyMap, profile }
+  let mut result : GraphInput := { absentKeys, emptyMap, baseUrl, profile }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -41,9 +41,9 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         else if standIns && !sources.contains name then summarized := summarized.push name
         else names := names.push name
     let reading ← if names.isEmpty then pure none
-      else some <$> startReadModules root names collectConstructorOffsets
+      else some <$> startReadModules root names collectConstructorOffsets baseUrl
     let summarizing ← if summarized.isEmpty then pure none
-      else some <$> startSummarizeModules root summarized
+      else some <$> startSummarizeModules root summarized baseUrl
     let cancel := do
       if let some read := reading then IO.cancel read
       if let some read := summarizing then IO.cancel read

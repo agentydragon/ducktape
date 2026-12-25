@@ -75,6 +75,13 @@ def commonPrefixLength (left right : List String) : Nat :=
       n := n + 1
     return n
 
+/-- The graph path that an absolute-path request such as `/$bunfs/root/chunk.js` names when the graph is served at
+`baseUrl` (`/$bunfs/root/`). -/
+def underBaseUrl? (baseUrl : Option String) (request : String) : Option String := do
+  let path := (← request.dropPrefix? (← baseUrl)).toString
+  guard (safeModulePath path)
+  return path
+
 /-- A URL-relative specifier from one generated module file to another. -/
 def relativeUrlSpecifier (fromFile targetFile : String) : String :=
   Id.run do
