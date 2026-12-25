@@ -23,6 +23,29 @@
 }:
 let
   keys = import ../../../ssh-keys.nix;
+
+  # TODO: Remove chromeBeta and its systemPackages entry once rugged's Stable
+  # can use Attendant's WebAuthn viewer policy without enterprise affiliation.
+  # Match //attendant/webauthn:test_forwarding. Reuse rugged's Chrome flags,
+  # but give Beta its own launchers and leave the google-chrome alias to Stable.
+  chromeBeta = (pkgs.google-chrome.override { withSymlink = false; }).overrideAttrs (
+    final: prev: {
+      pname = "google-chrome-beta";
+      version = "161.0.8219.4";
+      src = pkgs.fetchurl {
+        url = "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-beta/google-chrome-beta_${final.version}-1_amd64.deb";
+        hash = "sha256-1AXqNAnE6nBOXUI64y1MW7fV8+VrmkhWD7d+fMZciWQ=";
+      };
+      installPhase =
+        builtins.replaceStrings
+          [ "appname=chrome" "dist=stable" "com.google.Chrome.desktop" ]
+          [ "appname=chrome-beta" "dist=beta" "com.google.Chrome.beta.desktop" ]
+          prev.installPhase;
+      meta = prev.meta // {
+        mainProgram = "google-chrome-beta";
+      };
+    }
+  );
 in
 {
   imports = [
@@ -186,6 +209,7 @@ in
 
   # System packages
   environment.systemPackages = with pkgs; [
+    chromeBeta
     kdePackages.plasma-keyboard # Plasma virtual keyboard for OSK window-avoidance testing
     maliit-framework # Alternative Wayland input-method stack for comparison
     maliit-keyboard
