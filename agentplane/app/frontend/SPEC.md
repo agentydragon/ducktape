@@ -100,6 +100,12 @@ from Raw.
 [Notification settings](actions/push/README.md) control whether a browser can show these names
 in a notification.
 
+## Action decisions
+
+Approve and Deny show their own request's decision in progress, and its failure beside them, on
+every view of that request: the Actions pane, the attention strip, the Actions page and the details
+page. Deciding several requests at once keeps each one's progress and failure on its own request.
+
 ## Sandbox status
 
 Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
