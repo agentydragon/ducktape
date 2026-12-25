@@ -178,12 +178,14 @@ sensitive responses and send data elsewhere. Keep evaluation on a private listen
 accessible only to trusted operators and development clients. Authenticate outside the
 page. Keep the bearer, browser debugging socket and host APIs out of page JS. The viewer
 requires authenticated owner access. Don't give the evaluation bearer to AIQuota or
-ordinary agents. No per-route grant system in v0.
+ordinary agents.
 
-AIQuota uses a separate read credential for the [three connections](../cluster/cdk8s/plaid_mcp/dashboard.py).
-Only a provider that implements the optional read method accepts those requests.
-The provider owns the permitted paths and the frontend calls. The dashboard
-does not receive a credential for evaluation, desktop control or debugging.
+AIQuota uses a separate read credential. The [deployment](../cluster/cdk8s/attendant.py)
+grants GET access to specific paths on three connections. Attendant checks
+the grant, dispatches through the installation's existing fetch method and
+passes the status, content type and bytes through to AIQuota. Only AIQuota
+interprets the billing payload. Its credential cannot evaluate JS, control the
+desktop or open a debugger.
 
 ### CDP WebSocket API
 
