@@ -91,3 +91,46 @@ request and 23% for four together. Window 3 is worth keeping in mind
 for concurrent users. Its four-way samples ranged from 699 to 745 tok/s
 and the default's from 658 to 703. Keep the default given that overlap
 and the single-user result.
+
+## Nano placement
+
+| Layout                                            | Single tok/s | Four combined tok/s | Initial 128K, s | Add 2K / 8K / 16K, s |
+| ------------------------------------------------- | -----------: | ------------------: | --------------: | -------------------: |
+| [GPU 1, GPU 0 reserves 2 GiB](n4/append.jsonl)    |          398 |                 688 |           16.70 |   1.63 / 3.34 / 3.50 |
+| [GPU 1, GPU 0 reserves 8 GiB](n8192/append.jsonl) |          337 |                 647 |           11.73 |   1.38 / 2.78 / 2.85 |
+| [GPU 1 alone](nsolo/append.jsonl)                 |           91 |                 185 |           10.13 |   1.21 / 2.61 / 2.76 |
+
+Times are through first output. In both peer cases the runtime reported
+that peer transfers crossed host memory. GPU 0 held 27.5 and 21.6 GiB
+respectively. With GPU 1 alone, host RAM held 34.8 GiB of weights.
+The single GPU spent much longer generating despite the faster read.
+Its three single rates spanned 84–145 tok/s. All three placements
+returned the correct labels. The 2 GiB run overlapped image preparation
+and SSD staging during early measurements. Check the longer history before
+attributing all of the first difference to placement.
+
+## Abliterated Qwen4
+
+The [deployed split](qabl/launch.txt) returned all 12 labels and passed
+the [dependent tool chain](qabl/append.jsonl). It used 458 tok/s single
+and 1,009 combined in the short test. For a 1M-token starting history
+the entire sequence completed in 26.3 s. The final prompt reached
+1,026,873 tokens. The labels in the table use the same conventions as
+the Nano results above.
+
+| Initial tokens |  Initial read |      Add 2K |      Add 8K |     Add 16K |
+| -------------: | ------------: | ----------: | ----------: | ----------: |
+|        128,059 |   2.83 (2.90) | 0.16 (0.19) | 0.47 (0.52) | 0.88 (0.90) |
+|        512,059 | 10.34 (10.68) | 0.21 (0.36) | 0.60 (0.65) | 1.21 (1.32) |
+|      1,000,060 | 23.57 (23.62) | 0.28 (0.30) | 0.78 (0.81) | 1.48 (1.55) |
+
+## Modified checkpoints
+
+[L3Digital's NVFP4 Muse Heretic](survey.md#what-to-test) loaded in
+[28 seconds](heretic/launch.txt) and measured 280 / 623 tok/s on one
+GPU. A [high-effort tool call and response](heretic/tools.jsonl)
+and [low-effort log sequence](heretic/append.jsonl) passed.
+The 128,132-token read took 17.66 s to first delta. Adding 2K, 8K and
+16K took 0.49, 1.95 and 4.15 s. The largest verified input for this
+edit was 156,033 tokens. A 1M launch flag alone gives no evidence of
+recall at that length.

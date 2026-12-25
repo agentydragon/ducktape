@@ -1,0 +1,4 @@
+{"case": "128000.0", "port": null, "start": 1798224485.312, "prompt": 128046, "cached": 0, "out": 166, "finish": "stop", "seconds": 12.22, "ttft": 11.727, "tps": 334.6, "words": 128000, "ok": true}
+{"case": "128000.1", "port": null, "start": 1798224497.532, "prompt": 130293, "cached": 128211, "out": 145, "finish": "stop", "seconds": 1.784, "ttft": 1.377, "tps": 354.1, "words": 2048, "ok": true}
+{"case": "128000.2", "port": null, "start": 1798224499.316, "prompt": 138663, "cached": 130437, "out": 127, "finish": "stop", "seconds": 3.129, "ttft": 2.784, "tps": 366.1, "words": 8192, "ok": true}
+{"case": "128000.3", "port": null, "start": 1798224502.446, "prompt": 155207, "cached": 138789, "out": 124, "finish": "stop", "seconds": 3.202, "ttft": 2.846, "tps": 345.2, "words": 16384, "ok": true}
