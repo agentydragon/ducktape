@@ -182,43 +182,13 @@ Ducktape owns browser lifecycle, execution, recording, status and notifications.
 Gaffer-private supplies an application URL, API base, a small JS module and separate API
 notes for agents. An author can work offline from a HAR or JS dump.
 
-The module exports a default factory. TypeScript describes the contract. Plain JavaScript
-is sufficient. All calls run in the managed page's main JS world.
+The module exports a default factory. [The TypeScript contract](provider.ts) defines
+`CreateProvider`, `Provider` and `SessionCheck`. Plain JavaScript is sufficient. All
+calls run in the managed page's main JS world.
 
-```ts
-type SessionCheck =
-  { state: "ready"; accountId?: string } | { state: "sign_in_needed" | "challenge_required" | "upstream_unavailable" };
-
-interface Provider {
-  checkSession(): Promise<SessionCheck>;
-  fetch?(request: Request): Promise<Response>;
-}
-
-type CreateProvider = (signal: AbortSignal) => Provider;
-```
-
-For example, a fictional site exposes an authenticated client that accepts a browser
-`Request` and returns a `Response`. Each call uses the current client, so the application
-can replace it during renewal.
-
-```js
-export default function createProvider(signal) {
-  return {
-    async checkSession() {
-      const response = await window.app.client.fetch(new Request(new URL("/api/me", location.href), { signal }));
-      if (response.status === 401) return { state: "sign_in_needed" };
-      if (response.status >= 500) return { state: "upstream_unavailable" };
-      if (!response.ok) throw new Error("Unexpected profile response");
-      const { id } = await response.json();
-      if (typeof id !== "string" || !id) throw new Error("Missing account ID");
-      return { state: "ready", accountId: id };
-    },
-    fetch(request) {
-      return window.app.client.fetch(request);
-    },
-  };
-}
-```
+[The checked example](example.ts) uses a fictional site's authenticated client.
+Its `fetch` returns the client's `Promise<Response>` directly. A provider can use
+`async` and `await` when it needs to inspect a response.
 
 - **Fetch.** Omit the method for ordinary browser authentication. Attendant uses
   `window.fetch` with credentials included for the configured API origin. Otherwise the

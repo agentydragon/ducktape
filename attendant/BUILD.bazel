@@ -1,74 +1,141 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+# gazelle:resolve py attendant.image_layout //attendant:image_layout
 
-package(default_visibility = ["//visibility:public"])
+load("@aspect_rules_py//py:defs.bzl", "py_image_layer", aspect_py_binary = "py_binary")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/oci:py_image.bzl", "py_image_entrypoint", "py_image_env")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
-js_library(
-    name = "fetch_js",
-    srcs = ["fetch.js"],
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "provider",
+    srcs = ["provider.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//visibility:public"],
+)
+
+ts_library(
+    name = "example",
+    testonly = True,
+    srcs = ["example.ts"],
+    tsconfig = ":tsconfig",
+    deps = [":provider"],
 )
 
 py_library(
-    name = "runtime",
-    srcs = ["runtime.py"],
-    data = [":fetch_js"],
-    deps = ["@pypi//playwright"],
-)
-
-py_library(
-    name = "host",
-    srcs = ["host.py"],
+    name = "browser",
+    srcs = ["browser.py"],
     deps = [
-        ":runtime",
-        "//platform_sessions/provider:interactive_browser",
-        "//util:async_cleanup",
+        ":metrics",
+        "@pypi//filelock",
         "@pypi//playwright",
-        "@pypi//starlette",
+        "@pypi//psutil",
     ],
 )
 
 py_library(
-    name = "server",
-    srcs = ["server.py"],
-    data = ["//attendant/viewer:bundle"],
+    name = "metrics",
+    srcs = ["metrics.py"],
     deps = [
-        ":host",
-        ":runtime",
-        "//util:oidc_login",
-        "@pypi//fastapi",
-        "@pypi//pydantic",
-        "@pypi//starlette",
-        "@rules_python//python/runfiles",
+        "@pypi//prometheus_client",
+        "@pypi//psutil",
     ],
+)
+
+py_library(
+    name = "service",
+    srcs = ["service.py"],
+    deps = [
+        ":browser",
+        ":metrics",
+        "@pypi//playwright",
+        "@pypi//prometheus_client",
+        "@pypi//starlette",
+        "@pypi//uvicorn",
+        "@pypi//websockets",
+    ],
+)
+
+py_binary(
+    name = "service_bin",
+    main_module = "attendant.service",
+    deps = [":service"],
+)
+
+aspect_py_binary(
+    name = "service_image_bin",
+    main = "service.py",
+    deps = [":service"],
+)
+
+py_image_layer(
+    name = "layers",
+    binary = ":service_image_bin",
+    group = "1000",
+    owner = "1000",
+)
+
+oci_image(
+    name = "image",
+    base = "@attendant_playwright_linux_amd64",
+    entrypoint = py_image_entrypoint("service_image_bin"),
+    env = py_image_env(
+        binary_name = "service_image_bin",
+        extra_env = {"HOME": "/tmp"},
+    ),
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [":layers"],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+)
+
+oci_load(
+    name = "load",
+    image = ":image",
+    repo_tags = ["attendant:local"],
+)
+
+oci_layout_py(
+    name = "image_layout",
+    testonly = True,
+    image = ":image",
 )
 
 py_test(
-    name = "test_browser",
-    srcs = ["test_browser.py"],
+    name = "test_image",
+    size = "medium",
+    srcs = ["test_image.py"],
+    requires_docker = True,
     deps = [
-        ":host",
-        ":runtime",
         "//:conftest",
+        "//attendant:image_layout",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "//testing:ryuk",
         "//testing:threaded_http",
-        "//testing/browser:launcher",
+        "@pypi//httpx",
         "@pypi//playwright",
+        "@pypi//prometheus_client",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//tenacity",
+        "@pypi//websockets",
     ],
 )
 
 py_test(
-    name = "test_server",
-    srcs = ["test_server.py"],
+    name = "test_service",
+    srcs = ["test_service.py"],
     deps = [
-        ":host",
-        ":runtime",
-        ":server",
+        ":service",
         "//:conftest",
-        "@pypi//fastapi",
-        "@pypi//httpx",  # keep: Starlette TestClient requires httpx
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//starlette",
     ],
 )

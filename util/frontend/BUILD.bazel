@@ -76,7 +76,6 @@ ts_library(
     ],
     tsconfig = ":tsconfig",
     visibility = [
-        "//attendant/viewer:__pkg__",
         "//platform_sessions/frontend:__pkg__",
     ],
     deps = ["//:node_modules/@novnc/novnc"],
