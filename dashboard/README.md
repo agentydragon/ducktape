@@ -127,8 +127,8 @@ Browser and desktop sign-in each provide access to both sections.
    if the mirror arrives after startup. Its egress policy allows the nginx billing port only
    on Attendant pods.
 2. Wait for the release pin sync on `devel` before rebuilding desktops. Check
-   `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`
-   together with the `aiquota` library. Update external
+   `nix/artifact-pins.json` for both `dashboard-desktop` and `dashboard-extension`.
+   Update external
    bookmarks and Haku's private quota reference to the new host and `/api/quota/v1/quotas`.
 3. From the updated checkout, run `sudo nixos-rebuild switch --flake .#wyrm2`
    or `sudo nixos-rebuild switch --flake .#rugged` on the corresponding machine.

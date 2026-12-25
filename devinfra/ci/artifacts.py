@@ -56,7 +56,7 @@ class Artifact(BaseModel, frozen=True):
     tag_pkg: str | None = Field(
         default=None,
         description=(
-            "Release component (e.g. 'aiquota' matches 'release/aiquota/sha256-<hash>'). "
+            "Release component (e.g. 'dashboard-desktop' matches 'release/dashboard-desktop/sha256-<hash>'). "
             "Defaults to `pkg`. Use when multiple artifact pins share a single release tag."
         ),
     )

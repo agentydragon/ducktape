@@ -178,13 +178,6 @@ def plan_sync(repo: Repository, devel_sha: str, sources: Sources) -> PinUpdate |
         evidence_status = tests.status.value
     print(f"Pin test gate: evidence={evidence_status}, groups_evaluated={groups_evaluated}, groups_held={groups_held}")
 
-    # Keep the desktop clients and their quota library on compatible releases.
-    quota_pins = {"aiquota", "dashboard-desktop", "dashboard-extension"}
-    if quota_pins.intersection(candidates) and not quota_pins <= candidates.keys():
-        print("Retaining quota library and consumer pins until both releases are verified")
-        for name in quota_pins:
-            candidates.pop(name, None)
-
     # The candidate for either package must work with the candidate or current
     # pin for the other package. Keep both pins if the pair cannot be verified.
     paired_packages = ("ducktape-util", "ducktape-git-hooks")

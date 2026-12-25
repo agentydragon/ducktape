@@ -1,6 +1,5 @@
 {
   artifacts,
-  aiquota,
   extension,
   lib,
   pkgs,
@@ -24,7 +23,6 @@ python314Packages.buildPythonApplication {
   src = artifacts."dashboard-desktop";
 
   propagatedBuildInputs = with python314Packages; [
-    aiquota
     rich
     typer
     aiohttp
@@ -40,8 +38,11 @@ python314Packages.buildPythonApplication {
     networkMonitor
     sparklineLibrary
   ];
-  # Exercise the installed CLI and daemon below. Their module paths depend on the pinned wheel.
-  pythonImportsCheck = [ "util.network_monitor" ];
+  pythonImportsCheck = [
+    "dashboard.aiquota.models"
+    "dashboard.aiquota.render.view_model"
+    "util.network_monitor"
+  ];
   doCheck = true;
   installCheckPhase = ''
     "$out/bin/dashboard" --help >/dev/null

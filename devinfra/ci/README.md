@@ -178,8 +178,7 @@ checked-out pin file.
 
 The dashboard wheel and GNOME Shell ZIP share one release tag. Changing
 either publishes both. `nix/packages/dashboard-desktop.nix` consumes both
-assets and the separately released `aiquota` library. Pin sync keeps these
-three assets together. The Claude Code status line updates independently.
+assets. Pin sync updates them together.
 
 ## Release refs
 
