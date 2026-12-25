@@ -16,7 +16,7 @@ import { streamRegistry, useStreamStatus } from "../../transport/stream_status";
 import { ChangeFailure } from "../../ui/change_failure";
 import { LastSeen } from "../../ui/last_seen";
 import { PendingMark } from "../../ui/pending_mark";
-import { Placeholder } from "../../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../../ui/placeholder";
 
 import { notificationPreviewsEnabled, setNotificationPreviewsEnabled } from "./preview_preference";
 
@@ -241,9 +241,24 @@ export function PushSettings(): JSX.Element {
           <Placeholder
             waitingFor={devicesStream.name}
             since={devicesStream.connection.since}
-            shape="cards"
+            shape="items"
             count={1}
-            height={70}
+            item={(width) => (
+              <Paper withBorder p="sm">
+                <Group justify="space-between" wrap="nowrap">
+                  <Stack gap={2} flex={1}>
+                    <SkeletonText width={width} />
+                    <SkeletonOf width="80%">
+                      {/* A line of code: empty, the Code would be only its padding. */}
+                      <Code>{"\u00a0"}</Code>
+                    </SkeletonOf>
+                  </Stack>
+                  <SkeletonOf width="5rem">
+                    <Button variant="light" />
+                  </SkeletonOf>
+                </Group>
+              </Paper>
+            )}
           />
         )
       ) : (

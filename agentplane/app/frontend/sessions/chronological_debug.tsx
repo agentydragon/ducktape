@@ -6,7 +6,7 @@ import { IconHistory } from "../ui/icons";
 import { nextStored, threadObservationEntry, threadObservations } from "./client";
 import { displayableError } from "../transport/client";
 import { streamRegistry } from "../transport/stream_status";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { JsonView } from "../../../../util/frontend/json_view";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
@@ -158,8 +158,6 @@ function ObservationHistory({
             Retry debug page
           </Button>
         </>
-      ) : page === null ? (
-        <Placeholder waitingFor="History Service" since={readSince} shape="rows" count={4} height={36} />
       ) : (
         <>
           <Group>
@@ -175,14 +173,31 @@ function ObservationHistory({
             >
               Newer observations
             </Button>
-            <Button variant="subtle" onClick={() => setRequest(observationRequest(request.sessionId))}>
+            <Button
+              variant="subtle"
+              disabled={page === null}
+              onClick={() => setRequest(observationRequest(request.sessionId))}
+            >
               Latest observations
             </Button>
           </Group>
-          {page.observations.length === 0 && <Text>No observations in this page.</Text>}
-          {page.observations.map((observation) => (
-            <Observation key={observation.cursor.toString()} threadId={threadId} observation={observation} />
-          ))}
+          {page === null ? (
+            <Placeholder
+              waitingFor="History Service"
+              since={readSince}
+              shape="items"
+              count={4}
+              gap="sm"
+              item={(width) => <Disclosure summary={<SkeletonText width={width} />}>{null}</Disclosure>}
+            />
+          ) : (
+            <>
+              {page.observations.length === 0 && <Text>No observations in this page.</Text>}
+              {page.observations.map((observation) => (
+                <Observation key={observation.cursor.toString()} threadId={threadId} observation={observation} />
+              ))}
+            </>
+          )}
         </>
       )}
     </Stack>

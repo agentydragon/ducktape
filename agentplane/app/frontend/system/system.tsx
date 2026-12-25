@@ -9,7 +9,7 @@ import { followJournal, followHealth, type CheckedComponentStatus } from "./syst
 import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app_service_pb";
 import type { BackgroundMigration, BackgroundPause, WatchMigrationsResponse } from "../../../proto/migrations_pb";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { TopbarTitle } from "../shell/topbar";
 import "./system.css";
@@ -36,8 +36,8 @@ export function SystemStatus(): JSX.Element {
           Whether each service the app depends on answers a health check. Refreshes every {REFRESH_SECONDS} seconds.
         </Text>
         {components === null ? (
-          // Phones show each loaded component as a card (system.css), the placeholder as table rows.
-          <Table>
+          // On phones (system.css) the rows stack into one card, where each loaded component has its own.
+          <Table className="agentplane-system-status-table">
             <ComponentTableHead />
             <Placeholder
               waitingFor={status.name}
@@ -45,7 +45,24 @@ export function SystemStatus(): JSX.Element {
               shape="table"
               columns={4}
               count={2}
-              height={35}
+              row={(width) => (
+                <>
+                  <Table.Td className="agentplane-system-status-component">
+                    <SkeletonText width={width} />
+                  </Table.Td>
+                  <Table.Td className="agentplane-system-status-state">
+                    <SkeletonOf width="4rem">
+                      <Badge />
+                    </SkeletonOf>
+                  </Table.Td>
+                  <Table.Td className="agentplane-system-status-detail">
+                    <SkeletonText width="80%" />
+                  </Table.Td>
+                  <Table.Td className="agentplane-system-status-checked">
+                    <SkeletonText width="5rem" />
+                  </Table.Td>
+                </>
+              )}
             />
           </Table>
         ) : (

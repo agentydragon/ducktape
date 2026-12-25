@@ -1,11 +1,11 @@
 import { egress } from "../transport/egress_client";
-import { Badge, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Badge, Box, Button, SegmentedControl, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { type JSX, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { type Decision, type DecisionRemoval } from "../../../egress/api/admin/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
 import {
@@ -204,7 +204,38 @@ function DecisionsTable({ decisions, stream }: { decisions: Decision[] | null; s
             shape="table"
             columns={5}
             count={3}
-            height={35}
+            row={(width) => (
+              <>
+                <Table.Td>
+                  <SkeletonText width="4rem" />
+                </Table.Td>
+                <Table.Td>
+                  <SkeletonText width="3rem" />
+                </Table.Td>
+                <Table.Td>
+                  <SkeletonText width={width} />
+                  {/* A group's row discloses its requests; a request's names where it went instead. */}
+                  {everyRequest ? (
+                    <SkeletonText size="xs" width="50%" />
+                  ) : (
+                    <SkeletonOf text="xs" width="8rem">
+                      <Button size="compact-xs" variant="subtle" />
+                    </SkeletonOf>
+                  )}
+                  <Box hiddenFrom="sm">
+                    <SkeletonText size="xs" width="60%" />
+                  </Box>
+                </Table.Td>
+                <Table.Td>
+                  <SkeletonOf width="4rem">
+                    <Badge />
+                  </SkeletonOf>
+                </Table.Td>
+                <Table.Td visibleFrom="sm">
+                  <SkeletonText width={width} />
+                </Table.Td>
+              </>
+            )}
           />
         ) : (
           <Table.Tbody>

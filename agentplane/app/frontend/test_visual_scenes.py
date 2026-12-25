@@ -1,11 +1,12 @@
 """Agentplane render-only checkpoints; interactions live in the feature tests."""
 
 import re
+from collections.abc import Callable
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import pytest_bazel
-from playwright.async_api import expect
+from playwright.async_api import Locator, Page, expect
 
 from agentplane.app.frontend.testing.app import (
     DELETED_SANDBOX_THREAD,
@@ -26,7 +27,8 @@ from agentplane.app.frontend.testing.visual_fixtures import (
     routed_width,
 )
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import Viewport
+from testing.frontend_visual.page_capture import wait_for_stable
+from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -237,6 +239,60 @@ async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> No
     # The table starts below the fold, in the page's scrolling pane.
     await table.scroll_into_view_if_needed()
     await view.capture(target=table)
+
+
+def _thread_list_rows(page: Page) -> Locator:
+    return page.get_by_role("region", name="Sandboxes and threads").locator(".agentplane-thread-list-row")
+
+
+def _table_rows(header: str) -> Callable[[Page], Locator]:
+    return lambda page: (
+        page.locator("table")
+        .filter(has=page.get_by_role("columnheader", name=header, exact=True))
+        .locator("tbody > tr")
+    )
+
+
+async def _row_heights(rows: Locator) -> list[float]:
+    await wait_for_stable(rows.page)
+    heights: list[float] = await rows.evaluate_all("rows => rows.map((row) => row.getBoundingClientRect().height)")
+    return heights
+
+
+@pytest.mark.parametrize(
+    ("viewport", "flag", "route", "waiting_for", "rows"),
+    [
+        pytest.param(DESKTOP, Flag.THREADS_WAITING, "/", "Threads", _thread_list_rows, id="thread-list"),
+        pytest.param(DESKTOP, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes"),
+        pytest.param(
+            MOBILE, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes-mobile"
+        ),
+        # Phones show each loaded health check as a card of its own, and the skeleton rows as one card.
+        pytest.param(
+            DESKTOP, Flag.HEALTH_CHECKS_WAITING, "/system", "Health checks", _table_rows("Component"), id="health"
+        ),
+    ],
+)
+async def test_skeleton_rows_are_as_tall_as_loaded_rows(
+    view: VisualPage, app: AgentplaneFixture, flag: Flag, route: str, waiting_for: str, rows: Callable[[Page], Locator]
+) -> None:
+    """A skeleton row stands for the plainest loaded row: as tall as the shortest one, which no extra content grows."""
+    page = view.page
+    await app.set_flag(flag)
+    # Past the moment a skeleton stays hidden, short of the caption: the rows are the skeleton's alone.
+    await app.age_outage(1000)
+    await app.mount_app(route)
+    # On the Sandboxes page, the thread list's Sandbox marks wait on the same watch.
+    await expect(page.get_by_role("status", name=f"Waiting for {waiting_for}", exact=True).first).to_be_visible()
+    skeleton = await _row_heights(rows(page))
+    await page.reload()
+    await app.mount_app(route)
+    await expect(rows(page).first).to_be_visible()
+    loaded = await _row_heights(rows(page))
+    # A table's last row has no bottom border, so the comparison leaves the last of each out.
+    plainest = min(loaded[:-1])
+    assert len(skeleton) > 1, skeleton
+    assert all(abs(height - plainest) <= 1 for height in skeleton[:-1]), (skeleton, loaded)
 
 
 @DESKTOP_AND_MOBILE

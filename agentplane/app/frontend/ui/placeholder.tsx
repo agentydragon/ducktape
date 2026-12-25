@@ -5,18 +5,8 @@
  * jump when it does. From `DEGRADED_AFTER_MS`, the topbar's grace, a caption names the source and how long it has
  * waited. Ages run on `streamRegistry.now`, like the topbar's.
  */
-import {
-  Box,
-  type MantineFontSize,
-  type MantineSpacing,
-  Paper,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-} from "@mantine/core";
-import { type JSX, useEffect, useReducer, useState } from "react";
+import { Box, type MantineFontSize, type MantineSpacing, Skeleton, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Fragment, type JSX, type ReactNode, useEffect, useReducer, useState } from "react";
 
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { timeAgo } from "./format_time";
@@ -24,33 +14,65 @@ import { timeAgo } from "./format_time";
 export const SHOW_AFTER_MS = 200;
 
 /**
- * Each shape takes the space of what it stands for, so nothing moves when that arrives. A row's or card's `height` is
- * that of the loaded row or card, in pixels.
+ * Each shape takes the space of what it stands for, so nothing moves when that arrives.
  *
  * - `lines`: `count` lines of text at Text `size`, spaced as text is.
- * - `rows`: `count` list rows, each a status icon and a line of text.
- * - `table`: `count` rows of a table whose header stays, spanning its `columns`; a `Table.Tbody` to put under it.
- * - `cards`: `count` bordered cards, each a title and, where there is room, a line of text; `gap` apart, as a Stack's
- *   are by default.
+ * - `items`: `count` rows or cards, `gap` apart as the loaded ones are, each `item(width)`: the loaded item's own frame
+ *   (its class, its `Paper`) holding `SkeletonText` and `SkeletonOf` where its content goes, so it is as large as a
+ *   loaded item by construction. `width` is a text width that differs from item to item.
+ * - `table`: `count` rows of a table whose header stays: a `Table.Tbody` to put under that header, spanning its
+ *   `columns`. Each row's cells are `row(width)`, the loaded row's cells with skeletons in them.
  * - `dot`: a status mark, the size of an icon beside its text; too small for a caption, so only its tooltip names the
  *   source.
  */
 type PlaceholderShape =
   | { shape: "lines"; count: number; size?: MantineFontSize }
-  | { shape: "rows"; count: number; height: number }
-  | { shape: "cards"; count: number; height: number; gap?: MantineSpacing }
-  | { shape: "table"; count: number; height: number; columns: number }
+  | { shape: "items"; count: number; item: (width: string) => ReactNode; gap?: MantineSpacing }
+  | { shape: "table"; count: number; columns: number; row: (width: string) => ReactNode }
   | { shape: "dot" };
 
-/** Widths of successive rows' text, so a list of them does not read as one block. */
-const ROW_WIDTHS = ["70%", "45%", "60%", "35%", "55%"];
+/** Widths of successive items' text, so a list of them does not read as one block. */
+const ITEM_WIDTHS = ["70%", "45%", "60%", "35%", "55%"];
 
 /** One line of text at `size`: as tall as such a line (Mantine's font size times its line height), with a bar where
  * its words would be. */
-function TextLine({ size, width }: { size: MantineFontSize; width: string }): JSX.Element {
+export function SkeletonText({ size = "sm", width }: { size?: MantineFontSize; width: string }): JSX.Element {
   return (
     <Box h={`calc(var(--mantine-font-size-${size}) * var(--mantine-line-height-${size}))`} py="0.35em" fz={size}>
       <Skeleton height="100%" width={width} radius="xl" />
+    </Box>
+  );
+}
+
+/**
+ * A skeleton as large as `children`, the control it stands for (a `Checkbox`, a `NumberInput`, a subtle `Button`),
+ * rendered unseen and empty so that its own size sets the skeleton's. With `text`, a bar of text at that size across
+ * `width` reads as the control's label; without, the skeleton fills the control. The control is laid out as a flex
+ * item, as in a `Group` or `Stack`: an inline one (a `Badge`) is not raised to a line of text's height.
+ */
+export function SkeletonOf({
+  children,
+  text,
+  width = "fit-content",
+}: {
+  children: ReactNode;
+  text?: MantineFontSize;
+  width?: string;
+}): JSX.Element {
+  return (
+    <Box pos="relative" w={width} maw="100%">
+      <Box style={{ display: "flex", flexDirection: "column", visibility: "hidden" }}>{children}</Box>
+      {text ? (
+        <Skeleton
+          pos="absolute"
+          inset={0}
+          my="auto"
+          height={`calc(var(--mantine-font-size-${text}) * 0.75)`}
+          radius="xl"
+        />
+      ) : (
+        <Skeleton pos="absolute" inset={0} />
+      )}
     </Box>
   );
 }
@@ -96,11 +118,12 @@ export function Placeholder(
       {detail}
     </Text>
   );
-  // Hidden, not absent, for the first moment: the space stays taken.
+  // Hidden, not absent, for the first moment: the space stays taken. Inert, the controls a skeleton is built from
+  // take no focus or pointer: hovering them reaches the status and its tooltip, and no hover style lights them.
   const visibility = shown ? undefined : "hidden";
   const tooltip = { label: detail, events: { hover: true, focus: false, touch: true }, disabled: !shown };
   if (props.shape === "table") {
-    const { count, height, columns } = props;
+    const { count, columns, row } = props;
     return (
       <Tooltip {...tooltip}>
         <Table.Tbody role="status" aria-busy="true" aria-label={name}>
@@ -110,10 +133,8 @@ export function Placeholder(
             </Table.Tr>
           )}
           {Array.from({ length: count }, (_, index) => (
-            <Table.Tr key={index} h={height} style={{ visibility }} aria-hidden="true">
-              <Table.Td colSpan={columns}>
-                <TextLine size="sm" width={ROW_WIDTHS[index % ROW_WIDTHS.length]} />
-              </Table.Td>
+            <Table.Tr key={index} style={{ visibility }} aria-hidden="true" inert>
+              {row(ITEM_WIDTHS[index % ITEM_WIDTHS.length])}
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -124,7 +145,7 @@ export function Placeholder(
     <Tooltip {...tooltip}>
       <Box role="status" aria-busy="true" aria-label={name}>
         {caption}
-        <Box style={{ visibility }} aria-hidden="true">
+        <Box style={{ visibility }} aria-hidden="true" inert>
           <PlaceholderBody {...props} />
         </Box>
       </Box>
@@ -132,13 +153,13 @@ export function Placeholder(
   );
 }
 
-function PlaceholderBody(props: Extract<PlaceholderShape, { shape: "lines" | "rows" | "cards" }>): JSX.Element {
+function PlaceholderBody(props: Extract<PlaceholderShape, { shape: "lines" | "items" }>): JSX.Element {
   switch (props.shape) {
     case "lines":
       return (
         <Box>
           {Array.from({ length: props.count }, (_, index) => (
-            <TextLine
+            <SkeletonText
               key={index}
               size={props.size ?? "sm"}
               width={index === props.count - 1 && props.count > 1 ? "60%" : "100%"}
@@ -146,38 +167,14 @@ function PlaceholderBody(props: Extract<PlaceholderShape, { shape: "lines" | "ro
           ))}
         </Box>
       );
-    case "rows":
-      // As a thread list row lays out its icon and name.
+    case "items":
       return (
-        <Box>
+        <Stack gap={props.gap ?? 0}>
           {Array.from({ length: props.count }, (_, index) => (
-            <Box key={index} h={props.height} px={8} display="flex" style={{ alignItems: "center", gap: 8 }}>
-              <Skeleton circle height="var(--agentplane-icon-size)" style={{ flexShrink: 0 }} />
-              <Box flex={1}>
-                <TextLine size="sm" width={ROW_WIDTHS[index % ROW_WIDTHS.length]} />
-              </Box>
-            </Box>
-          ))}
-        </Box>
-      );
-    case "cards": {
-      // A compact card has room for its title alone.
-      const compact = props.height < 80;
-      return (
-        <Stack gap={props.gap ?? "md"}>
-          {Array.from({ length: props.count }, (_, index) => (
-            <Paper key={index} withBorder p={compact ? "xs" : "md"} h={props.height}>
-              <TextLine size="sm" width={compact ? ROW_WIDTHS[index % ROW_WIDTHS.length] : "30%"} />
-              {!compact && (
-                <Box mt="sm">
-                  <TextLine size="sm" width={ROW_WIDTHS[index % ROW_WIDTHS.length]} />
-                </Box>
-              )}
-            </Paper>
+            <Fragment key={index}>{props.item(ITEM_WIDTHS[index % ITEM_WIDTHS.length])}</Fragment>
           ))}
         </Stack>
       );
-    }
   }
 }
 

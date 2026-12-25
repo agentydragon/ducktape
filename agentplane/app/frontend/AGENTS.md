@@ -99,8 +99,10 @@ Keep the observed value separate from whether its source is current. In every li
 - Before the first observation, use a neutral placeholder: `Placeholder` (`ui/placeholder.tsx`), shaped like the
   content and named for its stream as `useStreamStatus` reports it, never a “Loading X…” line or an inline error. A
   current source explicitly reporting an unknown state is a different fact and may warrant an item-level warning.
-  Size it to what replaces it: pass the loaded row's or card's measured `height`, `lines` at the text's `size`, and
-  for a table keep its real header and search and put `shape="table"` in place of its body.
+  Build it from what replaces it, never from typed pixel sizes: an item is the loaded row's or card's own frame (its
+  class, its `Paper`) and a table row the loaded row's cells, with `SkeletonText` at each text's `size` and
+  `SkeletonOf` around an empty copy of each control (a `Checkbox`, a `Badge`, a subtle `Button`), so Mantine sizes
+  both alike. A table keeps its real header and search, with `shape="table"` in place of its body.
   A `Suspense` fallback is a `SuspensePlaceholder` named for the code it waits for; a routed screen is a
   `lazyScreen(<name>, …)`, which brings its own.
 - On disconnect or partial replay, retain the last complete observation for the same identity and

@@ -9,7 +9,7 @@ import { displayableError } from "../transport/client";
 import type { StreamStatus } from "../transport/stream_status";
 import { IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume } from "./client";
 import { formatBytes } from "./resources";
 
@@ -358,7 +358,26 @@ export function VolumesPage(): JSX.Element {
                 shape="table"
                 columns={8}
                 count={3}
-                height={43}
+                row={(width) => (
+                  <>
+                    <Table.Td>
+                      <SkeletonText width="80%" />
+                    </Table.Td>
+                    <Table.Td>
+                      <SkeletonText width="5rem" />
+                    </Table.Td>
+                    <Table.Td>
+                      <SkeletonOf>
+                        <ActionIcon variant="subtle" />
+                      </SkeletonOf>
+                    </Table.Td>
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <Table.Td key={index}>
+                        <SkeletonText width={width} />
+                      </Table.Td>
+                    ))}
+                  </>
+                )}
               />
             </Table>
           </Table.ScrollContainer>

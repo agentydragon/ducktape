@@ -16,9 +16,11 @@ import {
   Fieldset,
   Autocomplete,
   Group,
+  Input,
   Menu,
   MultiSelect,
   Select,
+  Skeleton,
   Stack,
   Table,
   TagsInput,
@@ -46,7 +48,7 @@ import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
-import { Placeholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { useIdentities } from "../policy/watch";
 import {
@@ -403,7 +405,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             shape="table"
             columns={6}
             count={3}
-            height={51}
+            row={(width) => <SandboxRowSkeleton width={width} />}
           />
         </Table>
       ) : (
@@ -490,6 +492,59 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       )}
       <RuntimeAssignments onOpen={onOpen} />
     </Stack>
+  );
+}
+
+/** A Sandbox row's cells, with skeletons of its controls in place of them. */
+function SandboxRowSkeleton({ width }: { width: string }): JSX.Element {
+  const idle = (
+    <SkeletonOf width="6rem">
+      <Input />
+    </SkeletonOf>
+  );
+  return (
+    <>
+      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+        <Skeleton circle height="var(--agentplane-icon-size)" />
+      </Table.Td>
+      <Table.Td>
+        <SkeletonOf text="sm" width={width}>
+          <Button variant="subtle" px="xs" />
+        </SkeletonOf>
+        <Stack gap="xs" hiddenFrom="sm">
+          <SkeletonText size="xs" width="50%" />
+          <Group gap="xs" wrap="nowrap">
+            <SkeletonOf>
+              <Checkbox />
+            </SkeletonOf>
+            <SkeletonText width="7rem" />
+          </Group>
+          <Group gap="xs" wrap="nowrap">
+            <SkeletonText width="9rem" />
+            {idle}
+          </Group>
+        </Stack>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        <SkeletonText width={width} />
+      </Table.Td>
+      <Table.Td visibleFrom="sm">
+        <SkeletonOf>
+          <Checkbox />
+        </SkeletonOf>
+      </Table.Td>
+      <Table.Td visibleFrom="sm">{idle}</Table.Td>
+      <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
+        <Group gap="xs" wrap="nowrap" justify="flex-end">
+          <SkeletonOf>
+            <ActionIcon variant="light" />
+          </SkeletonOf>
+          <SkeletonOf>
+            <ActionIcon variant="subtle" />
+          </SkeletonOf>
+        </Group>
+      </Table.Td>
+    </>
   );
 }
 

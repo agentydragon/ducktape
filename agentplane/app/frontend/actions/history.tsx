@@ -3,6 +3,7 @@ import {
   ActionIcon,
   Alert,
   Badge,
+  Box,
   Button,
   Code,
   Group,
@@ -25,9 +26,9 @@ import { displayableError } from "../transport/client";
 import { ClampedBlock, lineCount, TEXT_MAX_HEIGHT_REM } from "../../../../util/frontend/clamped_block";
 import { JsonBlock } from "../ui/text_block";
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
-import { Placeholder, SuspensePlaceholder } from "../ui/placeholder";
+import { Placeholder, SkeletonOf, SkeletonText, SuspensePlaceholder } from "../ui/placeholder";
 import type { StreamConnection } from "../transport/stream_reader";
-import { ActionCall } from "./call";
+import { ActionCall, ActionCardSkeleton } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
 import {
   ActionState,
@@ -131,9 +132,56 @@ interface ActionHistoryCardProps {
  * renderers. */
 export function ActionHistoryCard(props: ActionHistoryCardProps): JSX.Element {
   return (
-    <Suspense fallback={<SuspensePlaceholder waitingFor={ACTION_RENDERERS} shape="cards" count={1} height={150} />}>
+    <Suspense
+      fallback={
+        <SuspensePlaceholder
+          waitingFor={ACTION_RENDERERS}
+          shape="items"
+          count={1}
+          item={(width) =>
+            props.compact ? (
+              <CompactReceiptSkeleton width={width} />
+            ) : (
+              <ActionCardSkeleton width={width} controls={STATE_BADGE_SKELETON} />
+            )
+          }
+        />
+      }
+    >
       <Receipt {...props} />
     </Suspense>
+  );
+}
+
+const STATE_BADGE_SKELETON = (
+  <SkeletonOf width="5rem">
+    <Badge />
+  </SkeletonOf>
+);
+
+/** A compact receipt's frame and overview, with skeletons in place of its content, over its closed details. */
+function CompactReceiptSkeleton({ width }: { width: string }): JSX.Element {
+  return (
+    <Paper withBorder p="md">
+      <Stack gap="xs">
+        <Stack gap="xs">
+          <Group justify="space-between" align="flex-start" gap="xs" wrap="nowrap">
+            <Box flex={1}>
+              <SkeletonText size="md" width={width} />
+            </Box>
+            <Group gap="xs" wrap="nowrap">
+              {STATE_BADGE_SKELETON}
+              <SkeletonOf>
+                <ActionIcon variant="subtle" />
+              </SkeletonOf>
+            </Group>
+          </Group>
+          <SkeletonText width="80%" />
+          <SkeletonText size="xs" width="20%" />
+        </Stack>
+        <Disclosure summary={<SkeletonText width="25%" />}>{null}</Disclosure>
+      </Stack>
+    </Paper>
   );
 }
 
@@ -446,7 +494,16 @@ function ActionHistoryRequests({
       {groups.error && (
         <Alert color="orange">Action group metadata could not be loaded. {displayableError(groups.error)}</Alert>
       )}
-      {loading && <Placeholder waitingFor="Action history" since={waitingSince} shape="cards" count={3} height={150} />}
+      {loading && (
+        <Placeholder
+          waitingFor="Action history"
+          since={waitingSince}
+          shape="items"
+          count={3}
+          gap="md"
+          item={(width) => <CompactReceiptSkeleton width={width} />}
+        />
+      )}
       {!loading && !error && decided.length === 0 && (
         <Stack gap="xs">
           <Text c="dimmed">
@@ -472,9 +529,9 @@ function ActionHistoryRequests({
           <Placeholder
             waitingFor="older Action history"
             since={loadingMoreSince}
-            shape="cards"
+            shape="items"
             count={1}
-            height={150}
+            item={(width) => <CompactReceiptSkeleton width={width} />}
           />
         )}
         {pageError && (
