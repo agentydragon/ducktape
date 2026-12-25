@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 
 import { type Decision, type DecisionRemoval } from "../../../egress/api/admin/egress_admin_pb";
 import type { Identity } from "../../../proto/identity_pb";
+import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
 import {
@@ -14,8 +15,7 @@ import {
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
 import { followConnect } from "../transport/connect";
-import { type StreamConnection } from "../transport/stream_reader";
-import { useStreamStatus } from "../transport/stream_status";
+import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 
 /** The groups whose requests are listed, comma-separated; a group key has no comma in it. */
 const GROUPS_PARAM = "decision_groups";
@@ -228,7 +228,7 @@ function DecisionsTable({ decisions }: { decisions: Decision[] }): JSX.Element {
 /** Complete recent windows for one Identity incarnation across its Sandboxes. */
 function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   decisions: Decision[] | null;
-  connection: StreamConnection;
+  stream: StreamStatus;
 } {
   const follow = useMemo(
     () => (handlers: CollectionWatchHandlers<CollectionFrame<Decision, DecisionRemoval>>) =>
@@ -258,25 +258,24 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
           }),
     [items]
   );
-  useStreamStatus(`Egress decisions of Identity ${name}`, connection);
-  return { decisions, connection };
+  const stream = useStreamStatus(`Egress decisions of Identity ${name}`, connection);
+  return { decisions, stream };
 }
 
 /** The Identity incarnation's recent Egress decisions across all its Sandboxes. */
 export function EgressLog({ identity }: { identity: Pick<Identity, "name" | "uid"> }): JSX.Element {
-  const { decisions, connection } = useEgressDecisions(identity);
+  const { decisions, stream } = useEgressDecisions(identity);
   return (
     <Stack gap="xs">
       <Title order={5}>Recent decisions</Title>
       <Text size="xs" c="dimmed">
         Requests made as Identity {identity.name}, across all Sandboxes using this incarnation.
       </Text>
-      {connection.phase === "reconnecting" && (
-        <Text size="sm" c="dimmed">
-          Egress decisions for Identity {identity.name} are unavailable. Reconnecting…
-        </Text>
+      {decisions === null ? (
+        <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="rows" count={3} />
+      ) : (
+        <DecisionsTable decisions={decisions} />
       )}
-      {decisions !== null && <DecisionsTable decisions={decisions} />}
     </Stack>
   );
 }

@@ -140,6 +140,9 @@ The thread view waits the same way for its first window, and keeps its history u
 stream reconnects. In Settings, the OAuth clients, the MCP servers and the registered browsers work this way too,
 and the notification settings, the storage usage and an OAuth consent request wait the same way for their reads.
 Refreshing the storage usage keeps its numbers on screen while it reads them again.
+A thread's notification panel, its delivery history and debug view, an Identity's egress decisions and the
+identity in the new-thread form wait the same way, and the notification panel keeps its last state under "Last
+seen" through a reconnect.
 
 ## Sandbox status
 

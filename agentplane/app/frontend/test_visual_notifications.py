@@ -1,5 +1,7 @@
 """Notification diagnostics seen from a Thread and the owning Sandbox."""
 
+import re
+
 import pytest
 import pytest_bazel
 from playwright.async_api import Page, expect
@@ -136,7 +138,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     )
     await expect(provider_access).to_be_visible()
     await expect(page.get_by_text("Provider has not picked this up yet")).to_have_count(1)
-    await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
+    await expect(page.locator('.agentplane-last-seen[data-stale="true"]')).to_have_count(0)
 
     await page.get_by_role("combobox", name="Show subscriptions").click()
     await page.get_by_role("option", name="All", exact=True).click()
@@ -189,7 +191,7 @@ async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -
     await expect(page.get_by_text("runner unavailable", exact=False)).to_be_visible()
     await expect(page.get_by_text("Notice: debounce · eligible in 1 min", exact=False)).to_be_visible()
     # A mailbox with no subscription history is not a disconnection.
-    await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
+    await expect(page.locator('.agentplane-last-seen[data-stale="true"]')).to_have_count(0)
     await view.capture()
 
 
@@ -203,21 +205,24 @@ async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> 
 
 async def test_notification_service_reconnect(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.NOTIFICATION_STATUS_UNAVAILABLE)
+    await app.age_outage(6000)
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
-    await expect(page.get_by_text("Reconnecting to notification status…")).to_be_visible()
+    waiting = page.get_by_role("status", name="Waiting for Notification status")
+    await expect(waiting).to_be_visible()
+    await expect(page.get_by_text(re.compile(r"^Waiting for Notification status · \d+ s$"))).to_be_visible()
     await view.capture(name="notification_status_unavailable")
     await app.set_flag(Flag.NOTIFICATION_STATUS_UNAVAILABLE, on=False)
     await page.keyboard.press("Escape")
-    await expect(page.get_by_text("Loading notification status…")).to_have_count(0)
+    await expect(waiting).to_have_count(0)
     await page.get_by_role("button", name="Notifications", exact=True).click()
     # The drawer's three watches open afresh, and any of them can land before the others.
     await expect(page.get_by_text("Notice covered through #7 · 2 awaiting notice below")).to_be_visible()
     await expect(
         page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error")
     ).to_be_visible()
-    await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
+    await expect(page.locator('.agentplane-last-seen[data-stale="true"]')).to_have_count(0)
     # The sidebar's and topbar's inbox watches were left retrying through the outage. Each comes back
     # once its unanswered request times out and its jittered backoff runs, so wait for every badge.
     await _expect_notice_badges(page, stale=False)

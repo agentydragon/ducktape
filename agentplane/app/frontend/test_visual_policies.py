@@ -775,12 +775,17 @@ async def test_actions_raw_switches(view: VisualPage, app: AgentplaneFixture) ->
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    # On a phone the harness refuses the watch: age the outage so its skeleton and caption show.
+    await app.age_outage(6000)
     await app.mount_app("/sandboxes/ready-sandbox?tab=egress_log")
     page = view.page
     await expect(page.get_by_text("Requests made as Identity sandbox-policy-identity", exact=False)).to_be_visible()
     if viewport == MOBILE:
         await expect(
-            page.get_by_text("Egress decisions for Identity sandbox-policy-identity are unavailable", exact=False)
+            page.get_by_role("status", name="Waiting for Egress decisions of Identity sandbox-policy-identity")
+        ).to_be_visible()
+        await expect(
+            page.get_by_text(re.compile(r"^Waiting for Egress decisions of Identity .* · \d+ s$"))
         ).to_be_visible()
     else:
         await expect(page.get_by_text("example.invalid", exact=False)).to_be_visible()

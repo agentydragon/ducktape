@@ -89,6 +89,7 @@ ts_library(
         "//agentplane/app/frontend/transport:egress_client",
         "//agentplane/app/frontend/transport:stream_status",
         "//agentplane/app/frontend/transport:watch_collection",
+        "//agentplane/app/frontend/ui:placeholder",
         "//agentplane/app/frontend/ui:time_ago",
         "//agentplane/egress/api/admin:egress_admin_pb",
         "//agentplane/proto:identity_pb",

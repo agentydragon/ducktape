@@ -5,6 +5,8 @@ import { IconHistory } from "../ui/icons";
 
 import { nextStored, threadObservationEntry, threadObservations } from "./client";
 import { displayableError } from "../transport/client";
+import { streamRegistry } from "../transport/stream_status";
+import { Placeholder } from "../ui/placeholder";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { JsonView } from "../../../../util/frontend/json_view";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
@@ -22,10 +24,12 @@ const OpenDebug = createContext<((cursor?: string) => void) | null>(null);
 function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: string }): JSX.Element {
   const [response, setResponse] = useState<ReadSessionEventsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readSince, setReadSince] = useState(() => streamRegistry.now());
   useEffect(() => {
     const controller = new AbortController();
     setResponse(null);
     setError(null);
+    setReadSince(streamRegistry.now());
     void threadObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: threadId,
@@ -49,7 +53,7 @@ function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: stri
         {error}
       </Text>
     );
-  if (response === null) return <Text role="status">Loading entry…</Text>;
+  if (response === null) return <Placeholder waitingFor="History Service" since={readSince} shape="lines" count={3} />;
   const entry = response.entries[0];
   if (entry === undefined)
     return (
@@ -122,10 +126,12 @@ function ObservationHistory({
 }): JSX.Element {
   const [page, setPage] = useState<ReadSessionObservationsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readSince, setReadSince] = useState(() => streamRegistry.now());
   useEffect(() => {
     const controller = new AbortController();
     setPage(null);
     setError(null);
+    setReadSince(streamRegistry.now());
     void threadObservations(request, controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) setPage(value);
@@ -153,7 +159,7 @@ function ObservationHistory({
           </Button>
         </>
       ) : page === null ? (
-        <Text role="status">Loading observations…</Text>
+        <Placeholder waitingFor="History Service" since={readSince} shape="rows" count={4} />
       ) : (
         <>
           <Group>

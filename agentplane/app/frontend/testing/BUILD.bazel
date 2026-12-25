@@ -229,6 +229,7 @@ ts_library(
         ":sandbox",
         ":sandbox_inventory",
         ":shell_call_data",
+        ":stream_status",
         ":thread_fixture",
         ":thread_ids",
         ":thread_rows",
