@@ -2,7 +2,7 @@
 import { Checkbox, Table } from "@mantine/core";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import { DEGRADED_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { Placeholder, SHOW_AFTER_MS, SkeletonOf, SkeletonText } from "./placeholder";
@@ -163,4 +163,21 @@ it("stands a dot in for a status mark, naming its source only on hover, tap or f
   expect(status?.getAttribute("aria-label")).toBe("Waiting for Test watch");
   expect(skeletons(view)).toHaveLength(1);
   expect(caption(view)).toBe("");
+});
+
+it("holds the space of what it stands in for and names nothing until its wait begins", async () => {
+  // A history's first row while earlier rows exist: in place before the reader asks for them.
+  const mounted = await mountWithMantine(<Placeholder waitingFor="Test watch" since={null} shape="lines" count={2} />);
+  const view = mounted.container;
+  await elapse(DEGRADED_AFTER_MS);
+  expect(view.querySelector('[role="status"]')).toBeNull();
+  expect(skeletons(view)).toHaveLength(2);
+  expect(hidden(view)).toEqual(skeletons(view));
+
+  const since = Date.now();
+  await mounted.rerender(<Placeholder waitingFor="Test watch" since={since} shape="lines" count={2} />);
+  expect(view.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Waiting for Test watch");
+  expect(hidden(view)).toEqual(skeletons(view));
+  await elapse(SHOW_AFTER_MS);
+  expect(hidden(view)).toEqual([]);
 });

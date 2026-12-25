@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Group, Stack, Text } from "@mantine/core";
+import { Badge, Box, Button, Center, Group, Loader, Stack, Text } from "@mantine/core";
 import { useId, type JSX, type MouseEvent, type ReactNode } from "react";
 import { VirtualizedHistory } from "../../util/frontend/transcript/virtualized_history";
 import { DisclosureBody, DisclosureCard } from "../../util/frontend/disclosure";
@@ -41,7 +41,15 @@ export function ArchiveTranscript({
     <RetainedDisclosureProvider key={scopeId}>
       <VirtualizedHistory
         scopeId={`archive:${scopeId}`}
-        earlier={earlier}
+        earlier={{
+          ...earlier,
+          // Kept in place between pages; it spins only while one loads.
+          placeholder: (
+            <Center py="xs" {...(earlier.loading ? { role: "status", "aria-label": "Loading earlier records" } : {})}>
+              <Loader size="sm" style={{ visibility: earlier.loading ? undefined : "hidden" }} />
+            </Center>
+          ),
+        }}
         label="Conversation records"
         showJumpToLatest={true}
         diagnostics={historyRecorder}

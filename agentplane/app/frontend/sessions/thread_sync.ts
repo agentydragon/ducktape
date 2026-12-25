@@ -16,9 +16,10 @@ export interface ThreadWindow {
   caughtUp: boolean;
   /** Whether rows exist before the oldest held; `loadOlder` loads the next page of them. */
   olderAvailable: boolean;
-  /** Whether that page is loading. `loadOlder` does nothing meanwhile, nor once the window has
-   * stopped or its epoch is gone, so a view may call it whenever the reader nears the oldest row. */
-  loadingOlder: boolean;
+  /** When that page began loading (epoch milliseconds), `null` while none is. `loadOlder` does nothing meanwhile,
+   * nor once the window has stopped or its epoch is gone, so a view may call it whenever the reader nears the oldest
+   * row. */
+  loadingOlderSince: number | null;
   loadOlder: () => void;
   /** `reconnecting` while a failed read of the thread is being retried, and until one succeeds
    * `rows` may be out of date; `live` otherwise. */

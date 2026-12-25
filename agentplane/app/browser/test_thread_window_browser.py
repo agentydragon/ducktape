@@ -134,7 +134,7 @@ async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_re
     assert not [request for request in requests if older_page_bound(request) is not None]
 
     history = page.get_by_role("region", name="Thread history", exact=True)
-    loading = history.get_by_role("status").filter(has_text="Loading earlier…")
+    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
     await history.hover()
     async with _holding_older_pages(page) as held:
         # Reaching the top asks for the page before it. Sample the reader's row while that page is
@@ -211,7 +211,7 @@ async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(thread
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
     history = page.get_by_role("region", name="Thread history", exact=True)
-    loading = history.get_by_role("status").filter(has_text="Loading earlier…")
+    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
     await history.hover()
     async with _holding_older_pages(page) as held:
         gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
@@ -292,7 +292,7 @@ async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_r
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
     history = page.get_by_role("region", name="Thread history", exact=True)
-    loading = history.get_by_role("status").filter(has_text="Loading earlier…")
+    loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
     await history.hover()
 
     for cycle in range(6):

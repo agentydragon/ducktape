@@ -77,12 +77,14 @@ export function SkeletonOf({
   );
 }
 
-/** The time now, re-rendering when the wait that began at `since` reaches `SHOW_AFTER_MS`, then every second. */
-export function useWaitClock(since: number): number {
+/** The time now, re-rendering when the wait that began at `since` reaches `SHOW_AFTER_MS`, then every second; only
+ * once, with no wait begun (`null`). */
+export function useWaitClock(since: number | null): number {
   // Each firing re-renders and sets the next timer even when the clock has not moved, as a stepped-back or frozen
   // clock leaves it: keeping the time in state would bail out of that render, and no timer would follow.
   const [firings, fire] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
+    if (since === null) return;
     const waited = streamRegistry.now() - since;
     const next = waited < SHOW_AFTER_MS ? SHOW_AFTER_MS : (Math.floor(waited / 1_000) + 1) * 1_000;
     const timer = window.setTimeout(fire, Math.max(0, since + next - streamRegistry.now()));
@@ -91,29 +93,34 @@ export function useWaitClock(since: number): number {
   return streamRegistry.now();
 }
 
-/** Stands in for content from `waitingFor` (as the topbar names it), awaited since `since` (epoch milliseconds). */
+/** Stands in for content from `waitingFor` (as the topbar names it), awaited since `since` (epoch milliseconds). Before
+ * its wait begins (`since` null), it only keeps the content's space, as during the first `SHOW_AFTER_MS`, and names
+ * nothing: for a stand-in that stays in place until the content is asked for. */
 export function Placeholder(
   props: {
     waitingFor: string;
-    since: number;
+    since: number | null;
   } & PlaceholderShape
 ): JSX.Element {
   const { waitingFor, since } = props;
   const now = useWaitClock(since);
-  const shown = now - since >= SHOW_AFTER_MS;
+  const waited = since === null ? null : now - since;
+  const shown = waited !== null && waited >= SHOW_AFTER_MS;
   const name = `Waiting for ${waitingFor}`;
-  const detail = now - since >= 1_000 ? `${name} · ${timeAgo(since, now, { showDirection: false })}` : name;
+  const detail =
+    since !== null && now - since >= 1_000 ? `${name} · ${timeAgo(since, now, { showDirection: false })}` : name;
   // The accessible name leaves out the age: a live region re-announces what changes in it, every second here.
+  const status = since === null ? { "aria-hidden": true } : { role: "status", "aria-busy": true, "aria-label": name };
   if (props.shape === "dot") {
     return (
       <Tooltip label={detail} events={{ hover: true, focus: true, touch: true }} disabled={!shown}>
-        <Box component="span" role="status" aria-busy="true" aria-label={name} tabIndex={0} display="inline-flex">
+        <Box component="span" {...status} tabIndex={since === null ? undefined : 0} display="inline-flex">
           <Skeleton visible={shown} circle height="var(--agentplane-icon-size)" />
         </Box>
       </Tooltip>
     );
   }
-  const caption = now - since >= DEGRADED_AFTER_MS && (
+  const caption = waited !== null && waited >= DEGRADED_AFTER_MS && (
     <Text size="xs" c="dimmed" mb="xs" aria-hidden="true">
       {detail}
     </Text>
@@ -126,7 +133,7 @@ export function Placeholder(
     const { count, columns, row } = props;
     return (
       <Tooltip {...tooltip}>
-        <Table.Tbody role="status" aria-busy="true" aria-label={name}>
+        <Table.Tbody {...status}>
           {caption && (
             <Table.Tr>
               <Table.Td colSpan={columns}>{caption}</Table.Td>
@@ -143,7 +150,7 @@ export function Placeholder(
   }
   return (
     <Tooltip {...tooltip}>
-      <Box role="status" aria-busy="true" aria-label={name}>
+      <Box {...status}>
         {caption}
         <Box style={{ visibility }} aria-hidden="true" inert>
           <PlaceholderBody {...props} />

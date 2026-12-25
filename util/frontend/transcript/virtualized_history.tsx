@@ -1,4 +1,4 @@
-import { Button, Paper, Text } from "@mantine/core";
+import { Button } from "@mantine/core";
 import {
   type JSX,
   type ReactNode,
@@ -34,12 +34,25 @@ export interface VirtualizedHistoryProps<T> {
   label: string;
   showJumpToLatest: boolean;
   /** `load` runs whenever the reader nears the oldest row, possibly again before `loading` renders,
-   * so it must ignore calls while a page is in flight. */
-  earlier?: { available: boolean; loading: boolean; load: () => void };
+   * so it must ignore calls while a page is in flight. While earlier rows exist or load, `placeholder`
+   * is the first row: it stands in for them, shaped like them, and shows the wait while `loading`.
+   * It stays in place between pages, so a reader reaching the top finds it there. */
+  earlier?: { available: boolean; loading: boolean; load: () => void; placeholder: JSX.Element };
   tail?: ReactNode;
   onClick?: React.MouseEventHandler<HTMLDivElement>;
   diagnostics?: HistoryDiagnostics;
 }
+
+/** The first row while earlier rows exist or load. The viewport never anchors the reader on it, so
+ * the rows below stay where they are as a page arrives above them. */
+const EARLIER: unique symbol = Symbol("earlier");
+const EARLIER_ROW: HistoryItem<typeof EARLIER> = {
+  key: "\u0000earlier",
+  revision: "",
+  value: EARLIER,
+  dataAttributes: { "data-history-earlier": "" },
+  presentation: { kind: "earlier", entityCount: 0 },
+};
 
 /** A scope change disposes measurements, observers, and queued scroll work together. */
 export function VirtualizedHistory<T>(props: VirtualizedHistoryProps<T>): JSX.Element {
@@ -81,15 +94,21 @@ function HistoryViewportView<T>({
         diagnostics
       )
   );
+  const placeholder = earlier && (earlier.available || earlier.loading) ? earlier.placeholder : null;
+  const leading = placeholder !== null;
   // Scrolling re-renders without changing rows; geometry.plan() also reuses its plan then.
-  const plan = geometry.plan(rows, controller.width);
+  const planned = useMemo<readonly HistoryItem<T | typeof EARLIER>[]>(
+    () => (leading ? [EARLIER_ROW, ...rows] : rows),
+    [leading, rows]
+  );
+  const plan = geometry.plan(planned, controller.width);
   const entities = useMemo(
     () => new Map(rows.flatMap((row) => (row.anchorKeys ?? []).map((key) => [key, row.key] as const))),
     [rows]
   );
   const presentations = useMemo(
-    () => new Map(rows.map((row) => [row.key, row.presentation ?? { kind: "row", entityCount: 1 }])),
-    [rows]
+    () => new Map(planned.map((row) => [row.key, row.presentation ?? { kind: "row", entityCount: 1 }])),
+    [planned]
   );
   const mounted = controller.range(plan, entities);
   useLayoutEffect(() => {
@@ -153,29 +172,9 @@ function HistoryViewportView<T>({
       }}
       onClick={onClick}
     >
-      {earlier?.loading && (
-        <div
-          style={{
-            position: "sticky",
-            top: 0,
-            height: 0,
-            zIndex: 1,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "flex-start",
-            pointerEvents: "none",
-          }}
-        >
-          <Paper role="status" shadow="xs" radius="xl" px="sm" py={2} mt="xs" withBorder>
-            <Text size="xs" c="dimmed">
-              Loading earlier…
-            </Text>
-          </Paper>
-        </div>
-      )}
       <div ref={contents} style={{ height: plan.total, position: "relative" }}>
         {mounted.map((item) => {
-          const row = rows[item.index];
+          const row = planned[item.index];
           return (
             <div
               key={item.key}
@@ -190,7 +189,7 @@ function HistoryViewportView<T>({
                 paddingBottom: "var(--mantine-spacing-xs)",
               }}
             >
-              {renderRow(row.value)}
+              {row.value === EARLIER ? placeholder : renderRow(row.value)}
             </div>
           );
         })}

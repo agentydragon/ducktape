@@ -220,7 +220,7 @@ function useThread(): ThreadState {
             rows: state.rows as ThreadEntity[],
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
-            loadingOlder: state.loadingOlder,
+            loadingOlderSince: state.loadingOlderSince,
             loadOlder: shown.loadOlder,
             connection: state.connection,
             error: state.error,

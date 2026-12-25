@@ -122,7 +122,8 @@ export interface WindowState {
   /** Whether the window has reached the tail since it opened or last resumed. */
   caughtUp: boolean;
   olderAvailable: boolean;
-  loadingOlder: boolean;
+  /** When the page of older rows now loading was asked for (epoch milliseconds); `null` while none loads. */
+  loadingOlderSince: number | null;
   /** Live only once caught up: before that the window stands as connecting, from when it opened or resumed. */
   connection: StreamConnection;
   error: string | null;
@@ -134,7 +135,7 @@ export const NO_WINDOW: WindowState = {
   shown: false,
   caughtUp: false,
   olderAvailable: false,
-  loadingOlder: false,
+  loadingOlderSince: null,
   connection: { phase: "connecting", since: 0 },
   error: null,
 };
@@ -154,7 +155,7 @@ export class HistoryWindow extends Listeners {
   // Whether a stream of this window has caught up. From then on the window holds what History's
   // window context would send at its watermark, so later streams ask History to leave it out.
   #holdsWindow = false;
-  #loadingOlder = false;
+  #loadingOlderSince: number | null = null;
   // A failed read, and what tries it again.
   #error: string | null = null;
   #failed: (() => void) | null = null;
@@ -222,11 +223,18 @@ export class HistoryWindow extends Listeners {
   loadOlder = (): void => {
     // A stopped window loads nothing more, or a view asking whenever the reader is at the top
     // would repeat a failed page for as long as they stay there.
-    if (this.#loadingOlder || !this.#olderAvailable || !this.#shown || this.#error !== null || this.#closed) return;
-    this.#loadingOlder = true;
+    if (
+      this.#loadingOlderSince !== null ||
+      !this.#olderAvailable ||
+      !this.#shown ||
+      this.#error !== null ||
+      this.#closed
+    )
+      return;
+    this.#loadingOlderSince = Date.now();
     this.#publish();
     void this.#attempt(() => this.#page(this.#start)).finally(() => {
-      this.#loadingOlder = false;
+      this.#loadingOlderSince = null;
       this.#publish();
     });
   };
@@ -585,7 +593,7 @@ export class HistoryWindow extends Listeners {
       shown: this.#shown,
       caughtUp: this.#caughtUp,
       olderAvailable: this.#olderAvailable,
-      loadingOlder: this.#loadingOlder,
+      loadingOlderSince: this.#loadingOlderSince,
       connection: this.#connection.phase === "live" && !this.#caughtUp ? this.#catchingUp : this.#connection,
       error: this.#error,
     };
