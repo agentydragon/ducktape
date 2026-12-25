@@ -1,0 +1,37 @@
+load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+
+py_library(
+    name = "quota_fixtures",
+    testonly = True,
+    srcs = ["quota_fixtures.py"],
+    data = glob(["fixtures/*.yaml"]),  # keep: fixture_paths discovers scenarios in runfiles.
+    visibility = [
+        "//dashboard/cli:__pkg__",
+        "//dashboard/frontend/quota:__pkg__",
+        "//dashboard/gnome/quota:__pkg__",
+        "//dashboard/quota:__subpackages__",
+    ],
+    deps = [
+        "//dashboard/quota:models",
+        "//dashboard/quota/render:view_model_lib",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "export_web_fixtures",
+    testonly = True,
+    srcs = ["export_web_fixtures.py"],
+    deps = [":quota_fixtures"],
+)
+
+# Generates the browser dashboard's scenes; run by
+# //dashboard/frontend/quota's fixture genrule.
+py_binary(
+    name = "export_web_fixtures_bin",
+    testonly = True,
+    main_module = "dashboard.quota.testing.export_web_fixtures",
+    visibility = ["//dashboard/frontend/quota:__pkg__"],
+    deps = [":export_web_fixtures"],
+)

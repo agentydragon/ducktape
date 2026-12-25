@@ -14,8 +14,9 @@ import pytest_bazel
 from fastapi import FastAPI, Request
 from pydantic import ValidationError
 
-from aiquota import collector
-from aiquota.collector import (
+from dashboard.health import HealthStatus, SourceHealth
+from dashboard.quota import collector
+from dashboard.quota.collector import (
     BackgroundCollector,
     CollectorMetrics,
     QuotaService,
@@ -24,8 +25,8 @@ from aiquota.collector import (
     _CapturingClientFactory,
     _next_view_transition,
 )
-from aiquota.config import Config, load
-from aiquota.models import (
+from dashboard.quota.config import Config, load
+from dashboard.quota.models import (
     AllQuotas,
     ClaudeResetGrant,
     FetchError,
@@ -37,11 +38,10 @@ from aiquota.models import (
     QuotaWindow,
     RawUpstreamResponse,
 )
-from aiquota.polling import _instantiate, poll_quotas
-from aiquota.providers.claude import PROFILE_URL, USAGE_URL
-from aiquota.providers.codex import USAGE_URL as CODEX_USAGE_URL
-from aiquota.render.view_model import AllQuotasView, refresh_view
-from dashboard.health import HealthStatus, SourceHealth
+from dashboard.quota.polling import _instantiate, poll_quotas
+from dashboard.quota.providers.claude import PROFILE_URL, USAGE_URL
+from dashboard.quota.providers.codex import USAGE_URL as CODEX_USAGE_URL
+from dashboard.quota.render.view_model import AllQuotasView, refresh_view
 from dashboard.server import quota
 from dashboard.server.quota import create_router
 from dashboard.server.settings import QuotaSettings
@@ -231,7 +231,7 @@ async def test_metrics_are_public(client: httpx.AsyncClient) -> None:
 async def test_quotas_serve_the_view_model_without_the_raw_payload(client: httpx.AsyncClient) -> None:
     """The browser and the console both need the derived policy bits, not just the raw windows.
 
-    Re-deriving `currently_over_plan` per surface is what drifted before (aiquota/AGENTS.md),
+    Re-deriving `currently_over_plan` per surface is what drifted before (dashboard/quota/AGENTS.md),
     so the endpoint serves the shared view model rather than the bare snapshot.
     """
     response = await client.get("/api/quota/v1/quotas", headers={"Authorization": "Bearer test-bearer"})

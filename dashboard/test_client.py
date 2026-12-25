@@ -6,8 +6,8 @@ import pytest
 import pytest_bazel
 import respx
 
-from aiquota.render.view_model import AllQuotasView
 from dashboard.client import QUOTAS_PATH, fetch_quotas
+from dashboard.quota.render.view_model import AllQuotasView
 from util.net import listen_tcp
 
 if __name__ == "__main__":

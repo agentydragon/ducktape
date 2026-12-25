@@ -36,9 +36,9 @@ import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from aiquota.models import FetchSuccess
-from aiquota.render.view_model import to_view
-from aiquota.testing.quota_fixtures import (
+from dashboard.quota.models import FetchSuccess
+from dashboard.quota.render.view_model import to_view
+from dashboard.quota.testing.quota_fixtures import (
     BANKED_RESET_CASES,
     fixture_paths,
     load_quota_view_fixture,

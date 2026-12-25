@@ -271,7 +271,7 @@ def _users() -> dict[str, object]:
             "GRANT SELECT, INSERT ON aiquota.token_activity_daily",
             "GRANT SELECT, INSERT ON aiquota.reset_credits",
             "GRANT SELECT, INSERT ON aiquota.usage_breakdown_daily",
-            # Scoped DDL so aiquota's API server can own its schema (aiquota/schema.sql),
+            # Scoped DDL so Dashboard can own its schema (dashboard/quota/schema.sql),
             # the same pattern as the langfuse user above. The aiquota database itself stays admin-created
             # (cluster/cdk8s/clickhouse/schema.sql).
             "GRANT CREATE, DROP TABLE, DROP VIEW ON aiquota.*",

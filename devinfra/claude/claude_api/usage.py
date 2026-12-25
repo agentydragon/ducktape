@@ -1,6 +1,6 @@
 """Pydantic models for the Claude subscription usage API (5-hour / 7-day quotas).
 
-The actual fetch (with OAuth token refresh) lives in `aiquota.providers.claude`.
+The actual fetch (with OAuth token refresh) lives in `dashboard.quota.providers.claude`.
 """
 
 from datetime import datetime

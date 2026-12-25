@@ -21,8 +21,8 @@ py_library(
         "//dashboard/daemon:__pkg__",
     ],
     deps = [
-        "//aiquota/render:format_lib",
         "//dashboard:health",
+        "//dashboard/quota/render:format_lib",
         "@pypi//dbus_fast",
         "@pypi//pydantic",
     ],

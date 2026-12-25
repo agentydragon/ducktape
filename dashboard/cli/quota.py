@@ -8,11 +8,11 @@ import typer
 from dbus_fast.aio import MessageBus
 from rich.console import Console
 
-from aiquota.render.view_model import AllQuotasView, refresh_view, to_view
 from dashboard.cache.quota import QuotaCache
 from dashboard.cli import quota_text, tmux as render_tmux
 from dashboard.client import fetch_quotas, machine_token
 from dashboard.dbus.session import BUS_ERRORS, Snapshot, StreamState
+from dashboard.quota.render.view_model import AllQuotasView, refresh_view, to_view
 
 app = typer.Typer(add_completion=False, invoke_without_command=True)
 

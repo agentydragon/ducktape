@@ -135,11 +135,11 @@ def test_pin_sync_never_publishes_incompatible_wheel_set(
     assert pins["unrelated"].url == url(latest_unrelated, "unrelated")
 
 
-@pytest.mark.parametrize("missing", ["dashboard-desktop", "claude-statusline", None])
-def test_quota_library_waits_for_both_cache_consumers(
+@pytest.mark.parametrize("missing", ["aiquota", "dashboard-desktop", "dashboard-extension", "claude-statusline", None])
+def test_quota_library_and_consumers_move_together(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, missing: str | None
 ) -> None:
-    names = ("aiquota", "dashboard-desktop", "claude-statusline")
+    names = ("aiquota", "dashboard-desktop", "dashboard-extension", "claude-statusline", "unrelated")
     published = {
         name: SimpleNamespace(tag_name=content_tag(name, "a" * 64), draft=False, prerelease=False)
         for name in names
@@ -152,7 +152,7 @@ def test_quota_library_waits_for_both_cache_consumers(
     current = Sources(pins={name: Pin(url="old", sha256=HASH) for name in names})
     update = sync_pins.plan_sync(repo, SOURCE, current)
     assert update is not None
-    assert set(update.packages) == (set(names) if missing is None else set(names) - {missing, "aiquota"})
+    assert set(update.packages) == (set(names) if missing is None else {"unrelated"})
 
 
 HASH = base64.b64encode(hashlib.sha256(b"stamped asset").digest()).decode()

@@ -15,7 +15,7 @@ py_library(
     ],
     deps = [
         ":files",
-        "//aiquota:models",
+        "//dashboard/quota:models",
         "@pypi//platformdirs",
     ],
 )
@@ -41,8 +41,8 @@ py_test(
     deps = [
         ":quota",
         "//:conftest",
-        "//aiquota:models",
-        "//aiquota/render:view_model_lib",
+        "//dashboard/quota:models",
+        "//dashboard/quota/render:view_model_lib",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

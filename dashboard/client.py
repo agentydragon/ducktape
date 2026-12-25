@@ -4,7 +4,7 @@ import os
 
 import httpx
 
-from aiquota.render.view_model import AllQuotasView
+from dashboard.quota.render.view_model import AllQuotasView
 
 API_URL = os.environ.get("DASHBOARD_API_URL", "https://dashboard.allegedly.works").rstrip("/")
 QUOTAS_PATH = "/api/quota/v1/quotas"

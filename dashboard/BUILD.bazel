@@ -10,8 +10,12 @@ py_library(
 
 py_package(
     name = "dashboard_desktop_pkg",
+    # The aiquota wheel owns dashboard.quota for both desktop consumers.
     packages = [
-        "dashboard",
+        "dashboard.cache",
+        "dashboard.cli",
+        "dashboard.daemon",
+        "dashboard.dbus",
         "finance",
     ],
     deps = [
@@ -50,7 +54,11 @@ py_wheel(
     ],
     version = "0.1.0",
     visibility = ["//visibility:public"],
-    deps = [":dashboard_desktop_pkg"],
+    deps = [
+        ":client",
+        ":dashboard_desktop_pkg",
+        ":health",
+    ],
 )
 
 py_library(
@@ -61,7 +69,7 @@ py_library(
         "//dashboard/daemon:__pkg__",
     ],
     deps = [
-        "//aiquota/render:view_model_lib",
+        "//dashboard/quota/render:view_model_lib",
         "@pypi//httpx",
     ],
 )
@@ -72,7 +80,7 @@ py_test(
     deps = [
         ":client",
         "//:conftest",
-        "//aiquota/render:view_model_lib",
+        "//dashboard/quota/render:view_model_lib",
         "//util:net",
         "@pypi//httpx",
         "@pypi//pytest",

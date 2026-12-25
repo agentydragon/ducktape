@@ -11,16 +11,6 @@ from external_secrets_crds.io.external_secrets import (
 )
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from aiquota.config import (
-    AnthropicPlatformSettings,
-    ClaudeSettings,
-    CLIProxyAPISettings,
-    CodexSettings,
-    Config,
-    OpenAIPlatformAccountSettings,
-    OpenAIPlatformSettings,
-    ZaiSettings,
-)
 from cluster.cdk8s import aiquota, attendant, cilium, external_creds, namespaces, public_web_pki
 from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAMESPACE
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api
@@ -41,6 +31,16 @@ from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.vpa_policy import ContainerPolicy
+from dashboard.quota.config import (
+    AnthropicPlatformSettings,
+    ClaudeSettings,
+    CLIProxyAPISettings,
+    CodexSettings,
+    Config,
+    OpenAIPlatformAccountSettings,
+    OpenAIPlatformSettings,
+    ZaiSettings,
+)
 from dashboard.server.settings import DashboardSettings, QuotaSettings
 from util.settings_contract import checked_value, env_name
 

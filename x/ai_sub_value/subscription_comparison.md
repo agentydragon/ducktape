@@ -1141,7 +1141,7 @@ of one such file.
 
 **The gauge half is coarse, and narrower than the endpoints' schemas suggest.** Read
 from aiquota's stored history (5-minute polls, 2026-08-28 to 2026-09-30; method and
-recheck query in <../../aiquota/README.md> § Gauge resolution):
+recheck query in <../../dashboard/quota/README.md> § Gauge resolution):
 
 - **Both providers report whole percentage points.** No stored reading of Claude's
   `five_hour`/`seven_day` `utilization` or Codex's `used_percent` was fractional, and
@@ -1459,7 +1459,7 @@ subscription at all, and it is testable this week for the price of a coffee.
 
 #### Stretching what is already bought
 
-Routing traffic to cheaper models is the other half and is free. Since Max is metered in tokens, cutting tokens per task raises tasks per weekly window one-for-one: Opus 5 at `medium` costs 69% less than at `max` for 4 index points, and prompt caching bills reads at ~0.1x, so a silently invalidated cache is a multiple on weekly burn rather than only on money. Parallelism makes both levers worth more, since every agent in the fleet pays the same multiplier. <../../aiquota/README.md> already polls Claude, Codex, and Z.ai and reports which window binds — worth reading before and after any purchase.
+Routing traffic to cheaper models is the other half and is free. Since Max is metered in tokens, cutting tokens per task raises tasks per weekly window one-for-one: Opus 5 at `medium` costs 69% less than at `max` for 4 index points, and prompt caching bills reads at ~0.1x, so a silently invalidated cache is a multiple on weekly burn rather than only on money. Parallelism makes both levers worth more, since every agent in the fleet pays the same multiplier. <../../dashboard/quota/README.md> already polls Claude, Codex, and Z.ai and reports which window binds — worth reading before and after any purchase.
 
 **Do not enable Claude extra usage as a capacity strategy.** It is list API pricing wearing a subscription's clothes, and it is the mechanism that produces four-figure months.
 

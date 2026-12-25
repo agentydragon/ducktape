@@ -176,7 +176,7 @@ function headerBalance(group) {
 }
 
 // Peak-burn formatting. The policy (is it peak, which windows are next) is
-// decided in aiquota/peak_windows.py and delivered as state.burn; this only
+// decided in dashboard/quota/peak_windows.py and delivered as state.burn; this only
 // formats it. Instants arrive absolute and are shown in the viewer's local
 // zone — the whole point, since vendors publish these in their own.
 function burnChangesAt(burn) {

@@ -6,9 +6,9 @@ py_library(
     srcs = ["statusline.py"],
     visibility = ["//visibility:public"],
     deps = [
-        "//aiquota:models",
-        "//aiquota/render:format_lib",
         "//dashboard/cache:quota",
+        "//dashboard/quota:models",
+        "//dashboard/quota/render:format_lib",
         "//devinfra/claude:session_paths",
         "//devinfra/claude/claude_api:credentials",
         "//devinfra/claude/claude_api:statusline",
@@ -74,7 +74,7 @@ py_test(
     deps = [
         ":statusline",
         "//:conftest",
-        "//aiquota:models",
+        "//dashboard/quota:models",
         "//devinfra/claude:conftest",
         "//devinfra/claude/claude_api:statusline",
         "@pypi//pytest",

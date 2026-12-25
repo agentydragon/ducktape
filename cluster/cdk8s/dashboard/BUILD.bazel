@@ -21,7 +21,6 @@ py_library(
     ],
     deps = [
         ":endpoint",
-        "//aiquota:config",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:attendant",
         "//cluster/cdk8s:cilium",
@@ -48,6 +47,7 @@ py_library(
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
+        "//dashboard/quota:config",
         "//dashboard/server:settings",
         "//util:settings_contract",
         "@pypi//cdk8s",

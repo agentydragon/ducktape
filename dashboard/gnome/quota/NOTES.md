@@ -42,7 +42,7 @@ Headers:
 Token source: `~/.codex/auth.json` → `tokens.access_token` and `tokens.account_id`
 (file-based; the Secret Service is not available from the CLI).
 
-Reference Python impl: `aiquota/providers/codex.py`.
+Reference Python impl: `dashboard/quota/providers/codex.py`.
 
 Response shape (relevant fields):
 

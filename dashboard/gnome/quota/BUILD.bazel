@@ -48,9 +48,9 @@ py_test(
     tags = ["visual"],
     deps = [
         "//:conftest",
-        "//aiquota:models",
-        "//aiquota/render:view_model_lib",
-        "//aiquota/testing:quota_fixtures",
+        "//dashboard/quota:models",
+        "//dashboard/quota/render:view_model_lib",
+        "//dashboard/quota/testing:quota_fixtures",
         "//devinfra/testing:output_writer",
         "//gnome/testing:fake_daemon",
         "//gnome/testing:fixtures",  # keep: pytest_plugins
