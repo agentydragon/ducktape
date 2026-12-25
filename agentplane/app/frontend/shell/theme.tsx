@@ -1,4 +1,4 @@
-import { createTheme, MantineProvider, Popover, rem, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, createTheme, MantineProvider, Popover, rem, Tooltip } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 import "./theme.css";
@@ -12,6 +12,22 @@ import "./theme.css";
 const theme = createTheme({
   autoContrast: true,
   components: {
+    // theme.css delays their spinners.
+    ActionIcon: ActionIcon.extend({
+      classNames: {
+        root: "agentplane-delayed-spinner",
+        loader: "agentplane-delayed-spinner-part",
+        icon: "agentplane-delayed-spinner-part",
+      },
+    }),
+    Button: Button.extend({
+      classNames: {
+        root: "agentplane-delayed-spinner",
+        loader: "agentplane-delayed-spinner-part",
+        inner: "agentplane-delayed-spinner-part",
+        label: "agentplane-delayed-spinner-label",
+      },
+    }),
     Popover: Popover.extend({
       defaultProps: {
         shadow: "md",

@@ -14,3 +14,16 @@
 .agentplane-tooltip > .agentplane-tooltip-arrow {
   border: 1px solid var(--mantine-color-default-border);
 }
+
+/* A Button or ActionIcon holds at once while `loading`, since Mantine disables it, but a change answered within
+   200 ms leaves it looking as it was: its spinner, the button's cover and the label's fade start after 200 ms, as a
+   PendingMark shows. Ending `loading` drops these rules, so the control comes back at once. They are transition
+   delays, and the visual harness turns transitions off, so its captures show the spinner without waiting. */
+.agentplane-delayed-spinner[data-loading]::before,
+.agentplane-delayed-spinner[data-loading] .agentplane-delayed-spinner-part {
+  transition-delay: 200ms;
+}
+
+.agentplane-delayed-spinner[data-loading] .agentplane-delayed-spinner-label {
+  transition: opacity 0s 200ms;
+}
