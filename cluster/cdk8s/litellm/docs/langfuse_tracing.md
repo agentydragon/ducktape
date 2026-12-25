@@ -90,6 +90,16 @@ wrote no Langfuse trace:
 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=no_content` drops message content. The
 GenAI mapper still emits tool schemas (`gen_ai.tool.*`), so those keep arriving.
 
+**Raw S3 batches carry content twice.** LiteLLM always adds its `genai` mapper (`model/config.py`,
+checked 1.114.2 and 1.115.1), so each model-call span holds `gen_ai.{input,output}.messages` beside
+`langfuse.observation.{input,output}`. Langfuse 4.91.0 reads the `langfuse.*` pair and deletes the
+`gen_ai.*` keys before storing attributes (`OtelIngestionProcessor.ts` `extractInputAndOutput`), so
+ClickHouse holds one copy. The raw OTLP batch in the `langfuse` bucket keeps both, roughly doubling
+its bytes and the archiver's read time; Borg dedups the copy. LiteLLM drops the `gen_ai.*` copies for
+Langfuse only when content is masked (`without_masked_content`, `plumbing/providers.py`), and has no
+setting for the unmasked case (checked 2026-12-25). A patch would extend that drop to every
+Langfuse-bound span; not pursued.
+
 ## Langfuse-side retention
 
 - **Data retention:** Langfuse's built-in data retention is Enterprise-only when
