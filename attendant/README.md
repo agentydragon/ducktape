@@ -156,8 +156,10 @@ configured API origin. For example, `/proxy/shop/api/items` in the configuration
 above requests `https://shop.example/api/items`.
 
 Attendant queues reads per profile and checks the connection's readiness,
-document and account. The page constructs a credentialed request. Caller
-headers and bodies stay out of the browser. The proxy returns the upstream
+document and account. The page uses Fetch's default same-origin cookie
+policy. A provider can supply application authorization or opt into
+cross-origin cookies when the API supports them. Caller headers and bodies
+stay out of the browser. The proxy returns the upstream
 status, Content-Type and body bytes, including error bodies. The page limits
 the body to 3 MiB. Browser cookie and CORS rules apply. A timeout or lost
 connection can leave the outcome unknown. Attendant does not replay the read.

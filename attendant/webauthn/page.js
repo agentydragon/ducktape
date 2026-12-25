@@ -34,7 +34,9 @@ window[slot] = {
     const call = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
     const url = new URL(path, apiBase);
     if (url.origin !== new URL(apiBase).origin) throw new Error("Unexpected API origin");
-    const request = new Request(url, { credentials: "include", redirect: "error", cache: "no-store", signal: call });
+    // Keep Fetch's same-origin default. Forcing cookies on cross-origin API
+    // calls makes the browser reject wildcard CORS responses.
+    const request = new Request(url, { redirect: "error", cache: "no-store", signal: call });
     const response = await (provider.fetch ? provider.fetch(request) : window.fetch(request));
     const bytes = new Uint8Array(await response.arrayBuffer());
     call.throwIfAborted();
