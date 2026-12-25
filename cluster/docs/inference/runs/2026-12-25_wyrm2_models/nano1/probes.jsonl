@@ -1,0 +1,15 @@
+{"case": "call", "port": null, "start": 1798204253.056, "prompt": 103, "cached": 0, "out": 39, "finish": "tool_calls", "seconds": 4.474, "ttft": 3.982, "tps": 77.2, "ok": true}
+{"case": "answer", "port": null, "start": 1798204257.53, "prompt": 152, "cached": 141, "out": 13, "finish": "stop", "seconds": 0.216, "ttft": 0.104, "tps": 106.6, "ok": true}
+{"case": "decode1.0", "port": null, "start": 1798204257.747, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 4.964, "ttft": 0.411, "tps": 112.2}
+{"case": "decode1.0", "port": null, "start": 1798204262.783, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 3.847, "ttft": 0.516, "tps": 153.4}
+{"case": "decode2.0", "port": null, "start": 1798204266.631, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 5.753, "ttft": 0.584, "tps": 98.9}
+{"case": "decode2.1", "port": null, "start": 1798204266.631, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 5.646, "ttft": 0.54, "tps": 100.1}
+{"case": "burst2", "seconds": 5.754, "aggregate": 178.0}
+{"case": "decode1.0", "port": null, "start": 1798204272.46, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 3.802, "ttft": 0.33, "tps": 147.2}
+{"case": "decode4.0", "port": null, "start": 1798204276.263, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 10.151, "ttft": 0.322, "tps": 52.0}
+{"case": "decode4.1", "port": null, "start": 1798204276.264, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 10.111, "ttft": 1.304, "tps": 58.0}
+{"case": "decode4.2", "port": null, "start": 1798204276.264, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 10.196, "ttft": 1.302, "tps": 57.5}
+{"case": "decode4.3", "port": null, "start": 1798204276.265, "prompt": 51, "cached": 0, "out": 512, "finish": "length", "seconds": 9.82, "ttft": 1.302, "tps": 60.0}
+{"case": "burst4", "seconds": 10.198, "aggregate": 200.8}
+{"case": "read32768", "port": null, "start": 1798204286.555, "prompt": 30877, "cached": 0, "out": 226, "finish": "stop", "seconds": 5.314, "ttft": 2.815, "tps": 90.0, "ok": true}
+{"case": "append32768", "port": null, "start": 1798204291.869, "prompt": 31118, "cached": 31102, "out": 22, "finish": "stop", "seconds": 0.263, "ttft": 0.116, "tps": 143.3, "ok": true}

@@ -211,6 +211,34 @@ Median 366.3 tok/s, 757.1 aggregate at four. Peak 23,446 MiB.
 This is a stronger single-card throughput result than Neutrino-2.
 We did not fill the entire configured context on Inkling.
 
+## Mistral 5 Nano
+
+FP8 KV, 1,048,576 configured, with shorter smoke checks. Both the
+[one-card](nano1/probes.jsonl) and [peer](nano2/probes.jsonl) servers
+passed tools, retrieval and cached follow-up in the current 52 GiB
+container limit. On one card Basalt put 17.2 GiB of weights on CUDA
+and 34.8 GiB in RAM. In peer mode that changed to 4.3 GiB on GPU 1,
+29.0 GiB on GPU 0 and 20.8 GiB in RAM.
+
+| Placement                      | Single tok/s | Four total tok/s | Read tokens | First delta | Cached | Peak GPU 0 / 1 MiB |
+| ------------------------------ | -----------: | ---------------: | ----------: | ----------: | -----: | -----------------: |
+| [GPU 1](nano1/config)          |        147.2 |            200.8 |      30,877 |     2.815 s | 116 ms |      idle / 26,660 |
+| [GPU 1 + peer 0](nano2/config) |        379.3 |            732.2 |     123,284 |    11.614 s |  38 ms |    31,603 / 30,504 |
+
+The default peer reserve left only 569 MiB on the display card. The
+cold loads took 343 and 364 seconds from scratch storage. [Tensor mode](nanot/probes.jsonl)
+refused to pin the full expert store within the 52 GiB limit. The
+HTTP health check alone missed this failure.
+
+With the container limit raised to 60 GiB, [tensor mode](nanot60/config)
+started in 345 seconds. It peaked at 50.1 GiB of cgroup memory including
+file cache. Basalt also checks for a reserve before pinning. The [single
+slot](nanot60/probes.jsonl) handled tools and retrieval at 30,877 tokens
+(3.070 s, cached 30 ms). Median 482.5 tok/s on one stream (420.8–539.8).
+Four requests serialized at 495.1 aggregate, the last waiting 3.18 s for
+a first delta. Peak board use was 31,431 / 31,394 MiB. Prefer peer mode
+for concurrent requests within the current RAM limit.
+
 ## Placement estimates before maintenance
 
 Basalt 0.11.0 with `--gpu-plan` and the live Qwen process's expected
