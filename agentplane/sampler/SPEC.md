@@ -369,6 +369,8 @@ accepts only a live cell this Session recorded (rejected before dispatch rather 
 missing cell), unknown or `null` tool arguments are rejected, and audio truncation estimates
 tokens from data URL size rather than decoded duration.
 
+### Provider continuation
+
 A flat top-level `models` map allowlists public route IDs and reasoning efforts. Each entry binds a
 named `connection`, explicit `provider_model`, `api` (`responses`, `anthropic_messages` or `chat_completions`) and
 `exec_tool_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
@@ -405,6 +407,8 @@ The top-level startup failure log identifies the failed operation and error type
 validation also reports the static setting field and rule. Raw parser, filesystem, database and
 transport error text is omitted from that summary so configuration values and credentials cannot
 leak through the top-level diagnostic.
+
+### JSON exec tool encoding
 
 JSON encoding exposes a single
 function `exec`. Exactly one of `code` (execute JavaScript) or `cell_id` (resume a yielded cell)
