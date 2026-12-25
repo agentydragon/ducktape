@@ -312,7 +312,9 @@ artifacts (103.28 GB). For the 12 downloadable artifacts, a cache miss
 runs the pinned `llama download` with retries and resumable files under
 `.staging/`. The other four come from `import/`. Verification precedes
 an atomic rename into `blobs/` in both cases. A bad local file stays in
-`import/` for inspection. A missing one does not block the other imports.
+`import/` for inspection. Each failure is logged by artifact ID.
+The provisioner finishes checking the remaining entries before returning
+failure, so a bad cache entry or download cannot block a later import.
 The provisioner cannot read home directories and ignores the retired
 Ollama caches.
 
