@@ -132,15 +132,19 @@ def _manual_login(client: httpx.Client, desktop: Page, url: str) -> None:
     _state(client, "manual_login")
     _denied(url, _HEADERS, 409)
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"error": "manual_login"}
-    assert client.post("/profiles/primary/finish-login", headers=_HEADERS).status_code == 409
     for _ in range(8):
         desktop.locator("canvas").click()
         if Site.logged_in.wait(1):
             break
     assert Site.logged_in.is_set()
     desktop.get_by_role("button", name="Exit desktop").click()
-    desktop.get_by_role("button", name="Finish and restart Chrome").click()
-    _state(client, "ready")
+    desktop.get_by_text("Providers resume in", exact=False).wait_for()
+    desktop.get_by_role("button", name="Open desktop").first.click()
+    desktop.get_by_text("primary · Desktop connected").wait_for()
+    assert client.get("/profiles", headers=_HEADERS).json()["primary"]["resumeIn"] is None
+    # Close the whole tab. No client remains to tell the server to resume.
+    desktop.close()
+    _state.retry_with(stop=stop_after_delay(40))(client, "ready")
     assert client.post(_EVALUATE, headers=_HEADERS, json=_CALL).json() == {"id": "alice"}
 
 
@@ -187,7 +191,15 @@ class Site(BaseHTTPRequestHandler):
 def _ready(client: httpx.Client, *, restarts: int = 0) -> None:
     assert client.get("/healthz").status_code == 200
     assert _value(client, "browser_restarts_total") == restarts
-    expected = {"ready": True, "attached": False, "viewing": False, "busy": False, "paused": False, "manualLogin": None}
+    expected = {
+        "ready": True,
+        "attached": False,
+        "viewing": False,
+        "busy": False,
+        "paused": False,
+        "manualLogin": None,
+        "resumeIn": None,
+    }
     assert client.get("/profiles", headers=_HEADERS).json() == {"primary": expected, "alternate": expected}
 
 
