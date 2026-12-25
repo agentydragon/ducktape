@@ -362,18 +362,14 @@ apiVersion: redis.redis.opstreelabs.in/v1beta2
 kind: RedisReplication
 metadata:
   annotations:
-    description: GitLab cache, sessions, and Sidekiq queues on the OVH workers.
+    description: GitLab cache, sessions, and Sidekiq queues on the OVH control planes.
+    redis.opstreelabs.in/recreate-statefulset: "true"
+    redis.opstreelabs.in/recreate-statefulset-strategy: orphan
   name: gitlab-valkey
   namespace: gitlab
 spec:
   affinity:
     nodeAffinity:
-      preferredDuringSchedulingIgnoredDuringExecution:
-        - preference:
-            matchExpressions:
-              - key: node-role.kubernetes.io/control-plane
-                operator: DoesNotExist
-          weight: 100
       requiredDuringSchedulingIgnoredDuringExecution:
         nodeSelectorTerms:
           - matchExpressions:
@@ -381,6 +377,8 @@ spec:
                 operator: In
                 values:
                   - hil-ovh
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
     podAntiAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
         - labelSelector:
@@ -398,6 +396,10 @@ spec:
       requests:
         cpu: 50m
         memory: 512Mi
+    updateStrategy:
+      rollingUpdate:
+        partition: 1
+      type: RollingUpdate
   redisConfig:
     maxMemoryPercentOfLimit: 75
   storage:
@@ -407,8 +409,12 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 5Gi
-        storageClassName: piraeus-hdd-local
+            storage: 1Gi
+        storageClassName: piraeus-ssd-local
+  tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/control-plane
+      operator: Exists
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
