@@ -20,6 +20,17 @@ virtual key from SOPS. See [key rotation](../litellm/README.md#rotating-client-s
 - Muse uses one INT8 KV worker per 5090 in the same pod. Each worker has
   two slots and a 1,792 MiB VRAM reserve. Keep `max-running` on each model.
   A command-line override of four would give the pool eight slots.
+
+  **Muse cannot keep four independent 1M histories in GPU memory.**
+  The 1,048,576-token limit applies per request. Both slots on each GPU
+  share one KV pool. At startup on December 25, 2026, Basalt reported
+  1,378,480 positions on GPU 0 and 1,577,497 on GPU 1. Each card can hold
+  one full history. Under memory pressure, [Basalt can queue work or move KV to RAM](https://github.com/jesdga95/basalt/blob/v0.11.0/docs/running.md#concurrent-requests).
+  With fixed worker assignments, Wyrm2 sustained
+  [2 × 1M](https://github.com/agentydragon/ducktape/blob/6c85d530b0bb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/round4/README.md#two-1m-muse-histories-on-separate-workers)
+  or [4 × 512K](https://github.com/agentydragon/ducktape/blob/6c85d530b0bb/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md#muse-with-one-worker-per-gpu)
+  across both GPUs.
+
 - Nano uses FP8 KV on GPU 1 with GPU 0 as peer. Leave 2 GiB for the display.
 - Abliterated Qwen4 uses NVFP4 weights and KV, MTP, a 10.7 GiB host n-gram
   table and four shared slots. GPU order `1,0` and shares `54,46` gave 20 layers per GPU.

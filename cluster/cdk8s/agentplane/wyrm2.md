@@ -14,6 +14,10 @@ thread or reselect a model if your session still references a 128K or
 | Mistral 5 Nano        | 1,032,192 + 16,384 |    928,972 | high                           |           379 / 732 |
 | Qwen4 35B abliterated | 1,015,808 + 32,768 |    983,040 | high                           |         540 / 1,138 |
 
+**For Muse, plan on 2 × 1M or 4 × 512K across Wyrm2.** The
+[four slots](../inference/README.md#basalt) share one KV pool per GPU.
+Four independent 1M histories cannot all stay in GPU memory.
+
 [December 25 measurements](https://github.com/agentydragon/ducktape/blob/c6e9c4c34c9/cluster/docs/inference/runs/2026-12-25_wyrm2_models/README.md) on Wyrm2's two RTX 5090s.
 The last column shows short-prompt decode and aggregate throughput over
 four requests. The Muse figures used a single worker. The
