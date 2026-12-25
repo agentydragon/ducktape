@@ -138,7 +138,6 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     @app.get("/")
     @app.get("/aiquota")
     @app.get("/spending")
-    @app.get("/quotas")
     @app.get("/spending/transactions")
     @app.get("/spending/configuration")
     @app.get("/spending/sustainability")

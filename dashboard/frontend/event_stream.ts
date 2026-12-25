@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { canonicalDashboardLocation, canonicalDashboardReturnTarget } from "./routes";
+import { canonicalDashboardReturnTarget } from "./routes";
 
 export type StreamConnection = "connecting" | "connected" | "reconnecting" | "offline";
 
@@ -54,7 +54,7 @@ export function redirectToDashboardLogin(): void {
   if (loginRedirectStarted) return;
   loginRedirectStarted = true;
   try {
-    const target = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const target = `${window.location.pathname}${window.location.search}`;
     window.sessionStorage.setItem(RETURN_TO_KEY, target);
   } catch {
     // Session storage may be unavailable in a restricted browser context.
@@ -62,28 +62,19 @@ export function redirectToDashboardLogin(): void {
   window.location.assign("/auth/login");
 }
 
-export function restoreDashboardLocation(): void {
-  const pathname = window.location.pathname;
-  const search = window.location.search;
-  const hash = window.location.hash;
-  if (pathname === "/") {
-    try {
-      const target = window.sessionStorage.getItem(RETURN_TO_KEY);
-      if (target) {
-        window.sessionStorage.removeItem(RETURN_TO_KEY);
-        const restored = canonicalDashboardReturnTarget(target, window.location.origin);
-        if (restored) {
-          window.history.replaceState(null, "", restored);
-          return;
-        }
+export function restoreDashboardReturnTarget(): void {
+  if (window.location.pathname !== "/") return;
+  try {
+    const target = window.sessionStorage.getItem(RETURN_TO_KEY);
+    if (target) {
+      window.sessionStorage.removeItem(RETURN_TO_KEY);
+      const restored = canonicalDashboardReturnTarget(target, window.location.origin);
+      if (restored) {
+        window.history.replaceState(null, "", restored);
       }
-    } catch {
-      // A failed restore leaves the normal overview route available.
     }
-  }
-  const canonical = canonicalDashboardLocation(pathname, search, hash);
-  if (canonical && `${pathname}${search}${hash}` !== canonical) {
-    window.history.replaceState(null, "", canonical);
+  } catch {
+    // A failed restore leaves the normal overview route available.
   }
 }
 

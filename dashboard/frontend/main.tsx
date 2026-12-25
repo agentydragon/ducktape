@@ -23,7 +23,7 @@ import { SpendApp, type SpendView } from "./spend/app";
 import { SpendSummary } from "./spend/summary";
 import {
   probeDashboardSession,
-  restoreDashboardLocation,
+  restoreDashboardReturnTarget,
   streamIsHealthyCurrent,
   streamStatusLabel,
   useEventStream,
@@ -192,7 +192,7 @@ function Dashboard() {
   );
 }
 
-restoreDashboardLocation();
+restoreDashboardReturnTarget();
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter>
     <Dashboard />

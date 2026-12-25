@@ -15,9 +15,8 @@ expired session from a failed connection. A signed-out visit to a dashboard page
 serves a static sign-in page without dashboard data or assets. The page saves the
 relative destination in tab-local storage before starting login. After login, the
 app checks the origin and route before restoring the destination, including the
-selected spending page and its query string. The former `/quotas` URL and spending
-tab fragments are normalized to current paths after login. Browsers without
-session storage open Overview instead.
+selected spending page and its query string. Browsers without session storage
+open Overview instead.
 
 The public Authentik `dashboard-desktop` client uses Authorization Code with
 PKCE. The API pins issuer and signing keys and verifies the access token's

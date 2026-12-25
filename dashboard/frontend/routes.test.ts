@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  canonicalDashboardLocation,
-  canonicalDashboardReturnTarget,
-  dashboardRouteForPath,
-  dashboardRoutes,
-} from "./routes";
+import { canonicalDashboardReturnTarget, dashboardRouteForPath, dashboardRoutes } from "./routes";
 
 describe("dashboard routes", () => {
   it("defines one path for each spending tab and the AI quota page", () => {
@@ -14,19 +9,8 @@ describe("dashboard routes", () => {
     expect(dashboardRouteForPath("/spending/configuration")).toBe(dashboardRoutes.configuration);
     expect(dashboardRouteForPath("/spending/sustainability")).toBe(dashboardRoutes.sustainability);
     expect(dashboardRouteForPath("/spending/net-worth")).toBe(dashboardRoutes.netWorth);
+    expect(dashboardRouteForPath("/quotas")).toBeNull();
     expect(dashboardRouteForPath("/unknown")).toBeNull();
-  });
-
-  it("normalizes quota aliases and legacy spending fragments", () => {
-    expect(canonicalDashboardLocation("/quotas")).toBe("/aiquota");
-    expect(canonicalDashboardLocation("/spending", "", "#/transactions")).toBe("/spending/transactions");
-    expect(canonicalDashboardLocation("/spending", "", "#/sustainability?window_days=365")).toBe(
-      "/spending/sustainability?window_days=365"
-    );
-    expect(canonicalDashboardLocation("/spending", "?window_days=30", "#/sustainability")).toBe(
-      "/spending/sustainability?window_days=30"
-    );
-    expect(canonicalDashboardLocation("/spending", "", "#//[")).toBe("/spending");
   });
 
   it("restores only same-origin dashboard routes after authentication", () => {
@@ -34,8 +18,10 @@ describe("dashboard routes", () => {
     expect(canonicalDashboardReturnTarget("/spending/transactions?period=rolling_7d", origin)).toBe(
       "/spending/transactions?period=rolling_7d"
     );
-    expect(canonicalDashboardReturnTarget("/spending#/transactions", origin)).toBe("/spending/transactions");
-    expect(canonicalDashboardReturnTarget("/quotas", origin)).toBe("/aiquota");
+    expect(canonicalDashboardReturnTarget("/spending?window_days=30#/sustainability", origin)).toBe(
+      "/spending?window_days=30"
+    );
+    expect(canonicalDashboardReturnTarget("/quotas", origin)).toBeNull();
     expect(canonicalDashboardReturnTarget("//attacker.test/", origin)).toBeNull();
     expect(canonicalDashboardReturnTarget("/api/session", origin)).toBeNull();
     expect(canonicalDashboardReturnTarget("https://attacker.test/spending", origin)).toBeNull();
