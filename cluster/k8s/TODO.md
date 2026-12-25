@@ -2,6 +2,12 @@
 
 Audit findings deferred for later.
 
+## Optional authenticated monitoring
+
+- [ ] If a service can pass its public health check while signed-in requests fail,
+      consider adding a read-only [Gatus check](../cdk8s/gatus/config.py) for that
+      workflow. Use a dedicated monitoring credential with only the access it needs.
+
 ## GitLab Toolbox backup scratch space
 
 - [ ] The Toolbox backup stages each archive in a node-local `emptyDir` (`toolbox-tmp`) on the node's
