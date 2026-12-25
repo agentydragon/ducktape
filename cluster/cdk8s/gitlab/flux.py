@@ -58,6 +58,7 @@ def gitops_chart(app: App) -> Chart:
                 "haku-state-gitlab-claude",
                 "haku-state-gitlab-flux-read",
                 "haku-state-gitlab-flux-write",
+                "haku-state-gitlab-registry-pull",
                 "ledger-gitlab-claude",
                 "ledger-gitlab-haku",
                 "thrive-scrape-gitlab-writer",
