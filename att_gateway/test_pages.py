@@ -37,6 +37,19 @@ def test_sysinfo() -> None:
     assert (sysinfo.model, sysinfo.firmware, sysinfo.uptime_seconds) == ("BGW320-500", "6.35.8", 632802)
 
 
+@pytest.mark.parametrize(
+    ("uptime", "seconds"), [("04:05:27:56", 365276), ("00:00:00:00", 0), ("100:23:59:59", 8726399)]
+)
+def test_sysinfo_formatted_uptime(uptime: str, seconds: int) -> None:
+    assert parse_sysinfo(_page("sysinfo").replace("632802", uptime)).uptime_seconds == seconds
+
+
+@pytest.mark.parametrize("uptime", ["05:27:56", "04:24:00:00", "04:00:60:00", "04:00:00:60", "unknown"])
+def test_sysinfo_rejects_invalid_uptime(uptime: str) -> None:
+    with pytest.raises(ValueError, match="unexpected gateway uptime"):
+        parse_sysinfo(_page("sysinfo").replace("632802", uptime))
+
+
 def test_broadband() -> None:
     broadband = parse_broadband(_page("broadbandstatistics"))
     assert broadband.connection_up
