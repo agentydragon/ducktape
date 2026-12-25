@@ -7,7 +7,7 @@ identify their sample counts and limitations. Host config lives in
 `nix/nixos/hosts/rugged/` and `nix/home/hosts/rugged-opencode.nix`; hardware debugging in
 `nix/debug/rugged/hw/`.
 
-## December 23–24 coding experiments
+## December 23–25 coding experiments
 
 [December 24 measurements](runs/2026-12-23_rugged_coding/README.md#december-24) record battery runs separately.
 The installed long-context fallback is
@@ -41,9 +41,16 @@ the server reached 131,904 input tokens. Cached additions of 129 and
 513 tokens took 1.53 and 3.94 s to first reasoning, 6.00 and 8.27 s
 to visible text, at 18.4 and 18.9 tokens/s. This experiment used
 synthetic history and a 139,264-position slot.
-[A fresh 128k code prompt](runs/2026-12-23_rugged_coding/README.md#04470453--fresh-source-prefill-and-pause)
-remains unverified. Memory pressure stopped the first attempt during
-prefill and the second ended at the requested pause.
+
+**Keep the prompt cache warm.** On December 25, [131,115 input tokens of code](runs/2026-12-23_rugged_coding/README.md#04020416--fresh-128k-code-after-clearing-the-slot)
+with no cached prefix took 774.82 s to first reasoning (169.23 prompt
+tokens/s). The first 96 tokens were all reasoning. With the prefix
+cached, additions of 130 and 513 tokens took 1.49 and 3.90 s to start
+reasoning, 5.57 and 7.16 s to visible text, at 18.17 and 18.65 tokens/s.
+One uninterrupted run completed after [several memory stops](runs/2026-12-23_rugged_coding/README.md#03410402-pst--qwen4-startup-pressure-and-fresh-16k-code).
+The GPU used up to 18.28 GiB including the desktop. The same Qwen4
+base model [runs on Wyrm2](runs/2026-12-23_rugged_coding/README.md#qwen4-compared-with-wyrm2)
+with different quantization and drafting.
 
 [Flint 1.1 UD-IQ3_XXS](runs/2026-12-23_rugged_coding/README.md#22352239--flint-11-on-arc-and-ssd)
 fits on Arc with 64k allocated. It generated 29–30 reasoning tokens/s on
