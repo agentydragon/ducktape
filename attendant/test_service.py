@@ -229,6 +229,25 @@ async def test_stale_document_and_account_binding(tmp_path: Path, config: Config
     assert await connection.read("/items") == {"error": "not_ready"}
 
 
+def test_profile_lock_recovery(tmp_path: Path) -> None:
+    profile = Profile("main", tmp_path, Metrics())
+    lock = tmp_path / "SingletonLock"
+    socket = tmp_path / "SingletonSocket"
+    target = tmp_path / "existing"
+    lock.symlink_to("other-pod-42")
+    target.touch()
+    socket.symlink_to(target)
+    with profile.claim():
+        assert lock.is_symlink()
+        target.unlink()
+        with pytest.raises(TimeoutError), Profile("main", tmp_path, Metrics()).claim():
+            pytest.fail("Another supervisor acquired the profile")
+        assert lock.is_symlink()
+    with profile.claim():
+        assert not lock.is_symlink()
+        assert socket.is_symlink()
+
+
 async def test_interrupted_reset(tmp_path: Path) -> None:
     directory = tmp_path / "profile"
     directory.mkdir()

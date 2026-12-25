@@ -333,6 +333,20 @@ def test_persistent_profiles(tmp_path: Path) -> None:
             _sampled(client)
             assert client.post("/profiles/alternate/stop", headers=_HEADERS).is_success
             _ready(client, alternate=False)
+        # Reproduce a replaced pod's stale Chrome links in the stopped profile.
+        # Its saved stop must survive and the next explicit start must succeed.
+        code, output = container.exec(
+            [
+                "/bin/bash",
+                "-ec",
+                """
+cd /tmp/profiles/alternate
+ln -sfn old-pod-123 SingletonLock
+ln -sfn /tmp/gone/SingletonSocket SingletonSocket
+""",
+            ]
+        )
+        assert code == 0, output
         container.get_wrapped_container().restart(timeout=15)
         host = f"{container.get_container_host_ip()}:{container.get_exposed_port(8080)}"
         with httpx.Client(base_url=f"http://{host}", timeout=10) as restarted:
