@@ -399,91 +399,12 @@ Rationale lives next to the Jobs themselves — see the TTL comment in
 <../cdk8s/atuin/user_provisioner.py> and `_readonly_provisioner` in
 <../cdk8s/study_casino/app.py>.
 
-## Removing a CRD Operator (Uninstall Runbook)
+## CRD operator removal
 
-Distilled from the 2026-05 Longhorn uninstall. Suspending the Flux resource and deleting
-some pods by hand is **not** equivalent to an uninstall. Cluster-scoped admission webhooks
-make the order matter, and Helm/chart-specific uninstall hooks exist for a reason.
-
-### Standard order for removing a CRD operator
-
-1. **Drain consumers first**
-   - PVCs on the operator's StorageClass: migrate or accept loss explicitly.
-   - All CRs of the operator's CRDs: delete or migrate.
-   - Anything that imports the operator's webhook: only matters if `failurePolicy: Fail`.
-
-2. **Pre-relax `failurePolicy` to `Ignore` on every admission webhook the operator owns.**
-   Do this _before_ the operator pods come down so unrelated workloads keep admitting:
-
-   ```bash
-   kubectl patch {validating,mutating}webhookconfiguration <name> --type=json \
-     -p='[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
-   ```
-
-3. **Remove via gitops, not via `kubectl delete`**. For Flux HelmReleases:
-   delete the `HelmRelease` manifest from git, let Flux's prune run
-   `helm uninstall`. Helm uninstall runs the chart's own teardown hooks (job
-   ordering, CR deletion, ClusterRole/Service cleanup). Ad-hoc
-   `kubectl delete deploy` leaves all of that behind.
-
-4. **Set chart-specific "really uninstall" gates before pruning.** Some
-   operators block uninstall until a CR is patched:
-   - Longhorn: `settings.longhorn.io/deleting-confirmation-flag: "true"`
-   - Cloudnative-PG: `prune-confirmed` annotation on clusters
-   - Strimzi: explicit `pause-reconciliation` removal
-
-5. **Helm uninstall hooks may stall on finalizers** whenever the controller is
-   gone before its custom resources are — by hand, _or_ by pruning the operator
-   and its CRs in the same GitOps commit, which is the easy way to hit this
-   without ever running `kubectl delete` (#3607 stalled
-   `kubectl delete ns openshell-system` exactly this way, on an
-   `OpenShellProvider` whose `provider-cleanup` finalizer had no controller
-   left). Identify and clear them:
-
-   ```bash
-   kubectl -n <ns> get <crd> -o jsonpath='{range .items[*]}{.metadata.name}: {.metadata.finalizers}{"\n"}{end}'
-   kubectl -n <ns> patch <crd> <name> --type=merge -p '{"metadata":{"finalizers":[]}}'
-   ```
-
-   A stuck namespace names the culprit itself — check
-   `kubectl get ns <ns> -o jsonpath='{.status.conditions}'` for
-   `NamespaceContentRemaining` and `NamespaceFinalizersRemaining` rather than
-   hunting. And clear the finalizer on the **resource**: patching the
-   namespace's own `spec.finalizers` via the `/finalize` subresource is the
-   widely-copied version of this fix and it orphans the namespace's contents in
-   etcd.
-
-6. **CRDs and webhook configs are NOT cleaned by Helm uninstall by default.**
-   Explicitly delete after `helm uninstall` completes:
-
-   ```bash
-   kubectl get crd -o name | grep '<operator-domain>$' | xargs kubectl delete
-   kubectl delete {validating,mutating}webhookconfiguration <name>
-   ```
-
-7. **Final verification, every uninstall, every time:**
-   ```bash
-   kubectl get crd | grep <op>
-   kubectl get {validating,mutating}webhookconfiguration | grep <op>
-   kubectl get clusterrole,clusterrolebinding | grep <op>
-   kubectl get pv,pvc -A -o wide | grep <op-storageclass>
-   kubectl get ns <op-ns>
-   ```
-
-### Emergency unblock (webhook is already wedging the cluster)
-
-If you arrive _after_ the zombie webhook is already rejecting unrelated PVCs
-(`failed calling webhook "<name>": … connect: operation not permitted`):
-
-```bash
-kubectl patch validatingwebhookconfiguration <name> --type=json \
-  -p='[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
-kubectl patch mutatingwebhookconfiguration   <name> --type=json \
-  -p='[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
-```
-
-This unblocks the cluster within seconds. Then proceed with the slow/correct
-uninstall above.
+For planned retirement, follow the
+[CRD operator retirement runbook](runbooks/crd_operator_retirement.md). If an orphaned webhook
+blocks API requests, start at its
+[emergency unblock](runbooks/crd_operator_retirement.md#emergency-unblock).
 
 ### Sanity-check the gitops root when nothing propagates
 
@@ -504,11 +425,3 @@ at once.
 The Bazel test `//cluster/validation:test_cluster_integration` catches dangling
 resource references in `cluster/k8s/kustomization.yaml` (its orphaned-files and
 dependency checks), preventing this class of silent wedge from reaching `devel`.
-
-## Quick Reference
-
-| Issue                                     | Fix                                                           |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| Flux "no matches for kind"                | Restart kustomize-controller (usually auto-resolves)          |
-| Node stuck NotReady "InvalidDiskCapacity" | Usually auto-resolves; restart VM if not                      |
-| Node stuck Booting, quotacheck on sda5    | Wipe EPHEMERAL via `talosctl reset`, then `qm reset` from PVE |
