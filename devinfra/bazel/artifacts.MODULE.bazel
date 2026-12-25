@@ -121,29 +121,13 @@ http_archive(
     urls = ["https://snapshot.debian.org/archive/debian/20260301T000000Z/pool/main/c/ca-certificates/ca-certificates_20250419_all.deb"],
 )
 
-# x11vnc and its two additional shared libraries for the headed Playwright Noble image.
+# Google Chrome Stable for Attendant's private runtime image.
 http_archive(
-    name = "attendant_x11vnc_noble_amd64",
-    build_file_content = 'exports_files(["data.tar.zst"])',
-    sha256 = "d06a915a3cf2cb590c7b8dbc331a1c061d2bbd33d01923c3db3f5cda29a08e81",
+    name = "attendant_chrome_stable_amd64",
+    build_file_content = 'exports_files(["data.tar.xz"])',
+    sha256 = "41145cd1d7b45a1e6138cb5dd57af3ceadd500693c011638c9befc8be8cede84",
     type = "deb",
-    urls = ["https://archive.ubuntu.com/ubuntu/pool/universe/x/x11vnc/x11vnc_0.9.16-10_amd64.deb"],
-)
-
-http_archive(
-    name = "attendant_libvncserver_noble_amd64",
-    build_file_content = 'exports_files(["data.tar.zst"])',
-    sha256 = "33706df1bd90624069ab187a0979fca7151beb623f2cd5911f2645b0305c08a0",
-    type = "deb",
-    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncserver1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
-)
-
-http_archive(
-    name = "attendant_libvncclient_noble_amd64",
-    build_file_content = 'exports_files(["data.tar.zst"])',
-    sha256 = "87a569c0c4764edd7571eaf4bdb4977dd2b88a1d99ef1cd22625ee6db6dee3ad",
-    type = "deb",
-    urls = ["https://security.ubuntu.com/ubuntu/pool/main/libv/libvncserver/libvncclient1_0.9.14+dfsg-1ubuntu0.2_amd64.deb"],
+    urls = ["https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_159.0.8154.112-1_amd64.deb"],
 )
 
 # PGDG's pg_squeeze for PostgreSQL 18 on trixie, packaged by //third_party/pg_squeeze as a CNPG

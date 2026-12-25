@@ -1,4 +1,4 @@
-"""One independent, supervised Chromium and X display per persistent profile."""
+"""One independent, supervised Chrome and X display per persistent profile."""
 
 import asyncio
 import logging
@@ -56,7 +56,7 @@ async def _endpoint(port_file: Path, chrome: asyncio.subprocess.Process) -> str:
             if match:
                 return f"ws://127.0.0.1:{int(match[1])}{match[2].decode('ascii')}"
         await asyncio.sleep(0.05)
-    raise RuntimeError(f"Chromium exited before CDP startup ({chrome.returncode})")
+    raise RuntimeError(f"Chrome exited before CDP startup ({chrome.returncode})")
 
 
 class Profile:
@@ -112,7 +112,7 @@ class Profile:
             if not number.isdigit():
                 raise RuntimeError("Xvfb failed to allocate a display")
             async with _process(
-                playwright.chromium.executable_path,
+                "/opt/google/chrome/chrome",
                 f"--user-data-dir={self.directory}",
                 "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0",
@@ -125,41 +125,63 @@ class Profile:
                 display=f":{number.decode('ascii')}",
             ) as chrome:
                 endpoint = await asyncio.wait_for(_endpoint(port_file, chrome), 20)
+                # The desktop and debugger belong to Chrome. Replacing the
+                # Playwright client must not close owner windows or drop VNC.
+                usage = Usage(chrome.pid)
+                ready = time.monotonic()
+                self.metrics.startup.labels(self.name).observe(ready - started)
+                self.metrics.up.labels(self.name).set(1)
+                self.endpoint = endpoint
+                self.display = f":{number.decode('ascii')}"
+                controller = asyncio.create_task(self._manage(playwright, endpoint))
+                try:
+                    while chrome.returncode is None and x.returncode is None:
+                        if controller.done():
+                            await controller
+                        self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
+                        rss, cpu = await asyncio.to_thread(usage.sample)
+                        self.metrics.memory.labels(self.name).set(rss)
+                        self.metrics.cpu.labels(self.name).inc(cpu)
+                        await asyncio.sleep(1)
+                finally:
+                    self.endpoint = None
+                    self.display = None
+                    self.ticket = None
+                    for gauge in (self.metrics.up, self.metrics.uptime, self.metrics.memory):
+                        gauge.labels(self.name).set(0)
+                    controller.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await controller
+                    # Close the process only when the whole profile is stopping.
+                    # Chrome must flush its writes and release its singleton.
+                    if chrome.returncode is None:
+                        with suppress(PlaywrightError, TimeoutError, OSError):
+                            async with asyncio.timeout(4):
+                                async with await playwright.chromium.connect_over_cdp(endpoint, no_defaults=True) as b:
+                                    session = await b.new_browser_cdp_session()
+                                    await session.send("Browser.close")
+                                    await chrome.wait()
+
+    async def _manage(self, playwright: Playwright, endpoint: str) -> None:
+        while True:
+            try:
                 async with await playwright.chromium.connect_over_cdp(
                     endpoint, no_defaults=True, timeout=10000
                 ) as browser:
                     context = browser.contexts[0]
-                    usage = Usage(chrome.pid)
-                    ready = time.monotonic()
-                    self.metrics.startup.labels(self.name).observe(ready - started)
-                    self.metrics.up.labels(self.name).set(1)
-                    self.endpoint = endpoint
                     self.browser = browser
-                    self.display = f":{number.decode('ascii')}"
                     try:
                         for connection in self.connections.values():
                             await connection.bind(context)
-                        while browser.is_connected() and chrome.returncode is None and x.returncode is None:
+                        while browser.is_connected():
                             self.metrics.tabs.labels(self.name).set(len(context.pages))
-                            self.metrics.uptime.labels(self.name).set(time.monotonic() - ready)
-                            rss, cpu = await asyncio.to_thread(usage.sample)
-                            self.metrics.memory.labels(self.name).set(rss)
-                            self.metrics.cpu.labels(self.name).inc(cpu)
                             await asyncio.sleep(1)
                     finally:
-                        self.endpoint = None
-                        self.display = None
-                        self.ticket = None
                         self.browser = None
                         for connection in self.connections.values():
                             await connection.bind(None)
-                        for gauge in (self.metrics.up, self.metrics.tabs, self.metrics.uptime, self.metrics.memory):
-                            gauge.labels(self.name).set(0)
-                        # Close via CDP so Chromium can flush its profile and release
-                        # its singleton before falling back to process termination.
-                        if browser.is_connected() and chrome.returncode is None:
-                            with suppress(PlaywrightError, TimeoutError):
-                                async with asyncio.timeout(4):
-                                    session = await browser.new_browser_cdp_session()
-                                    await session.send("Browser.close")
-                                    await chrome.wait()
+                        self.metrics.tabs.labels(self.name).set(0)
+            except PlaywrightError:
+                # Playwright exceptions can include the private websocket URL.
+                logger.warning("profile=%s could not attach to Chrome", self.name)
+            await asyncio.sleep(1)

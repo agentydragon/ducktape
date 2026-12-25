@@ -27,6 +27,7 @@ class Connection:
         self.source = config.module.read_text()
         self.origin = urlsplit(str(config.url))[:2]
         self.page: Page | None = None
+        self.target_id: str | None = None
         self.handle: JSHandle | None = None
         self.state = "starting"
         self.account: str | None = None
@@ -56,8 +57,29 @@ class Connection:
 
     async def bind(self, context: BrowserContext | None) -> None:
         async with self.control:
+            if context and self.target_id:
+                await self._retire_orphan(context)
             self.context = context
             await self._restart()
+
+    def _owned_url(self, url: str) -> bool:
+        return url == "about:blank" or urlsplit(url)[:2] == self.origin
+
+    async def _retire_orphan(self, context: BrowserContext) -> None:
+        # A transport failure can leave the old observer running in Chrome.
+        # Never infer ownership from a URL alone or close a redirected SSO window.
+        target, self.target_id = self.target_id, None
+        if context.browser is None:
+            return
+        with suppress(PlaywrightError, TimeoutError):
+            async with asyncio.timeout(3):
+                session = await context.browser.new_browser_cdp_session()
+                try:
+                    info = await session.send("Target.getTargetInfo", {"targetId": target})
+                    if self._owned_url(info["targetInfo"]["url"]):
+                        await session.send("Target.closeTarget", {"targetId": target})
+                finally:
+                    await session.detach()
 
     async def control_provider(self, action: str) -> None:
         async with self.control:
@@ -83,6 +105,11 @@ class Connection:
             try:
                 self.state = "starting"
                 self.page = await context.new_page()
+                session = await context.new_cdp_session(self.page)
+                try:
+                    self.target_id = (await session.send("Target.getTargetInfo"))["targetInfo"]["targetId"]
+                finally:
+                    await session.detach()
                 await self.page.goto(str(self.config.url), wait_until="domcontentloaded")
                 while not self.page.is_closed():
                     if urlsplit(self.page.url)[:2] != self.origin:
@@ -105,13 +132,10 @@ class Connection:
                 self.state = "integration_error"
                 self.account = None
                 page, self.page = self.page, None
-                if (
-                    page
-                    and not page.is_closed()
-                    and (page.url == "about:blank" or urlsplit(page.url)[:2] == self.origin)
-                ):
+                if page and not page.is_closed() and self._owned_url(page.url):
                     with suppress(PlaywrightError, TimeoutError):
                         await asyncio.wait_for(page.close(), 3)
+                        self.target_id = None
             await asyncio.sleep(delay)
             delay = min(30, delay * 2)
 
