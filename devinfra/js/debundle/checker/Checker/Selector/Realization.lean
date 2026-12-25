@@ -15,10 +15,12 @@ open CoreJS ModuleFiles Resolved SelectorReadback SelectorCoverage
 variable {initial : GraphState} {existing : List String} {input : GraphInput}
 
 /-- Read each static request from the staged syntax, resolving it relative
-to its physical importer. Do not use the graph planner's import table. -/
+to its physical importer. Do not use the graph planner's import table.
+Several declarations may name one module, for example a default and a namespace
+import. ECMAScript's `ModuleRequests` lists it once, at its first declaration. -/
 def fileRequests (tree : Readback) (file : String) : Except String (List String) := do
   let some ast := tree.files[file]? | throw s!"missing authored file {file}"
-  (← GraphModule.fromAST file ast).dependencies
+  return (← (← GraphModule.fromAST file ast).dependencies).eraseDups
 
 /-- Enumerate the original selector rows independently of the moves, including
 the chunk itself and owners with no requests. -/
