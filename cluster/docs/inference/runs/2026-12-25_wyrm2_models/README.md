@@ -397,7 +397,7 @@ Qwen4 loaded.
 ## One million tokens on Muse and Nano
 
 [Serving PR #27781](https://github.com/agentydragon/ducktape/pull/27781)
-proposes Muse, Nano and abliterated Qwen4 in Agentplane and OpenCode.
+deployed Muse, Nano and abliterated Qwen4 in Agentplane and OpenCode.
 We tested one history per model on Wyrm2 with Basalt 0.11.0 and a
 1,048,576-token context including output. Each run used a 52 GiB host
 memory limit, four slots, a single active request and synthetic data.
@@ -501,6 +501,27 @@ staging sampler replicas were available. Stock Qwen4 passed the
 [LiteLLM tools, 123,304-token read and follow-up](round3/production/litellm.jsonl).
 We confirmed stock Qwen4 was the sole loaded model, disarmed the recovery
 timer and found no remaining trial containers.
+
+### Live Muse through LiteLLM
+
+After [#27781](https://github.com/agentydragon/ducktape/pull/27781) rolled out,
+the Wyrm2 client key and Agentplane staging sampler config both listed
+the three 1M routes. Flux reported Ready. We sent synthetic requests only
+through public LiteLLM using the Wyrm2 key. The tool exchange passed.
+The proxy sent a keepalive comment at 30.5 s on both cold reads.
+
+For a short lookup inside a long prompt, **try low effort on Muse**.
+Using the same 250,539-token prompt (trial 330, `--read 256000`), we saw:
+
+| Effort                                           | Cached input tokens | First delta | Generated tokens | Outcome                                                    |
+| ------------------------------------------------ | ------------------: | ----------: | ---------------: | ---------------------------------------------------------- |
+| [High](round3/proxy/muse-high.jsonl)             |                   0 |      53.0 s |            4,096 | Hit cap without visible text                               |
+| [High retry](round3/proxy/muse-high-retry.jsonl) |             250,537 |      831 ms |           16,384 | Hit cap without visible text                               |
+| [Low](round3/proxy/muse-low.jsonl)               |                   0 |      53.2 s |               73 | Exact labels, correct follow-up with 779 ms to first delta |
+
+The direct 1M high-effort success used a different prompt. These checks
+establish that the route accepts a prompt above its old 128K budget.
+We have no end-to-end 1M result through OpenCode or Agentplane.
 
 ## Next four hours on Wyrm2
 
